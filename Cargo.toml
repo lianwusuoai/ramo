@@ -9,6 +9,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
 publish = false
+license = "MIT OR Apache-2.0"
 
 # 新增第三方依赖要同时登记到 xtask/src/layers.rs 的白名单，否则 `cargo xtask layers` 不通过。
 [workspace.dependencies]

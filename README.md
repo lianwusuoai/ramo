@@ -89,4 +89,8 @@ cargo run -p mm-cli -- run -c 'file.new' -c 'doc.outline'      # 不开窗口执
 
 通过[桌面功能指南](https://xmind.com/user-guide/intro-new)、[平台差异](https://xmind.com/help/feature-differences-across-platforms)、[套餐](https://xmind.com/pricing)及[版本更新](https://xmind.com/changelog)交叉核对。在 [26.02 格式变更说明](https://xmind.com/help/why-cant-open-files-created-v26-02-older-versions)和[结构说明](https://xmind.com/user-guide/structure-new/macos)中确认了兼容分界及十类结构。参考公开文件行为，独立设计界面、图标、主题和模板，不复制原版素材。
 
-创建和验证规划导图的命令见[交付计划](docs/delivery.md)。产品名称、开源许可证、最低系统版本和签名发布方式仍是待决事项，未购买证书、调用付费接口或公开发布。
+创建和验证规划导图的命令见[交付计划](docs/delivery.md)。产品名定为「千枝 · Ramo」（代码里尚未改名）。最低系统版本和签名发布方式仍是待决事项，未购买证书、调用付费接口或公开发布。
+
+## 许可证
+
+本项目采用 MIT 与 Apache-2.0 双许可，使用者可任选其一：见 [LICENSE-MIT](LICENSE-MIT) 和 [LICENSE-APACHE](LICENSE-APACHE)。除非另有说明，你有意提交给本项目的贡献，按 Apache-2.0 的定义，同样以上述双许可发布，不附加其他条款。
