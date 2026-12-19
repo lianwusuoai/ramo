@@ -77,7 +77,7 @@
 
 1. ~~**档位落地**~~：已完成。
 2. ~~**桌面画布显示文件里已有的内容**~~：已完成，**待 Mac 真机确认**。笔记卡片、任务行、编号、富文本分段、表格格线、粗体斜体下划线删除线由 `crates/desktop/src/topic_text.rs` 画出；标记图例的几何挪到布局层（`crates/layout/src/legend.rs`），导出和桌面共用。分支线样式 `style.branchPattern` 已补上并转为正式。以上只在 macOS、Windows 目标上通过编译和静态检查，没有在真机窗口里看过。
-3. **macOS 双击 `.xmind` 打开**：**未接通**。winit 0.30 不转发 macOS 的「打开文件」事件，接上需要新增 objc2 系列依赖并写 `unsafe`（工作区禁用），老板决定第一版不加。拖进窗口、「文件 → 打开」可用，替代办法已写进[发布说明](release-notes-v1.md)。Windows 的文件关联把路径作为参数传入，已能打开（有测试，未在真机确认）。
+3. ~~**macOS 双击 `.xmind` 打开**~~：已接上，**待 Mac 真机确认**。老板 2026-12-18 决定放宽 unsafe 规矩：新建平台适配 crate `crates/platform`（唯一允许 unsafe），用 NSAppleEventManager 接住「打开文档」Apple 事件（不替换 winit 的应用委托），冷启动和运行中再双击都交给桌面端的 OpenPath。`cargo xtask unsafe` 守住边界。Windows 的文件关联把路径作为参数传入（有测试，未在真机确认）。拖进窗口、「文件 → 打开」仍可作为替代。
 4. ~~**已知遗留问题**~~：已全部修复（提交 3167154、07a3172）。
    - `marker.legend` 往文件写了格式规范之外的 `entries` 字段；
    - 标签拖到最末尾时落点差一位（`sheet_move_drag_target`）；
@@ -93,7 +93,7 @@
 2. 是否开启 GitHub Actions：配置已写好，推送到 GitHub 后自动运行；公开仓库用标准机器不收费。
 3. ~~是否购买苹果开发者证书签名~~：第一版不买，首次打开方法已写进发布说明。
 4. **Mac 真机冒烟验收**：用自己的几份真实文件过下面 10 项，有问题交给我修。
-5. ~~是否为 macOS 双击打开新增 objc2 依赖并放开 `unsafe`~~：老板 2026-12-18 决定第一版不加，以发布说明里的替代办法为准；第一版 Mac 冒烟验收之后再议。
+5. ~~是否为 macOS 双击打开新增 objc2 依赖并放开 `unsafe`~~：老板 2026-12-18 先决定不加，随后改为「改规矩并接上」：只在 `crates/platform` 允许 unsafe，objc2、objc2-foundation（MIT）只在 macOS 上引入。
 
 ## 第一版冒烟验收（Mac，约 10 项）
 
