@@ -149,7 +149,7 @@ pub(super) fn add_callout(session: &mut Session, args: &Args) -> Result<Value, C
         })?;
         ids.push(id_of(session, topic));
     }
-    Ok(json!({ "ids": ids, "warning": "标注已写入文档，当前画布暂不显示标注" }))
+    Ok(json!({ "ids": ids }))
 }
 
 /// 改过的标注不再是默认标题。去掉标志的写法未经原版确认，未知取值原样保留。

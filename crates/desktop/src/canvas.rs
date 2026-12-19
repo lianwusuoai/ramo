@@ -746,13 +746,52 @@ impl App {
                     .find(|item| matches!(item, MenuItem::Submenu(t, _) if *t == title))
                     .cloned()
             };
+            // 自己组一个二级菜单：标题加若干菜单栏里已有的项（与原版右键菜单的「插入 ▸」一致）。
+            let gather = |title: &'static str, actions: &[Action]| -> Option<MenuItem> {
+                let entries: Vec<MenuItem> = actions
+                    .iter()
+                    .filter_map(|action| {
+                        menus
+                            .iter()
+                            .flat_map(|m| m.entries())
+                            .find(|e| e.action == *action)
+                            .map(|e| MenuItem::Entry(e.clone()))
+                    })
+                    .collect();
+                (!entries.is_empty()).then_some(MenuItem::Submenu(title, entries))
+            };
             let items: Vec<MenuItem> = if self.relationships.len() == 1 && !has {
                 pick(&[&[Action::EditRelationship], &[Action::SelectRelationships]])
             } else if has {
-                let mut items = pick(&[
+                let mut items: Vec<MenuItem> = gather(
+                    "插入",
+                    &[
+                        Action::RunWith(
+                            "topic.floatingToolbar",
+                            r#"{"topic":"$selected","action":"note"}"#,
+                        ),
+                        Action::Run("insert.label"),
+                        Action::Run("insert.todo"),
+                        Action::Run("insert.task"),
+                        Action::Run("insert.webLink"),
+                        Action::Run("insert.topicLink"),
+                        Action::Run("insert.fileLink"),
+                        Action::Run("insert.localImage"),
+                        Action::Run("insert.attachment"),
+                        Action::Run("insert.sticker"),
+                        Action::Run("insert.illustration"),
+                        Action::Run("insert.equation"),
+                    ],
+                )
+                .into_iter()
+                .collect();
+                items.extend(submenu("标记"));
+                items.push(MenuItem::Separator);
+                items.extend(pick(&[
                     &[
                         Action::AddChild,
                         Action::AddSibling { before: false },
+                        Action::AddSibling { before: true },
                         Action::AddParent,
                     ],
                     &[
@@ -760,14 +799,16 @@ impl App {
                         Action::Run("topic.addSummary"),
                         Action::Run("boundary.add"),
                         Action::Run("topic.addCallout"),
+                        Action::Run("zone.fromSelection"),
                     ],
-                    &[
-                        Action::Run("insert.label"),
-                        Action::Run("insert.webLink"),
-                        Action::Run("insert.localImage"),
-                        Action::Run("insert.attachment"),
-                        Action::Run("insert.todo"),
-                    ],
+                ]));
+                items.push(MenuItem::Separator);
+                items.extend(submenu("编号"));
+                items.extend(submenu("快速样式"));
+                items.extend(submenu("结构"));
+                items.extend(submenu("排列"));
+                items.push(MenuItem::Separator);
+                items.extend(pick(&[
                     &[
                         Action::StartEdit,
                         Action::ToggleFold,
@@ -778,29 +819,40 @@ impl App {
                         Action::PasteStyle,
                     ],
                     &[
+                        Action::Run("topic.newSheetFromTopic"),
                         Action::Run("export.branch"),
                         Action::RunWith(
                             "export.copyAsImage",
                             r#"{"format":"png","topic":"$selected"}"#,
                         ),
                     ],
-                ]);
+                ]));
                 items.extend(submenu("移除"));
                 items.extend(submenu("待办状态"));
                 items.push(MenuItem::Separator);
                 items.extend(pick(&[&[Action::Delete]]));
                 items
             } else {
-                pick(&[
-                    &[Action::SelectAll],
-                    &[Action::GoToCentral, Action::FitScreen],
+                let mut items = pick(&[
+                    &[Action::Paste],
+                    &[Action::Run("zone.create"), Action::Run("rel.add")],
+                    &[
+                        Action::ToggleFoldAll,
+                        Action::GoToCentral,
+                        Action::FitScreen,
+                    ],
+                ]);
+                items.extend(submenu("选择"));
+                items.push(MenuItem::Separator);
+                items.extend(pick(&[
                     &[Action::MapPanel, Action::ColorThemePanel],
                     &[
                         Action::Run("export.pdf"),
                         Action::RunWith("export.copyAsImage", r#"{"format":"png"}"#),
                         Action::AgentReview,
                     ],
-                ])
+                ]));
+                items
             };
             if !has && editable && ui.button("插入自由主题").clicked() {
                 insert_at = egui::Popup::position_of_id(
@@ -1315,6 +1367,40 @@ impl App {
         crate::topic_text::paint_table_cells(painter, layout, view.zoom, |r| {
             view.to_screen(center, r)
         });
+
+        // 标注的引线：从标注朝向所属主题那一边的中点，指向所属主题的中心（与导出同一画法）。
+        for node in layout
+            .nodes
+            .iter()
+            .filter(|n| n.aux.as_deref() == Some("callout"))
+        {
+            let parent = self
+                .session
+                .doc()
+                .topic(node.topic)
+                .and_then(|t| t.parent())
+                .and_then(|p| layout.nodes.iter().find(|n| n.topic == p));
+            let Some(parent) = parent else {
+                continue;
+            };
+            let target = (
+                parent.rect.x + parent.rect.w / 2.0,
+                parent.rect.y + parent.rect.h / 2.0,
+            );
+            let cx = node.rect.x + node.rect.w / 2.0;
+            let from = if node.rect.y + node.rect.h / 2.0 < target.1 {
+                (cx, node.rect.y + node.rect.h)
+            } else {
+                (cx, node.rect.y)
+            };
+            painter.line_segment(
+                [to_pos(from), to_pos(target)],
+                Stroke::new(
+                    (1.0 * view.zoom).clamp(0.6, 3.0),
+                    zen.map_or(Color32::from_rgb(0x9a, 0xa0, 0xa6), |p| p[3]),
+                ),
+            );
+        }
 
         for link in &layout.links {
             let stroke = Stroke::new(
