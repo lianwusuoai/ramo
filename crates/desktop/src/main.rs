@@ -6,7 +6,11 @@
 use eframe::egui;
 use mm_agent::bridge::{Bridge, endpoint_file};
 use mm_desktop::{Action, App};
+use std::cell::OnceCell;
+use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::mpsc::{Receiver, channel};
 
 /// 用户可见的产品名。crate 名、命令行 `mm`、MCP 的 serverInfo 名和工具名不随之改名，
 /// 以免影响已接入的 Agent。
@@ -15,6 +19,8 @@ const PRODUCT_NAME: &str = "千枝 · Ramo";
 struct Shell {
     app: App,
     title: String,
+    /// 系统「打开文件」事件（macOS 双击 `.xmind`、拖到程序坞图标）送来的路径。
+    opened: Receiver<PathBuf>,
     /// macOS 顶部菜单栏。挂不上时为 `None`，窗口里照常画菜单栏。
     #[cfg(target_os = "macos")]
     menu: Option<mm_desktop::native_menu::NativeMenu>,
@@ -23,6 +29,11 @@ struct Shell {
 impl eframe::App for Shell {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        // 一个窗口同一时间只开一份文档：连着来了几份时打开最后一份。
+        // 走和「文件 → 打开」相同的 OpenPath，有未保存的修改会先问。
+        if let Some(path) = self.opened.try_iter().last() {
+            self.app.perform(Action::OpenPath(path));
+        }
         // 点窗口的关闭按钮：有未保存的修改就先拦下来问。
         if ctx.input(|i| i.viewport().close_requested())
             && !self.app.should_close_window()
@@ -60,10 +71,22 @@ fn main() -> eframe::Result {
         app.load_preferences(path.with_file_name("preferences.json"));
     }
     // 命令行和 Windows 的文件关联（双击、「打开方式」）把文件路径放在参数里，在这里打开。
-    // macOS 上双击文件或 `open -a` 发来的是「打开文件」事件而不是参数，目前收不到：
-    // winit 0.30 不转发这个事件，也不注册应用委托；自己接要新增 objc2 系列依赖并
-    // 定义 Objective-C 类（必须写 unsafe，本工作区禁用），需老板决定。替代办法是
-    // 拖进窗口或「文件 → 打开」，见 docs/release-notes-v1.md。
+    // macOS 上双击文件、拖到程序坞图标或 `open -a` 发来的是「打开文件」事件而不是参数，
+    // 由 mm-platform 接住（必须在窗口库启动前注册，冷启动那一次才收得到），
+    // 经通道交给界面；其他系统上不注册，通道一直是空的。
+    let (open_tx, opened) = channel::<PathBuf>();
+    let waker: Rc<OnceCell<egui::Context>> = Rc::default();
+    {
+        let waker = Rc::clone(&waker);
+        mm_platform::install_open_files_handler(move |paths| {
+            for path in paths {
+                let _ = open_tx.send(path);
+            }
+            if let Some(ctx) = waker.get() {
+                ctx.request_repaint();
+            }
+        });
+    }
     if let Some(path) = mm_desktop::file_from_args(std::env::args_os()) {
         app.perform(Action::OpenPath(path));
     }
@@ -85,6 +108,7 @@ fn main() -> eframe::Result {
             let mut app = app;
             cc.egui_ctx
                 .options_mut(|o| o.fallback_theme = egui::Theme::Light);
+            let _ = waker.set(cc.egui_ctx.clone());
             // 给 AI Agent 开一个本机通道。开不起来不影响正常使用。
             let wake = cc.egui_ctx.clone();
             if let Ok(mut bridge) = Bridge::listen(move || wake.request_repaint())
@@ -106,6 +130,7 @@ fn main() -> eframe::Result {
             Ok(Box::new(Shell {
                 app,
                 title: String::new(),
+                opened,
                 #[cfg(target_os = "macos")]
                 menu,
             }))

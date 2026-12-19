@@ -1895,6 +1895,7 @@ dependencies = [
  "mm-format-xmind",
  "mm-layout",
  "mm-model",
+ "mm-platform",
  "mm-session",
  "muda",
  "rfd",
@@ -1945,6 +1946,14 @@ name = "mm-model"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+]
+
+[[package]]
+name = "mm-platform"
+version = "0.1.0"
+dependencies = [
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
 ]
 
 [[package]]

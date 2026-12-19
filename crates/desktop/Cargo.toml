@@ -17,6 +17,8 @@ mm-format-xmind.workspace = true
 mm-layout.workspace = true
 mm-session.workspace = true
 mm-agent.workspace = true
+# 平台适配：macOS 的「打开文件」事件（唯一允许 unsafe 的 crate）。
+mm-platform.workspace = true
 serde_json.workspace = true
 eframe = { version = "0.38", default-features = false, features = ["wgpu", "accesskit", "system_fonts", "clipboard", "default_fonts"] }
 rfd = { version = "0.18", default-features = false }

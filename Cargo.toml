@@ -31,6 +31,7 @@ mm-export = { path = "crates/export" }
 mm-agent = { path = "crates/agent" }
 mm-import = { path = "crates/import" }
 mm-session = { path = "crates/session" }
+mm-platform = { path = "crates/platform" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -1,0 +1,38 @@
+[package]
+name = "mm-platform"
+description = "平台适配：只做和操作系统打交道、必须写 unsafe 的小事（目前是 macOS 的「打开文件」事件）"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+# objc2、objc2-foundation（MIT）：调用 macOS 的 Foundation。只在 macOS 上编译，
+# 版本与 eframe/rfd 已经带进来的一致，不新增下载。
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.5"
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "NSAppleEventDescriptor",
+    "NSAppleEventManager",
+    "NSNotification",
+    "NSObject",
+    "NSString",
+    "NSURL",
+] }
+
+# 2026-12-18 老板决定：整个工作区只有本 crate 允许 unsafe（其余 crate 继承
+# workspace.lints 的 unsafe_code = "forbid"，`cargo xtask unsafe` 守住边界）。
+# 所以这里不继承 workspace.lints，而是逐条照抄其余规则，并要求每段 unsafe 写 SAFETY 说明。
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+undocumented_unsafe_blocks = "deny"
+multiple_unsafe_ops_per_block = "deny"

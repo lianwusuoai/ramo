@@ -29,6 +29,15 @@ pub const LAYERS: &[Layer] = &[
         level: 0,
         external: &[],
     },
+    // 平台适配：不依赖任何内部 crate，只做和操作系统打交道的事，是全工作区唯一允许
+    // unsafe 的 crate（2026-12-18 老板决定，`cargo xtask unsafe` 守住边界）。
+    // objc2、objc2-foundation：MIT，只在 macOS 上编译，调用系统的 Foundation，
+    // 版本与 eframe/rfd 已带进来的相同，不带别的原生库。
+    Layer {
+        package: "mm-platform",
+        level: 0,
+        external: &["objc2", "objc2-foundation"],
+    },
     // L1：文件格式、样式计算；L2：布局
     Layer {
         package: "mm-format-xmind",
