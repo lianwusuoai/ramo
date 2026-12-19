@@ -984,9 +984,22 @@ fn paint_dashed_round_rect(painter: &egui::Painter, rect: egui::Rect, radius: f3
     }
 }
 
+/// 上层绘制里随交互变化的部分：当前选中的专区、要画的关系线、正在拖的控制点和预览框。
+pub struct OverlayState<'a> {
+    /// 选中的专区 id，画缩放手柄。
+    pub zone_selection: Option<&'a str>,
+    /// 要画的关系线（id 与几何）。
+    pub rels: &'a [(String, RelGeo)],
+    /// 正在拖动的控制点：(关系线 id, 控制点 "0"/"1", 指针的文档坐标)。
+    pub live_rel: Option<(&'a str, &'a str, (f32, f32))>,
+    /// 正在拖出新专区时的预览框（屏幕坐标）。
+    pub drag_preview: Option<egui::Rect>,
+    /// 正在缩放专区时的预览 (x, y, w, h)，文档坐标。
+    pub resize_preview: Option<(f32, f32, f32, f32)>,
+}
+
 /// 上层绘制：关系线（贝塞尔）+ 控制点手柄 + 专区选中手柄 + 外框手柄 + 拖动预览。
 /// 必须在主题节点之后调用。
-#[allow(clippy::too_many_arguments)]
 pub fn paint_overlay(
     painter: &egui::Painter,
     doc: &Document,
@@ -994,12 +1007,15 @@ pub fn paint_overlay(
     layout: &SheetLayout,
     point: impl Fn(f32, f32) -> Pos2,
     zoom: f32,
-    zone_selection: Option<&str>,
-    rels: &[(String, RelGeo)],
-    live_rel: Option<(&str, &str, (f32, f32))>,
-    drag_preview: Option<egui::Rect>,
-    resize_preview: Option<(f32, f32, f32, f32)>,
+    state: &OverlayState<'_>,
 ) {
+    let OverlayState {
+        zone_selection,
+        rels,
+        live_rel,
+        drag_preview,
+        resize_preview,
+    } = *state;
     // 关系线：三次贝塞尔，颜色宽度来自样式（默认与 SVG 一致）。
     for (id, geo) in rels {
         let mut g = *geo;

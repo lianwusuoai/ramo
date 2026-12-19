@@ -812,11 +812,13 @@ impl App {
                     &layout,
                     point,
                     self.view.zoom,
-                    self.zone_selected.as_deref(),
-                    &rz_rels,
-                    live_rel,
-                    create_preview,
-                    resize_preview,
+                    &crate::relzone_canvas::OverlayState {
+                        zone_selection: self.zone_selected.as_deref(),
+                        rels: &rz_rels,
+                        live_rel,
+                        drag_preview: create_preview,
+                        resize_preview,
+                    },
                 );
             }
         }
