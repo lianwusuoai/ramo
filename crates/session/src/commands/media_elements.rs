@@ -1410,7 +1410,9 @@ pub(super) fn marker_legend(session: &mut Session, args: &Args) -> Result<Value,
             "firstTopic": entry.first_topic,
         }));
     }
-    next.insert("entries".into(), Value::Array(entries.clone()));
+    // 条目只在返回值里给出，不写进文件：格式规范里 legend 只有 visibility、position、markers
+    // （docs/format/02-content-json.md §9）。早先版本误写进去的 entries 在这里一并清掉。
+    next.remove("entries");
 
     set_field(
         session,

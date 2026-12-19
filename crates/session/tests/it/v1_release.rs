@@ -156,3 +156,38 @@ fn v1_line_pattern_dash_lengths_scale_with_width() {
         "线越粗，虚线的段和空隙按比例变长：{thin:?} {thick:?}"
     );
 }
+
+/// 遗留问题：marker.legend 曾把统计出的 `entries` 写进文件的 legend 对象。
+/// 格式规范（docs/format/02-content-json.md §9）里 legend 只有 visibility、position、markers；
+/// 条目随使用情况实时计算，只在返回值里给出。早先版本写进去的 entries 也一并清掉。
+#[test]
+fn v1_marker_legend_writes_only_format_fields() {
+    let mut s = Session::blank();
+    let r = root(&mut s, 0);
+    let a = add(&mut s, &r, "A");
+    ok(
+        &mut s,
+        "insert.marker",
+        json!({ "topic": a, "marker": "priority-1" }),
+    );
+    let reply = ok(
+        &mut s,
+        "marker.legend",
+        json!({ "enabled": true, "marker": "priority-1", "description": "最急", "x": 10, "y": 20 }),
+    );
+    assert_eq!(
+        reply["entries"].as_array().unwrap().len(),
+        1,
+        "返回值照常给出条目"
+    );
+
+    let legend = s.doc().sheets()[0].extra.get("legend").unwrap().clone();
+    let mut keys: Vec<&str> = legend
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort();
+    assert_eq!(keys, ["markers", "position", "visibility"], "{legend}");
+}

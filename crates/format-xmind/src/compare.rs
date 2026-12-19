@@ -2,31 +2,42 @@ use crate::package::CONTENT_JSON;
 use crate::{FormatError, json};
 use serde_json::Value;
 use std::io::{Cursor, Read};
-use std::rc::Rc;
 use zip::ZipArchive;
 
-enum Path {
-    Root,
-    Key(Rc<Path>, String),
-    Index(Rc<Path>, usize),
+/// 比较时走到的位置。每个位置只记父位置的下标，整棵路径树放在一个数组里：
+/// 不用 `Rc` 链表，是因为几千层深的链表在释放时会逐层递归，调试版会栈溢出。
+struct Paths {
+    /// `(父位置下标, 这一段)`；下标 0 是根，它的父下标没有意义。
+    nodes: Vec<(usize, Step)>,
 }
 
-impl Path {
-    fn render(&self) -> String {
+enum Step {
+    Root,
+    Key(String),
+    Index(usize),
+}
+
+impl Paths {
+    fn new() -> Self {
+        Paths {
+            nodes: vec![(0, Step::Root)],
+        }
+    }
+
+    fn child(&mut self, parent: usize, step: Step) -> usize {
+        self.nodes.push((parent, step));
+        self.nodes.len() - 1
+    }
+
+    fn render(&self, mut at: usize) -> String {
         let mut parts = Vec::new();
-        let mut cur = self;
-        loop {
-            match cur {
-                Path::Root => break,
-                Path::Key(parent, key) => {
-                    parts.push(format!(".{key}"));
-                    cur = parent;
-                }
-                Path::Index(parent, index) => {
-                    parts.push(format!("[{index}]"));
-                    cur = parent;
-                }
+        while let Some((parent, step)) = self.nodes.get(at) {
+            match step {
+                Step::Root => break,
+                Step::Key(key) => parts.push(format!(".{key}")),
+                Step::Index(index) => parts.push(format!("[{index}]")),
             }
+            at = *parent;
         }
         parts.reverse();
         format!("${}", parts.concat())
@@ -43,7 +54,8 @@ pub fn semantic_diff(a: &[u8], b: &[u8], limit: usize) -> Result<Vec<String>, Fo
     normalize(&mut b);
 
     let mut found = Vec::new();
-    let mut stack = vec![(&a, &b, Rc::new(Path::Root))];
+    let mut paths = Paths::new();
+    let mut stack = vec![(&a, &b, 0usize)];
     while let Some((left, right, path)) = stack.pop() {
         if found.len() >= limit {
             break;
@@ -51,42 +63,43 @@ pub fn semantic_diff(a: &[u8], b: &[u8], limit: usize) -> Result<Vec<String>, Fo
         match (left, right) {
             (Value::Object(l), Value::Object(r)) => {
                 for (key, lv) in l {
-                    let child = Rc::new(Path::Key(path.clone(), key.clone()));
+                    let child = paths.child(path, Step::Key(key.clone()));
                     match r.get(key) {
                         Some(rv) => stack.push((lv, rv, child)),
-                        None => found.push(format!("{} 丢失", child.render())),
+                        None => found.push(format!("{} 丢失", paths.render(child))),
                     }
                 }
                 for key in r.keys().filter(|k| !l.contains_key(*k)) {
-                    found.push(format!(
-                        "{} 多出",
-                        Path::Key(path.clone(), key.clone()).render()
-                    ));
+                    let extra = paths.child(path, Step::Key(key.clone()));
+                    found.push(format!("{} 多出", paths.render(extra)));
                 }
             }
             (Value::Array(l), Value::Array(r)) => {
                 if l.len() != r.len() {
                     found.push(format!(
                         "{} 的数量从 {} 变为 {}",
-                        path.render(),
+                        paths.render(path),
                         l.len(),
                         r.len()
                     ));
                     continue;
                 }
                 for (i, (lv, rv)) in l.iter().zip(r).enumerate() {
-                    stack.push((lv, rv, Rc::new(Path::Index(path.clone(), i))));
+                    stack.push((lv, rv, paths.child(path, Step::Index(i))));
                 }
             }
             (l, r) if l == r => {}
             (l, r) => found.push(format!(
                 "{} 从 {} 变为 {}",
-                path.render(),
+                paths.render(path),
                 brief(l),
                 brief(r)
             )),
         }
     }
+    drop(stack);
+    json::drop_deep(a);
+    json::drop_deep(b);
     found.truncate(limit);
     Ok(found)
 }

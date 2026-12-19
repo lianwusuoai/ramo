@@ -48,15 +48,15 @@ pub fn classify_dropped_path(path: &Path) -> DroppedPathKind {
     DroppedPathKind::Unknown
 }
 
-/// 标签拖动落点换算：把「从 from 拖到 target_index」换算为 `sheet.move` 的目标下标。
-/// `sheet.move` 的语义是「先取走再插入」，所以向后拖（to > from）时目标下标要减一；
-/// 这是和标签条「落在第几格」直觉一致的换算。越界时钳制到末位。
+/// 标签拖动落点换算：把「从 from 拖到第 drop_slot 个缝隙」换算为 `sheet.move` 的目标下标。
+/// 缝隙编号 0..=sheet_count：k 表示落在第 k 个标签之前，sheet_count 表示落在最后一个之后。
+/// `sheet.move` 的语义是「先取走再插入」，所以向后拖（缝隙在 from 之后）时目标下标要减一。
+/// 越界时钳制到最后一个之后，也就是移到末位。
 pub fn sheet_move_drag_target(from: usize, drop_slot: usize, sheet_count: usize) -> Option<usize> {
     if sheet_count == 0 || from >= sheet_count {
         return None;
     }
-    let last = sheet_count - 1;
-    let slot = drop_slot.min(last);
+    let slot = drop_slot.min(sheet_count);
     Some(if slot > from { slot - 1 } else { slot })
 }
 

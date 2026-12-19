@@ -65,3 +65,20 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Value, FormatError> {
         }
     })
 }
+
+/// 用显式栈拆掉一个 JSON 值。serde_json 释放嵌套的值是逐层递归的，
+/// 几千层深的值在调试版的普通线程栈（2 MB）上释放会栈溢出。
+/// 拆的时候把子值逐个取出放进栈里，每次真正释放的都只是一层。
+pub(crate) fn drop_deep(value: Value) {
+    let mut stack = vec![value];
+    while let Some(mut value) = stack.pop() {
+        match &mut value {
+            Value::Array(items) => stack.append(items),
+            Value::Object(map) => {
+                let taken = std::mem::take(map);
+                stack.extend(taken.into_iter().map(|(_, v)| v));
+            }
+            _ => {}
+        }
+    }
+}
