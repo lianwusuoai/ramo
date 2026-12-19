@@ -109,4 +109,13 @@ mod tests {
         assert_eq!(format("alphabet-uppercase", 26), "AA.");
         assert_eq!(format("alphabet-lowercase", 27), "ab.");
     }
+
+    /// 罗马数字上限 3999，第 4000 个按阿拉伯数字回退（模块头注释的既定规则）。
+    /// 旧导出层 number_text(4000) 返回 None 直接丢弃编号，与布局层不一致；
+    /// 统一以布局层为准。原版超出时的表现未查（未经原版确认）。
+    #[test]
+    fn roman_beyond_3999_falls_back_to_arabic() {
+        assert_eq!(format("numeral-roman", 3998), "MMMCMXCIX.");
+        assert_eq!(format("numeral-roman", 3999), "4000.");
+    }
 }

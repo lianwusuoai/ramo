@@ -162,6 +162,11 @@ fn p1_numbering_export_uses_layout_numbering() {
         // 编号框在主题盒内、标题左侧。
         assert!(abs.x >= node.rect.x && abs.right() <= node.absolute(node.text).x);
     }
+    // 超出罗马数字上限按阿拉伯数字回退（布局层规则），导出与之一致而不是丢弃。
+    let b3 = s.doc().find("b3").unwrap();
+    let n3 = layout.nodes.iter().find(|n| n.topic == b3).unwrap();
+    assert_eq!(n3.numbering.as_ref().unwrap().text, "4000.");
+    assert!(svg.contains(">4000.<"), "roman(4000) 的回退编号应画出");
 }
 
 /// #53 export.pdf：导图页带附加物；演说页复用演说序列（每主分支一页+列表）。
