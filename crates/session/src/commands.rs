@@ -835,7 +835,7 @@ static REGISTRY: &[CommandSpec] = &[
         params: &[],
         run: |_, _| {
             Ok(json!({
-                "name": "Mindmap",
+                "name": "千枝 · Ramo",
                 "version": env!("CARGO_PKG_VERSION"),
                 "os": std::env::consts::OS,
                 "arch": std::env::consts::ARCH,
