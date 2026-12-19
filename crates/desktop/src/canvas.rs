@@ -1239,6 +1239,11 @@ impl App {
             );
         }
 
+        // 表格类结构的格线在最底层，分支线和主题画在它上面。
+        crate::topic_text::paint_table_cells(painter, layout, view.zoom, |r| {
+            view.to_screen(center, r)
+        });
+
         for link in &layout.links {
             let stroke = Stroke::new(
                 (link.width * view.zoom).clamp(0.6, 12.0),
@@ -1314,6 +1319,9 @@ impl App {
                 painter
             };
             let style = &node.style;
+            if node.highlighted {
+                crate::topic_text::paint_highlight(painter, rect, view.zoom);
+            }
             let color = zen.map_or(color32(style.line_color), |p| p[3]);
             let fill = zen.map_or_else(
                 || style.fill.map_or(Color32::TRANSPARENT, color32),
@@ -1362,13 +1370,14 @@ impl App {
                 && editing != Some(node.topic)
                 && let Some(topic) = doc.topic(node.topic)
             {
-                painter.text(
-                    view.to_screen(center, node.absolute(node.text)).center(),
-                    egui::Align2::CENTER_CENTER,
-                    topic.title_str(),
-                    egui::FontId::proportional(font),
+                let place = crate::topic_text::TitlePlace {
+                    slot: view.to_screen(center, node.absolute(node.text)),
+                    box_min: rect.min,
+                    zoom: view.zoom,
                     text_color,
-                );
+                    plain_color: zen.is_some(),
+                };
+                crate::topic_text::paint_title(painter, node, topic.title_str(), &place);
             }
 
             if let Some(picture) = &node.image {
@@ -1405,6 +1414,7 @@ impl App {
                 let origin = rect.min + Vec2::new(marker.x, marker.y) * view.zoom;
                 paint_marker(painter, origin, cell, &marker.id);
             }
+            crate::topic_text::paint_note_and_task(painter, node, rect.min, view.zoom);
 
             if selected == Some(node.topic) || self.multiple.contains(&node.topic) {
                 painter.rect_stroke(

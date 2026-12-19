@@ -21,6 +21,7 @@ mod raster;
 pub mod relzone_canvas;
 mod search;
 mod toolbar;
+mod topic_text;
 mod zen;
 use search::Search;
 
