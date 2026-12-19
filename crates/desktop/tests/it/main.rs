@@ -809,6 +809,12 @@ fn a_file_handed_over_by_the_system_is_opened_with_file_open() {
         ])),
         Some(PathBuf::from("/tmp/导 图.xmind"))
     );
+    // Windows 文件关联（"%1"）把带盘符、空格和中文的完整路径作为一个参数传进来，
+    // 不能被当成网址或开关丢掉。
+    assert_eq!(
+        mm_desktop::file_from_args(args(&["Ramo.exe", r"C:\Users\张三\My Maps\计划 v2.xmind"])),
+        Some(PathBuf::from(r"C:\Users\张三\My Maps\计划 v2.xmind"))
+    );
 
     // 启动参数里的文件走 file.open 打开。
     let sample = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/重构路线.xmind");

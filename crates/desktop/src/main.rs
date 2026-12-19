@@ -54,9 +54,11 @@ fn main() -> eframe::Result {
     if let Some(path) = endpoint_file().filter(|path| path.is_absolute()) {
         app.load_preferences(path.with_file_name("preferences.json"));
     }
-    // 命令行和 Windows 的「用本程序打开」把文件路径放在参数里。
+    // 命令行和 Windows 的文件关联（双击、「打开方式」）把文件路径放在参数里，在这里打开。
     // macOS 上双击文件或 `open -a` 发来的是「打开文件」事件而不是参数，目前收不到：
-    // winit 0.30 不转发这个事件，自己接要定义 Objective-C 类，必须写 unsafe，本工作区禁用。
+    // winit 0.30 不转发这个事件，也不注册应用委托；自己接要新增 objc2 系列依赖并
+    // 定义 Objective-C 类（必须写 unsafe，本工作区禁用），需老板决定。替代办法是
+    // 拖进窗口或「文件 → 打开」，见 docs/release-notes-v1.md。
     if let Some(path) = mm_desktop::file_from_args(std::env::args_os()) {
         app.perform(Action::OpenPath(path));
     }
