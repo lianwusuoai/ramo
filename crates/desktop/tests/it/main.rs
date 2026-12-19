@@ -4516,6 +4516,19 @@ fn test_desktop_preferences() {
     assert!(h.query_by_label("完成设置").is_none());
 }
 
+/// Windows 门禁上快捷键助手曾因系统字体没有 ⌫ 而画不出（测试里缺字形直接失败）：
+/// 不在 Mac 上时，Mac 默认键位参考改写成文字。
+#[test]
+fn mac_shortcut_symbols_are_spelled_out_for_other_systems() {
+    assert_eq!(mm_desktop::mac_shortcut_as_text("⌘⌫"), "Cmd+Backspace");
+    assert_eq!(
+        mm_desktop::mac_shortcut_as_text("⌥⇧⌘↩"),
+        "Option+Shift+Cmd+Return"
+    );
+    assert_eq!(mm_desktop::mac_shortcut_as_text("⌃←"), "Control+←");
+    assert_eq!(mm_desktop::mac_shortcut_as_text("F2"), "F2");
+}
+
 #[test]
 fn test_keys_dialog_interaction() {
     let mut h = harness();

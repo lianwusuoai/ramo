@@ -213,6 +213,27 @@ pub fn app_icon() -> Option<egui::IconData> {
 ///
 /// 「用本程序打开」和命令行都会把路径放在参数里。老版本 macOS 从访达启动时会带一个
 /// `-psn_…` 参数，要跳过；也接受 `file://` 开头的网址形式。
+/// 把 Mac 键位符号写成文字（⌘ → Cmd+、⌫ → Backspace……），给字体里没有这些符号的
+/// 系统显示 Mac 默认键位参考用。方向键箭头和其余字符原样保留。
+pub fn mac_shortcut_as_text(shortcut: &str) -> String {
+    let mut out = String::with_capacity(shortcut.len() + 16);
+    for c in shortcut.chars() {
+        match c {
+            '⌘' => out.push_str("Cmd+"),
+            '⇧' => out.push_str("Shift+"),
+            '⌥' => out.push_str("Option+"),
+            '⌃' => out.push_str("Control+"),
+            '⌫' => out.push_str("Backspace"),
+            '⌦' => out.push_str("Delete"),
+            '↩' | '⏎' => out.push_str("Return"),
+            '⇥' => out.push_str("Tab"),
+            '⎋' => out.push_str("Esc"),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
 pub fn file_from_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> Option<PathBuf> {
     args.into_iter().skip(1).find_map(|arg| {
         let text = arg.to_string_lossy();
@@ -3392,12 +3413,16 @@ impl App {
                             ui.horizontal(|ui| {
                                 ui.label(it["title"].as_str().unwrap_or(""));
                                 let actual = it["id"].as_str().and_then(|id| shortcuts.get(id));
-                                ui.label(
-                                    actual
-                                        .map(String::as_str)
-                                        .or_else(|| it["shortcut"].as_str())
-                                        .unwrap_or_default(),
-                                );
+                                // Mac 默认键位参考里的 ⌘⇧⌫ 等符号，Windows 的系统字体大多没有，
+                                // 会画成方块：不在 Mac 上时改写成文字。
+                                let reference = it["shortcut"].as_str().map(|s| {
+                                    if ctx.os().is_mac() {
+                                        s.to_string()
+                                    } else {
+                                        mac_shortcut_as_text(s)
+                                    }
+                                });
+                                ui.label(actual.cloned().or(reference).unwrap_or_default());
                                 if it["connected"].as_bool() != Some(true) {
                                     ui.colored_label(egui::Color32::GRAY, "未接通");
                                 }
