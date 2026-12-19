@@ -1,0 +1,90 @@
+# 每次推送和拉取请求：在真实的 macOS、Windows 上跑全部检查，再打出试用包。
+# 公开仓库使用 GitHub 标准托管机器不收费。
+name: 检查与打包
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 同一分支连续推送时，只保留最新一次运行。
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_NET_RETRY: 10
+
+jobs:
+  gate:
+    name: 门禁（${{ matrix.os }}）
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      # 按 rust-toolchain.toml 安装固定版本的工具链、rustfmt、clippy 和目标平台。
+      - name: 安装工具链
+        run: rustup toolchain install && rustc --version
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: gate-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: gate-${{ runner.os }}-
+      - name: cargo xtask gate
+        run: cargo xtask gate
+
+  package:
+    name: 试用包（${{ matrix.os }}）
+    needs: gate
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: 安装工具链
+        run: rustup toolchain install && rustc --version
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: package-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: package-${{ runner.os }}-
+      # macOS：应用包只有临时签名、没有公证，首次打开需要在「隐私与安全性」里点「仍要打开」。
+      - name: 打包（macOS）
+        if: runner.os == 'macOS'
+        run: |
+          cargo xtask bundle
+          cargo build --release --locked --package mm-cli
+          mkdir -p dist
+          ditto -c -k --keepParent target/release/bundle/Mindmap.app dist/Mindmap-macos.zip
+          cp target/release/mm dist/mm
+      # Windows：没有签名，首次运行会弹「Windows 已保护你的电脑」，点「更多信息 → 仍要运行」。
+      - name: 打包（Windows）
+        if: runner.os == 'Windows'
+        run: |
+          cargo build --release --locked --package mm-desktop --package mm-cli
+          mkdir -p dist
+          cp target/release/mindmap.exe target/release/mm.exe dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mindmap-${{ runner.os }}-${{ github.sha }}
+          path: dist/
+          retention-days: 14
