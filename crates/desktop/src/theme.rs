@@ -299,3 +299,25 @@ pub(crate) fn segmented<T: PartialEq + Copy>(
         });
     picked
 }
+
+/// 空状态：居中的一句说明加一句下一步提示（灰色，不抢眼）。
+pub(crate) fn empty_state(ui: &mut egui::Ui, title: &str, hint: &str) {
+    let t = of(ui);
+    ui.add_space(GRID * 3.0);
+    ui.vertical_centered(|ui| {
+        ui.label(
+            egui::RichText::new(title)
+                .size(size::BODY)
+                .color(t.secondary),
+        );
+        if !hint.is_empty() {
+            ui.add_space(GRID / 2.0);
+            ui.label(
+                egui::RichText::new(hint)
+                    .size(size::CAPTION)
+                    .color(t.tertiary),
+            );
+        }
+    });
+    ui.add_space(GRID * 3.0);
+}

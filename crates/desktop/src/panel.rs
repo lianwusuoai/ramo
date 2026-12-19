@@ -34,7 +34,28 @@ const STRUCTURES: &[(&str, &str)] = &[
     ("时间轴（垂直）", "timeline.vertical"),
     ("鱼骨图（头向右）", "fishbone.rightHeaded"),
     ("鱼骨图（头向左）", "fishbone.leftHeaded"),
+    ("矩阵（按行）", "spreadsheet"),
+    ("矩阵（按列）", "spreadsheet.column"),
+    ("网格", "grid"),
+    ("网格（头脑风暴）", "grid.brainstorming.root"),
+    ("树型表格", "treetable"),
 ];
+
+/// 选了某个结构时调用的命令。矩阵、网格、树型表格有各自的命令（会补齐它们需要的设置）。
+fn structure_pick(topic: &str, value: &str) -> (&'static str, serde_json::Value) {
+    let family = |command, variant: &str| (command, json!({ "topic": topic, "variant": variant }));
+    match value {
+        "spreadsheet" => family("structure.matrix", "row"),
+        "spreadsheet.column" => family("structure.matrix", "column"),
+        "grid" => family("structure.grid", "standard"),
+        "grid.brainstorming.root" => family("structure.grid", "brainstorming"),
+        "treetable" => family("structure.treeTable", "leftTitle"),
+        other => (
+            "structure.set",
+            json!({ "topic": topic, "structure": other }),
+        ),
+    }
+}
 
 const SHAPES: &[(&str, &str)] = &[
     ("圆角矩形", "roundedRect"),
@@ -337,7 +358,7 @@ impl App {
 
     fn marker_controls(&self, ui: &mut egui::Ui) -> Pick {
         if self.selection_count() != 1 {
-            ui.label("请单选一个主题");
+            theme::empty_state(ui, "请单选一个主题", "选中后可在这里添加、替换或移除标记");
             return None;
         }
         let key = self.selected_key()?;
@@ -413,25 +434,16 @@ impl App {
                 "halfStar" => "半星",
                 _ => "其他",
             };
-            let mut draw = |ui: &mut egui::Ui| {
-                ui.horizontal_wrapped(|ui| {
-                    for item in items {
-                        if ui
-                            .selectable_label(markers.contains(&item.as_str()), item.as_str())
-                            .clicked()
-                        {
-                            pick = Some(("insert.marker", json!({"topic": id, "marker": item})));
-                        }
+            // 和原版一样各组都展开，图标排成网格；悬停显示标记 ID。
+            theme::section_title(ui, label);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(2.0, 2.0);
+                for item in items {
+                    if marker_button(ui, item, markers.contains(&item.as_str())).clicked() {
+                        pick = Some(("insert.marker", json!({"topic": id, "marker": item})));
                     }
-                });
-            };
-
-            if *group == "priority" {
-                ui.strong(label);
-                draw(ui);
-            } else {
-                ui.collapsing(label, draw);
-            }
+                }
+            });
         }
 
         pick
@@ -457,9 +469,7 @@ impl App {
             let default_label = if is_root { DEFAULT } else { FOLLOW_PARENT };
             if let Some(value) = choice(ui, "结构", structure, STRUCTURES, default_label) {
                 match value {
-                    Some(value) => {
-                        pick = Some(("structure.set", json!({ "topic": id, "structure": value })));
-                    }
+                    Some(value) => pick = Some(structure_pick(&id, &value)),
                     None if !is_root => set_value(&mut pick, &id, "structure.followParent", None),
                     None => {}
                 }
@@ -641,13 +651,35 @@ impl App {
             pick = Some(("map.balance", json!({"sheet": sheet, "enabled": enabled})));
         }
         if let Some(Some(value)) = choice(ui, "画布结构", structure, STRUCTURES, DEFAULT) {
-            pick = Some((
-                "structure.set",
-                json!({ "topic": root_id, "structure": value }),
-            ));
+            pick = Some(structure_pick(&root_id, &value));
         }
         pick
     }
+}
+
+/// 标记面板里的一个图标按钮：画标记本身，选中时有强调色底。无障碍名称是标记 ID。
+pub(crate) fn marker_button(ui: &mut egui::Ui, marker: &str, selected: bool) -> egui::Response {
+    let t = theme::of(ui);
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::click());
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), selected, marker)
+    });
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        if selected {
+            painter.rect_filled(rect, 6.0, t.accent_soft);
+            painter.rect_stroke(
+                rect,
+                6.0,
+                egui::Stroke::new(1.5, t.accent),
+                egui::StrokeKind::Inside,
+            );
+        } else if response.hovered() {
+            painter.rect_filled(rect, 6.0, t.control_hover);
+        }
+        crate::canvas::paint_marker(painter, rect.min + egui::vec2(4.0, 4.0), 20.0, marker);
+    }
+    response.on_hover_text(marker)
 }
 
 fn set_flag(pick: &mut Pick, id: &str, command: &'static str, enabled: bool) {

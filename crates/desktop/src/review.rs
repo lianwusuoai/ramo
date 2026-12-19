@@ -93,7 +93,7 @@ impl App {
                 if transactions.is_empty() {
                     ui.vertical_centered(|ui| {
                         ui.add_space(theme::GRID * 2.0);
-                        ui.label(egui::RichText::new("还没有 Agent 改动").color(t.tertiary));
+                        theme::empty_state(ui, "还没有 Agent 改动", "Agent 通过 mm mcp --attach 修改后，会在这里逐条列出");
                         ui.add_space(theme::GRID * 2.0);
                     });
                     return;
