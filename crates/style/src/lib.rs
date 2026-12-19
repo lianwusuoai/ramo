@@ -75,6 +75,50 @@ impl LineClass {
     }
 }
 
+/// 分支线的线样式（`line-pattern`）。
+///
+/// 手绘线（`handdrawn-solid`、`handdrawn-dash`）暂按对应的直线样式画，不做抖动。
+/// 虚实长度按线宽比例取，原版的具体长度未经原版确认。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LinePattern {
+    Solid,
+    Dash,
+    Dot,
+    DashDot,
+    DashDotDot,
+    RoundDot,
+    /// 不画线。
+    None,
+}
+
+impl LinePattern {
+    pub fn parse(value: &str) -> LinePattern {
+        match value {
+            "dash" | "handdrawn-dash" => LinePattern::Dash,
+            "dot" => LinePattern::Dot,
+            "dash-dot" => LinePattern::DashDot,
+            "dash-dot-dot" => LinePattern::DashDotDot,
+            "round-dot" => LinePattern::RoundDot,
+            "none" => LinePattern::None,
+            _ => LinePattern::Solid,
+        }
+    }
+
+    /// 按线宽算出的「画、空、画、空……」长度。实线和不画线返回空。
+    /// 圆点线的「画」长度为 0，配合圆头线帽画成圆点。
+    pub fn dashes(self, width: f32) -> Vec<f32> {
+        let u = width.max(1.0);
+        match self {
+            LinePattern::Solid | LinePattern::None => Vec::new(),
+            LinePattern::Dash => vec![4.0 * u, 3.0 * u],
+            LinePattern::Dot => vec![u, 2.0 * u],
+            LinePattern::DashDot => vec![4.0 * u, 2.0 * u, u, 2.0 * u],
+            LinePattern::DashDotDot => vec![4.0 * u, 2.0 * u, u, 2.0 * u, u, 2.0 * u],
+            LinePattern::RoundDot => vec![0.0, 2.5 * u],
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Align {
     Left,
@@ -127,6 +171,8 @@ pub struct TopicStyle {
     /// 从父主题连到本主题的分支线。
     pub line_color: Color,
     pub line_width: f32,
+    /// 从父主题连到本主题的分支线的线样式，没设置时沿用父主题的（未经原版确认）。
+    pub line_pattern: LinePattern,
     /// 本主题连向子主题的线怎么走。
     pub line_class: LineClass,
 }
@@ -422,6 +468,13 @@ fn compute(
         .and_then(length)
         .or(parent.map(|p| p.line_width))
         .unwrap_or(1.0);
+    let line_pattern_raw = get("line-pattern");
+    let line_pattern = line_pattern_raw
+        .as_deref()
+        .filter(|_| !inherited(&line_pattern_raw))
+        .map(LinePattern::parse)
+        .or(parent.map(|p| p.line_pattern))
+        .unwrap_or(LinePattern::Solid);
     let line_class = get("line-class")
         .map(|id| LineClass::parse(&id))
         .unwrap_or(LineClass::RoundedElbow);
@@ -508,6 +561,7 @@ fn compute(
         },
         line_color,
         line_width,
+        line_pattern,
         line_class,
     }
 }

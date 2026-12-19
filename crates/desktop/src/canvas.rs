@@ -1244,6 +1244,14 @@ impl App {
                 (link.width * view.zoom).clamp(0.6, 12.0),
                 zen.map_or(color32(link.color), |p| p[3]),
             );
+            match link.pattern {
+                mm_layout::LinePattern::None => continue,
+                mm_layout::LinePattern::Solid => {}
+                pattern => {
+                    draw_patterned_link(painter, &area, link, pattern, stroke, to_pos);
+                    continue;
+                }
+            }
             match &link.shape {
                 mm_layout::Connector::Curve(points) => {
                     let points = points.map(to_pos);
@@ -1800,6 +1808,43 @@ fn guide_lines(moving: Rect, targets: impl Iterator<Item = Rect>) -> Vec<[Pos2; 
         }
     }
     best.into_iter().flatten().collect()
+}
+
+/// 画虚线、点线等非实线的分支线：先把连线展平成折线，再按线样式切段。
+fn draw_patterned_link(
+    painter: &egui::Painter,
+    area: &Rect,
+    link: &mm_layout::Link,
+    pattern: mm_layout::LinePattern,
+    stroke: Stroke,
+    to_pos: impl Fn((f32, f32)) -> Pos2,
+) {
+    for path in link.shape.flatten() {
+        let points: Vec<Pos2> = path.into_iter().map(&to_pos).collect();
+        if points.len() < 2 || !area.intersects(Rect::from_points(&points).expand(2.0)) {
+            continue;
+        }
+        let dashes = pattern.dashes(stroke.width);
+        if pattern == mm_layout::LinePattern::RoundDot {
+            let spacing = dashes.get(1).copied().unwrap_or(2.5 * stroke.width);
+            painter.extend(egui::Shape::dotted_line(
+                &points,
+                stroke.color,
+                spacing,
+                stroke.width / 2.0,
+            ));
+            continue;
+        }
+        let lengths: Vec<f32> = dashes.iter().step_by(2).copied().collect();
+        let gaps: Vec<f32> = dashes.iter().skip(1).step_by(2).copied().collect();
+        if lengths.is_empty() || lengths.len() != gaps.len() {
+            painter.add(egui::Shape::line(points, stroke));
+            continue;
+        }
+        painter.extend(egui::Shape::dashed_line_with_offset(
+            &points, stroke, &lengths, &gaps, 0.0,
+        ));
+    }
 }
 
 #[cfg(test)]

@@ -16,6 +16,14 @@
 
 典型流程：`file.open` → `doc.outline`（取主题 ID）→ 若干修改 → `file.save`。
 
+### 第一版的命令档位
+
+不是每条命令都是正式功能，档位见 [第一版范围](release-v1-scope.md)：
+
+- **隐藏**（云、分享、账号、授权、更新、帮助等）：`mindmap_commands` 不列出，`mindmap_run` 调用时返回错误码 `unavailable-in-v1`。
+- **实验**和**只写字段**：照常执行，列出和返回时带 `tier`（`experimental` / `fieldOnly`）和 `tierNote`。Agent 用到它们时应把 `tierNote` 里的限制告诉用户。
+- `mm commands`、`mm run` 遵守同样的规则；开发者调试时可设环境变量 `MINDMAP_DEV_ALL_COMMANDS=1` 放行全部命令。
+
 ## 接入
 
 先构建：`cargo build --release -p mm-cli`，得到 `target/release/mm`。下面的路径换成它的绝对路径。

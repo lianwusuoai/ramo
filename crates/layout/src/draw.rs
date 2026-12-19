@@ -89,3 +89,59 @@ pub enum Connector {
     /// 任意路径，括号图的括号用它。
     Path(Vec<Seg>),
 }
+
+impl Connector {
+    /// 把连线展平成若干段折线，曲线按固定段数取点。供画虚线这类只认折线的场合用。
+    pub fn flatten(&self) -> Vec<Vec<(f32, f32)>> {
+        const CUBIC_STEPS: usize = 24;
+        const QUAD_STEPS: usize = 12;
+        match self {
+            Connector::Curve([a, b, c, d]) => {
+                let points = (0..=CUBIC_STEPS)
+                    .map(|i| {
+                        let t = i as f32 / CUBIC_STEPS as f32;
+                        let u = 1.0 - t;
+                        let (w0, w1, w2, w3) =
+                            (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
+                        (
+                            w0 * a.0 + w1 * b.0 + w2 * c.0 + w3 * d.0,
+                            w0 * a.1 + w1 * b.1 + w2 * c.1 + w3 * d.1,
+                        )
+                    })
+                    .collect();
+                vec![points]
+            }
+            Connector::Polyline { points, .. } => vec![points.clone()],
+            Connector::Path(segments) => {
+                let mut paths: Vec<Vec<(f32, f32)>> = Vec::new();
+                let mut current: Vec<(f32, f32)> = Vec::new();
+                for segment in segments {
+                    match *segment {
+                        Seg::Move(p) => {
+                            if current.len() > 1 {
+                                paths.push(std::mem::take(&mut current));
+                            }
+                            current = vec![p];
+                        }
+                        Seg::Line(p) => current.push(p),
+                        Seg::Quad(control, p) => {
+                            let start = current.last().copied().unwrap_or(control);
+                            for i in 1..=QUAD_STEPS {
+                                let t = i as f32 / QUAD_STEPS as f32;
+                                let u = 1.0 - t;
+                                current.push((
+                                    u * u * start.0 + 2.0 * u * t * control.0 + t * t * p.0,
+                                    u * u * start.1 + 2.0 * u * t * control.1 + t * t * p.1,
+                                ));
+                            }
+                        }
+                    }
+                }
+                if current.len() > 1 {
+                    paths.push(current);
+                }
+                paths
+            }
+        }
+    }
+}

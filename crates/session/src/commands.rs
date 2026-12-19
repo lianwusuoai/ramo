@@ -181,7 +181,20 @@ impl CommandSpec {
     }
 
     /// 给命令行和 Agent 看的说明。
+    /// 给用户和 Agent 看的说明。非正式档位附带 `tier` 和 `tierNote`，见 [`crate::tiers`]。
     pub fn describe(&self) -> Value {
+        let mut described = self.describe_spec();
+        let (tier, note) = crate::tiers::classify(self.id);
+        if tier != crate::tiers::Tier::Stable
+            && let Some(map) = described.as_object_mut()
+        {
+            map.insert("tier".into(), json!(tier.as_str()));
+            map.insert("tierNote".into(), json!(note));
+        }
+        described
+    }
+
+    fn describe_spec(&self) -> Value {
         json!({
             "id": self.id,
             "title": self.title,

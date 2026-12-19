@@ -3,6 +3,7 @@
 //! 所有编辑都通过 `mm run` 执行会话层登记的命令，和将来的界面、MCP 走同一条路。
 
 use mm_format_xmind::{Access, Generation, package_diff};
+use mm_session::tiers::{self, Tier};
 use mm_session::{Args, CommandError, Session, commands};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -27,6 +28,8 @@ mm：无界面的导图工具
       --save               全部成功后保存所有有路径且有修改的标签页
       --overwrite          --out 的目标已存在时覆盖
       每条命令输出一行 JSON。任何一条失败就停止，不保存。
+      第一版不提供的命令（云、分享、账号等）会被拒绝；实验命令的结果带 tier 说明。
+      开发者调试全部命令：设置环境变量 MINDMAP_DEV_ALL_COMMANDS=1。
 
   mm mcp [<文件>]                   MCP 服务，给 AI Agent 用（标准输入输出）
       --attach             命令在正在运行的窗口里执行，改动立刻显示
@@ -329,14 +332,27 @@ fn render(args: &[String]) -> Result<bool, String> {
     Ok(true)
 }
 
+/// 开发者调试用：设置 `MINDMAP_DEV_ALL_COMMANDS=1` 时不拦隐藏档位的命令。
+fn all_commands_enabled() -> bool {
+    std::env::var("MINDMAP_DEV_ALL_COMMANDS").is_ok_and(|v| v.trim() == "1")
+}
+
+/// 对外可见的命令：第一版隐藏的命令不列出，除非开了开发者开关。
+fn visible_commands() -> impl Iterator<Item = &'static commands::CommandSpec> {
+    let all = all_commands_enabled();
+    commands::registry()
+        .iter()
+        .filter(move |c| all || tiers::classify(c.id).0 != Tier::Hidden)
+}
+
 fn list_commands(args: &[String]) -> Result<bool, String> {
     let (_, options) = split_args(args, &[])?;
     if has(&options, "--json") {
-        let all: Vec<Value> = commands::registry().iter().map(|c| c.describe()).collect();
+        let all: Vec<Value> = visible_commands().map(|c| c.describe()).collect();
         println!("{}", Value::Array(all));
         return Ok(true);
     }
-    for command in commands::registry() {
+    for command in visible_commands() {
         let params: Vec<String> = command
             .params
             .iter()
@@ -345,7 +361,18 @@ fn list_commands(args: &[String]) -> Result<bool, String> {
                 false => format!("[{}]", p.name),
             })
             .collect();
-        println!("{:<18} {}　{}", command.id, command.title, params.join(" "));
+        let mark = match tiers::classify(command.id).0 {
+            Tier::Stable => "",
+            Tier::Experimental => "〔实验〕",
+            Tier::FieldOnly => "〔只写字段〕",
+            Tier::Hidden => "〔隐藏〕",
+        };
+        println!(
+            "{:<18} {}{mark}　{}",
+            command.id,
+            command.title,
+            params.join(" ")
+        );
     }
     Ok(true)
 }
@@ -380,8 +407,24 @@ fn run(args: &[String]) -> Result<bool, String> {
     let mut emit =
         |line: Value| -> Result<(), String> { writeln!(out, "{line}").map_err(|e| e.to_string()) };
     for line in &lines {
+        let (tier, note) = tiers::classify(line_id(line));
+        if tier == Tier::Hidden && !all_commands_enabled() {
+            emit(json!({
+                "ok": false,
+                "command": line_id(line),
+                "error": { "code": "unavailable-in-v1", "message": note },
+            }))?;
+            return Ok(false);
+        }
         match execute(&mut session, line) {
-            Ok(result) => emit(json!({ "ok": true, "command": line_id(line), "result": result }))?,
+            Ok(result) => {
+                let mut entry = json!({ "ok": true, "command": line_id(line), "result": result });
+                if tier != Tier::Stable {
+                    entry["tier"] = json!(tier.as_str());
+                    entry["tierNote"] = json!(note);
+                }
+                emit(entry)?
+            }
             Err(error) => {
                 emit(json!({
                     "ok": false,

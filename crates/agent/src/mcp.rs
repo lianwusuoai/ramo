@@ -7,6 +7,7 @@
 //! 上下文。Agent 先用 `mindmap_commands` 查有哪些命令，再用 `mindmap_run` 执行。
 
 use crate::Host;
+use mm_session::tiers::{self, Tier};
 use mm_session::{Args, commands};
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
@@ -23,7 +24,10 @@ const INSTRUCTIONS: &str = "\
    doc.outline 取得每个主题的 ID 和层级。修改主题的命令都用主题 ID 指明对象。\n\
 3. 改完用 file.save 或 file.saveAs 保存。edit.undo 可以撤销。\n\
 一组命令里有一条失败就停下，后面的不执行；已经执行的不会自动撤销。\n\
-命令拒绝执行时会说明原因（例如文件只读、会破坏还不能维护的数据），不要绕过。";
+命令拒绝执行时会说明原因（例如文件只读、会破坏还不能维护的数据），不要绕过。\n\
+带 tier 字段的命令还不是正式功能：experimental 表示可以用但没验证到位，\n\
+fieldOnly 表示只把字段写进文件、本软件暂不显示效果，原因见 tierNote。\n\
+需要时可以用，但要把 tierNote 的限制告诉用户。";
 
 /// 把命令交给 `host` 执行的 MCP 服务。
 pub struct Server<H: Host> {
@@ -148,8 +152,20 @@ impl<H: Host> Server<H> {
                 Some(Value::Object(map)) => Ok(map.clone()),
                 Some(_) => Err(crate::Failure::new("bad-args", "args 必须是 JSON 对象")),
             };
+            let (tier, note) = tiers::classify(id);
+            let args = match tier {
+                Tier::Hidden => Err(crate::Failure::new("unavailable-in-v1", note)),
+                _ => args,
+            };
             match args.and_then(|args| self.host.run(id, &args)) {
-                Ok(result) => results.push(json!({ "ok": true, "command": id, "result": result })),
+                Ok(result) => {
+                    let mut entry = json!({ "ok": true, "command": id, "result": result });
+                    if tier != Tier::Stable {
+                        entry["tier"] = json!(tier.as_str());
+                        entry["tierNote"] = json!(note);
+                    }
+                    results.push(entry);
+                }
                 Err(error) => {
                     results.push(json!({
                         "ok": false,
@@ -172,8 +188,10 @@ fn list(arguments: &Value) -> Value {
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_lowercase();
+    // 隐藏档位的命令第一版不提供，不列给 Agent。
     let found: Vec<Value> = commands::registry()
         .iter()
+        .filter(|c| tiers::classify(c.id).0 != Tier::Hidden)
         .filter(|c| {
             filter.is_empty()
                 || c.id.to_lowercase().contains(&filter)
@@ -188,7 +206,7 @@ fn tools() -> Value {
     json!([
         {
             "name": "mindmap_commands",
-            "description": "列出思维导图软件的命令：ID、中文名称、类别（query 只读 / edit 修改文档 / history 撤销重做 / file 读写文件）和参数。命令 ID 按功能分组，前缀如 file.、topic.、edit.、insert.、style.、text.、sheet.、structure.、export.、import.、doc.。",
+            "description": "列出思维导图软件的命令：ID、中文名称、类别（query 只读 / edit 修改文档 / history 撤销重做 / file 读写文件）和参数。不是正式功能的命令带 tier（experimental 实验 / fieldOnly 只写文件字段）和 tierNote 说明限制。命令 ID 按功能分组，前缀如 file.、topic.、edit.、insert.、style.、text.、sheet.、structure.、export.、import.、doc.。",
             "inputSchema": {
                 "type": "object",
                 "properties": {

@@ -965,6 +965,7 @@ fn aux_placed(
         align: mm_layout::Align::Left,
         line_color: Color::rgb(0x9a, 0xa0, 0xa6),
         line_width: 1.0,
+        line_pattern: mm_layout::LinePattern::Solid,
         line_class: mm_layout::LineClass::RoundedElbow,
     });
     let font_size = if style.font_size.is_finite() && style.font_size > 0.0 {

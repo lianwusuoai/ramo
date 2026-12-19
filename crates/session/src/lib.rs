@@ -14,6 +14,7 @@ mod history;
 mod ids;
 mod preferences;
 mod store;
+pub mod tiers;
 use preferences::Preferences;
 
 pub use commands::{Args, CommandSpec, Effect, ParamKind, ParamSpec};

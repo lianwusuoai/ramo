@@ -1,6 +1,6 @@
 # 第一版发布范围（草案，待老板确认）
 
-2026-12-18 · 基线 `codex/p1-batch1-fixes`（`d7b1155`）· 状态：**草案，未生效**
+2026-12-18 · 基线 `codex/p1-batch1-fixes` · 状态：**已确认，档位已落地**（命令表 `crates/session/src/tiers.rs`）
 
 ## 第一版承诺
 
@@ -12,15 +12,15 @@
 
 | 档位 | 桌面界面 | Agent（MCP / CLI） | 命令数 |
 |---|---|---|---:|
-| **正式** | 可以有入口 | 正常列出、正常执行 | 352 |
-| **实验** | 不放入口 | 列出时标注「实验」与原因；可执行，返回值带 `experimental` 说明 | 69 + 70 |
+| **正式** | 可以有入口 | 正常列出、正常执行 | 353 |
+| **实验** | 不放入口 | 列出时标注「实验」与原因；可执行，返回值带 `experimental` 说明 | 69 + 69 |
 | **隐藏** | 不放入口 | 不列出；调用时拒绝并说明「第一版不提供」 | 46 |
 
 合计 537 条命令。档位只影响显示与说明，不删除任何代码和测试；以后转正只需改档位表。
 
-实现方式（待确认后动手）：在命令注册表旁加一张档位表；`mindmap_commands` 按档位过滤和加注，`mindmap_run` 对隐藏命令直接返回 `unavailable-in-v1`；桌面菜单核对没有指向实验和隐藏命令的入口。
+实现方式：档位表在 `crates/session/src/tiers.rs`，会话层本身不拦截任何命令（已有行为测试照常覆盖全部命令）。`mindmap_commands` 和 `mm commands` 不列隐藏命令，非正式命令带 `tier`、`tierNote`；`mindmap_run` 和 `mm run` 对隐藏命令返回 `unavailable-in-v1`，其余非正式命令的结果带 `tier`、`tierNote`。开发者调试可设 `MINDMAP_DEV_ALL_COMMANDS=1` 让 `mm` 放行全部命令（MCP 不受此开关影响）。测试 `v1_desktop_entries_use_only_stable_commands` 守住桌面入口只引用正式命令。
 
-## 正式（352 条）
+## 正式（353 条）
 
 除下面列出的实验和隐藏命令以外的全部命令。按用户能做的事归纳：
 
@@ -46,12 +46,12 @@
 | 联网与媒体 | `link.open` `link.refresh` `link.webDisplayMode` `link.resetEmbedSize` `audio.play` `audio.remove` `pitch.video` | 抓取网页要联网；声音播放没有接系统音频；视频只验证过文件结构 |
 | 工具 | `tools.mergeFiles` `tools.dataMasking` `tools.mapShot` `tools.quickEntry` | 有实现，规则覆盖面有限 |
 
-### 实验 · 只写文件字段（70 条）
+### 实验 · 只写文件字段（69 条）
 
 这些命令会把原版认识的字段写进文件（原版打开能看到效果），但**本软件自己还不显示效果**。保留给 Agent 用，说明里写清楚。
 
 - 画布：`map.*` 中 15 条（纹理、水印、全局字体、线宽、渐细线、紧凑、等长、自由分支、浮动、重叠、自动配色、手绘风等）
-- 附属对象样式：`style.boundary.*` `style.summary.*` `style.callout.shape` `style.rel.*` `style.zone.*` `style.grid.*` `style.matrix.borders`，以及 `style.branchColored` `style.branchEndArrow` `style.branchPattern`
+- 附属对象样式：`style.boundary.*` `style.summary.*` `style.callout.shape` `style.rel.*` `style.zone.*` `style.grid.*` `style.matrix.borders`，以及 `style.branchColored` `style.branchEndArrow`
 - 文字：`text.fontFamily` `text.align` `text.transform` `text.cjkFont` `text.colorFollowBranch`
 - 演说设置：`pitch.theme` `pitch.aspectRatio` `pitch.imagePosition` `pitch.listSlide` `pitch.delivery` `pitch.layout` `pitch.branding`
 - 偏好与窗口：`pref.*` 中 10 条、`app.hide` `app.hideOthers` `app.showAll` `app.openQuickEntry` `app.quitKeepWindows` `window.tile`
@@ -75,8 +75,8 @@
 
 ### 我来做
 
-1. **档位落地**：按上表实现 Agent 侧过滤与说明，核对桌面入口。
-2. **桌面画布显示文件里已有的内容**：笔记、任务行、编号、富文本分段、表格格线、图例；粗体、斜体、下划线在画布上真实显示（`text.bold` `text.italic` `text.underline` 目前只在导出里生效）。分支线型 `style.branchPattern` 在格式面板里没有实际效果，第一版从面板中移除或补上。
+1. ~~**档位落地**~~：已完成。
+2. **桌面画布显示文件里已有的内容**：笔记、任务行、编号、富文本分段、表格格线、图例；粗体、斜体、下划线在画布上真实显示（`text.bold` `text.italic` `text.underline` 目前只在导出里生效）。~~分支线样式 `style.branchPattern` 在格式面板里没有实际效果~~：已补上，画布和导出都按线样式画虚线、点线，已转为正式。
 3. **macOS 双击 `.xmind` 打开**：目前会弹「无法打开」。解决不了时至少保证拖进窗口可以打开，并在说明里写清楚。
 4. **已知遗留问题**：
    - `marker.legend` 往文件写了格式规范之外的 `entries` 字段；

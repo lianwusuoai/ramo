@@ -12,7 +12,7 @@
 //! 向左的结构不单独实现：都按向右算，再整支左右翻转。
 
 use crate::tidy::Tree;
-use crate::{Connector, Kind, LineClass, Link, Placed, Rect, Seg, Side, Structure};
+use crate::{Connector, Kind, LineClass, LinePattern, Link, Placed, Rect, Seg, Side, Structure};
 use mm_model::Document;
 
 /// 主题怎样给自己的子主题排位。方向都是翻转之前的。
@@ -1349,6 +1349,7 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree) -> Arranged {
                 node: index,
                 color: style.line_color,
                 width: style.line_width,
+                pattern: style.line_pattern,
                 shape,
             });
         }
@@ -1372,6 +1373,7 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree) -> Arranged {
             node: last,
             color: style.line_color,
             width: style.line_width,
+            pattern: style.line_pattern,
             shape: Connector::Polyline {
                 points: vec![(from, rect.center_y()), (to, rect.center_y())],
                 rounded: false,
@@ -1380,10 +1382,12 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree) -> Arranged {
     }
 
     for (node, shape, color, width) in aux_links {
+        // 概要、标注这类附属连线不跟随分支线样式，保持实线。
         links.push(Link {
             node,
             color,
             width,
+            pattern: LinePattern::Solid,
             shape,
         });
     }

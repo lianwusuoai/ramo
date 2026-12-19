@@ -327,6 +327,9 @@ fn render_svg(scene: &SceneInput, spec: &SvgFrame) -> String {
     }
 
     for link in &layout.links {
+        if link.pattern == mm_layout::LinePattern::None {
+            continue;
+        }
         let mut d = String::new();
         let mut join = "miter";
         match &link.shape {
@@ -357,9 +360,21 @@ fn render_svg(scene: &SceneInput, spec: &SvgFrame) -> String {
                 }
             }
         }
+        let dashes = link.pattern.dashes(link.width);
+        let dash = match dashes.is_empty() {
+            true => String::new(),
+            false => {
+                let list: Vec<String> = dashes.iter().map(|n| format!("{n:.1}")).collect();
+                let cap = match link.pattern {
+                    mm_layout::LinePattern::RoundDot => r#" stroke-linecap="round""#,
+                    _ => "",
+                };
+                format!(r#" stroke-dasharray="{}"{cap}"#, list.join(" "))
+            }
+        };
         let _ = write!(
             out,
-            r#"<path d="{d}" fill="none" stroke="{}" stroke-width="{:.1}" stroke-linejoin="{join}"/>"#,
+            r#"<path d="{d}" fill="none" stroke="{}" stroke-width="{:.1}" stroke-linejoin="{join}"{dash}/>"#,
             link.color.to_hex(),
             link.width
         );

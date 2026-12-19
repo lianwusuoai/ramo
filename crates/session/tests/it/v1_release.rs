@@ -1,0 +1,158 @@
+//! 第一版发布范围（docs/release-v1-scope.md）：档位表与注册表一致、桌面入口只用正式命令，
+//! 以及为了让桌面「线样式」控件名副其实而补上的分支线样式（style.branchPattern）。
+
+use super::*;
+use mm_session::tiers::{self, Tier};
+
+#[test]
+fn v1_tier_table_names_only_registered_commands() {
+    assert_eq!(
+        tiers::unknown_entries(),
+        Vec::<&str>::new(),
+        "档位表里的 ID 或前缀必须对得上注册表，否则改名后档位会悄悄失效"
+    );
+    // 审阅并撤回 Agent 改动是 Agent 控制的安全阀，虽在 ai. 前缀下也必须是正式档。
+    assert_eq!(tiers::classify("ai.agent.review").0, Tier::Stable);
+    assert_eq!(tiers::classify("ai.credits").0, Tier::Hidden);
+}
+
+/// 桌面菜单、工具栏、面板直接引用的命令都必须是正式档：界面上出现的功能必须真的能用。
+#[test]
+fn v1_desktop_entries_use_only_stable_commands() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../desktop/src");
+    let mut offenders = Vec::new();
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().and_then(|e| e.to_str()) != Some("rs") {
+            continue;
+        }
+        let source = std::fs::read_to_string(&path).unwrap();
+        for command in commands::registry() {
+            let (tier, _) = tiers::classify(command.id);
+            if tier != Tier::Stable && source.contains(&format!("\"{}\"", command.id)) {
+                offenders.push(format!(
+                    "{} 引用了 {}（{}）",
+                    path.file_name().unwrap().to_string_lossy(),
+                    command.id,
+                    tier.as_str()
+                ));
+            }
+        }
+    }
+    assert!(offenders.is_empty(), "{offenders:#?}");
+}
+
+fn layout0(s: &Session) -> mm_layout::SheetLayout {
+    mm_layout::layout_sheet(
+        s.doc(),
+        0,
+        &mm_layout::EstimateMeasurer,
+        &mm_layout::Metrics::default(),
+    )
+    .unwrap()
+}
+
+fn link_pattern(s: &Session, topic: &str) -> mm_layout::LinePattern {
+    let layout = layout0(s);
+    let key = s.doc().find(topic).unwrap();
+    let node = layout.nodes.iter().position(|n| n.topic == key).unwrap();
+    layout
+        .links
+        .iter()
+        .find(|l| l.node == node)
+        .unwrap_or_else(|| panic!("{topic} 应有一条连进来的分支线"))
+        .pattern
+}
+
+fn svg(s: &mut Session, dir: &TempDir, name: &str) -> String {
+    let path = dir.path(name);
+    ok(s, "file.export.svg", json!({ "path": path }));
+    std::fs::read_to_string(&path).unwrap()
+}
+
+/// SVG 里分支线的 `<path … fill="none" stroke=… stroke-linejoin=…/>` 元素。
+fn branch_paths(svg: &str) -> Vec<&str> {
+    svg.match_indices("<path d=\"")
+        .map(|(i, _)| &svg[i..i + svg[i..].find("/>").unwrap()])
+        .filter(|el| el.contains("stroke-linejoin"))
+        .collect()
+}
+
+#[test]
+fn v1_branch_pattern_reaches_layout_export_and_undoes() {
+    use mm_layout::LinePattern;
+    let mut s = Session::blank();
+    let r = root(&mut s, 0);
+    let a = add(&mut s, &r, "A");
+    let a1 = add(&mut s, &a, "A1");
+    let b = add(&mut s, &r, "B");
+    assert_eq!(link_pattern(&s, &a), LinePattern::Solid, "默认实线");
+
+    ok(
+        &mut s,
+        "style.branchPattern",
+        json!({ "topic": a, "value": "dash" }),
+    );
+    assert_eq!(link_pattern(&s, &a), LinePattern::Dash);
+    assert_eq!(
+        link_pattern(&s, &a1),
+        LinePattern::Dash,
+        "子分支沿用上级的线样式"
+    );
+    assert_eq!(link_pattern(&s, &b), LinePattern::Solid, "别的分支不受影响");
+
+    let dir = TempDir::new("v1-branch-pattern");
+    let drawn = svg(&mut s, &dir, "dash.svg");
+    let dashed = branch_paths(&drawn)
+        .into_iter()
+        .filter(|p| p.contains("stroke-dasharray"))
+        .count();
+    assert_eq!(dashed, 2, "A 和 A1 两条线画成虚线：{drawn}");
+
+    // 不画线：这条线从导出里消失，其余照画。
+    let before = branch_paths(&drawn).len();
+    ok(
+        &mut s,
+        "style.branchPattern",
+        json!({ "topic": b, "value": "none" }),
+    );
+    assert_eq!(link_pattern(&s, &b), LinePattern::None);
+    let hidden = svg(&mut s, &dir, "none.svg");
+    assert_eq!(branch_paths(&hidden).len(), before - 1);
+
+    // 手绘虚线暂按虚线画；子主题自己设置的优先于上级。
+    ok(
+        &mut s,
+        "style.branchPattern",
+        json!({ "topic": a1, "value": "handdrawn-dash" }),
+    );
+    assert_eq!(link_pattern(&s, &a1), LinePattern::Dash);
+    ok(
+        &mut s,
+        "style.branchPattern",
+        json!({ "topic": a1, "value": "dot" }),
+    );
+    assert_eq!(link_pattern(&s, &a1), LinePattern::Dot);
+
+    for _ in 0..4 {
+        ok(&mut s, "edit.undo", json!({}));
+    }
+    assert_eq!(link_pattern(&s, &a), LinePattern::Solid, "撤销后回到实线");
+    assert_eq!(link_pattern(&s, &b), LinePattern::Solid);
+}
+
+#[test]
+fn v1_line_pattern_dash_lengths_scale_with_width() {
+    use mm_layout::LinePattern;
+    assert!(LinePattern::Solid.dashes(2.0).is_empty());
+    assert!(LinePattern::None.dashes(2.0).is_empty());
+    let thin = LinePattern::DashDot.dashes(1.0);
+    let thick = LinePattern::DashDot.dashes(3.0);
+    assert_eq!(thin.len() % 2, 0, "画、空成对出现");
+    assert!(
+        thin.iter()
+            .zip(&thick)
+            .all(|(a, b)| (b - a * 3.0).abs() < 1e-4),
+        "线越粗，虚线的段和空隙按比例变长：{thin:?} {thick:?}"
+    );
+}

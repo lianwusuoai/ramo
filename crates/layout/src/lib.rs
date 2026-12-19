@@ -18,7 +18,7 @@ mod tidy;
 pub use draw::{Connector, Outline, Seg, outline};
 pub use marker::{MarkerArt, Prim, marker_art};
 use mm_model::{Document, TopicKey};
-pub use mm_style::{Align, Color, Kind, LineClass, Shape, TopicStyle, builtin_theme};
+pub use mm_style::{Align, Color, Kind, LineClass, LinePattern, Shape, TopicStyle, builtin_theme};
 
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub struct Size {
@@ -290,6 +290,7 @@ pub struct Link {
     pub node: usize,
     pub color: Color,
     pub width: f32,
+    pub pattern: LinePattern,
     pub shape: Connector,
 }
 

@@ -3706,3 +3706,4 @@ mod p1_export_render;
 mod p1_layout;
 mod p1_media;
 mod p1_relzone;
+mod v1_release;
