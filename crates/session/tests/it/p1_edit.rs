@@ -593,7 +593,7 @@ fn p1_37_open_attachment_launches_system_opener_and_reports() {
     let v = ok(
         &mut s,
         "file.openAttachment",
-        json!({"topic": "a", "path": out, "mode": "saveAndOpen", "confirmed": true, "opener": "/usr/bin/true"}),
+        json!({"topic": "a", "path": out, "mode": "saveAndOpen", "confirmed": true, "opener": fake_process()}),
     );
     assert_eq!(v["openRequested"], true);
     assert_eq!(v["openAttempted"], true, "必须真实发起系统打开");
@@ -1041,30 +1041,16 @@ fn p1_145_writing_tools_full_modes_and_degraded_honesty() {
     ok(&mut s, "edit.undo", json!({}));
     // 配置 command 协议的本地 AI 替身：真实走 AI 路径，语义改写生效且可撤销
     let shim = TempDir::new("p1-145-ai");
-    let shim_path = shim.path("fake-ai.sh");
-    std::fs::write(
-        &shim_path,
-        "#!/bin/sh
-cat >/dev/null
-printf '%s\n' '{\"text\":\"改写后的正式文本\"}'
-",
-    )
-    .unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mut perm = std::fs::metadata(&shim_path).unwrap().permissions();
-        perm.set_mode(0o755);
-        std::fs::set_permissions(&shim_path, perm).unwrap();
-    }
+    let shim_path = shim.path("fake-ai-reply.json");
+    std::fs::write(&shim_path, "{\"text\":\"改写后的正式文本\"}\n").unwrap();
     ok(
         &mut s,
         "ai.provider",
         json!({
             "action": "configure",
             "protocol": "command",
-            "command": "/bin/sh",
-            "args": [shim_path]
+            "command": fake_process(),
+            "args": ["emit-file", shim_path]
         }),
     );
     let v2 = ok(
@@ -1085,7 +1071,7 @@ printf '%s\n' '{\"text\":\"改写后的正式文本\"}'
         "teh quick brown fox"
     );
     // 空模型返回必须拒绝且不修改
-    std::fs::write(&shim_path, "#!/bin/sh\ncat >/dev/null\nprintf ''\n").unwrap();
+    std::fs::write(&shim_path, "").unwrap();
     let before = s.doc().clone();
     assert!(
         run(

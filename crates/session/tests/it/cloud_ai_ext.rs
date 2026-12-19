@@ -205,15 +205,14 @@ fn cloud_sync_status_and_ai_agent_modes() {
     let err = run(&mut s, "ai.agent", json!({ "prompt": "总结当前结构" })).unwrap_err();
     assert!(err.to_string().contains("ai.provider") || err.to_string().contains("提供方"));
     // 配置真实进程适配器后对话真实往返
-    let script = "cat >/dev/null; printf '%s' '{\"text\":\"真实模型回答\"}'";
     ok(
         &mut s,
         "ai.provider",
         json!({
             "action": "configure",
             "protocol": "command",
-            "command": "/bin/sh",
-            "args": ["-c", script],
+            "command": fake_process(),
+            "args": ["emit", "{\"text\":\"真实模型回答\"}"],
             "timeoutMs": 4000
         }),
     );

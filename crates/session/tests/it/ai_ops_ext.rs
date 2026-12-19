@@ -1,17 +1,16 @@
 use super::*;
 
-/// 配置本地进程适配器：真实进程管线（cat 吞请求，printf 输出固定 JSON），
+/// 配置本地进程适配器：真实进程管线（替身进程读完请求，输出固定 JSON），
 /// 供需要真实模型结果的命令测试使用。
 fn configure_local_model(s: &mut Session, output_json: &str) {
-    let script = format!("cat >/dev/null; printf '%s' '{output_json}'");
     ok(
         s,
         "ai.provider",
         json!({
             "action": "configure",
             "protocol": "command",
-            "command": "/bin/sh",
-            "args": ["-c", script],
+            "command": fake_process(),
+            "args": ["emit", output_json],
             "timeoutMs": 4000
         }),
     );

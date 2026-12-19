@@ -799,7 +799,8 @@ pub(super) fn ai_cli(session: &mut Session, args: &Args) -> Result<Value, Comman
             if dir.is_empty() {
                 continue;
             }
-            let candidate = Path::new(dir).join("mm");
+            // Windows 上可执行文件带 .exe 后缀。
+            let candidate = Path::new(dir).join(format!("mm{}", std::env::consts::EXE_SUFFIX));
             if candidate.is_file() {
                 return Some(candidate);
             }
@@ -869,7 +870,8 @@ pub(super) fn ai_cli(session: &mut Session, args: &Args) -> Result<Value, Comman
                 })?;
             let dir_path = Path::new(target_dir);
             std::fs::create_dir_all(dir_path)?;
-            let dest = dir_path.join("mm");
+            // Windows 上装成 mm.exe，否则系统不会把它当可执行文件运行。
+            let dest = dir_path.join(format!("mm{}", std::env::consts::EXE_SUFFIX));
             let bytes = std::fs::read(source_path)?;
             std::fs::write(&dest, &bytes)?;
             #[cfg(unix)]

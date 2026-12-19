@@ -205,6 +205,20 @@ impl TempDir {
     }
 }
 
+/// 跨平台的替身进程（src/bin/test-fake-process.rs），代替 `/bin/sh`、`/usr/bin/true`
+/// 和 shell 脚本，让这些测试在 Windows 上也真实跑进程管线。
+fn fake_process() -> &'static str {
+    env!("CARGO_BIN_EXE_test-fake-process")
+}
+
+/// 把替身进程复制成一个假的 `mm` 可执行文件（文件名以 mm 开头时它输出带 mm 标识的帮助；
+/// Windows 上带 .exe 后缀才能执行）。返回路径。
+fn fake_mm_binary(dir: &TempDir, name: &str) -> String {
+    let path = dir.path(&format!("{name}{}", std::env::consts::EXE_SUFFIX));
+    std::fs::copy(fake_process(), &path).unwrap();
+    path
+}
+
 impl Drop for TempDir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);

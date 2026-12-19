@@ -121,13 +121,7 @@ fn ai_thinking_mcp_cli_and_account_signin_signout() {
     // 审计依据：安装动作只改布尔值是模拟；真实安装需要来源文件并真实复制验证。
     assert!(run(&mut s, "ai.cli", json!({ "action": "install" })).is_err());
     let dir = TempDir::new("legacy-cli");
-    let fake = dir.path("mm-src");
-    std::fs::write(&fake, "#!/bin/sh\necho 'mm mindmap tool'\n").unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    let fake = fake_mm_binary(&dir, "mm-src");
     let cli = ok(
         &mut s,
         "ai.cli",
@@ -359,7 +353,6 @@ fn open_ai_provider_real_http_text_image_bg_removal_and_failure_guards() {
     assert_eq!(s.doc().live_count(), before_count);
 
     // 9. 本地进程适配器（protocol=command）端到端验证
-    #[cfg(unix)]
     {
         ok(
             &mut s,
@@ -367,8 +360,8 @@ fn open_ai_provider_real_http_text_image_bg_removal_and_failure_guards() {
             json!({
                 "action": "configure",
                 "protocol": "command",
-                "command": "/bin/sh",
-                "args": ["-c", "cat >/dev/null; printf '{\"text\":\"本地进程模型真实解释结果\"}'"],
+                "command": fake_process(),
+                "args": ["emit", "{\"text\":\"本地进程模型真实解释结果\"}"],
                 "model": "local-cli-agent",
                 "timeoutMs": 3000
             }),

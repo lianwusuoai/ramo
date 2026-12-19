@@ -227,8 +227,8 @@ fn p1_ai_agent_depth_deep_in_command_adapter_request() {
         json!({
             "action": "configure",
             "protocol": "command",
-            "command": "/bin/sh",
-            "args": ["-c", "cat >/dev/null; printf '{\"text\":\"进程回复\"}'"],
+            "command": fake_process(),
+            "args": ["emit", "{\"text\":\"进程回复\"}"],
             "timeoutMs": 3000
         }),
     );
@@ -954,8 +954,8 @@ fn p1_ai_provider_error_paths_explicit() {
         json!({
             "action": "configure",
             "protocol": "command",
-            "command": "/bin/sh",
-            "args": ["-c", "sleep 30"],
+            "command": fake_process(),
+            "args": ["sleep", "30000"],
             "timeoutMs": 600
         }),
     );
@@ -1713,17 +1713,7 @@ fn p1_ai_credits_real_usage_or_unknown_no_self_increase() {
 fn p1_ai_cli_install_detection_and_skill_package() {
     let dir = TempDir::new("p1-ai-cli");
     // 造一个可执行的假 mm（检测管线真实运行它并验证输出）
-    let fake_mm = dir.path("mm-fake");
-    std::fs::write(
-        &fake_mm,
-        "#!/bin/sh\necho 'mm：无界面的导图工具'\necho '用法：mm commands'\nexit 0\n",
-    )
-    .unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&fake_mm, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    let fake_mm = fake_mm_binary(&dir, "mm-fake");
 
     let mut s = Session::blank();
 
