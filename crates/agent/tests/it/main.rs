@@ -84,10 +84,16 @@ fn an_agent_can_discover_commands_then_build_and_read_a_map() {
     let mut server = Server::new(Session::blank_seeded(1));
 
     let (all, _) = call(&mut server, "mindmap_commands", json!({}));
+    // 第一版隐藏档位的命令（云、分享、账号等，见 docs/release-v1-scope.md）不列给 Agent，
+    // 其余每条登记的命令 Agent 都看得到。
+    let visible = mm_session::commands::registry()
+        .iter()
+        .filter(|c| mm_session::tiers::classify(c.id).0 != mm_session::tiers::Tier::Hidden)
+        .count();
     assert_eq!(
         all["count"].as_u64().unwrap() as usize,
-        mm_session::commands::registry().len(),
-        "每条登记的命令 Agent 都看得到"
+        visible,
+        "除第一版隐藏的命令外，每条登记的命令 Agent 都看得到"
     );
     let (found, _) = call(
         &mut server,
@@ -318,4 +324,53 @@ fn the_endpoint_file_is_readable_only_by_its_owner() {
     let mut host = RemoteHost::connect(&endpoint).unwrap();
     host.run("test.quit", &Args::new()).unwrap();
     handle.join().unwrap();
+}
+
+/// 第一版范围（docs/release-v1-scope.md）：隐藏档位的命令不列给 Agent、调用即拒绝；
+/// 实验和只写字段的命令照常执行，但列出和返回时都带上限制说明。
+#[test]
+fn v1_tiers_hide_unavailable_commands_and_annotate_experimental_ones() {
+    let mut server = Server::new(Session::blank_seeded(1));
+
+    let (cloud, _) = call(&mut server, "mindmap_commands", json!({"filter": "cloud."}));
+    assert_eq!(cloud["count"], 0, "云命令第一版不提供，不应列出：{cloud}");
+    let (ai, _) = call(
+        &mut server,
+        "mindmap_commands",
+        json!({"filter": "ai.explain"}),
+    );
+    assert_eq!(ai["commands"][0]["tier"], "experimental");
+    assert!(
+        ai["commands"][0]["tierNote"]
+            .as_str()
+            .unwrap()
+            .contains("实验")
+    );
+    let (stable, _) = call(
+        &mut server,
+        "mindmap_commands",
+        json!({"filter": "topic.addChild"}),
+    );
+    assert!(
+        stable["commands"][0].get("tier").is_none(),
+        "正式命令不带档位：{stable}"
+    );
+
+    let (refused, failed) = call(
+        &mut server,
+        "mindmap_run",
+        json!({"commands": [{"id": "file.new"}, {"id": "account.signIn"}, {"id": "doc.outline"}]}),
+    );
+    assert!(failed);
+    assert_eq!(refused["results"][1]["error"]["code"], "unavailable-in-v1");
+    assert_eq!(refused["skipped"], 1, "拒绝后照常停下：{refused}");
+
+    let (noted, failed) = call(
+        &mut server,
+        "mindmap_run",
+        json!({"commands": [{"id": "doc.outline"}, {"id": "map.texture", "args": {"style": "grid"}}]}),
+    );
+    assert!(!failed, "{noted}");
+    assert!(noted["results"][0].get("tier").is_none());
+    assert_eq!(noted["results"][1]["tier"], "fieldOnly");
 }

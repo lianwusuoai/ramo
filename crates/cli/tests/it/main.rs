@@ -153,6 +153,8 @@ fn cli_cloud_persists_real_package_across_process_restarts() {
     // 进程 1：上传完整导图到云端
     let out1 = Command::new(env!("CARGO_BIN_EXE_mm"))
         .env("MINDMAP_CLOUD_ROOT", &cloud_root)
+        // 云命令第一版隐藏，这里验证的是它的真实实现，用开发者开关放行。
+        .env("MINDMAP_DEV_ALL_COMMANDS", "1")
         .args([
             "run",
             &src,
@@ -184,6 +186,8 @@ fn cli_cloud_persists_real_package_across_process_restarts() {
     );
     let out2 = Command::new(env!("CARGO_BIN_EXE_mm"))
         .env("MINDMAP_CLOUD_ROOT", &cloud_root)
+        // 云命令第一版隐藏，这里验证的是它的真实实现，用开发者开关放行。
+        .env("MINDMAP_DEV_ALL_COMMANDS", "1")
         .args([
             "run",
             "-c",
@@ -381,4 +385,41 @@ fn p1_mm_commands_json_export_is_real_registry() {
     // ai.* 开放命令也真实存在（Agent 可发现开放 AI 管线）
     assert!(arr.iter().any(|c| c["id"] == "ai.provider"));
     assert!(arr.iter().any(|c| c["id"] == "ai.agent"));
+}
+
+/// 第一版范围：`mm run` 拒绝隐藏档位的命令，`mm commands` 不列出它们；
+/// 开发者开关 `MINDMAP_DEV_ALL_COMMANDS=1` 放行，供调试和验证这些命令的真实实现。
+#[test]
+fn v1_cli_refuses_hidden_commands_unless_developer_switch_is_on() {
+    let refused = mm(&["run", "-c", "account.profile {}"]);
+    assert!(!refused.status.success());
+    let line = String::from_utf8_lossy(&refused.stdout);
+    let reply: Value = serde_json::from_str(line.trim()).unwrap();
+    assert_eq!(reply["error"]["code"], "unavailable-in-v1", "{line}");
+
+    let listed = mm(&["commands", "--json"]);
+    let all: Value = serde_json::from_slice(&listed.stdout).unwrap();
+    let ids: Vec<&str> = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["id"].as_str().unwrap())
+        .collect();
+    assert!(
+        !ids.iter().any(|id| id.starts_with("share.")),
+        "分享命令不应列出"
+    );
+    assert!(ids.contains(&"topic.addChild"));
+
+    let unlocked = Command::new(env!("CARGO_BIN_EXE_mm"))
+        .env("MINDMAP_DEV_ALL_COMMANDS", "1")
+        .args(["commands", "--json"])
+        .output()
+        .unwrap();
+    let everything: Value = serde_json::from_slice(&unlocked.stdout).unwrap();
+    assert_eq!(
+        everything.as_array().unwrap().len(),
+        mm_session::commands::registry().len(),
+        "开发者开关下全部命令可见"
+    );
 }
