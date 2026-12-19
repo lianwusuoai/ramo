@@ -384,8 +384,10 @@ mod tests {
         assert_eq!(sheet_move_drag_target(0, 2, 3), Some(1));
         // 向前拖：落点 0 即插入 0
         assert_eq!(sheet_move_drag_target(2, 0, 3), Some(0));
+        // 落在最后一个标签之后：移到末位
+        assert_eq!(sheet_move_drag_target(0, 3, 3), Some(2));
         // 越界钳制到末位
-        assert_eq!(sheet_move_drag_target(0, 99, 3), Some(1));
+        assert_eq!(sheet_move_drag_target(0, 99, 3), Some(2));
         // 无效源返回 None
         assert_eq!(sheet_move_drag_target(5, 0, 3), None);
         assert_eq!(sheet_move_drag_target(0, 0, 0), None);
