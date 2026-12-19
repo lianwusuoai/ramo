@@ -8,6 +8,10 @@ use mm_agent::bridge::{Bridge, endpoint_file};
 use mm_desktop::{Action, App};
 use std::sync::Arc;
 
+/// 用户可见的产品名。crate 名、命令行 `mm`、MCP 的 serverInfo 名和工具名不随之改名，
+/// 以免影响已接入的 Agent。
+const PRODUCT_NAME: &str = "千枝 · Ramo";
+
 struct Shell {
     app: App,
     title: String,
@@ -41,7 +45,8 @@ impl eframe::App for Shell {
         if self.app.should_quit() || self.app.should_close_window() {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
-        let title = self.app.window_title();
+        // 窗口标题：文档名 + 产品名（任务栏、窗口切换器里能认出是哪个软件）。
+        let title = format!("{} — {PRODUCT_NAME}", self.app.window_title());
         if title != self.title {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.title = title;
@@ -74,7 +79,7 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native(
-        "导图",
+        PRODUCT_NAME,
         options,
         Box::new(move |cc| {
             let mut app = app;

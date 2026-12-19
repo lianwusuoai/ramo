@@ -43,7 +43,7 @@ pub fn run(root: &Path) -> Result<()> {
 /// 生成 `.icns` 到 `out`。iconset 的文件名和尺寸是 `iconutil` 规定的。
 pub fn icns(root: &Path, out: &Path) -> Result<()> {
     let svg = std::fs::read(source(root))?;
-    let iconset = root.join("target/release/bundle/Mindmap.iconset");
+    let iconset = root.join("target/release/bundle/Ramo.iconset");
     if iconset.exists() {
         std::fs::remove_dir_all(&iconset)?;
     }

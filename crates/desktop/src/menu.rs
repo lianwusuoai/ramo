@@ -357,7 +357,7 @@ impl App {
                         true,
                         false,
                     ),
-                    entry("关于 Mindmap", Action::About, None, true, true),
+                    entry("关于千枝 · Ramo", Action::About, None, true, true),
                     entry("退出", Action::Quit, key(CMD, Key::Q), true, true),
                 ],
             },

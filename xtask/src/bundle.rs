@@ -11,8 +11,8 @@ use crate::Result;
 use std::path::Path;
 use std::process::Command;
 
-const APP_NAME: &str = "Mindmap";
-const BUNDLE_ID: &str = "local.mindmap-rs.desktop";
+const APP_NAME: &str = "Ramo";
+const BUNDLE_ID: &str = "io.github.wang5333.ramo";
 
 pub fn run(root: &Path) -> Result<()> {
     if !cfg!(target_os = "macos") {

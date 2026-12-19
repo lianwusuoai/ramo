@@ -41,7 +41,7 @@ pub(super) fn load_print_config(session: &Session) -> Map<String, Value> {
             m.insert("monochrome".into(), json!(false));
             m.insert(
                 "watermark".into(),
-                json!({ "enabled": false, "size": "medium", "tone": "light", "text": "Mindmap" }),
+                json!({ "enabled": false, "size": "medium", "tone": "light", "text": "Ramo" }),
             );
             m
         })
@@ -777,7 +777,7 @@ pub(super) fn print_watermark(session: &mut Session, args: &Args) -> Result<Valu
     if let Some(label) = text(args, "text") {
         wm.insert("text".into(), json!(label.trim()));
     } else if !wm.contains_key("text") {
-        wm.insert("text".into(), json!("Mindmap"));
+        wm.insert("text".into(), json!("Ramo"));
     }
 
     let out = Value::Object(wm);

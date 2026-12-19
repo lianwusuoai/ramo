@@ -177,7 +177,7 @@ pub(super) fn help_news(session: &mut Session, args: &Args) -> Result<Value, Com
         "items": [
             {
                 "id": "news-1",
-                "title": "Mindmap 引擎全量命令集就绪",
+                "title": "千枝 · Ramo 引擎全量命令集就绪",
                 "uri": "xmind://help/news/news-1",
                 "read": read
             }

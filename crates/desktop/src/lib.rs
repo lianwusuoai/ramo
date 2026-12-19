@@ -3417,7 +3417,7 @@ impl App {
             return;
         };
         let response = egui::Modal::new(egui::Id::unique("about")).show(ctx, |ui| {
-            ui.heading("关于 Mindmap");
+            ui.heading("关于千枝 · Ramo");
 
             for (k, label) in [("version", "版本"), ("os", "系统"), ("arch", "架构")] {
                 if let Some(s) = v.get(k).and_then(|x| x.as_str()) {

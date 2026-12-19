@@ -135,7 +135,7 @@ pub(crate) fn export_overlays(session: &Session, sheet_idx: usize, branding: boo
                 let text = v
                     .get("text")
                     .and_then(Value::as_str)
-                    .unwrap_or("Mindmap")
+                    .unwrap_or("Ramo")
                     .to_string();
                 let position = v
                     .get("position")
@@ -176,7 +176,7 @@ pub(crate) fn print_watermark_overlay(
     let text = wm
         .get("text")
         .and_then(Value::as_str)
-        .unwrap_or("Mindmap")
+        .unwrap_or("Ramo")
         .trim();
     if text.is_empty() {
         return None;

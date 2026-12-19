@@ -830,7 +830,7 @@ static REGISTRY: &[CommandSpec] = &[
     },
     CommandSpec {
         id: "app.about",
-        title: "关于 Mindmap，返回名称、版本、操作系统和处理器架构",
+        title: "关于千枝 · Ramo，返回名称、版本、操作系统和处理器架构",
         effect: Effect::Query,
         params: &[],
         run: |_, _| {

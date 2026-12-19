@@ -115,12 +115,12 @@ impl NativeMenu {
         let menu = Menu::new();
 
         // 第一个子菜单在 macOS 上就是以应用名命名的那一个。
-        let app_menu = Submenu::new("Mindmap", true);
+        let app_menu = Submenu::new("Ramo", true);
         app_menu.append_items(&[
             &PredefinedMenuItem::separator(),
             &PredefinedMenuItem::services(Some("服务")),
             &PredefinedMenuItem::separator(),
-            &PredefinedMenuItem::hide(Some("隐藏 Mindmap")),
+            &PredefinedMenuItem::hide(Some("隐藏千枝 · Ramo")),
             &PredefinedMenuItem::hide_others(Some("隐藏其他")),
             &PredefinedMenuItem::show_all(Some("全部显示")),
             &PredefinedMenuItem::separator(),

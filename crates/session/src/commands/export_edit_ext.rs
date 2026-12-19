@@ -52,7 +52,7 @@ pub(super) fn image_branding(session: &mut Session, args: &Args) -> Result<Value
         .as_ref()
         .and_then(|v| v.get("text"))
         .and_then(Value::as_str)
-        .unwrap_or("Mindmap")
+        .unwrap_or("Ramo")
         .to_string();
     let prev_pos = prev
         .as_ref()
