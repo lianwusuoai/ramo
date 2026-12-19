@@ -24,8 +24,10 @@ env:
   CARGO_NET_RETRY: 10
 
 jobs:
+  # 每个系统一个任务：先过门禁，再在同一台机器上打试用包。门禁失败时后面的步骤不跑；
+  # 两个系统互不等待，Mac 门禁过了就有 Mac 包，不受 Windows（预览版）拖累。
   gate:
-    name: 门禁（${{ matrix.os }}）
+    name: 门禁与试用包（${{ matrix.os }}）
     strategy:
       fail-fast: false
       matrix:
@@ -46,27 +48,6 @@ jobs:
           restore-keys: gate-${{ runner.os }}-
       - name: cargo xtask gate
         run: cargo xtask gate
-
-  package:
-    name: 试用包（${{ matrix.os }}）
-    needs: gate
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - name: 安装工具链
-        run: rustup toolchain install && rustc --version
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: package-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-          restore-keys: package-${{ runner.os }}-
       # macOS：应用包只有临时签名、没有公证，首次打开需要在「隐私与安全性」里点「仍要打开」。
       - name: 打包（macOS）
         if: runner.os == 'macOS'
