@@ -227,6 +227,21 @@ fn function_key(n: u8) -> Option<Key> {
     })
 }
 
+/// 把符号写法（⇧⌘Z）换成文字写法（Shift+Cmd+Z）。`pref.shortcuts` 两种都接受。
+pub fn symbols_to_words(text: &str) -> String {
+    let mut out = String::new();
+    for c in text.trim().chars() {
+        match c {
+            '⌘' => out.push_str("Cmd+"),
+            '⌃' => out.push_str("Ctrl+"),
+            '⌥' => out.push_str("Alt+"),
+            '⇧' => out.push_str("Shift+"),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
 /// 自定义快捷键解析后的绑定（键位 → 命令 ID）。
 #[derive(Clone, Debug, PartialEq)]
 pub struct CustomShortcutBinding {
@@ -256,7 +271,7 @@ pub fn custom_shortcut_bindings(prefs: Option<&Value>) -> (Vec<CustomShortcutBin
             dropped += 1;
             continue;
         };
-        match parse_shortcut_text(text) {
+        match parse_shortcut_text(&symbols_to_words(text)) {
             Some((modifiers, key)) => out.push(CustomShortcutBinding {
                 modifiers,
                 key,
@@ -435,6 +450,10 @@ mod tests {
         let (flat_bindings, _) = custom_shortcut_bindings(Some(&flat));
         assert_eq!(flat_bindings.len(), 1);
         assert_eq!(flat_bindings[0].command, "edit.redo");
+        let (symbols, _) = custom_shortcut_bindings(Some(&serde_json::json!({"file.save": "⇧⌘K"})));
+        assert_eq!(symbols.len(), 1);
+        assert!(symbols[0].modifiers.command && symbols[0].modifiers.shift);
+        assert_eq!(symbols[0].key, Key::K);
         let (none, dropped) = custom_shortcut_bindings(None);
         assert!(none.is_empty() && dropped == 0);
     }

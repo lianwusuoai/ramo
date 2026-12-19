@@ -191,3 +191,27 @@ fn v1_marker_legend_writes_only_format_fields() {
     keys.sort();
     assert_eq!(keys, ["markers", "position", "visibility"], "{legend}");
 }
+
+/// 每条正式命令在桌面上都要有入口（菜单、工具栏、右键菜单、面板或主页），
+/// 不能只有 Agent 和命令行能用。入口真的调用命令由桌面端的界面测试守住。
+#[test]
+fn v1_every_stable_command_has_a_desktop_entry() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../desktop/src");
+    let mut sources = String::new();
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().and_then(|e| e.to_str()) == Some("rs") {
+            sources.push_str(&std::fs::read_to_string(&path).unwrap());
+        }
+    }
+    let missing: Vec<&str> = commands::registry()
+        .iter()
+        .filter(|c| tiers::classify(c.id).0 == Tier::Stable)
+        .filter(|c| !sources.contains(&format!("\"{}\"", c.id)))
+        .map(|c| c.id)
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "这些正式命令在桌面上没有入口：{missing:#?}"
+    );
+}

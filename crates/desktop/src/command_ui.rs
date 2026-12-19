@@ -19,7 +19,10 @@ use std::path::PathBuf;
 /// 打开文件时用的过滤：显示名和扩展名。空扩展名表示任意文件。
 fn open_filter(id: &str) -> Option<(&'static str, &'static [&'static str])> {
     Some(match id {
-        "insert.localImage" => ("图片", &["png", "jpg", "jpeg", "svg", "gif", "webp"]),
+        "insert.localImage" | "image.change" | "marker.custom" => {
+            ("图片", &["png", "jpg", "jpeg", "svg", "gif", "webp"])
+        }
+        "insert.audioNote" => ("音频", &["m4a", "mp3", "wav", "aac", "ogg", "webm"]),
         "insert.attachment" | "insert.fileLink" => ("任意文件", &[]),
         "import.markdown" => ("Markdown", &["md", "markdown", "txt"]),
         "import.opml" => ("OPML", &["opml", "xml"]),
@@ -43,6 +46,11 @@ fn save_target(id: &str, format: Option<&str>) -> Option<(String, String)> {
     let ext = match id {
         "export.pdf" => "pdf".to_string(),
         "export.textBundle" => "textpack".to_string(),
+        "file.saveSheetAs" => "xmind".to_string(),
+        "outline.exportPrint" => "pdf".to_string(),
+        "export.saveEquation" => "png".to_string(),
+        "export.saveAudio" => "m4a".to_string(),
+        "file.openAttachment" => String::new(),
         "export.branch" | "export.zone" => match format.unwrap_or("png") {
             "markdown" => "md".to_string(),
             other => other.to_string(),
@@ -52,8 +60,16 @@ fn save_target(id: &str, format: Option<&str>) -> Option<(String, String)> {
     let stem = match id {
         "export.branch" => "分支",
         "export.zone" => "专区",
+        "file.saveSheetAs" => "画布",
+        "outline.exportPrint" => "大纲",
+        "export.saveEquation" => "方程",
+        "export.saveAudio" => "语音备注",
+        "file.openAttachment" => "附件",
         _ => "导图",
     };
+    if ext.is_empty() {
+        return Some((stem.to_string(), ext));
+    }
     Some((format!("{stem}.{ext}"), ext))
 }
 
@@ -71,6 +87,69 @@ fn form_first(id: &str) -> bool {
             | "export.removeWatermark"
             | "export.image.splitByMainBranch"
             | "import.pasteContent"
+            | "file.newFromTemplate"
+            | "file.newFromLibrary"
+            | "file.securityPrompt"
+            | "view.filter"
+            | "text.fontWeight"
+            | "style.borderWidth"
+            | "style.borderPattern"
+            | "style.fillPattern"
+            | "style.branchColor"
+            | "style.branchWidth"
+            | "topic.width"
+            | "image.size"
+            | "image.border"
+            | "equation.resize"
+            | "task.dates"
+            | "task.duration"
+            | "task.assignee"
+            | "task.highlight"
+            | "task.globalSettings"
+            | "task.workingDays"
+            | "zone.create"
+            | "zone.autoFit"
+            | "theme.smartColorTheme"
+            | "theme.createFromCurrent"
+            | "theme.customList"
+            | "edit.spellCheck"
+            | "edit.autofill"
+            | "insert.audioNote"
+            | "marker.custom"
+            | "marker.legend"
+            | "note.edit"
+            | "pref.shortcuts"
+            | "pref.calendars"
+            | "structure.mindMap"
+            | "structure.logic"
+            | "structure.brace"
+            | "structure.org"
+            | "structure.tree"
+            | "structure.timeline"
+            | "structure.fishbone"
+            | "structure.matrix"
+            | "structure.grid"
+            | "structure.treeTable"
+    )
+}
+
+/// 结果值得看的命令：执行后把返回的内容显示在「结果」窗口里。
+fn shows_result(id: &str) -> bool {
+    matches!(
+        id,
+        "file.properties"
+            | "doc.outline"
+            | "topic.get"
+            | "pitch.preview"
+            | "pitch.presenterView"
+            | "edit.spellCheck"
+            | "pref.shortcuts"
+            | "pref.calendars"
+            | "theme.customList"
+            | "theme.createFromCurrent"
+            | "file.securityPrompt"
+            | "marker.custom"
+            | "edit.autofill"
     )
 }
 
@@ -101,6 +180,152 @@ fn choices(id: &str, param: &str) -> Option<&'static [(&'static str, &'static st
             ("bottomRight", "右下"),
         ],
         ("insert.equation", "size") => &[("small", "小"), ("medium", "中"), ("large", "大")],
+        ("theme.skeleton", "skeleton") => &[
+            ("mindMap-classic", "思维导图"),
+            ("mindMap-handDrawn", "手绘思维导图"),
+            ("logic-right", "逻辑图"),
+            ("brace-right", "括号图"),
+            ("org-down", "组织结构图"),
+            ("tree-right", "树形图"),
+            ("timeline-horizontal", "时间轴"),
+            ("fishbone-left", "鱼骨图"),
+            ("matrix", "矩阵"),
+            ("grid", "网格"),
+            ("treeTable", "树型表格"),
+        ],
+        ("structure.mindMap", "variant") => &[
+            ("clockwise", "顺时针"),
+            ("anticlockwise", "逆时针"),
+            ("balanced", "平衡"),
+            ("unbalanced", "向右"),
+        ],
+        ("structure.logic" | "structure.brace", "variant") => {
+            &[("right", "向右"), ("left", "向左")]
+        }
+        ("structure.org", "variant") => &[("down", "向下"), ("up", "向上")],
+        ("structure.tree", "variant") => &[
+            ("right", "向右"),
+            ("left", "向左"),
+            ("branchAlignedRight", "分支对齐（右）"),
+            ("branchAlignedLeft", "分支对齐（左）"),
+        ],
+        ("structure.timeline", "variant") => &[
+            ("horizontal", "水平"),
+            ("horizontalUp", "水平向上"),
+            ("horizontalDown", "水平向下"),
+            ("vertical", "垂直"),
+        ],
+        ("structure.fishbone", "variant") => &[("leftHeaded", "头向左"), ("rightHeaded", "头向右")],
+        ("structure.matrix", "variant") => &[("row", "按行"), ("column", "按列")],
+        ("structure.grid", "variant") => &[("standard", "标准"), ("brainstorming", "头脑风暴")],
+        ("structure.treeTable", "variant") => &[
+            ("leftTitle", "标题在左"),
+            ("topTitle", "标题在上"),
+            ("rightTitle", "标题在右"),
+            ("bottomTitle", "标题在下"),
+        ],
+        ("text.fontWeight", "value") => &[
+            ("300", "细"),
+            ("normal", "常规"),
+            ("600", "中粗"),
+            ("bold", "粗"),
+            ("900", "特粗"),
+        ],
+        ("style.borderWidth", "value") => {
+            &[("0", "无"), ("1", "1"), ("2", "2"), ("3", "3"), ("5", "5")]
+        }
+        ("style.borderPattern", "value") => &[
+            ("solid", "实线"),
+            ("dash", "虚线"),
+            ("dot", "点线"),
+            ("dash-dot", "点划线"),
+            ("handdrawn-solid", "手绘"),
+            ("none", "无"),
+        ],
+        ("style.fillPattern", "value") => &[
+            ("solid", "纯色"),
+            ("solid-hand-drawn", "手绘纯色"),
+            ("hachure", "斜线"),
+            ("crossing", "交叉线"),
+            ("none", "无"),
+        ],
+        ("style.branchWidth", "value") => &[("thin", "细"), ("medium", "中"), ("thick", "粗")],
+        ("task.duration", "mode") => &[("fixed", "固定"), ("auto", "自动计算")],
+        ("task.dependency", "type") => &[
+            ("FS", "完成后开始"),
+            ("SS", "同时开始"),
+            ("FF", "同时完成"),
+            ("SF", "开始后完成"),
+        ],
+        ("task.highlight", "filter") => &[("done", "已完成"), ("todo", "未完成"), ("all", "全部")],
+        ("view.filter", "taskStatus") => &[
+            ("any", "有任务"),
+            ("todo", "未完成"),
+            ("done", "已完成"),
+            ("cancelled", "已取消"),
+        ],
+        ("edit.dictation", "mode") => &[
+            ("append", "接在后面"),
+            ("replace", "替换"),
+            ("child", "作为子主题"),
+            ("note", "写进笔记"),
+        ],
+        ("edit.autofill", "pattern") => &[
+            ("auto", "自动"),
+            ("number", "数字"),
+            ("alpha", "字母"),
+            ("weekday", "星期"),
+            ("month", "月份"),
+            ("quarter", "季度"),
+        ],
+        ("edit.autofill", "target") => &[("children", "子主题"), ("siblings", "同级主题")],
+        ("edit.spellCheck", "action") => &[
+            ("check", "检查"),
+            ("learn", "记住单词"),
+            ("ignore", "忽略单词"),
+            ("resetLearning", "清空学习"),
+        ],
+        ("note.edit", "display") => &[
+            ("icon", "只显示图标"),
+            ("block", "显示内容"),
+            ("sheet", "跟随画布"),
+        ],
+        ("outline.insertElements", "kind") => &[
+            ("note", "笔记"),
+            ("label", "标签"),
+            ("todo", "待办"),
+            ("task", "任务"),
+            ("webLink", "网页链接"),
+            ("topicLink", "主题链接"),
+            ("marker", "标记"),
+            ("equation", "方程"),
+        ],
+        ("file.openAttachment", "mode") => &[("saveAndOpen", "保存并打开"), ("saveOnly", "只保存")],
+        ("pref.shortcuts", "action") => &[
+            ("list", "列出"),
+            ("search", "搜索"),
+            ("set", "设置"),
+            ("reset", "恢复一项"),
+            ("resetAll", "全部恢复"),
+        ],
+        ("pref.calendars", "action") => &[
+            ("list", "列出"),
+            ("create", "新建"),
+            ("duplicate", "复制"),
+            ("rename", "改名"),
+            ("delete", "删除"),
+            ("setWorkingDays", "设工作日"),
+            ("setExceptions", "设例外"),
+        ],
+        ("marker.custom", "action") => &[
+            ("import", "导入图片"),
+            ("apply", "加到主题"),
+            ("list", "列出"),
+            ("createGroup", "新建分组"),
+            ("renameGroup", "分组改名"),
+            ("deleteGroup", "删除分组"),
+            ("move", "移到分组"),
+        ],
         _ => return None,
     })
 }
@@ -120,7 +345,7 @@ fn field_name(param: &ParamSpec) -> &'static str {
         "illustration" => "插画",
         "width" => "宽度",
         "height" => "高度",
-        "name" => "文件名",
+        "name" => "名称",
         "content" => "内容",
         "format" => "格式",
         "zone" => "专区",
@@ -131,6 +356,91 @@ fn field_name(param: &ParamSpec) -> &'static str {
         "scale" => "倍数",
         "enabled" => "启用",
         "position" => "位置",
+        "variant" => "方向",
+        "value" => "取值",
+        "pattern" => "规则",
+        "template" => "模板",
+        "item" => "图库条目",
+        "skeleton" => "骨架",
+        "seed" => "主色",
+        "colors" => "6 个颜色",
+        "start" => "开始日期",
+        "due" => "截止日期",
+        "duration" => "时长（天）",
+        "mode" => "方式",
+        "type" => "类型",
+        "progress" => "进度 %",
+        "priority" => "优先级",
+        "assignees" => "负责人列表",
+        "add" => "添加负责人",
+        "remove" => "移除",
+        "role" => "职责",
+        "status" => "状态",
+        "filter" => "范围",
+        "clear" => "清除",
+        "taskStatus" => "任务状态",
+        "marker" => "标记",
+        "from" => "现有标记",
+        "to" => "换成",
+        "opacity" => "不透明度",
+        "borderColor" => "边框颜色",
+        "borderWidth" => "边框粗细",
+        "lockRatio" => "锁定比例",
+        "boundary" => "外框",
+        "level" => "级别",
+        "number" => "数字",
+        "count" => "数量",
+        "action" => "操作",
+        "query" => "关键词",
+        "command" => "命令",
+        "shortcut" => "快捷键",
+        "word" => "单词",
+        "fix" => "自动修正",
+        "workingDays" => "工作日",
+        "exceptions" => "例外日期",
+        "calendar" => "日历",
+        "skipNonWorkingDays" => "跳过非工作日",
+        "hideCreator" => "隐藏创建者",
+        "tapered" => "渐细",
+        "padding" => "留白",
+        "dx" => "水平偏移",
+        "dy" => "垂直偏移",
+        "copyItems" => "复制归属",
+        "autoFitContent" => "自动适配内容",
+        "folded" => "折叠",
+        "items" => "包含的主题",
+        "x" => "横坐标",
+        "y" => "纵坐标",
+        "id" => "编号",
+        "background" => "背景色",
+        "primaryColor" => "主色",
+        "apply" => "立即应用",
+        "applyId" => "风格",
+        "runs" => "分段（JSON）",
+        "ops" => "富文本（JSON）",
+        "src" => "图片地址",
+        "autoplay" => "自动播放",
+        "thumbnail" => "缩略图地址",
+        "fetch" => "抓取网页信息",
+        "durationMs" => "时长（毫秒）",
+        "trust" => "加入可信列表",
+        "clearTrusted" => "清空可信列表",
+        "confirmed" => "确认有风险仍打开",
+        "discardChanges" => "放弃未保存的修改",
+        "description" => "说明",
+        "group" => "分组",
+        "newName" => "新名字",
+        "toGroup" => "目标分组",
+        "markerId" => "标记",
+        "force" => "强制",
+        "color" => "颜色",
+        "shadowVisible" => "显示阴影",
+        "italic" => "斜体",
+        "dependency" => "依赖",
+        "kind" => "元素",
+        "html" => "HTML",
+        "display" => "显示方式",
+        "discardFormatting" => "丢掉格式",
         _ => param.doc,
     }
 }
@@ -160,6 +470,8 @@ pub(crate) struct Form {
     fields: Vec<Field>,
     error: Option<String>,
     art: Option<ArtPicker>,
+    /// 打开表单时从文档或引擎取来的下拉选项。
+    dynamic: Vec<(&'static str, Vec<(String, String)>)>,
 }
 
 impl Form {
@@ -297,7 +609,12 @@ impl App {
                         args.insert("topic".into(), json!(id));
                     }
                 }
-                ("topic", ParamKind::Topic) if param.required => {
+                // 可选的主题参数（结构、自动填充等）默认作用在选中的主题上；
+                // 拼写检查不填时检查整张画布、安全检查按填的网址查，不替用户缩小范围。
+                ("topic", ParamKind::Topic)
+                    if param.required
+                        || !matches!(id, "edit.spellCheck" | "file.securityPrompt") =>
+                {
                     if let Some(id) = self.selected_id() {
                         args.insert("topic".into(), json!(id));
                     }
@@ -312,6 +629,21 @@ impl App {
                 }
                 ("overwrite", _) => {
                     args.insert("overwrite".into(), json!(true));
+                }
+                ("zone", _) if param.required => {
+                    // 选中的专区；画布上只有一个专区时就是它。
+                    let zones = crate::relzone_canvas::sheet_zones(self.session.doc(), self.sheet);
+                    let chosen = self
+                        .zone_selected
+                        .clone()
+                        .filter(|z| zones.iter().any(|g| g.id == *z))
+                        .or_else(|| match zones.as_slice() {
+                            [only] => Some(only.id.clone()),
+                            _ => None,
+                        });
+                    if let Some(zone) = chosen {
+                        args.insert("zone".into(), json!(zone));
+                    }
                 }
                 _ => {}
             }
@@ -386,6 +718,7 @@ impl App {
             })
             .collect();
         let art = matches!(id, "insert.sticker" | "insert.illustration").then(ArtPicker::default);
+        let dynamic = self.dynamic_choices(id);
         self.form = Some(Form {
             id,
             title,
@@ -393,6 +726,7 @@ impl App {
             fields,
             error: None,
             art,
+            dynamic,
         });
     }
 
@@ -406,10 +740,26 @@ impl App {
         let Some(result) = self.run(id, Value::Object(args)) else {
             return false;
         };
-        if let Some(warning) = result.get("warning").and_then(Value::as_str) {
+        let warning = result.get("warning").and_then(Value::as_str);
+        if let Some(warning) = warning {
             self.status = Some(warning.to_string());
         }
+        if shows_result(id) {
+            self.show_result(id, &result);
+        }
         match id {
+            "file.newFromTemplate" | "file.newFromLibrary" if warning.is_none() => {
+                self.document_replaced();
+            }
+            "zone.fromSelection" | "zone.create" | "zone.duplicate" => {
+                if let Some(zone) = result
+                    .get("zone")
+                    .or_else(|| result.get("id"))
+                    .and_then(Value::as_str)
+                {
+                    self.zone_selected = Some(zone.to_string());
+                }
+            }
             "topic.addSummary" => self.edit_new(&result),
             "rel.add" => {
                 if let Some(rel) = result.get("id").and_then(Value::as_str) {
@@ -543,7 +893,13 @@ impl App {
         for field in &form.fields {
             let name = field.spec.name;
             let text = field.text.trim();
-            let value = match field.spec.kind {
+            // 任务日期按「年-月-日」填、时长按天填，提交前再换算（convert_task_fields）。
+            let kind = match (form.id, name) {
+                ("task.dates", "start" | "due") => ParamKind::Text,
+                ("task.dates" | "task.duration", "duration") => ParamKind::Number,
+                _ => field.spec.kind,
+            };
+            let value = match kind {
                 ParamKind::Bool => {
                     if !field.touched && !field.spec.required {
                         continue;
@@ -620,10 +976,203 @@ impl App {
             return;
         }
         let id = form.id;
-        if !self.execute(id, args) {
+        if let Err(message) = convert_task_fields(id, &mut args) {
+            form.error = Some(message);
+            self.form = Some(form);
+            return;
+        }
+        let done = if matches!(id, "file.newFromTemplate" | "file.newFromLibrary") {
+            let param = if id == "file.newFromTemplate" {
+                "template"
+            } else {
+                "item"
+            };
+            let value = args
+                .get(param)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            self.new_from(id, &value)
+        } else {
+            self.execute(id, args)
+        };
+        if !done {
             form.error = self.status.clone();
             self.form = Some(form);
         }
+    }
+
+    /// 从模板或图库新建。当前文档有内容（改过或已存过盘）时开新标签页，不覆盖它（与原版一致）。
+    pub(crate) fn new_from(&mut self, id: &'static str, value: &str) -> bool {
+        if (self.session.is_dirty() || self.session.path().is_some())
+            && self.run("file.newTab", json!({})).is_none()
+        {
+            return false;
+        }
+        let param = if id == "file.newFromTemplate" {
+            "template"
+        } else {
+            "item"
+        };
+        let mut args = Args::new();
+        args.insert(param.into(), json!(value));
+        args.insert("discardChanges".into(), json!(true));
+        let done = self.execute(id, args);
+        if done {
+            self.show_home = false;
+        }
+        done
+    }
+
+    /// 把查询结果展开成一行一行的文字，显示在「结果」窗口。
+    fn show_result(&mut self, id: &str, result: &Value) {
+        let title = self
+            .menus()
+            .iter()
+            .flat_map(|m| m.entries())
+            .find(|e| e.action.command() == Some(id))
+            .map(|e| e.label.trim_end_matches('…').to_string())
+            .unwrap_or_else(|| commands::find(id).map_or(id, |c| c.title).to_string());
+        self.result_view = Some((title, flatten(result)));
+    }
+
+    /// 「结果」窗口。
+    pub(crate) fn result_window(&mut self, ctx: &egui::Context) {
+        let Some((title, lines)) = &self.result_view else {
+            return;
+        };
+        let t = theme::tokens(ctx.theme() == egui::Theme::Dark);
+        let mut open = true;
+        let mut close = false;
+        egui::Window::new(format!("结果：{title}"))
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(true)
+            .default_width(420.0)
+            .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 96.0))
+            .show(ctx, |ui| {
+                egui::ScrollArea::vertical()
+                    .max_height(360.0)
+                    .show(ui, |ui| {
+                        if lines.is_empty() {
+                            ui.label(egui::RichText::new("没有内容").color(t.tertiary));
+                        }
+                        for (depth, line) in lines {
+                            ui.horizontal(|ui| {
+                                ui.add_space(*depth as f32 * theme::GRID * 2.0);
+                                ui.label(line);
+                            });
+                        }
+                    });
+                ui.add_space(theme::GRID);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui
+                        .add(egui::Button::new("关闭结果").min_size(egui::vec2(72.0, 24.0)))
+                        .clicked()
+                    {
+                        close = true;
+                    }
+                });
+            });
+        if !open || close {
+            self.result_view = None;
+        }
+    }
+
+    /// 选项要从文档或引擎里取的参数：（参数名，（值，显示名）列表）。
+    fn dynamic_choices(&mut self, id: &str) -> Vec<(&'static str, Vec<(String, String)>)> {
+        let mut listed = |command: &str, key: &str| -> Vec<(String, String)> {
+            self.session
+                .run(command, &Args::new())
+                .ok()
+                .and_then(|v| v.get(key).cloned())
+                .and_then(|v| v.as_array().cloned())
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(|item| {
+                            let id = item.get("id")?.as_str()?.to_string();
+                            let title = item.get("title").or_else(|| item.get("name"));
+                            let title = title.and_then(Value::as_str).unwrap_or(&id);
+                            let category = item.get("category").and_then(Value::as_str);
+                            let shown = match category {
+                                Some(c) => format!("{title}（{c}）"),
+                                None => title.to_string(),
+                            };
+                            Some((id, shown))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let mut out = Vec::new();
+        match id {
+            "file.newFromTemplate" => out.push(("template", listed("home.templates", "templates"))),
+            "file.newFromLibrary" => out.push(("item", listed("home.library", "items"))),
+            "theme.customList" => out.push(("applyId", listed("theme.customList", "themes"))),
+            "theme.colorTheme" | "theme.favoriteColor" => {
+                let mut items: Vec<(String, String)> = mm_session::commands::PALETTES
+                    .iter()
+                    .map(|p| (p.id.to_string(), p.name.to_string()))
+                    .collect();
+                if let Some(custom) = self
+                    .session
+                    .preference_value("customColorThemes")
+                    .and_then(Value::as_array)
+                {
+                    for item in custom {
+                        if let Some(id) = item.get("id").and_then(Value::as_str) {
+                            let name = item.get("name").and_then(Value::as_str).unwrap_or(id);
+                            items.push((id.to_string(), name.to_string()));
+                        }
+                    }
+                }
+                out.push(("id", items));
+            }
+            "boundary.editTitle" => {
+                let items = self
+                    .selected_topic()
+                    .and_then(|t| t.extra.get("boundaries"))
+                    .and_then(Value::as_array)
+                    .map(|list| {
+                        list.iter()
+                            .enumerate()
+                            .filter_map(|(i, b)| {
+                                let id = b.get("id")?.as_str()?.to_string();
+                                let title = b
+                                    .get("title")
+                                    .and_then(Value::as_str)
+                                    .map_or_else(|| format!("外框 {}", i + 1), String::from);
+                                Some((id, title))
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                out.push(("boundary", items));
+            }
+            "marker.removeFromAll" => {
+                let doc = self.session.doc();
+                let mut used: Vec<(String, String)> = Vec::new();
+                if let Some(page) = doc.sheets().get(self.sheet) {
+                    for key in doc.walk(page.root) {
+                        let markers = doc
+                            .topic(key)
+                            .and_then(|t| t.extra.get("markers"))
+                            .and_then(Value::as_array);
+                        for m in markers.into_iter().flatten() {
+                            if let Some(id) = m.get("markerId").and_then(Value::as_str)
+                                && !used.iter().any(|(u, _)| u == id)
+                            {
+                                used.push((id.to_string(), id.to_string()));
+                            }
+                        }
+                    }
+                }
+                out.push(("marker", used));
+            }
+            _ => {}
+        }
+        out
     }
 
     /// 命令表单窗口。
@@ -664,9 +1213,21 @@ impl App {
                     .collect()
             })
             .unwrap_or_default();
+        let topic_markers: Vec<String> = self
+            .selected_topic()
+            .and_then(|t| t.extra.get("markers"))
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|m| m.get("markerId")?.as_str().map(String::from))
+                    .collect()
+            })
+            .unwrap_or_default();
         let Some(form) = self.form.as_mut() else {
             return;
         };
+        let dynamic = std::mem::take(&mut form.dynamic);
         let t = theme::tokens(ctx.theme() == egui::Theme::Dark);
         let mut submit = false;
         let mut cancel = false;
@@ -698,6 +1259,7 @@ impl App {
                     ui.add_space(theme::GRID);
                 }
                 let id = form.id;
+                let chosen_from = form.value("from").map(str::to_string);
                 let draw = |ui: &mut egui::Ui, field: &mut Field| {
                     let name = field_name(field.spec);
                     ui.horizontal(|ui| {
@@ -713,6 +1275,32 @@ impl App {
                             if let Some(v) = theme::segmented(ui, current, options) {
                                 field.text = v.to_string();
                             }
+                        } else if let Some((_, items)) =
+                            dynamic.iter().find(|(name, _)| *name == field.spec.name)
+                        {
+                            combo(ui, label.id, &mut field.text, items, "没有可选的项");
+                        } else if id == "marker.change" && field.spec.name == "to" {
+                            // 只能换成同组的其他标记。
+                            let group = chosen_from.as_deref().and_then(|from| {
+                                mm_session::commands::marker_groups()
+                                    .iter()
+                                    .find(|(_, ids)| ids.iter().any(|m| m == from))
+                            });
+                            let items: Vec<(String, String)> = group
+                                .map(|(_, ids)| {
+                                    ids.iter()
+                                        .filter(|m| Some(m.as_str()) != chosen_from.as_deref())
+                                        .map(|m| (m.clone(), m.clone()))
+                                        .collect()
+                                })
+                                .unwrap_or_default();
+                            combo(ui, label.id, &mut field.text, &items, "先选现有标记");
+                        } else if id == "marker.change" && field.spec.name == "from" {
+                            let items: Vec<(String, String)> = topic_markers
+                                .iter()
+                                .map(|m| (m.clone(), m.clone()))
+                                .collect();
+                            combo(ui, label.id, &mut field.text, &items, "这个主题没有标记");
                         } else if field.spec.name == "zone" {
                             combo(ui, label.id, &mut field.text, &zones, "没有专区");
                         } else if field.spec.name == "label" && id == "label.delete" {
@@ -730,7 +1318,8 @@ impl App {
                                 field.touched = true;
                             }
                         } else {
-                            let multiline = matches!(field.spec.name, "text" | "latex" | "content");
+                            let multiline = matches!(field.spec.name, "text" | "latex" | "content")
+                                || matches!(field.spec.kind, ParamKind::Json);
                             let edit = if multiline {
                                 egui::TextEdit::multiline(&mut field.text).desired_rows(3)
                             } else {
@@ -832,12 +1421,154 @@ impl App {
                     }
                 });
             });
+        if let Some(form) = self.form.as_mut() {
+            form.dynamic = dynamic;
+        }
         if cancel || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.form = None;
         } else if submit {
             self.submit_form();
         }
     }
+}
+
+/// 结果里常见字段的中文名。没列出的照原样显示。
+fn key_name(key: &str) -> &str {
+    match key {
+        "path" => "路径",
+        "sizeBytes" => "大小（字节）",
+        "created" => "创建时间",
+        "modified" => "修改时间",
+        "author" => "作者",
+        "creator" => "创建程序",
+        "sheets" => "画布数",
+        "topics" => "主题数",
+        "words" => "词数",
+        "characters" => "字数",
+        "versionCount" => "版本数",
+        "resourceCount" => "资源数",
+        "encrypted" => "已加密",
+        "dirty" => "有未保存的修改",
+        "access" => "访问",
+        "title" => "标题",
+        "depth" => "层级",
+        "children" => "子主题数",
+        "count" => "数量",
+        "slides" => "幻灯片",
+        "note" => "备注",
+        "items" => "条目",
+        "command" => "命令",
+        "shortcut" => "快捷键",
+        "customized" => "已自定义",
+        "calendars" => "日历",
+        "name" => "名称",
+        "workingDays" => "工作日",
+        "exceptions" => "例外",
+        "issues" => "问题",
+        "issueCount" => "问题数",
+        "themes" => "风格",
+        "warning" => "提示",
+        "id" => "编号",
+        _ => key,
+    }
+}
+
+/// 把 JSON 结果展开成（缩进层级，文字）的列表。用显式栈，最多 2000 行。
+fn flatten(value: &Value) -> Vec<(usize, String)> {
+    const LIMIT: usize = 2000;
+    let mut out = Vec::new();
+    let mut stack: Vec<(usize, Option<String>, &Value)> = vec![(0, None, value)];
+    while let Some((depth, label, value)) = stack.pop() {
+        if out.len() >= LIMIT {
+            out.push((0, format!("……只显示前 {LIMIT} 行")));
+            break;
+        }
+        let prefix = label
+            .as_deref()
+            .map(|l| format!("{l}："))
+            .unwrap_or_default();
+        let inner = if label.is_some() { depth + 1 } else { depth };
+        match value {
+            Value::Object(map) => {
+                if label.is_some() {
+                    out.push((depth, label.unwrap_or_default()));
+                }
+                for (key, child) in map.iter().rev() {
+                    stack.push((inner, Some(key_name(key).to_string()), child));
+                }
+            }
+            Value::Array(items) => {
+                if items.is_empty() {
+                    out.push((depth, format!("{prefix}（空）")));
+                    continue;
+                }
+                if label.is_some() {
+                    out.push((depth, label.unwrap_or_default()));
+                }
+                for (i, child) in items.iter().enumerate().rev() {
+                    stack.push((inner, Some(format!("{}", i + 1)), child));
+                }
+            }
+            Value::Null => out.push((depth, format!("{prefix}—"))),
+            Value::Bool(b) => {
+                out.push((depth, format!("{prefix}{}", if *b { "是" } else { "否" })))
+            }
+            Value::Number(n) => out.push((depth, format!("{prefix}{n}"))),
+            Value::String(text) => out.push((depth, format!("{prefix}{text}"))),
+        }
+    }
+    out
+}
+
+/// 公历日期到 1970-01-01 起的天数（Howard Hinnant 的 days_from_civil）。
+fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let mp = (month + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// 「2027-03-01」这样的日期换成当天 0 点（UTC）的毫秒时间戳。
+fn date_millis(text: &str) -> Option<i64> {
+    let mut parts = text.trim().split(['-', '/', '.']);
+    let year: i64 = parts.next()?.trim().parse().ok()?;
+    let month: i64 = parts.next()?.trim().parse().ok()?;
+    let day: i64 = parts.next()?.trim().parse().ok()?;
+    if parts.next().is_some() || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    Some(days_from_civil(year, month, day) * 86_400_000)
+}
+
+/// 任务表单里的日期按「年-月-日」填、时长按天填，提交前换成命令要的毫秒数。
+fn convert_task_fields(id: &str, args: &mut Args) -> Result<(), String> {
+    if !matches!(id, "task.dates" | "task.duration") {
+        return Ok(());
+    }
+    for name in ["start", "due"] {
+        if let Some(value) = args.get(name).cloned() {
+            let text = match &value {
+                Value::String(text) => text.clone(),
+                other => other.to_string(),
+            };
+            let millis = date_millis(&text)
+                .ok_or_else(|| format!("「{}」请按 2027-03-01 这样的格式填写", text.trim()))?;
+            args.insert(name.into(), json!(millis));
+        }
+    }
+    if let Some(days) = args.get("duration").and_then(Value::as_f64) {
+        if days < 0.0 {
+            return Err("时长不能是负数".into());
+        }
+        args.insert(
+            "duration".into(),
+            json!((days * 86_400_000.0).round() as u64),
+        );
+    }
+    Ok(())
 }
 
 /// 从一组（值，显示名）里选一个的下拉框。
@@ -867,12 +1598,34 @@ fn combo(
                     *value = v.clone();
                 }
             }
-        });
+        })
+        .response
+        .labelled_by(label);
 }
 
 #[cfg(test)]
 mod tests {
-    use super::base64_decode;
+    use super::{base64_decode, date_millis, flatten};
+    use serde_json::json;
+
+    #[test]
+    fn dates_become_utc_midnight_millis() {
+        assert_eq!(date_millis("1970-01-01"), Some(0));
+        assert_eq!(date_millis("2000-03-01"), Some(951_868_800_000));
+        assert_eq!(date_millis("2024-02-29"), Some(1_709_164_800_000));
+        assert_eq!(date_millis("2024-13-01"), None);
+        assert_eq!(date_millis("明天"), None);
+    }
+
+    #[test]
+    fn flatten_keeps_order_and_nesting() {
+        let lines = flatten(&json!({"topics": 2, "slides": [{"title": "A"}], "path": null}));
+        let text: Vec<String> = lines.iter().map(|(d, l)| format!("{d}{l}")).collect();
+        assert_eq!(
+            text,
+            ["0主题数：2", "0幻灯片", "11", "2标题：A", "0路径：—"]
+        );
+    }
 
     #[test]
     fn base64_round_trips_padding_cases() {

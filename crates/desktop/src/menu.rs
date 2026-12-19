@@ -309,6 +309,64 @@ impl App {
         let run = |label, id, enabled| entry(label, Action::Run(id), None, enabled, false);
         let run_key =
             |label, id, shortcut, enabled| entry(label, Action::Run(id), shortcut, enabled, false);
+        let with = |label, id, preset, enabled| {
+            entry(label, Action::RunWith(id, preset), None, enabled, false)
+        };
+        let with_key = |label, id, preset, shortcut, enabled| {
+            entry(label, Action::RunWith(id, preset), shortcut, enabled, false)
+        };
+        let alt_cmd = mods(true, false, true);
+        let alt_shift = mods(false, true, true);
+        let floating =
+            topic.is_some_and(|t| matches!(t.slot(), mm_model::Slot::Aux(k) if k == "detached"));
+        let outliner = self.session.view().outliner;
+        let has_image = has("image");
+        let edit_zone = editable && has_zones;
+        let can_note = edit_topic;
+        // ⌘1…⌘7 标记优先级（与原版一致）。
+        let priorities: Vec<MenuItem> = [
+            (Key::Num1, "优先级 1", r#"{"number":1}"#),
+            (Key::Num2, "优先级 2", r#"{"number":2}"#),
+            (Key::Num3, "优先级 3", r#"{"number":3}"#),
+            (Key::Num4, "优先级 4", r#"{"number":4}"#),
+            (Key::Num5, "优先级 5", r#"{"number":5}"#),
+            (Key::Num6, "优先级 6", r#"{"number":6}"#),
+            (Key::Num7, "优先级 7", r#"{"number":7}"#),
+        ]
+        .into_iter()
+        .map(|(k, label, preset)| {
+            with_key(
+                label,
+                "marker.priorityByNumber",
+                preset,
+                key(CMD, k),
+                edit_topic,
+            )
+        })
+        .collect();
+        // ⌥⌘1…⌥⌘9 折叠到第 N 级（与原版一致）。
+        let levels: Vec<MenuItem> = [
+            (Key::Num1, "显示到第 1 级", r#"{"level":1}"#),
+            (Key::Num2, "显示到第 2 级", r#"{"level":2}"#),
+            (Key::Num3, "显示到第 3 级", r#"{"level":3}"#),
+            (Key::Num4, "显示到第 4 级", r#"{"level":4}"#),
+            (Key::Num5, "显示到第 5 级", r#"{"level":5}"#),
+            (Key::Num6, "显示到第 6 级", r#"{"level":6}"#),
+            (Key::Num7, "显示到第 7 级", r#"{"level":7}"#),
+            (Key::Num8, "显示到第 8 级", r#"{"level":8}"#),
+            (Key::Num9, "显示到第 9 级", r#"{"level":9}"#),
+        ]
+        .into_iter()
+        .map(|(k, label, preset)| {
+            with_key(
+                label,
+                "view.foldToLevel",
+                preset,
+                key(alt_cmd, k),
+                editable && on_map,
+            )
+        })
+        .collect();
 
         vec![
             Menu {
@@ -316,6 +374,8 @@ impl App {
                 items: vec![
                     entry("新建", Action::New, key(CMD, Key::N), true, true),
                     entry("新建标签页", Action::NewTab, key(CMD, Key::T), true, true),
+                    run("从模板新建…", "file.newFromTemplate", true),
+                    run("从图库新建…", "file.newFromLibrary", true),
                     entry("打开…", Action::Open, key(CMD, Key::O), true, true),
                     entry("最近打开…", Action::OpenRecent, None, true, false),
                     entry(
@@ -347,6 +407,16 @@ impl App {
                         key(CMD | SHIFT, Key::S),
                         true,
                         true,
+                    ),
+                    run("当前画布另存为…", "file.saveSheetAs", true),
+                    run("文件属性…", "file.properties", true),
+                    run("关闭文件", "file.closeFile", true),
+                    entry(
+                        "关闭所有窗口",
+                        Action::Run("app.closeAllWindows"),
+                        key(CMD | SHIFT, Key::W),
+                        true,
+                        false,
                     ),
                     MenuItem::Separator,
                     MenuItem::Submenu(
@@ -380,6 +450,10 @@ impl App {
                             run("图片内容范围…", "export.image.content", true),
                             run("图片品牌标识…", "export.image.branding", true),
                             run("移除水印…", "export.removeWatermark", true),
+                            MenuItem::Separator,
+                            run("大纲打印为 PDF…", "outline.exportPrint", true),
+                            run("方程图片另存为…", "export.saveEquation", has_image),
+                            run("语音备注另存为…", "export.saveAudio", selected),
                         ],
                     ),
                     entry(
@@ -431,6 +505,8 @@ impl App {
                                 .is_some(),
                         false,
                     ),
+                    run("打开附件…", "file.openAttachment", selected),
+                    run("链接安全检查…", "file.securityPrompt", true),
                     MenuItem::Separator,
                     entry(
                         "偏好设置…",
@@ -446,6 +522,8 @@ impl App {
                         true,
                         false,
                     ),
+                    run("自定义快捷键…", "pref.shortcuts", true),
+                    run("项目日历…", "pref.calendars", true),
                     entry("关于千枝 · Ramo", Action::About, None, true, true),
                     entry("退出", Action::Quit, key(CMD, Key::Q), true, true),
                 ],
@@ -576,6 +654,9 @@ impl App {
                                 false,
                             ),
                             run("移除待办", "todo.remove", edit_topic && has_todo),
+                            run("移除任务", "task.remove", edit_topic && has_todo),
+                            MenuItem::Separator,
+                            run("清空文本", "edit.clearText", edit_topic),
                         ],
                     ),
                     MenuItem::Separator,
@@ -607,6 +688,65 @@ impl App {
                         edit_topic,
                         false,
                     ),
+                    MenuItem::Submenu(
+                        "排列",
+                        vec![
+                            // 同一个键：自由主题调层级，普通主题移到同级最前或最后（与原版一致）。
+                            if floating {
+                                run_key(
+                                    "置于顶层",
+                                    "topic.arrangeFront",
+                                    key(alt_cmd, Key::ArrowUp),
+                                    edit_topic,
+                                )
+                            } else {
+                                run_key(
+                                    "移至最前",
+                                    "topic.moveToFirst",
+                                    key(alt_cmd, Key::ArrowUp),
+                                    edit_topic && not_root,
+                                )
+                            },
+                            if floating {
+                                run_key(
+                                    "置于底层",
+                                    "topic.arrangeBack",
+                                    key(alt_cmd, Key::ArrowDown),
+                                    edit_topic,
+                                )
+                            } else {
+                                run_key(
+                                    "移至最后",
+                                    "topic.moveToLast",
+                                    key(alt_cmd, Key::ArrowDown),
+                                    edit_topic && not_root,
+                                )
+                            },
+                            MenuItem::Separator,
+                            run("上移一层", "topic.arrangeForward", edit_topic && floating),
+                            run("下移一层", "topic.arrangeBackward", edit_topic && floating),
+                            run("重设位置", "topic.resetPosition", edit_topic && not_root),
+                        ],
+                    ),
+                    entry(
+                        "缩进",
+                        Action::Run("outline.indent"),
+                        None,
+                        edit_topic && outliner && not_root,
+                        false,
+                    ),
+                    entry(
+                        "减少缩进",
+                        Action::Run("outline.outdent"),
+                        None,
+                        edit_topic && outliner && not_root,
+                        false,
+                    ),
+                    run(
+                        "在大纲中插入元素…",
+                        "outline.insertElements",
+                        edit_topic && outliner,
+                    ),
                     MenuItem::Separator,
                     entry(
                         "定位中心主题",
@@ -616,6 +756,57 @@ impl App {
                         true,
                     ),
                     entry("查找与替换…", Action::Find, key(CMD, Key::F), true, true),
+                    MenuItem::Submenu(
+                        "写作工具",
+                        vec![
+                            with(
+                                "校对",
+                                "edit.writingTools",
+                                r#"{"mode":"proofread"}"#,
+                                edit_topic,
+                            ),
+                            with(
+                                "更简洁",
+                                "edit.writingTools",
+                                r#"{"mode":"concise"}"#,
+                                edit_topic,
+                            ),
+                            with(
+                                "制作要点",
+                                "edit.writingTools",
+                                r#"{"mode":"bullets"}"#,
+                                edit_topic,
+                            ),
+                            with(
+                                "去掉多余空白",
+                                "edit.writingTools",
+                                r#"{"mode":"trim"}"#,
+                                edit_topic,
+                            ),
+                            MenuItem::Separator,
+                            with(
+                                "全部大写",
+                                "edit.writingTools",
+                                r#"{"mode":"upper"}"#,
+                                edit_topic,
+                            ),
+                            with(
+                                "全部小写",
+                                "edit.writingTools",
+                                r#"{"mode":"lower"}"#,
+                                edit_topic,
+                            ),
+                            with(
+                                "首字母大写",
+                                "edit.writingTools",
+                                r#"{"mode":"titleCase"}"#,
+                                edit_topic,
+                            ),
+                        ],
+                    ),
+                    run("拼写检查…", "edit.spellCheck", true),
+                    run("听写输入…", "edit.dictation", edit_topic),
+                    run("自动填充…", "edit.autofill", edit_topic),
                     MenuItem::Separator,
                     entry("审阅 Agent 改动…", Action::AgentReview, None, true, true),
                 ],
@@ -659,7 +850,12 @@ impl App {
                         false,
                     ),
                     MenuItem::Separator,
-                    run_key("联系", "rel.add", key(CMD, Key::L), edit_topic && on_map),
+                    run_key(
+                        "联系",
+                        "rel.add",
+                        key(CMD | SHIFT, Key::R),
+                        edit_topic && on_map,
+                    ),
                     run("概要", "topic.addSummary", edit_topic),
                     run_key(
                         "外框",
@@ -668,15 +864,59 @@ impl App {
                         edit_topic && not_root,
                     ),
                     run("标注", "topic.addCallout", edit_topic),
-                    entry(
-                        "专区（拖拽创建）",
-                        Action::ZoneTool,
-                        None,
-                        editable && on_map,
-                        false,
+                    MenuItem::Submenu(
+                        "专区",
+                        vec![
+                            run_key(
+                                "用所选主题创建专区",
+                                "zone.fromSelection",
+                                key(alt_cmd, Key::Z),
+                                edit_topic && on_map,
+                            ),
+                            run("空白专区…", "zone.create", editable && on_map),
+                            entry(
+                                "专区（拖拽创建）",
+                                Action::ZoneTool,
+                                None,
+                                editable && on_map,
+                                false,
+                            ),
+                        ],
                     ),
                     MenuItem::Separator,
-                    run("标签…", "insert.label", edit_topic),
+                    MenuItem::Submenu(
+                        "笔记",
+                        vec![
+                            with_key(
+                                "编辑笔记…",
+                                "topic.floatingToolbar",
+                                r#"{"topic":"$selected","action":"note"}"#,
+                                key(CMD | SHIFT, Key::N),
+                                can_note,
+                            ),
+                            run("笔记显示方式…", "note.edit", can_note && has("notes")),
+                            run("富文本笔记…", "note.richText", can_note),
+                        ],
+                    ),
+                    run_key(
+                        "标签…",
+                        "insert.label",
+                        key(CMD | SHIFT, Key::L),
+                        edit_topic,
+                    ),
+                    MenuItem::Submenu(
+                        "标记",
+                        priorities
+                            .into_iter()
+                            .chain([
+                                MenuItem::Separator,
+                                entry("标记面板", Action::MarkerPanel, None, true, true),
+                                run("换成同组其他标记…", "marker.change", edit_topic),
+                                run("从所有主题移除标记…", "marker.removeFromAll", editable),
+                                run("自定义标记…", "marker.custom", editable),
+                            ])
+                            .collect(),
+                    ),
                     MenuItem::Submenu(
                         "链接",
                         vec![
@@ -684,16 +924,43 @@ impl App {
                             run("主题链接…", "insert.topicLink", edit_topic),
                             run("本地文件链接…", "insert.fileLink", edit_topic),
                             run("本地文件夹链接…", "insert.folderLink", edit_topic),
+                            MenuItem::Separator,
+                            run("嵌入网页…", "insert.embedLink", edit_topic),
+                            run("网页视频…", "insert.webVideo", edit_topic),
                         ],
                     ),
-                    run("本地图片…", "insert.localImage", edit_topic),
+                    run_key(
+                        "本地图片…",
+                        "insert.localImage",
+                        key(CMD | SHIFT, Key::I),
+                        edit_topic,
+                    ),
                     run("附件…", "insert.attachment", edit_topic),
+                    run("语音备注…", "insert.audioNote", edit_topic),
                     run("贴纸…", "insert.sticker", edit_topic),
                     run("插画…", "insert.illustration", edit_topic),
                     run("方程…", "insert.equation", edit_topic),
                     MenuItem::Separator,
                     run("任务", "insert.task", edit_topic),
-                    run("待办", "insert.todo", edit_topic && !has_todo),
+                    MenuItem::Submenu(
+                        "任务信息",
+                        vec![
+                            run("负责人…", "task.assignee", edit_topic),
+                            run("日期…", "task.dates", edit_topic),
+                            run("时长…", "task.duration", edit_topic),
+                            run("进度…", "task.progress", edit_topic),
+                            run("优先级…", "task.priority", edit_topic),
+                            run("依赖…", "task.dependency", edit_topic),
+                            MenuItem::Separator,
+                            run("移除任务", "task.remove", edit_topic && has_todo),
+                        ],
+                    ),
+                    run_key(
+                        "待办",
+                        "insert.todo",
+                        key(alt_cmd, Key::T),
+                        edit_topic && !has_todo,
+                    ),
                     MenuItem::Submenu(
                         "待办状态",
                         vec![
@@ -711,6 +978,7 @@ impl App {
                         editable,
                         true,
                     ),
+                    run("从主题新建画布", "topic.newSheetFromTopic", edit_topic),
                 ],
             },
             Menu {
@@ -738,6 +1006,147 @@ impl App {
                         key(CMD, Key::U),
                         edit_topic,
                         false,
+                    ),
+                    run("删除线", "text.strikethrough", edit_topic),
+                    run("字重…", "text.fontWeight", edit_topic),
+                    run("分段文字样式…", "topic.richText", edit_topic),
+                    MenuItem::Submenu(
+                        "快速样式",
+                        vec![
+                            with_key(
+                                "极其重要",
+                                "style.preset",
+                                r#"{"value":"important"}"#,
+                                key(alt_shift, Key::Num1),
+                                edit_topic,
+                            ),
+                            with_key(
+                                "重要",
+                                "style.preset",
+                                r#"{"value":"minor"}"#,
+                                key(alt_shift, Key::Num2),
+                                edit_topic,
+                            ),
+                            with_key(
+                                "删去",
+                                "style.preset",
+                                r#"{"value":"expired"}"#,
+                                key(alt_shift, Key::Num3),
+                                edit_topic,
+                            ),
+                            with_key(
+                                "默认",
+                                "style.preset",
+                                r#"{"value":"default"}"#,
+                                key(alt_shift, Key::Num0),
+                                edit_topic,
+                            ),
+                        ],
+                    ),
+                    MenuItem::Separator,
+                    MenuItem::Submenu(
+                        "结构",
+                        vec![
+                            run("思维导图…", "structure.mindMap", editable),
+                            run("逻辑图…", "structure.logic", editable),
+                            run("括号图…", "structure.brace", editable),
+                            run("组织结构图…", "structure.org", editable),
+                            run("树形图…", "structure.tree", editable),
+                            run("时间轴…", "structure.timeline", editable),
+                            run("鱼骨图…", "structure.fishbone", editable),
+                            run("矩阵…", "structure.matrix", editable),
+                            run("网格…", "structure.grid", editable),
+                            run("树型表格…", "structure.treeTable", editable),
+                        ],
+                    ),
+                    MenuItem::Submenu(
+                        "边框与填充",
+                        vec![
+                            run("边框粗细…", "style.borderWidth", edit_topic),
+                            run("边框样式…", "style.borderPattern", edit_topic),
+                            run("填充方式…", "style.fillPattern", edit_topic),
+                            run("外框标题…", "boundary.editTitle", edit_topic),
+                        ],
+                    ),
+                    MenuItem::Submenu(
+                        "分支线",
+                        vec![
+                            run("分支线颜色…", "style.branchColor", edit_topic),
+                            run("分支线粗细…", "style.branchWidth", edit_topic),
+                        ],
+                    ),
+                    MenuItem::Submenu(
+                        "编号",
+                        vec![
+                            with(
+                                "1. 2. 3.",
+                                "numbering.setPattern",
+                                r#"{"pattern":"numeral-arabic"}"#,
+                                edit_topic,
+                            ),
+                            with(
+                                "A. B. C.",
+                                "numbering.setPattern",
+                                r#"{"pattern":"alphabet-uppercase"}"#,
+                                edit_topic,
+                            ),
+                            with(
+                                "a. b. c.",
+                                "numbering.setPattern",
+                                r#"{"pattern":"alphabet-lowercase"}"#,
+                                edit_topic,
+                            ),
+                            with(
+                                "I. II. III.",
+                                "numbering.setPattern",
+                                r#"{"pattern":"numeral-roman"}"#,
+                                edit_topic,
+                            ),
+                            MenuItem::Separator,
+                            run("分级编号", "numbering.tiered", edit_topic),
+                            run("从这里重新编号", "numbering.restart", edit_topic),
+                            run("应用到并列主题", "numbering.applyToSiblings", edit_topic),
+                            run("移除编号", "numbering.none", edit_topic),
+                        ],
+                    ),
+                    run("主题宽度…", "topic.width", edit_topic),
+                    MenuItem::Submenu(
+                        "图片",
+                        vec![
+                            run("替换图片…", "image.change", edit_topic && has_image),
+                            run("图片尺寸…", "image.size", edit_topic && has_image),
+                            run("重设图片尺寸", "image.resetSize", edit_topic && has_image),
+                            run("向左旋转", "image.rotateLeft", edit_topic && has_image),
+                            run("图片边框…", "image.border", edit_topic && has_image),
+                            with(
+                                "显示阴影",
+                                "image.shadow",
+                                r#"{"shadowVisible":true}"#,
+                                edit_topic && has_image,
+                            ),
+                            with(
+                                "去掉阴影",
+                                "image.shadow",
+                                r#"{"shadowVisible":false}"#,
+                                edit_topic && has_image,
+                            ),
+                            run("不透明度…", "image.opacity", edit_topic && has_image),
+                            run("方程尺寸…", "equation.resize", edit_topic && has_image),
+                        ],
+                    ),
+                    MenuItem::Submenu(
+                        "风格",
+                        vec![
+                            run("骨架…", "theme.skeleton", editable),
+                            run("配色方案…", "theme.colorTheme", editable),
+                            run("智能配色…", "theme.smartColorTheme", editable),
+                            run("自定义配色…", "theme.createColorTheme", true),
+                            run("收藏配色…", "theme.favoriteColor", true),
+                            MenuItem::Separator,
+                            run("新建自定义风格…", "theme.customTheme", editable),
+                            run("从当前画布创建风格…", "theme.createFromCurrent", true),
+                            run("我的风格…", "theme.customList", editable),
+                        ],
                     ),
                     MenuItem::Separator,
                     entry(
@@ -833,6 +1242,20 @@ impl App {
                         true,
                     ),
                     entry("适应窗口", Action::FitScreen, None, true, true),
+                    MenuItem::Submenu("显示到第几级", levels),
+                    run("过滤…", "view.filter", on_map),
+                    with("清除过滤", "view.filter", r#"{"clear":true}"#, on_map),
+                    run("显示所有笔记", "note.displayAll", editable),
+                    run("标记图例", "marker.legend", editable),
+                    MenuItem::Submenu(
+                        "任务",
+                        vec![
+                            run("在主题中显示任务信息", "task.displayInTopic", editable),
+                            run("突出显示任务…", "task.highlight", editable),
+                            run("任务设置…", "task.globalSettings", editable),
+                            run("工作日…", "task.workingDays", editable),
+                        ],
+                    ),
                     MenuItem::Separator,
                     entry(
                         "折叠或展开",
@@ -886,6 +1309,8 @@ impl App {
                             entry("选择联系", Action::SelectRelationships, None, true, true),
                             entry("选择所有图片", Action::SelectImages, None, true, true),
                             entry("选择标注", Action::SelectCallouts, None, true, true),
+                            run("选择所有外框", "select.boundaries", on_map),
+                            run("选择所有方程", "select.equations", on_map),
                         ],
                     ),
                     MenuItem::Separator,
@@ -989,6 +1414,15 @@ impl App {
                         self.session.view().zen.is_none() && self.session.view().pitch.is_none(),
                         false,
                     ),
+                    MenuItem::Submenu(
+                        "演说设置",
+                        vec![
+                            run("幻灯片预览", "pitch.preview", true),
+                            run("演说者视图", "pitch.presenterView", true),
+                            run("结尾总结页", "pitch.summarySlide", true),
+                            run("此主题单独成页", "pitch.topicSlide", selected),
+                        ],
+                    ),
                     entry(
                         "专注模式",
                         Action::ToggleZen,
@@ -1017,6 +1451,18 @@ impl App {
                         true,
                     ),
                     entry("前置全部窗口", Action::BringAllFront, None, true, true),
+                    with(
+                        "切换到下一个窗口",
+                        "window.switch",
+                        r#"{"direction":"next"}"#,
+                        true,
+                    ),
+                    with(
+                        "关闭其他标签页",
+                        "window.tabMenu",
+                        r#"{"action":"closeOthers"}"#,
+                        true,
+                    ),
                     entry("最小化", Action::Minimize, key(CMD, Key::M), true, true),
                     entry(
                         "全部最小化",
@@ -1081,6 +1527,28 @@ impl App {
                         editable,
                         true,
                     ),
+                    MenuItem::Separator,
+                    MenuItem::Submenu(
+                        "专区",
+                        vec![
+                            run("专区标题…", "zone.editTitle", edit_zone),
+                            run("折叠专区", "zone.fold", edit_zone),
+                            run("展开专区", "zone.unfold", edit_zone),
+                            run("复制专区", "zone.duplicate", edit_zone),
+                            run("自动调整大小…", "zone.autoFit", edit_zone),
+                            run("按内容调整大小", "zone.resizeToFit", edit_zone),
+                            MenuItem::Separator,
+                            run("专区置于顶层", "zone.arrangeFront", edit_zone),
+                            run("专区上移一层", "zone.arrangeForward", edit_zone),
+                            run("专区下移一层", "zone.arrangeBackward", edit_zone),
+                            run("专区置于底层", "zone.arrangeBack", edit_zone),
+                            MenuItem::Separator,
+                            run("清空专区内容", "zone.clearContent", edit_zone),
+                            run("只删除专区", "zone.deleteOnly", edit_zone),
+                        ],
+                    ),
+                    run("画布大纲文本", "doc.outline", true),
+                    run("主题详情", "topic.get", selected),
                     MenuItem::Separator,
                     entry(
                         "删除当前画布",

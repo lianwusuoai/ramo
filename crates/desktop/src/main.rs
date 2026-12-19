@@ -89,6 +89,9 @@ fn main() -> eframe::Result {
     }
     if let Some(path) = mm_desktop::file_from_args(std::env::args_os()) {
         app.perform(Action::OpenPath(path));
+    } else {
+        // 和原版一样：不带文件启动时先显示主页，可以直接选模板。
+        app.perform(Action::OpenHome);
     }
     let mut viewport = egui::ViewportBuilder::default()
         .with_inner_size([1200.0, 800.0])

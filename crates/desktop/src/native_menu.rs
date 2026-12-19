@@ -30,6 +30,8 @@ struct Slot {
     item: MenuItem,
     action: Action,
     enabled: bool,
+    /// 菜单上的名字（不含快捷键提示）。有的项随选中对象换名字，例如「移至最前 / 置于顶层」。
+    label: &'static str,
 }
 
 fn code(key: egui::Key) -> Option<Code> {
@@ -57,6 +59,15 @@ fn code(key: egui::Key) -> Option<Code> {
         K::Y => Code::KeyY,
         K::Z => Code::KeyZ,
         K::Num0 => Code::Digit0,
+        K::Num1 => Code::Digit1,
+        K::Num2 => Code::Digit2,
+        K::Num3 => Code::Digit3,
+        K::Num4 => Code::Digit4,
+        K::Num5 => Code::Digit5,
+        K::Num6 => Code::Digit6,
+        K::Num7 => Code::Digit7,
+        K::Num8 => Code::Digit8,
+        K::Num9 => Code::Digit9,
         K::Equals => Code::Equal,
         K::Minus => Code::Minus,
         K::Period => Code::Period,
@@ -131,6 +142,7 @@ fn native_item(id: String, entry: &crate::MenuEntry) -> Slot {
         item,
         action: entry.action.clone(),
         enabled: entry.enabled,
+        label: entry.label,
     }
 }
 
@@ -235,6 +247,10 @@ impl NativeMenu {
             if slot.enabled != enabled {
                 slot.item.set_enabled(enabled);
                 slot.enabled = enabled;
+            }
+            if slot.label != entry.label && entry.shortcut.is_none_or(|s| !s.is_plain()) {
+                slot.item.set_text(entry.label);
+                slot.label = entry.label;
             }
             slot.action = entry.action;
         }

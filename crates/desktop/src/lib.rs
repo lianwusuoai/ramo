@@ -10,6 +10,7 @@ mod canvas;
 mod command_ui;
 pub mod drag_shortcut_hooks;
 mod highlight;
+mod home;
 mod icons;
 mod measure;
 mod menu;
@@ -446,6 +447,9 @@ pub struct App {
     preview: Option<egui::ColorImage>,
     preview_texture: Option<egui::TextureHandle>,
     show_home: bool,
+    /// 主页当前的分页和搜索词。
+    home_tab: home::HomeTab,
+    home_query: String,
     recent_query: String,
     recent_grid: bool,
     show_recent: bool,
@@ -499,6 +503,8 @@ pub struct App {
     review: Option<((u64, u64), Value)>,
     /// 下一帧要写进系统剪贴板的图片。
     copy_image: Option<egui::ColorImage>,
+    /// 查询类命令的结果（标题，按行展开的内容）。
+    result_view: Option<(String, Vec<(usize, String)>)>,
 }
 
 impl Default for App {
@@ -539,6 +545,8 @@ impl App {
             preview: None,
             preview_texture: None,
             show_home: false,
+            home_tab: home::HomeTab::New,
+            home_query: String::new(),
             recent_query: String::new(),
             recent_grid: false,
             show_recent: false,
@@ -577,6 +585,7 @@ impl App {
             show_review: false,
             review: None,
             copy_image: None,
+            result_view: None,
         }
     }
 
@@ -811,9 +820,57 @@ impl App {
         if id == "file.closeWindow" {
             return self.close_current(args);
         }
+        if id == "file.closeFile" {
+            if self.pending.is_some() || self.is_editing() {
+                return Err(mm_session::CommandError::BadArgs("请先结束编辑".into()));
+            }
+            let old = self.session.tab_index();
+            let result = self.session.run(id, args)?;
+            if result["needsConfirmation"] == true {
+                // 和关闭标签页一样，先问要不要保存。
+                self.pending = Some(Pending::CloseTab);
+            } else if result["tabClosed"] == true {
+                self.after_close(old);
+            } else {
+                self.document_replaced();
+            }
+            return Ok(result);
+        }
+        if id == "app.closeAllWindows" {
+            if self.pending.is_some() || self.is_editing() {
+                return Err(mm_session::CommandError::BadArgs("请先结束编辑".into()));
+            }
+            let result = self.session.run(id, args)?;
+            if result["needsConfirmation"] == true {
+                let dirty = result["dirtyTabs"].as_u64().unwrap_or(0);
+                self.status = Some(format!("有 {dirty} 个标签页还没保存，请先保存或逐个关闭"));
+            } else {
+                self.tabs = vec![TabUi::default()];
+                self.document_replaced();
+            }
+            return Ok(result);
+        }
+        if id == "window.tabMenu" {
+            if self.is_editing() || self.pending.is_some() {
+                return Err(mm_session::CommandError::BadArgs("请先结束编辑".into()));
+            }
+            let before = self.session.tab_index();
+            let result = self.session.run(id, args)?;
+            // 关掉了别的标签页：留下的只有当前这一页，界面状态按新的标签页数重排。
+            let count = self.session.tabs().count();
+            let current = self.session.tab_index();
+            let mut kept: Vec<TabUi> = (0..count).map(|_| TabUi::default()).collect();
+            if before != current
+                && let Some(slot) = kept.get_mut(current)
+            {
+                slot.center_root = true;
+            }
+            self.tabs = kept;
+            return Ok(result);
+        }
         if matches!(
             id,
-            "file.newTab" | "window.nextTab" | "window.prevTab" | "window.list"
+            "file.newTab" | "window.nextTab" | "window.prevTab" | "window.list" | "window.switch"
         ) {
             if id != "file.newTab" && self.is_typing() {
                 return Err(mm_session::CommandError::BadArgs("请先结束输入".into()));
@@ -1328,6 +1385,8 @@ impl App {
         self.layout_stamp = None;
         self.epoch += 1;
         self.sheet = 0;
+        // 换了文档（新建、打开、从模板新建）就离开主页。
+        self.show_home = false;
         self.select_one(None);
         self.editing = None;
         self.search = None;
@@ -2414,6 +2473,7 @@ impl App {
         self.unsaved_dialog(&ctx);
         self.rename_dialog(&ctx);
         self.command_form(&ctx);
+        self.result_window(&ctx);
         self.review_window(&ctx);
         if let Some(image) = self.copy_image.take() {
             ctx.copy_image(image);
@@ -2471,10 +2531,55 @@ impl App {
             self.perform(action);
             return;
         }
+        // 用户在「自定义快捷键」里改过的键先生效，被改掉的默认键不再响应（与原版一致）。
+        let (custom, _) = drag_shortcut_hooks::custom_shortcut_bindings(
+            self.session.preference_value("customShortcuts"),
+        );
+        let menus = self.menus();
+        for binding in &custom {
+            if typing {
+                break;
+            }
+            let shortcut = Shortcut::new(binding.modifiers, binding.key);
+            if !ctx.input_mut(|i| i.consume_shortcut(&shortcut)) {
+                continue;
+            }
+            let entry = menus
+                .iter()
+                .flat_map(|m| m.entries())
+                .find(|e| e.action.command() == Some(binding.command.as_str()))
+                .cloned();
+            match entry {
+                Some(entry) if entry.enabled => self.perform(entry.action),
+                Some(_) => {}
+                None => match mm_session::commands::find(&binding.command) {
+                    Some(spec)
+                        if mm_session::tiers::classify(spec.id).0
+                            == mm_session::tiers::Tier::Stable =>
+                    {
+                        self.invoke(spec.id, "");
+                    }
+                    _ => self.status = Some(format!("快捷键对应的命令不可用：{}", binding.command)),
+                },
+            }
+            return;
+        }
+        // 被改掉的默认键照样吃掉、但不执行，免得落到修饰键更少的别的快捷键上（⌥⌘T → ⌘T）。
         let mut global: Vec<(Shortcut, Action, bool)> = self
             .modifier_shortcuts()
             .into_iter()
-            .map(|(shortcut, entry)| (shortcut.egui(), entry.action, entry.while_typing))
+            .map(|(shortcut, entry)| {
+                let replaced = entry
+                    .action
+                    .command()
+                    .is_some_and(|c| custom.iter().any(|b| b.command == c));
+                let action = if replaced {
+                    Action::Run("")
+                } else {
+                    entry.action
+                };
+                (shortcut.egui(), action, entry.while_typing)
+            })
             .collect();
         // Windows 习惯用 Ctrl+Y 重做，菜单上只写 ⇧⌘Z。
         global.push((
@@ -2491,8 +2596,31 @@ impl App {
                 }
                 continue;
             }
-            if ctx.input_mut(|i| i.consume_shortcut(&shortcut)) {
+            // 先吃掉按键，再看要不要执行（被改掉的默认键只吃不执行）。
+            if ctx.input_mut(|i| i.consume_shortcut(&shortcut)) && action != Action::Run("") {
                 self.perform(action);
+            }
+        }
+        // 大纲视图里 Tab 缩进、⇧Tab 减少缩进（与原版大纲一致），不再新建子主题。
+        // egui 会把 Tab 当成切换焦点，所以放在焦点检查之前，处理完把焦点还给画布。
+        if !typing
+            && self.pending.is_none()
+            && self.session.view().outliner
+            && let Some(id) = self.selected_id()
+        {
+            for (modifiers, command) in [
+                (Modifiers::SHIFT, "outline.outdent"),
+                (Modifiers::NONE, "outline.indent"),
+            ] {
+                if ctx.input_mut(|i| i.consume_key(modifiers, Key::Tab)) {
+                    ctx.memory_mut(|m| {
+                        if let Some(focused) = m.focused() {
+                            m.surrender_focus(focused);
+                        }
+                    });
+                    self.run(command, json!({ "topic": id }));
+                    return;
+                }
             }
         }
         if typing || ctx.egui_wants_keyboard_input() || self.pending.is_some() {
@@ -3162,37 +3290,6 @@ impl App {
             .or_else(|| self.preview_texture.as_ref().map(|t| t.resolution()))
     }
 
-    fn home_dialog(&mut self, ctx: &egui::Context) {
-        if !self.show_home {
-            return;
-        }
-        let mut action: Option<Action> = None;
-        let mut close = false;
-        let response = egui::Modal::new(egui::Id::unique("home")).show(ctx, |ui| {
-            ui.heading("本地主页");
-            if ui.button("新建导图").clicked() {
-                action = Some(Action::New);
-            }
-            if ui.button("打开文件…").clicked() {
-                action = Some(Action::Open);
-            }
-            if ui.button("最近文件").clicked() {
-                action = Some(Action::OpenRecent);
-            }
-            if ui.button("搜索导图与文件夹").clicked() {
-                self.run("home.search", json!({}));
-            }
-            if ui.button("返回编辑").clicked() {
-                close = true;
-            }
-        });
-        if let Some(a) = action {
-            self.show_home = false;
-            self.perform(a);
-        } else if close || response.should_close() {
-            self.show_home = false;
-        }
-    }
     fn recent_dialog(&mut self, ctx: &egui::Context) {
         if !self.show_recent {
             return;
