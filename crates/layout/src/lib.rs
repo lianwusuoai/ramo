@@ -458,10 +458,13 @@ pub fn layout_branch(
     let mut tree = tidy::measure(doc, root, measurer, metrics, &styles);
     let arranged = engine::arrange(doc, &mut tree);
 
+    // 画布范围包住全部主题盒与表格格子（格子带内边距，会比格内主题盒更大，
+    // 不并入时导出会把表格外框裁掉）。
     let bounds = tree
         .nodes
         .iter()
         .map(|n| n.rect)
+        .chain(arranged.table_cells.iter().map(|c| c.rect))
         .reduce(|a, b| a.union(&b))
         .unwrap_or_default();
     Some(SheetLayout {

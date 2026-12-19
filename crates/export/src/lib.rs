@@ -9,7 +9,7 @@ mod bg_remove;
 mod gantt;
 mod raster;
 mod video;
-pub use adorn::{Adornments, adorn_sheet};
+pub use adorn::{Adornments, LegendDraw, LegendEntry, LegendRow, adorn_sheet, legend_entries};
 pub use bg_remove::{ImageInfo, decode_image_info, remove_image_background};
 pub use gantt::{
     GanttScale, GanttTask, gantt_civil_from_days, render_gantt_svg, resolve_gantt_scale,
@@ -278,6 +278,8 @@ fn render_svg(scene: &SceneInput, spec: &SvgFrame) -> String {
             }
         }
         // 外框在专区之上、主题节点之下。
+        // 表格格线在专区之上、外框/关系线/分支线/主题之下。
+        draw_table_cells(&mut out, layout);
         for boundary in &ads.boundaries {
             let fill_attr = match boundary.fill {
                 Some((color, opacity)) => {
@@ -320,6 +322,8 @@ fn render_svg(scene: &SceneInput, spec: &SvgFrame) -> String {
                 rel.width
             );
         }
+    } else {
+        draw_table_cells(&mut out, layout);
     }
 
     for link in &layout.links {
@@ -397,6 +401,39 @@ fn render_svg(scene: &SceneInput, spec: &SvgFrame) -> String {
                 );
             }
         }
+        // 标记图例（#263）画在最上层：白底框 + 标题 + 每行标记图标与名称。
+        // 配色是本软件的设计，未经原版确认。
+        if let Some(legend) = &ads.legend {
+            let b = legend.body;
+            let _ = write!(
+                out,
+                r##"<rect class="legend" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="6" fill="#ffffff" fill-opacity="0.95" stroke="#c9ced6" stroke-width="1"/>"##,
+                b.x, b.y, b.w, b.h
+            );
+            let _ = write!(
+                out,
+                r##"<text class="legend-title" x="{:.1}" y="{:.1}" font-size="14" font-weight="bold" fill="#1f2a44">图例</text>"##,
+                legend.title.0, legend.title.1
+            );
+            for row in &legend.rows {
+                let (ix, iy, size) = row.icon;
+                let _ = write!(
+                    out,
+                    r#"<g class="legend-icon" transform="translate({ix:.1} {iy:.1}) scale({size:.2})">"#
+                );
+                for prim in marker_art(&row.marker_id).prims {
+                    draw_prim(&mut out, &prim);
+                }
+                out.push_str("</g>");
+                let _ = write!(
+                    out,
+                    r##"<text class="legend-name" x="{:.1}" y="{:.1}" font-size="13" fill="#1f2a44">{}</text>"##,
+                    row.text.0,
+                    row.text.1,
+                    escape(&row.name)
+                );
+            }
+        }
     }
 
     out.push_str("</g>");
@@ -406,6 +443,55 @@ fn render_svg(scene: &SceneInput, spec: &SvgFrame) -> String {
     }
     out.push_str("</svg>\n");
     out
+}
+
+/// 表格族（矩阵、树型表格、网格，#344–#346）的格线：布局层 `table_cells` 的每个格子
+/// 画一条框线；没有对应主题的表头格（矩阵次表头、引导表头）在格内居中画出表头文字。
+/// 线色取中心主题的分支线色、线宽 1，表头文字取主分支文字色——都是推断，
+/// 原版表格的线色/线宽规则未经原版确认。
+fn draw_table_cells(out: &mut String, layout: &SheetLayout) {
+    if layout.table_cells.is_empty() {
+        return;
+    }
+    let stroke = layout
+        .nodes
+        .first()
+        .map_or(mm_layout::Color::BLACK, |n| n.style.line_color)
+        .to_hex();
+    let (text_color, font_size) = layout
+        .nodes
+        .iter()
+        .find(|n| n.depth == 1)
+        .or_else(|| layout.nodes.first())
+        .map_or((mm_layout::Color::BLACK, 14.0), |n| {
+            (n.style.text_color, n.font_size)
+        });
+    for cell in &layout.table_cells {
+        let r = cell.rect;
+        let _ = write!(
+            out,
+            r#"<rect class="table-cell" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" fill="none" stroke="{stroke}" stroke-width="1.0"/>"#,
+            r.x, r.y, r.w, r.h
+        );
+    }
+    for cell in &layout.table_cells {
+        let Some(text) = cell
+            .text
+            .as_deref()
+            .filter(|t| cell.node.is_none() && !t.is_empty())
+        else {
+            continue;
+        };
+        let r = cell.rect;
+        let _ = write!(
+            out,
+            r#"<text class="table-cell-text" x="{:.1}" y="{:.1}" text-anchor="middle" font-size="{font_size:.0}" fill="{}">{}</text>"#,
+            r.x + r.w / 2.0,
+            r.center_y() + font_size * 0.35,
+            text_color.to_hex(),
+            escape(text)
+        );
+    }
 }
 
 fn draw_node(
@@ -499,22 +585,64 @@ fn draw_node(
     if !decoration.is_empty() {
         let _ = write!(attrs, r#" text-decoration="{decoration}""#);
     }
-    let _ = write!(
-        out,
-        r#"<text text-anchor="middle" font-size="{:.0}" fill="{}"{attrs}>"#,
-        node.font_size,
-        style.text_color.to_hex()
-    );
-    for (i, line) in lines.iter().enumerate() {
-        let _ = write!(
-            out,
-            r#"<tspan x="{:.1}" y="{:.1}">{}</tspan>"#,
-            text.x + text.w / 2.0,
-            first + line_height * i as f32,
-            escape(line)
-        );
+    match node.spans.as_deref().filter(|spans| !spans.is_empty()) {
+        // 富文本标题（#178）：按布局层 PlacedSpan 逐段画，段级字重/颜色/字号覆盖
+        // 主题样式；同一行的段共用一条基线（标题框中线下方 0.35 个最大段字号）。
+        // 斜体与下划线/删除线来自主题样式，段级的这些属性布局层尚未读取。
+        Some(spans) => {
+            let max_size = spans
+                .iter()
+                .map(|s| s.font_size)
+                .fold(node.font_size, f32::max);
+            let baseline = text.center_y() + max_size * 0.35;
+            for span in spans {
+                let at = node.absolute(span.rect);
+                let mut span_attrs = String::new();
+                match span.weight.as_deref() {
+                    Some(weight) => {
+                        let _ = write!(span_attrs, r#" font-weight="{}""#, escape(weight));
+                    }
+                    None if style.bold => span_attrs.push_str(r#" font-weight="bold""#),
+                    None => {}
+                }
+                if style.italic {
+                    span_attrs.push_str(r#" font-style="italic""#);
+                }
+                if !decoration.is_empty() {
+                    let _ = write!(span_attrs, r#" text-decoration="{decoration}""#);
+                }
+                let fill = span
+                    .color
+                    .as_deref()
+                    .map_or_else(|| style.text_color.to_hex(), escape);
+                let _ = write!(
+                    out,
+                    r#"<text class="title-span" x="{:.1}" y="{baseline:.1}" font-size="{:.1}" fill="{fill}"{span_attrs}>{}</text>"#,
+                    at.x,
+                    span.font_size,
+                    escape(&span.text)
+                );
+            }
+        }
+        None => {
+            let _ = write!(
+                out,
+                r#"<text text-anchor="middle" font-size="{:.0}" fill="{}"{attrs}>"#,
+                node.font_size,
+                style.text_color.to_hex()
+            );
+            for (i, line) in lines.iter().enumerate() {
+                let _ = write!(
+                    out,
+                    r#"<tspan x="{:.1}" y="{:.1}">{}</tspan>"#,
+                    text.x + text.w / 2.0,
+                    first + line_height * i as f32,
+                    escape(line)
+                );
+            }
+            out.push_str("</text>");
+        }
     }
-    out.push_str("</text>");
     // 编号：直接画布局层产出的 Placed.numbering（单一事实源：文本、计数规则、
     // 位置都由 mm_layout::numbering 与 tidy 决定，盒子里已为它预留了宽度）。
     // 基线取编号框中线下方 0.35 个字号，与标题同一口径。

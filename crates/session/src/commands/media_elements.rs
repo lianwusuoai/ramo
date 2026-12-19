@@ -1331,39 +1331,6 @@ fn marker_custom_legacy(session: &mut Session, args: &Args) -> Result<Value, Com
 
 // ---- 7. marker.legend ----
 
-/// 画布内全部主题实际使用的标记统计（显式栈遍历）：markerId → (使用次数, 首次出现的主题 id)。
-fn collect_marker_usage(session: &Session, sheet_idx: usize) -> Vec<(String, u64, String)> {
-    let doc = session.doc();
-    let root = doc.sheets()[sheet_idx].root;
-    let mut order: Vec<String> = Vec::new();
-    let mut counts: std::collections::HashMap<String, (u64, String)> =
-        std::collections::HashMap::new();
-    for key in doc.walk(root) {
-        let Some(t) = doc.topic(key) else {
-            continue;
-        };
-        let Some(arr) = t.extra.get("markers").and_then(Value::as_array) else {
-            continue;
-        };
-        for m in arr {
-            let Some(id) = m.get("markerId").and_then(Value::as_str) else {
-                continue;
-            };
-            match counts.get_mut(id) {
-                Some((n, _)) => *n += 1,
-                None => {
-                    order.push(id.to_string());
-                    counts.insert(id.to_string(), (1, t.id.clone()));
-                }
-            }
-        }
-    }
-    order
-        .into_iter()
-        .filter_map(|id| counts.get(&id).map(|(n, topic)| (id, *n, topic.clone())))
-        .collect()
-}
-
 pub(super) fn marker_legend(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
     let sheet_idx = sheet(session, args)?;
     let prev = session.doc().sheets()[sheet_idx]
@@ -1412,53 +1379,35 @@ pub(super) fn marker_legend(session: &mut Session, args: &Args) -> Result<Value,
     }
 
     // 真实统计画布使用的标记并生成图例条目：内容随使用情况实时计算。
-    let usage = collect_marker_usage(session, sheet_idx);
+    // 次数与显示名与导出层图例同源（mm_export::legend_entries，传入即将写回的
+    // legend 以带上本次新写的说明）；这里只补充分类（内置/自定义）与所属分组。
     let custom_groups = read_custom_groups(session, sheet_idx);
-    let descriptions = next
-        .get("markers")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default();
+    let legend_now = Value::Object(next.clone());
     let mut entries = Vec::new();
-    for (id, count, topic_id) in &usage {
-        let custom_hit = find_marker_group(&custom_groups, id);
-        let builtin_group = super::elements::marker_groups()
-            .iter()
-            .find(|(_, ids)| ids.iter().any(|x| x == id))
-            .map(|(g, _)| *g);
-        let (kind, default_name, group) = if let Some((gi, mi)) = custom_hit {
-            let nm = custom_groups[gi]
-                .get("markers")
-                .and_then(Value::as_array)
-                .and_then(|arr| arr.get(mi))
-                .and_then(|m| m.get("name"))
-                .and_then(Value::as_str)
-                .unwrap_or(id)
-                .to_string();
+    for entry in mm_export::legend_entries(session.doc(), sheet_idx, Some(&legend_now)) {
+        let id = entry.marker_id.as_str();
+        let (kind, group) = if let Some((gi, _)) = find_marker_group(&custom_groups, id) {
             let gid = custom_groups[gi]
                 .get("id")
                 .and_then(Value::as_str)
                 .unwrap_or("custom")
                 .to_string();
-            ("custom", nm, gid)
-        } else if let Some(g) = builtin_group {
-            ("builtin", id.to_string(), g.to_string())
+            ("custom", gid)
+        } else if let Some((g, _)) = super::elements::marker_groups()
+            .iter()
+            .find(|(_, ids)| ids.iter().any(|x| x == id))
+        {
+            ("builtin", (*g).to_string())
         } else {
-            ("unknown", id.to_string(), String::new())
+            ("unknown", String::new())
         };
-        let display = descriptions
-            .get(id)
-            .and_then(|d| d.get("name"))
-            .and_then(Value::as_str)
-            .unwrap_or(&default_name)
-            .to_string();
         entries.push(json!({
             "markerId": id,
             "kind": kind,
             "group": group,
-            "count": count,
-            "name": display,
-            "firstTopic": topic_id,
+            "count": entry.count,
+            "name": entry.name,
+            "firstTopic": entry.first_topic,
         }));
     }
     next.insert("entries".into(), Value::Array(entries.clone()));
@@ -1476,9 +1425,10 @@ pub(super) fn marker_legend(session: &mut Session, args: &Args) -> Result<Value,
         "count": entries.len(),
         "entries": entries,
         "legend": next,
-        // 导出/画布上的图例绘制属渲染层接线（W2/桌面），引擎层如实报告边界。
-        "renderedByExport": false,
-        "renderHandoff": "export-and-desktop",
+        // 导出（SVG/PNG/PDF）在图例可见且画布用到标记时真实绘制图例；
+        // 桌面画布尚未绘制图例，如实交接。
+        "renderedByExport": enabled && !entries.is_empty(),
+        "renderHandoff": "desktop",
     }))
 }
 

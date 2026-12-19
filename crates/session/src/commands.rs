@@ -5107,7 +5107,7 @@ static REGISTRY: &[CommandSpec] = &[
     },
     CommandSpec {
         id: "marker.legend",
-        title: "画布标记图例：真实统计画布使用的标记及次数生成条目（entries），enabled 显隐，x/y 移动位置，marker+description 写说明；导出绘制属渲染层接线并在 renderHandoff 如实汇报（可撤销）",
+        title: "画布标记图例：真实统计画布使用的标记及次数生成条目（entries），enabled 显隐，x/y 移动位置，marker+description 写说明；可见且画布用到标记时导出（SVG/PNG/PDF）真实绘制图例（renderedByExport），桌面画布尚未绘制，在 renderHandoff 如实汇报（可撤销）",
         effect: Effect::Edit,
         params: &[
             SHEET,
