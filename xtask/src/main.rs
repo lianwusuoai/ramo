@@ -8,6 +8,7 @@ mod gate;
 mod icon;
 mod layers;
 mod parity;
+mod unsafe_boundary;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -17,8 +18,9 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const USAGE: &str = "\
 cargo xtask <子命令>
 
-  gate              提交前的总检查：格式、Clippy、测试、分层、清单、样本库、原版行为对照
+  gate              提交前的总检查：格式、Clippy、测试、分层、unsafe 边界、清单、样本库、原版行为对照
   layers            检查 crate 之间的依赖方向和第三方依赖白名单
+  unsafe            检查 unsafe 只出现在 crates/platform（其余 crate 继承 forbid、源码里没有 unsafe）
   parity [--check]  生成 docs/parity-checklist.md；--check 只检查它是否过期
   corpus            核对样本库清单里每个文件的摘要
   conform [--check] [--lock] [筛选词...]
@@ -38,6 +40,7 @@ fn main() -> ExitCode {
     let outcome = match args.first().map(String::as_str) {
         Some("gate") => gate::run(&root),
         Some("layers") => layers::run(&root),
+        Some("unsafe") => unsafe_boundary::run(&root),
         Some("parity") => parity::run(&root, args.iter().any(|a| a == "--check")),
         Some("corpus") => corpus::run(&root),
         Some("conform") => conform::run(&root, &args[1..]),

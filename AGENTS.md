@@ -16,7 +16,7 @@
 cargo xtask gate
 ```
 
-它依次检查格式、Clippy（警告即失败）、全部测试、分层、功能清单是否过期、样本库摘要、原版行为对照。任何一步不过都不算完成。没跑过的检查不能写成通过。
+它依次检查格式、Clippy（警告即失败）、全部测试、分层、unsafe 边界、功能清单是否过期、样本库摘要、原版行为对照。任何一步不过都不算完成。没跑过的检查不能写成通过。
 
 ## 工程结构
 
@@ -26,6 +26,7 @@ cargo xtask gate
 |---|---|---|
 | L0 | `model` | 文档、主题树、可逆的原子操作。不知道磁盘、窗口和文件格式 |
 | L0 | `catalog` | 功能清单：读 `docs/inventory/功能清单.tsv`（对原版的盘点），并登记每一项由哪条命令实现 |
+| L0 | `platform` | 平台适配：和操作系统打交道、必须写 unsafe 的少量代码（目前是 macOS 的「打开文件」事件）。全工作区唯一允许 unsafe 的 crate |
 | L1 | `format-xmind` | `.xmind` 文件包读写，不认识的数据原样保留 |
 | L1 | `style` | 样式计算：从画布主题、类别和主题自身样式算出最终外观 |
 | L2 | `layout` | 自动布局。通过 `TextMeasurer` 量字，不依赖显卡 |
@@ -68,7 +69,8 @@ cargo xtask gate
 - 修缺陷时先写一个不修就失败的测试。
 - **不允许为了让检查通过而删除、弱化、跳过测试，或修改测试的预期。** 预期来自原版行为和 `docs/` 里的验收文档。确实要改预期时单独提交并说明依据。
 - 样本库的下限（`crates/format-xmind/tests/it/corpus.rs`）只许升不许降。
-- 修 Clippy 报出的问题，不要用 `#[allow]` 压掉。非测试代码里不许 `unwrap`、`expect`、`panic!`，全工作区禁用 `unsafe`。
+- 修 Clippy 报出的问题，不要用 `#[allow]` 压掉。非测试代码里不许 `unwrap`、`expect`、`panic!`。
+- **`unsafe` 只允许出现在平台适配 crate `crates/platform`（mm-platform）里。** 这是老板在 2026-12-18 的决定（原话「改规矩并接上」），为了接上 macOS 双击打开 `.xmind`。其余 crate 一律继承工作区的 `unsafe_code = "forbid"`，不得在自己的 Cargo.toml 里关掉。mm-platform 只做和操作系统打交道、非写 unsafe 不可的小事，每段 unsafe 都要写 `// SAFETY:` 说明为什么安全（`clippy::undocumented_unsafe_blocks` 设为 deny）。`cargo xtask unsafe`（在 gate 里）检查边界：别处的源码出现 unsafe 块、`unsafe fn`、`unsafe impl` 等就失败。
 
 ### 5. 如实汇报
 

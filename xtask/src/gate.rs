@@ -1,6 +1,6 @@
 //! 提交前的总检查。任何一步不过都不算完成。
 
-use crate::{Result, conform, corpus, layers, parity};
+use crate::{Result, conform, corpus, layers, parity, unsafe_boundary};
 use std::path::Path;
 use std::process::Command;
 
@@ -31,6 +31,7 @@ pub fn run(root: &Path) -> Result<()> {
         println!("✓ {name}");
     }
     layers::run(root)?;
+    unsafe_boundary::run(root)?;
     parity::run(root, true)?;
     corpus::run(root)?;
     conform::run(root, &["--check".to_string()])?;

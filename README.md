@@ -36,6 +36,7 @@
 |---|---|---|
 | L0 | `model` | 主题树、多画布、可逆的原子操作。随机编辑后整组撤销、重做的测试通过 |
 | L0 | `catalog` | 543 项功能清单，来自对原版 27.01.05089 的盘点（`docs/inventory/`），含每项在原版属于哪档套餐 |
+| L0 | `platform` | 平台适配，全工作区唯一允许 unsafe 的 crate（2026-12-18 起）。目前只接 macOS 的「打开文件」事件（objc2，仅 macOS 编译），其他系统为空实现；`cargo xtask unsafe` 检查别处没有 unsafe |
 | L1 | `format-xmind` | 读写 JSON 一代的 `.xmind`。不认识的字段和条目原样保留；旧版 XML 一代和内容读不懂的文件只读，只能原样另存 |
 | L1 | `import` | Markdown、OPML、FreeMind 的解析 |
 | L1 | `style` | 按主题配色、类别和主题自身样式算出外观。能画的形状 8 种，其余按圆角矩形画 |
@@ -44,7 +45,7 @@
 | L4 | `session` | 命令注册表（`mm commands` 可列出）、事务、撤销重做、写后读回校验的安全保存、冲突检测 |
 | L5 | `agent` | MCP 服务，以及连到正在运行的窗口的通道，见 [用 AI Agent 控制](docs/agents.md) |
 | L6 | `cli` | 无界面入口 `mm` |
-| L6 | `desktop` | 桌面窗口第一版（eframe：winit + wgpu + egui）。21 个界面行为测试。右侧格式面板（填充/边框/文字颜色用预设色块，形状、字号、粗斜体、分支线、结构；没选中时改画布背景和结构），可收起，每次改动一步撤销。macOS 用系统顶部菜单栏（muda），Windows 仍是窗口内菜单栏（muda 在 Windows 上挂菜单要 unsafe）。应用图标原创，矢量源和生成方法在 `crates/desktop/assets/`。应用包声明能打开 `.xmind`（备选级别，不抢默认应用），但 macOS 双击或 `open -a` 发来的「打开文件」事件还收不到，会弹「无法打开」：winit 0.30 不转发，自己接要写 unsafe；目前只有命令行参数（`open -a … --args <文件>`）和拖进窗口能打开文件 |
+| L6 | `desktop` | 桌面窗口第一版（eframe：winit + wgpu + egui）。21 个界面行为测试。右侧格式面板（填充/边框/文字颜色用预设色块，形状、字号、粗斜体、分支线、结构；没选中时改画布背景和结构），可收起，每次改动一步撤销。macOS 用系统顶部菜单栏（muda），Windows 仍是窗口内菜单栏（muda 在 Windows 上挂菜单要 unsafe）。应用图标原创，矢量源和生成方法在 `crates/desktop/assets/`。应用包声明能打开 `.xmind`（备选级别，不抢默认应用）；macOS 双击或 `open -a` 发来的「打开文件」事件由平台适配 crate `mm-platform` 接住（2026-12-18 起，未经 Mac 真机确认），命令行参数和拖进窗口同样能打开文件 |
 | 工具 | `xtask` | 分层检查、功能清单生成、样本库摘要检查、提交前总检查 |
 
 ```bash
