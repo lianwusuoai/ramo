@@ -11,6 +11,7 @@ pub use engine::map_cuts;
 mod legend;
 pub use legend::{LegendDraw, LegendEntry, LegendRow, legend_entries, legend_layout};
 mod marker;
+mod marker_set;
 mod numbering;
 mod table;
 pub(crate) use engine::spacing;
