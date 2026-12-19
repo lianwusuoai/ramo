@@ -7,8 +7,10 @@
 //! [`App::ui`] 不依赖真实窗口，测试里用 `egui_kittest` 直接驱动。
 
 mod canvas;
+mod command_ui;
 pub mod drag_shortcut_hooks;
 mod highlight;
+mod icons;
 mod measure;
 mod menu;
 #[cfg(target_os = "macos")]
@@ -19,7 +21,9 @@ mod panel;
 mod pitch;
 mod raster;
 pub mod relzone_canvas;
+mod review;
 mod search;
+mod theme;
 mod toolbar;
 mod topic_text;
 mod zen;
@@ -166,6 +170,13 @@ pub enum Action {
     KeyAssist,
     About,
     Quit,
+    /// 直接对应一条引擎命令的入口（见 `command_ui.rs`）：参数从选中对象补，
+    /// 缺的弹表单填。
+    Run(&'static str),
+    /// 同上，带一份预设参数（JSON 对象文本；值 `"$selected"` 换成选中的主题）。
+    RunWith(&'static str, &'static str),
+    /// 打开「审阅 Agent 改动」窗口（`ai.agent.review`）。
+    AgentReview,
 }
 
 /// 正在画布上编辑标题。
@@ -272,6 +283,43 @@ fn percent_decode(text: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// 窗口菜单里的一项：文字、快捷键提示、可用与否。
+fn menu_entry(ui: &mut egui::Ui, entry: &MenuEntry, chosen: &mut Option<Action>) {
+    let keys = entry
+        .shortcut
+        .map(|s| ui.ctx().format_shortcut(&s.egui()))
+        .unwrap_or_default();
+    let button = egui::Button::new(entry.label).shortcut_text(keys);
+    if ui.add_enabled(entry.enabled, button).clicked() {
+        *chosen = Some(entry.action.clone());
+        ui.close();
+    }
+}
+
+/// 画一组菜单项（含二级菜单），被点的动作写进 `chosen`。菜单栏和工具栏下拉共用。
+pub(crate) fn menu_items(ui: &mut egui::Ui, items: &[MenuItem], chosen: &mut Option<Action>) {
+    for item in items {
+        match item {
+            MenuItem::Separator => {
+                ui.separator();
+            }
+            MenuItem::Entry(entry) => menu_entry(ui, entry, chosen),
+            MenuItem::Submenu(title, nested) => {
+                ui.menu_button(*title, |ui| {
+                    for item in nested {
+                        match item {
+                            MenuItem::Entry(entry) => menu_entry(ui, entry, chosen),
+                            _ => {
+                                ui.separator();
+                            }
+                        }
+                    }
+                });
+            }
+        }
+    }
+}
+
 /// 文件对话框。测试里换成不弹窗的实现。
 pub trait Dialogs {
     fn reveal(&mut self, _path: &std::path::Path) -> std::io::Result<()> {
@@ -279,6 +327,14 @@ pub trait Dialogs {
     }
     fn open(&mut self) -> Option<PathBuf>;
     fn save(&mut self, suggested: &str, extension: &str) -> Option<PathBuf>;
+    /// 打开任意类型的文件（导入、插入图片和附件）。`extensions` 为空表示不限。
+    fn open_file(&mut self, _kind: &str, _extensions: &[&str]) -> Option<PathBuf> {
+        self.open()
+    }
+    /// 选一个文件夹。
+    fn pick_folder(&mut self) -> Option<PathBuf> {
+        self.open()
+    }
 }
 
 /// 系统自带的文件对话框。
@@ -329,6 +385,19 @@ impl Dialogs for SystemDialogs {
             .add_filter(extension, &[extension])
             .set_file_name(suggested)
             .save_file()
+    }
+
+    fn open_file(&mut self, kind: &str, extensions: &[&str]) -> Option<PathBuf> {
+        let dialog = rfd::FileDialog::new();
+        if extensions.is_empty() {
+            dialog.pick_file()
+        } else {
+            dialog.add_filter(kind, extensions).pick_file()
+        }
+    }
+
+    fn pick_folder(&mut self) -> Option<PathBuf> {
+        rfd::FileDialog::new().pick_folder()
     }
 }
 
@@ -420,6 +489,16 @@ pub struct App {
     textures: std::collections::HashMap<String, Option<egui::TextureHandle>>,
     /// 纹理是给哪一份文档载入的。
     textures_epoch: u64,
+    /// 正在填的命令表单。
+    form: Option<command_ui::Form>,
+    /// 添加联系：已选起点，等用户点终点。
+    link_from: Option<String>,
+    /// 「审阅 Agent 改动」窗口是否打开。
+    show_review: bool,
+    /// 审阅数据，按（文档序号，版本）缓存。
+    review: Option<((u64, u64), Value)>,
+    /// 下一帧要写进系统剪贴板的图片。
+    copy_image: Option<egui::ColorImage>,
 }
 
 impl Default for App {
@@ -493,6 +572,11 @@ impl App {
             agent: None,
             textures: Default::default(),
             textures_epoch: 0,
+            form: None,
+            link_from: None,
+            show_review: false,
+            review: None,
+            copy_image: None,
         }
     }
 
@@ -1743,6 +1827,9 @@ impl App {
             Action::Quit => {
                 self.run("app.quit", json!({}));
             }
+            Action::Run(id) => self.invoke(id, ""),
+            Action::RunWith(id, preset) => self.invoke(id, preset),
+            Action::AgentReview => self.open_review(),
         }
     }
 
@@ -2164,6 +2251,7 @@ impl App {
     }
 
     pub fn ui(&mut self, ui: &mut egui::Ui) {
+        theme::install(ui.ctx());
         self.observe_full_screen(ui.ctx());
         self.frames += 1;
         self.serve_agent();
@@ -2203,6 +2291,7 @@ impl App {
             }
         }
         if self.note_draft.is_none()
+            && self.form.is_none()
             && !self.show_home
             && !self.show_recent
             && !self.show_windows
@@ -2270,7 +2359,7 @@ impl App {
             egui::Panel::right("format")
                 .resizable(false)
                 .exact_size(if self.session.view().format_panel.is_some() {
-                    252.0
+                    264.0
                 } else {
                     28.0
                 })
@@ -2324,6 +2413,11 @@ impl App {
         self.note_dialog(&ctx);
         self.unsaved_dialog(&ctx);
         self.rename_dialog(&ctx);
+        self.command_form(&ctx);
+        self.review_window(&ctx);
+        if let Some(image) = self.copy_image.take() {
+            ctx.copy_image(image);
+        }
         self.flush_zoom(&ctx);
         self.flush_full_screen(&ctx);
         self.flush_minimize(&ctx);
@@ -2459,6 +2553,9 @@ impl App {
             }
         }
         if ctx.input_mut(|i| i.consume_key(none, Key::Escape)) {
+            if self.cancel_link() {
+                return;
+            }
             if self.session.view().zen.is_some() {
                 self.perform(Action::ToggleZen);
                 return;
@@ -2492,24 +2589,7 @@ impl App {
         egui::MenuBar::new().ui(ui, |ui| {
             for menu in &menus {
                 ui.menu_button(menu.title, |ui| {
-                    for item in &menu.items {
-                        match item {
-                            MenuItem::Separator => {
-                                ui.separator();
-                            }
-                            MenuItem::Entry(entry) => {
-                                let keys = entry
-                                    .shortcut
-                                    .map(|s| ui.ctx().format_shortcut(&s.egui()))
-                                    .unwrap_or_default();
-                                let button = egui::Button::new(entry.label).shortcut_text(keys);
-                                if ui.add_enabled(entry.enabled, button).clicked() {
-                                    chosen = Some(entry.action.clone());
-                                    ui.close();
-                                }
-                            }
-                        }
-                    }
+                    menu_items(ui, &menu.items, &mut chosen);
                 });
             }
             if let Some(status) = &self.status {

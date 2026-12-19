@@ -1,45 +1,127 @@
-//! 窗口工具栏。六枚图标为本项目原创，直接用线段和圆绘制。
-use crate::{Action, App};
+//! 窗口工具栏：一条统一的工具栏，按用途分组——撤销重做、常用插入、视图、
+//! 导出与演说、审阅和检查器。图标为本项目原创（见 `icons.rs`），文字可选
+//! （「视图 → 显示 → 工具栏显示图标和文字」）。
+//!
+//! 每个按钮都是一个 [`Action`]，和菜单、快捷键走同一条路；可用与否取自菜单里
+//! 同一个动作的状态，所以按钮和菜单永远一致。按钮的无障碍名称是「工具栏·<名称>」。
+
+use crate::icons::{self, Icon};
+use crate::{Action, App, MenuItem, theme};
 use eframe::egui::{self, vec2};
 use serde_json::json;
 
-fn draw(p: &egui::Painter, c: egui::Pos2, s: egui::Stroke, a: &Action) {
-    let line = |x, y, u, v| {
-        p.line_segment([c + vec2(x, y), c + vec2(u, v)], s);
-    };
-    match a {
-        Action::Undo | Action::Redo => {
-            let d = if *a == Action::Undo { 1.0 } else { -1.0 };
-            line(-8. * d, -3., -3. * d, -8.);
-            line(-8. * d, -3., -3. * d, 2.);
-            line(-8. * d, -3., 4. * d, -3.);
-            line(4. * d, -3., 8. * d, 1.);
-            line(8. * d, 1., 8. * d, 6.);
-        }
-        Action::AddChild => {
-            p.circle_stroke(c + vec2(-6., -6.), 2.5, s);
-            line(-6., -3., -6., 4.);
-            line(-6., 4., -2., 4.);
-            line(0., 4., 8., 4.);
-            line(4., 0., 4., 8.);
-        }
-        Action::ZoomIn | Action::ZoomOut => {
-            p.circle_stroke(c - vec2(2., 2.), 6.5, s);
-            line(3., 3., 8., 8.);
-            line(-5., -2., 1., -2.);
-            if *a == Action::ZoomIn {
-                line(-2., -5., -2., 1.);
-            }
-        }
-        Action::TogglePanel => {
-            line(-8., -7., 8., -7.);
-            line(8., -7., 8., 7.);
-            line(8., 7., -8., 7.);
-            line(-8., 7., -8., -7.);
-            line(2., -7., 2., 7.);
-        }
-        _ => {}
+/// 工具栏上的一个按钮。
+struct Tool {
+    icon: Icon,
+    label: &'static str,
+    action: Action,
+}
+
+const fn tool(icon: Icon, label: &'static str, action: Action) -> Tool {
+    Tool {
+        icon,
+        label,
+        action,
     }
+}
+
+/// 工具栏按钮的外观状态。
+#[derive(Clone, Copy)]
+struct Look {
+    enabled: bool,
+    active: bool,
+    show_text: bool,
+}
+
+/// 画一个工具栏按钮：图标在上，文字（可选）在下。返回点击响应。
+fn tool_button(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    label: &str,
+    look: Look,
+    badge: u64,
+) -> egui::Response {
+    let t = theme::of(ui);
+    let font = egui::FontId::proportional(theme::size::CAPTION);
+    let text_width = if look.show_text {
+        ui.fonts_mut(|f| {
+            f.layout_no_wrap(label.to_owned(), font.clone(), t.label)
+                .size()
+                .x
+        })
+    } else {
+        0.0
+    };
+    let size = if look.show_text {
+        vec2((text_width + 12.0).max(44.0), 44.0)
+    } else {
+        vec2(icons::BOX + 4.0, icons::BOX)
+    };
+    let sense = if look.enabled {
+        egui::Sense::click()
+    } else {
+        egui::Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(size, sense);
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, look.enabled, format!("工具栏·{label}"))
+    });
+    let painter = ui.painter();
+    let icon_box = egui::Rect::from_center_size(
+        egui::pos2(rect.center().x, rect.top() + icons::BOX / 2.0),
+        vec2(icons::BOX + 4.0, icons::BOX),
+    );
+    if look.active {
+        painter.rect_filled(icon_box, 6.0, t.accent_soft);
+    } else if look.enabled && response.is_pointer_button_down_on() {
+        painter.rect_filled(icon_box, 6.0, t.control_active);
+    } else if look.enabled && response.hovered() {
+        painter.rect_filled(icon_box, 6.0, t.control_hover);
+    }
+    let color = if !look.enabled {
+        t.tertiary
+    } else if look.active {
+        t.accent
+    } else {
+        t.label
+    };
+    icons::paint_in(painter, rect, color, icon);
+    if look.show_text {
+        painter.text(
+            egui::pos2(rect.center().x, rect.bottom() - 1.0),
+            egui::Align2::CENTER_BOTTOM,
+            label,
+            font,
+            if look.enabled {
+                t.secondary
+            } else {
+                t.tertiary
+            },
+        );
+    }
+    if badge > 0 {
+        let center = icon_box.right_top() + vec2(-5.0, 5.0);
+        painter.circle_filled(center, 7.0, t.danger);
+        painter.text(
+            center,
+            egui::Align2::CENTER_CENTER,
+            badge.min(99).to_string(),
+            egui::FontId::proportional(9.0),
+            egui::Color32::WHITE,
+        );
+    }
+    response.on_hover_text(label)
+}
+
+/// 两组按钮之间的细竖线。
+fn divider(ui: &mut egui::Ui) {
+    let t = theme::of(ui);
+    let (rect, _) = ui.allocate_exact_size(vec2(1.0, 20.0), egui::Sense::hover());
+    ui.painter().vline(
+        rect.center().x,
+        rect.y_range(),
+        egui::Stroke::new(1.0, t.separator),
+    );
 }
 
 impl App {
@@ -78,67 +160,203 @@ impl App {
         });
     }
 
+    /// 下拉按钮：点开后列出某个菜单（或二级菜单）里的全部项，和菜单栏同源。
+    fn tool_menu(
+        &mut self,
+        ui: &mut egui::Ui,
+        icon: Icon,
+        label: &'static str,
+        items: Vec<MenuItem>,
+        look: Look,
+    ) {
+        let mut chosen = None;
+        let size = if look.show_text {
+            vec2(44.0, 44.0)
+        } else {
+            vec2(icons::BOX + 4.0, icons::BOX)
+        };
+        let button = egui::Button::new("").frame(false).min_size(size);
+        let (response, _) = egui::containers::menu::MenuButton::from_button(button).ui(ui, |ui| {
+            crate::menu_items(ui, &items, &mut chosen);
+        });
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, look.enabled, format!("工具栏·{label}"))
+        });
+        let t = theme::of(ui);
+        let icon_box = egui::Rect::from_center_size(
+            egui::pos2(
+                response.rect.center().x,
+                response.rect.top() + icons::BOX / 2.0,
+            ),
+            vec2(icons::BOX + 4.0, icons::BOX),
+        );
+        if response.hovered() {
+            ui.painter().rect_filled(icon_box, 6.0, t.control_hover);
+        }
+        icons::paint_in(ui.painter(), response.rect, t.label, icon);
+        // 下拉提示的小三角。
+        let tip = icon_box.right_bottom() + vec2(-5.0, -6.0);
+        ui.painter().add(egui::Shape::convex_polygon(
+            vec![
+                tip + vec2(-2.5, -1.5),
+                tip + vec2(2.5, -1.5),
+                tip + vec2(0.0, 1.5),
+            ],
+            t.secondary,
+            egui::Stroke::NONE,
+        ));
+        if look.show_text {
+            ui.painter().text(
+                egui::pos2(response.rect.center().x, response.rect.bottom() - 1.0),
+                egui::Align2::CENTER_BOTTOM,
+                label,
+                egui::FontId::proportional(theme::size::CAPTION),
+                t.secondary,
+            );
+        }
+        response.on_hover_text(label);
+        if let Some(action) = chosen {
+            self.perform(action);
+        }
+    }
+
     pub(super) fn toolbar(&mut self, ui: &mut egui::Ui) {
         let menus = self.menus();
         let show_text = self.session.toolbar_text();
+        let busy = self.editing.is_some() || self.rename.is_some() || self.pending.is_some();
+        let enabled_of = |action: &Action| {
+            menus
+                .iter()
+                .flat_map(|m| m.entries())
+                .find(|e| e.action == *action)
+                .is_none_or(|e| e.enabled)
+                && !busy
+        };
+        let outliner = self.session.view().outliner;
+        let panel = self.panel_open();
+        let reviews = self.pending_reviews();
+        let insert_items = menus
+            .iter()
+            .find(|m| m.title == "插入")
+            .map(|m| m.items.clone())
+            .unwrap_or_default();
+        let export_items = menus
+            .iter()
+            .flat_map(|m| m.items.iter())
+            .find_map(|item| match item {
+                MenuItem::Submenu("导出", items) => Some(items.clone()),
+                _ => None,
+            })
+            .unwrap_or_default();
+
+        let groups: [&[Tool]; 2] = [
+            &[
+                tool(Icon::Undo, "撤销", Action::Undo),
+                tool(Icon::Redo, "重做", Action::Redo),
+            ],
+            &[
+                tool(Icon::Topic, "主题", Action::AddSibling { before: false }),
+                tool(Icon::Subtopic, "子主题", Action::AddChild),
+                tool(Icon::Relationship, "联系", Action::Run("rel.add")),
+                tool(Icon::Summary, "概要", Action::Run("topic.addSummary")),
+                tool(Icon::Boundary, "外框", Action::Run("boundary.add")),
+                tool(Icon::Callout, "标注", Action::Run("topic.addCallout")),
+                tool(Icon::Marker, "标记", Action::MarkerPanel),
+            ],
+        ];
+        let mut clicked = None;
         ui.horizontal_wrapped(|ui| {
-            for action in [
-                Action::Undo,
-                Action::Redo,
-                Action::AddChild,
-                Action::ZoomOut,
-                Action::ZoomIn,
-                Action::TogglePanel,
-            ] {
-                let Some(entry) = menus
-                    .iter()
-                    .flat_map(|m| m.entries())
-                    .find(|e| e.action == action)
-                else {
-                    continue;
-                };
-                let enabled = entry.enabled
-                    && self.editing.is_none()
-                    && self.rename.is_none()
-                    && self.pending.is_none();
-                let label = show_text.then(|| {
-                    ui.painter().layout_no_wrap(
-                        entry.label.to_owned(),
-                        egui::TextStyle::Button.resolve(ui.style()),
-                        egui::Color32::WHITE,
-                    )
-                });
-                let width = 32.0 + label.as_ref().map_or(0.0, |g| g.size().x + 6.0);
-                let response = ui.add_enabled(
-                    enabled,
-                    egui::Button::new("").min_size(egui::vec2(width, 32.0)),
-                );
-                let mut color = ui.style().interact(&response).fg_stroke.color;
-                if !enabled {
-                    color = color.gamma_multiply(0.4);
+            ui.spacing_mut().item_spacing.x = 2.0;
+            ui.add_space(theme::GRID / 2.0);
+            for (index, group) in groups.iter().enumerate() {
+                if index > 0 {
+                    ui.add_space(theme::GRID / 2.0);
+                    divider(ui);
+                    ui.add_space(theme::GRID / 2.0);
                 }
-                let icon_center = response.rect.left_center() + egui::vec2(16.0, 0.0);
-                let stroke = egui::Stroke::new(1.5, color);
-                draw(ui.painter(), icon_center, stroke, &action);
-                if let Some(label) = label {
-                    let pos = icon_center + vec2(13.0, -label.size().y / 2.0);
-                    ui.painter()
-                        .galley_with_override_text_color(pos, label, color);
-                }
-                response.widget_info(|| {
-                    egui::WidgetInfo::labeled(
-                        egui::Role::Button,
-                        enabled,
-                        format!("工具栏·{}", entry.label),
-                    )
-                });
-                if response.on_hover_text(entry.label).clicked() {
-                    self.perform(action);
+                for item in group.iter() {
+                    let look = Look {
+                        enabled: enabled_of(&item.action),
+                        active: item.action == Action::Run("rel.add") && self.link_from.is_some(),
+                        show_text,
+                    };
+                    if tool_button(ui, item.icon, item.label, look, 0).clicked() {
+                        clicked = Some(item.action.clone());
+                    }
                 }
             }
+            let look = Look {
+                enabled: !busy,
+                active: false,
+                show_text,
+            };
+            self.tool_menu(ui, Icon::Insert, "插入", insert_items, look);
+
+            ui.add_space(theme::GRID / 2.0);
+            divider(ui);
+            ui.add_space(theme::GRID / 2.0);
+            for (icon, label, action, active) in [
+                (Icon::Map, "导图", Action::MindMap, !outliner),
+                (Icon::Outline, "大纲", Action::Outliner, outliner),
+            ] {
+                let look = Look {
+                    enabled: !busy,
+                    active,
+                    show_text,
+                };
+                if tool_button(ui, icon, label, look, 0).clicked() {
+                    clicked = Some(action);
+                }
+            }
+            for (icon, label, action) in [
+                (Icon::ZoomOut, "缩小", Action::ZoomOut),
+                (Icon::Fit, "适应窗口", Action::FitScreen),
+                (Icon::ZoomIn, "放大", Action::ZoomIn),
+            ] {
+                let look = Look {
+                    enabled: enabled_of(&action),
+                    active: false,
+                    show_text,
+                };
+                if tool_button(ui, icon, label, look, 0).clicked() {
+                    clicked = Some(action);
+                }
+            }
+
+            ui.add_space(theme::GRID / 2.0);
+            divider(ui);
+            ui.add_space(theme::GRID / 2.0);
+            self.tool_menu(ui, Icon::Export, "导出", export_items, look);
+            for (icon, label, action, badge, active) in [
+                (Icon::Pitch, "演说", Action::PitchWindowed, 0, false),
+                (
+                    Icon::Review,
+                    "审阅",
+                    Action::AgentReview,
+                    reviews,
+                    self.show_review,
+                ),
+                (Icon::Inspector, "格式面板", Action::TogglePanel, 0, panel),
+            ] {
+                let look = Look {
+                    enabled: enabled_of(&action),
+                    active,
+                    show_text,
+                };
+                if tool_button(ui, icon, label, look, badge).clicked() {
+                    clicked = Some(action);
+                }
+            }
+
+            ui.add_space(theme::GRID);
+            divider(ui);
+            ui.add_space(theme::GRID / 2.0);
             self.appearance_menu(ui);
             self.floating_toolbar_menu(ui);
             self.raster_menu(ui);
         });
+        if let Some(action) = clicked {
+            self.perform(action);
+        }
     }
 }

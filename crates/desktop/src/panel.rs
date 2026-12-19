@@ -4,7 +4,7 @@
 //! 每个控件都只调用一条已登记的命令，一次点击就是一步撤销，不直接改文档。
 //! 颜色用一排预设色块，不用连续取色器：取色器拖动时每帧都会变，会产生几十步撤销。
 
-use crate::App;
+use crate::{App, theme};
 use eframe::egui;
 use mm_format_xmind::Access;
 use mm_model::TopicKey;
@@ -92,21 +92,36 @@ fn parse_hex(hex: &str) -> Option<egui::Color32> {
 
 /// 一个可点的色块。无障碍标签写成「<名称> <颜色>」，测试和读屏都靠它找到。
 fn swatch(ui: &mut egui::Ui, name: &str, hex: &str, current: bool) -> bool {
-    let size = egui::vec2(18.0, 18.0);
+    let size = egui::vec2(19.0, 19.0);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
     let label = format!("{name} {hex}");
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
     let fill = parse_hex(hex).unwrap_or(egui::Color32::TRANSPARENT);
+    let t = theme::of(ui);
     let painter = ui.painter();
-    painter.rect_filled(rect, 3.0, fill);
-    let stroke = if current {
-        egui::Stroke::new(2.0, ui.visuals().selection.bg_fill)
+    let inner = rect.shrink(2.0);
+    painter.rect_filled(inner, 5.0, fill);
+    painter.rect_stroke(
+        inner,
+        5.0,
+        egui::Stroke::new(1.0, egui::Color32::from_black_alpha(36)),
+        egui::StrokeKind::Inside,
+    );
+    if current {
+        painter.rect_stroke(
+            rect,
+            6.0,
+            egui::Stroke::new(2.0, t.accent),
+            egui::StrokeKind::Inside,
+        );
     } else if response.hovered() {
-        egui::Stroke::new(1.5, egui::Color32::from_gray(90))
-    } else {
-        egui::Stroke::new(1.0, egui::Color32::from_gray(190))
-    };
-    painter.rect_stroke(rect, 3.0, stroke, egui::StrokeKind::Inside);
+        painter.rect_stroke(
+            rect,
+            6.0,
+            egui::Stroke::new(1.0, t.secondary),
+            egui::StrokeKind::Inside,
+        );
+    }
     response.on_hover_text(hex).clicked()
 }
 
@@ -118,10 +133,38 @@ fn color_row(
     allow_none: bool,
 ) -> Option<Option<String>> {
     let mut picked = None;
-    ui.label(name);
+    let t = theme::of(ui);
+    // 标题一行：左边名称，右边「无」「默认」两个小按钮（无障碍名称带上名称，
+    // 例如「边框颜色：无」，免得几行同名）。
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new(name).color(t.secondary));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let small = |text: &str| {
+                egui::Button::new(egui::RichText::new(text).size(theme::size::CAPTION))
+                    .min_size(egui::vec2(0.0, 18.0))
+            };
+            let default = ui.add(small(DEFAULT));
+            default.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{name}：{DEFAULT}"))
+            });
+            if default.clicked() {
+                picked = Some(None);
+            }
+            if allow_none {
+                let none = ui.add(small("无"));
+                none.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{name}：无"))
+                });
+                if none.clicked() {
+                    picked = Some(Some("none".to_string()));
+                }
+            }
+        });
+    });
     for row in SWATCHES.chunks(8) {
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
+            ui.spacing_mut().item_spacing = egui::vec2(4.0, 2.0);
             for hex in row {
                 if swatch(ui, name, hex, current == parse_hex(hex)) {
                     picked = Some(Some((*hex).to_string()));
@@ -129,15 +172,6 @@ fn color_row(
             }
         });
     }
-    ui.horizontal(|ui| {
-        if allow_none && ui.small_button(format!("{name}：无")).clicked() {
-            picked = Some(Some("none".to_string()));
-        }
-        if ui.small_button(format!("{name}：{DEFAULT}")).clicked() {
-            picked = Some(None);
-        }
-    });
-    ui.add_space(6.0);
     picked
 }
 
@@ -159,7 +193,7 @@ fn choice(
     let mut picked = None;
     egui::ComboBox::from_label(label)
         .selected_text(shown)
-        .width(150.0)
+        .width(160.0)
         .height(320.0)
         .show_ui(ui, |ui| {
             if ui
@@ -209,22 +243,35 @@ impl App {
         }
         let editable = matches!(self.session.access(), Access::Editable);
         let mut pick: Pick = None;
+        ui.add_space(theme::GRID);
         ui.horizontal(|ui| {
-            for (name, label, command) in [
-                ("style", "样式", "view.formatPanel.style"),
-                ("map", "画布格式", "view.formatPanel.map"),
-                ("colorTheme", "配色", "view.formatPanel.colorTheme"),
-                ("marker", "标记", "view.markerPanel"),
-            ] {
-                if ui
-                    .selectable_label(self.session.view().format_panel == Some(name), label)
-                    .clicked()
-                {
-                    self.run(command, json!({"enabled":true}));
-                }
+            let tabs = [
+                ("style", "样式"),
+                ("map", "画布格式"),
+                ("colorTheme", "配色"),
+                ("marker", "标记"),
+            ];
+            if let Some(name) = theme::segmented(ui, self.session.view().format_panel, &tabs) {
+                let command = match name {
+                    "map" => "view.formatPanel.map",
+                    "colorTheme" => "view.formatPanel.colorTheme",
+                    "marker" => "view.markerPanel",
+                    _ => "view.formatPanel.style",
+                };
+                self.run(command, json!({"enabled":true}));
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("▶").on_hover_text("收起格式面板（⌘]）").clicked() {
+                let collapse = egui::Button::new(
+                    egui::RichText::new("▶")
+                        .size(10.0)
+                        .color(theme::of(ui).secondary),
+                )
+                .frame(false);
+                if ui
+                    .add(collapse)
+                    .on_hover_text("收起格式面板（⌘]）")
+                    .clicked()
+                {
                     let command = match self.session.view().format_panel {
                         Some("map") => "view.formatPanel.map",
                         Some("colorTheme") => "view.formatPanel.colorTheme",
@@ -235,7 +282,8 @@ impl App {
                 }
             });
         });
-        ui.separator();
+        ui.add_space(theme::GRID / 2.0);
+        theme::hairline(ui);
         egui::ScrollArea::vertical()
             .auto_shrink(false)
             .show(ui, |ui| {
@@ -265,7 +313,7 @@ impl App {
 
     fn palette_controls(&self, ui: &mut egui::Ui) -> Pick {
         let mut result = None;
-        ui.strong("画布配色");
+        theme::section_title(ui, "画布配色");
         for palette in mm_session::commands::PALETTES {
             ui.horizontal(|ui| {
                 let mut chosen = ui.button(palette.name).clicked();
@@ -399,118 +447,135 @@ impl App {
             .map(|node| node.style.clone());
         let mut pick: Pick = None;
 
-        ui.strong("主题");
-        ui.add_space(4.0);
-
-        // 结构
-        let structure = topic
-            .structure
-            .as_deref()
-            .map(|s| s.strip_prefix("org.xmind.ui.").unwrap_or(s));
-        let is_root = self.is_root(key);
-        let default_label = if is_root { DEFAULT } else { FOLLOW_PARENT };
-        if let Some(value) = choice(ui, "结构", structure, STRUCTURES, default_label) {
-            match value {
-                Some(value) => {
-                    pick = Some(("structure.set", json!({ "topic": id, "structure": value })));
+        theme::section_title(ui, "主题");
+        theme::group(ui, |ui| {
+            let structure = topic
+                .structure
+                .as_deref()
+                .map(|s| s.strip_prefix("org.xmind.ui.").unwrap_or(s));
+            let is_root = self.is_root(key);
+            let default_label = if is_root { DEFAULT } else { FOLLOW_PARENT };
+            if let Some(value) = choice(ui, "结构", structure, STRUCTURES, default_label) {
+                match value {
+                    Some(value) => {
+                        pick = Some(("structure.set", json!({ "topic": id, "structure": value })));
+                    }
+                    None if !is_root => set_value(&mut pick, &id, "structure.followParent", None),
+                    None => {}
                 }
-                None if !is_root => set_value(&mut pick, &id, "structure.followParent", None),
-                None => {}
             }
-        }
-
-        let shape = self
-            .own_style(key, "shape-class")
-            .map(|s| s.trim_start_matches("org.xmind.topicShape.").to_string());
-        if let Some(value) = choice(ui, "形状", shape.as_deref(), SHAPES, DEFAULT) {
-            set_value(&mut pick, &id, "style.shape", value);
-        }
-        ui.add_space(6.0);
-
-        let fill = style.as_ref().and_then(|s| s.fill).map(color32);
-        if let Some(value) = color_row(ui, "填充颜色", fill, true) {
-            set_value(&mut pick, &id, "style.fillColor", value);
-        }
-        let border = style.as_ref().and_then(|s| s.border_color).map(color32);
-        if let Some(value) = color_row(ui, "边框颜色", border, true) {
-            set_value(&mut pick, &id, "style.borderColor", value);
-        }
-
-        ui.strong("文字");
-        let size = self
-            .own_style(key, "fo:font-size")
-            .map(|s| s.trim_end_matches("pt").to_string());
-        let sizes: Vec<(String, String)> = FONT_SIZES
-            .iter()
-            .map(|n| (n.to_string(), format!("{n}")))
-            .collect();
-        let sizes: Vec<(&str, &str)> = sizes
-            .iter()
-            .map(|(a, b)| (a.as_str(), b.as_str()))
-            .collect();
-        if let Some(value) = choice(ui, "字号", size.as_deref(), &sizes, DEFAULT) {
-            set_value(
-                &mut pick,
-                &id,
-                "text.fontSize",
-                value.map(|n| format!("{n}pt")),
-            );
-        }
-        let (bold, italic) = style
-            .as_ref()
-            .map_or((false, false), |s| (s.bold, s.italic));
-        ui.horizontal(|ui| {
-            if ui
-                .selectable_label(bold, egui::RichText::new("粗体").strong())
-                .clicked()
-            {
-                set_flag(&mut pick, &id, "text.bold", !bold);
+            let shape = self
+                .own_style(key, "shape-class")
+                .map(|s| s.trim_start_matches("org.xmind.topicShape.").to_string());
+            if let Some(value) = choice(ui, "形状", shape.as_deref(), SHAPES, DEFAULT) {
+                set_value(&mut pick, &id, "style.shape", value);
             }
-            if ui
-                .selectable_label(italic, egui::RichText::new("斜体").italics())
-                .clicked()
-            {
-                set_flag(&mut pick, &id, "text.italic", !italic);
+            let fill = style.as_ref().and_then(|s| s.fill).map(color32);
+            if let Some(value) = color_row(ui, "填充颜色", fill, true) {
+                set_value(&mut pick, &id, "style.fillColor", value);
+            }
+            let border = style.as_ref().and_then(|s| s.border_color).map(color32);
+            if let Some(value) = color_row(ui, "边框颜色", border, true) {
+                set_value(&mut pick, &id, "style.borderColor", value);
             }
         });
-        ui.add_space(4.0);
-        let text = style.as_ref().map(|s| color32(s.text_color));
-        if let Some(value) = color_row(ui, "文字颜色", text, false) {
-            set_value(&mut pick, &id, "text.color", value);
-        }
 
-        ui.strong("分支线");
-        let line_class = self.own_style(key, "line-class").map(|s| {
-            s.trim_start_matches("org.xmind.branchConnection.")
-                .to_string()
+        theme::section_title(ui, "文字");
+        theme::group(ui, |ui| {
+            let size = self
+                .own_style(key, "fo:font-size")
+                .map(|s| s.trim_end_matches("pt").to_string());
+            let sizes: Vec<(String, String)> = FONT_SIZES
+                .iter()
+                .map(|n| (n.to_string(), format!("{n}")))
+                .collect();
+            let sizes: Vec<(&str, &str)> = sizes
+                .iter()
+                .map(|(a, b)| (a.as_str(), b.as_str()))
+                .collect();
+            if let Some(value) = choice(ui, "字号", size.as_deref(), &sizes, DEFAULT) {
+                set_value(
+                    &mut pick,
+                    &id,
+                    "text.fontSize",
+                    value.map(|n| format!("{n}pt")),
+                );
+            }
+            let (bold, italic) = style
+                .as_ref()
+                .map_or((false, false), |s| (s.bold, s.italic));
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                if ui
+                    .add(
+                        egui::Button::selectable(bold, egui::RichText::new("粗体").strong())
+                            .min_size(egui::vec2(56.0, 24.0)),
+                    )
+                    .clicked()
+                {
+                    set_flag(&mut pick, &id, "text.bold", !bold);
+                }
+                if ui
+                    .add(
+                        egui::Button::selectable(italic, egui::RichText::new("斜体").italics())
+                            .min_size(egui::vec2(56.0, 24.0)),
+                    )
+                    .clicked()
+                {
+                    set_flag(&mut pick, &id, "text.italic", !italic);
+                }
+            });
+            ui.add_space(theme::GRID / 2.0);
+            let text = style.as_ref().map(|s| color32(s.text_color));
+            if let Some(value) = color_row(ui, "文字颜色", text, false) {
+                set_value(&mut pick, &id, "text.color", value);
+            }
         });
-        if let Some(value) = choice(ui, "线形", line_class.as_deref(), BRANCH_SHAPES, DEFAULT) {
-            set_value(&mut pick, &id, "style.branchShape", value);
-        }
-        let pattern = self.own_style(key, "line-pattern");
-        if let Some(value) = choice(ui, "线样式", pattern.as_deref(), LINE_PATTERNS, DEFAULT) {
-            set_value(&mut pick, &id, "style.branchPattern", value);
-        }
+
+        theme::section_title(ui, "分支线");
+        theme::group(ui, |ui| {
+            let line_class = self.own_style(key, "line-class").map(|s| {
+                s.trim_start_matches("org.xmind.branchConnection.")
+                    .to_string()
+            });
+            if let Some(value) = choice(ui, "线形", line_class.as_deref(), BRANCH_SHAPES, DEFAULT)
+            {
+                set_value(&mut pick, &id, "style.branchShape", value);
+            }
+            let pattern = self.own_style(key, "line-pattern");
+            if let Some(value) = choice(ui, "线样式", pattern.as_deref(), LINE_PATTERNS, DEFAULT)
+            {
+                set_value(&mut pick, &id, "style.branchPattern", value);
+            }
+        });
         if self.selection_count() == 1 {
-            ui.separator();
-            for (label, command) in [
-                ("更新样式至所有同级主题", "style.updateSameLevel"),
-                ("更新样式至所有同类主题", "style.updateSameType"),
-                ("更新样式至所有细分主题", "style.updateSubtopics"),
-            ] {
-                if ui.button(label).clicked() {
-                    pick = Some((command, json!({"topic":id})));
+            theme::section_title(ui, "应用到其他主题");
+            theme::group(ui, |ui| {
+                for (label, command) in [
+                    ("更新样式至所有同级主题", "style.updateSameLevel"),
+                    ("更新样式至所有同类主题", "style.updateSameType"),
+                    ("更新样式至所有细分主题", "style.updateSubtopics"),
+                ] {
+                    if ui
+                        .add_sized(
+                            egui::vec2(ui.available_width(), 24.0),
+                            egui::Button::new(label),
+                        )
+                        .clicked()
+                    {
+                        pick = Some((command, json!({"topic":id})));
+                    }
                 }
-            }
+            });
         }
+        ui.add_space(theme::GRID);
         pick
     }
 
     fn sheet_controls(&self, ui: &mut egui::Ui) -> Pick {
         let mut pick: Pick = None;
         let sheet = self.sheet;
-        ui.strong("画布");
-        ui.add_space(4.0);
+        theme::section_title(ui, "画布");
         let background = self.layout.as_ref().map(|l| color32(l.background));
         if let Some(value) = color_row(ui, "背景颜色", background, false) {
             let mut args = json!({ "sheet": sheet });
@@ -519,8 +584,8 @@ impl App {
             }
             pick = Some(("map.background", args));
         }
-        ui.separator();
-        ui.strong("彩虹分支");
+        theme::hairline(ui);
+        theme::section_title(ui, "彩虹分支");
         let page = self.session.doc().sheets().get(sheet)?;
         if page
             .extra

@@ -54,6 +54,24 @@ pub struct MenuEntry {
 pub enum MenuItem {
     Entry(MenuEntry),
     Separator,
+    /// 二级菜单（只有一层：里面只放菜单项和分隔线）。
+    Submenu(&'static str, Vec<MenuItem>),
+}
+
+impl MenuItem {
+    /// 这一项（二级菜单则是其中的各项）里的菜单项。
+    fn entries(&self) -> impl Iterator<Item = &MenuEntry> {
+        let (own, nested): (Option<&MenuEntry>, &[MenuItem]) = match self {
+            MenuItem::Entry(entry) => (Some(entry), &[]),
+            MenuItem::Separator => (None, &[]),
+            MenuItem::Submenu(_, items) => (None, items.as_slice()),
+        };
+        own.into_iter()
+            .chain(nested.iter().filter_map(|item| match item {
+                MenuItem::Entry(entry) => Some(entry),
+                _ => None,
+            }))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -63,11 +81,9 @@ pub struct Menu {
 }
 
 impl Menu {
+    /// 全部菜单项，二级菜单里的按出现位置展开。
     pub fn entries(&self) -> impl Iterator<Item = &MenuEntry> {
-        self.items.iter().filter_map(|item| match item {
-            MenuItem::Entry(entry) => Some(entry),
-            MenuItem::Separator => None,
-        })
+        self.items.iter().flat_map(MenuItem::entries)
     }
 }
 
@@ -193,6 +209,8 @@ impl Action {
             Action::KeyAssist => "tools.keyAssist",
             Action::About => "app.about",
             Action::Quit => "app.quit",
+            Action::Run(id) | Action::RunWith(id, _) => id,
+            Action::AgentReview => "ai.agent.review",
             Action::SwitchSheet(_) => {
                 return None;
             }
@@ -268,19 +286,38 @@ impl App {
         };
         let key = |modifiers, key| Some(Shortcut::new(modifiers, key));
 
+        // 主题上已有的内容，决定「移除…」各项是否可用。
+        let topic = self.selected_topic();
+        let has = |field: &str| {
+            topic
+                .and_then(|t| t.extra.get(field))
+                .is_some_and(|v| !v.is_null() && v.as_array().is_none_or(|a| !a.is_empty()))
+        };
+        let has_todo = topic
+            .and_then(|t| t.extra.get("extensions"))
+            .and_then(serde_json::Value::as_array)
+            .is_some_and(|items| {
+                items.iter().any(|e| {
+                    e.get("provider").and_then(serde_json::Value::as_str)
+                        == Some("org.xmind.ui.task")
+                })
+            });
+        let not_root = self.selected_key().is_some_and(|k| !self.is_root(k));
+        let has_zones =
+            !crate::relzone_canvas::sheet_zones(self.session.doc(), self.sheet).is_empty();
+        let on_map = !self.session.view().outliner;
+        let run = |label, id, enabled| entry(label, Action::Run(id), None, enabled, false);
+        let run_key =
+            |label, id, shortcut, enabled| entry(label, Action::Run(id), shortcut, enabled, false);
+
         vec![
             Menu {
                 title: "文件",
                 items: vec![
                     entry("新建", Action::New, key(CMD, Key::N), true, true),
-                    entry(
-                        "关闭当前标签页或窗口",
-                        Action::CloseWindow,
-                        key(CMD, Key::W),
-                        true,
-                        true,
-                    ),
                     entry("新建标签页", Action::NewTab, key(CMD, Key::T), true, true),
+                    entry("打开…", Action::Open, key(CMD, Key::O), true, true),
+                    entry("最近打开…", Action::OpenRecent, None, true, false),
                     entry(
                         "打开主页",
                         Action::OpenHome,
@@ -295,9 +332,14 @@ impl App {
                         true,
                         false,
                     ),
-                    entry("最近打开…", Action::OpenRecent, None, true, false),
-                    entry("打开…", Action::Open, key(CMD, Key::O), true, true),
                     MenuItem::Separator,
+                    entry(
+                        "关闭当前标签页或窗口",
+                        Action::CloseWindow,
+                        key(CMD, Key::W),
+                        true,
+                        true,
+                    ),
                     entry("保存", Action::Save, key(CMD, Key::S), editable, true),
                     entry(
                         "另存为…",
@@ -305,6 +347,57 @@ impl App {
                         key(CMD | SHIFT, Key::S),
                         true,
                         true,
+                    ),
+                    MenuItem::Separator,
+                    MenuItem::Submenu(
+                        "导入",
+                        vec![
+                            run("Markdown…", "import.markdown", editable),
+                            run("OPML…", "import.opml", editable),
+                            run("FreeMind…", "import.freeMind", editable),
+                            run("TextBundle…", "import.textBundle", editable),
+                            MenuItem::Separator,
+                            run("粘贴缩进文本…", "import.pasteContent", editable),
+                        ],
+                    ),
+                    MenuItem::Submenu(
+                        "导出",
+                        vec![
+                            entry("导出 PNG…", Action::ExportPng, None, true, true),
+                            entry("导出 JPEG…", Action::ExportJpeg, None, true, true),
+                            entry("导出 SVG…", Action::ExportSvg, None, true, true),
+                            run("导出 PDF…", "export.pdf", true),
+                            entry("导出 Markdown…", Action::ExportMarkdown, None, true, true),
+                            entry("导出 OPML…", Action::ExportOpml, None, true, true),
+                            run("导出 TextBundle…", "export.textBundle", true),
+                            MenuItem::Separator,
+                            run("导出选中分支…", "export.branch", selected),
+                            run("导出专区…", "export.zone", has_zones),
+                            run("按主分支拆分导出…", "export.image.splitByMainBranch", true),
+                            MenuItem::Separator,
+                            run("PDF 背景…", "export.pdf.background", true),
+                            run("PDF 画布范围…", "export.pdf.scope", true),
+                            run("图片内容范围…", "export.image.content", true),
+                            run("图片品牌标识…", "export.image.branding", true),
+                            run("移除水印…", "export.removeWatermark", true),
+                        ],
+                    ),
+                    entry(
+                        "拷贝画布为图片",
+                        Action::RunWith("export.copyAsImage", r#"{"format":"png"}"#),
+                        None,
+                        true,
+                        false,
+                    ),
+                    entry(
+                        "拷贝分支为图片",
+                        Action::RunWith(
+                            "export.copyAsImage",
+                            r#"{"format":"png","topic":"$selected"}"#,
+                        ),
+                        None,
+                        selected,
+                        false,
                     ),
                     MenuItem::Separator,
                     entry(
@@ -338,11 +431,7 @@ impl App {
                                 .is_some(),
                         false,
                     ),
-                    entry("导出 PNG…", Action::ExportPng, None, true, true),
-                    entry("导出 JPEG…", Action::ExportJpeg, None, true, true),
-                    entry("导出 SVG…", Action::ExportSvg, None, true, true),
-                    entry("导出 Markdown…", Action::ExportMarkdown, None, true, true),
-                    entry("导出 OPML…", Action::ExportOpml, None, true, true),
+                    MenuItem::Separator,
                     entry(
                         "偏好设置…",
                         Action::Preferences,
@@ -380,21 +469,6 @@ impl App {
                     ),
                     MenuItem::Separator,
                     entry(
-                        if self.relationships.len() == 1 {
-                            "编辑联系标题"
-                        } else {
-                            "编辑标题"
-                        },
-                        if self.relationships.len() == 1 {
-                            Action::EditRelationship
-                        } else {
-                            Action::StartEdit
-                        },
-                        key(NONE, Key::Space),
-                        edit_topic || (editable && self.relationships.len() == 1),
-                        false,
-                    ),
-                    entry(
                         "剪切",
                         Action::Cut,
                         key(CMD, Key::X),
@@ -416,6 +490,14 @@ impl App {
                         false,
                     ),
                     entry(
+                        "复制主题",
+                        Action::Duplicate,
+                        key(CMD, Key::D),
+                        edit_topic,
+                        false,
+                    ),
+                    MenuItem::Separator,
+                    entry(
                         "拷贝样式",
                         Action::CopyStyle,
                         key(mods(true, false, true), Key::C),
@@ -436,22 +518,20 @@ impl App {
                         editable && self.selection_count() > 0,
                         false,
                     ),
+                    MenuItem::Separator,
                     entry(
-                        "复制主题",
-                        Action::Duplicate,
-                        key(CMD, Key::D),
-                        edit_topic,
-                        false,
-                    ),
-                    entry(
-                        "移除附件",
-                        Action::RemoveAttachment,
-                        None,
-                        editable
-                            && self
-                                .selected_topic()
-                                .and_then(mm_session::commands::attachment_entry)
-                                .is_some(),
+                        if self.relationships.len() == 1 {
+                            "编辑联系标题"
+                        } else {
+                            "编辑标题"
+                        },
+                        if self.relationships.len() == 1 {
+                            Action::EditRelationship
+                        } else {
+                            Action::StartEdit
+                        },
+                        key(NONE, Key::Space),
+                        edit_topic || (editable && self.relationships.len() == 1),
                         false,
                     ),
                     entry(
@@ -467,6 +547,36 @@ impl App {
                         key(CMD, Key::Backspace),
                         edit_topic,
                         false,
+                    ),
+                    MenuItem::Submenu(
+                        "移除",
+                        vec![
+                            run(
+                                "移除全部标签",
+                                "edit.removeLabel",
+                                edit_topic && has("labels"),
+                            ),
+                            run("删除一个标签…", "label.delete", edit_topic && has("labels")),
+                            run("移除链接", "edit.removeLink", edit_topic && has("href")),
+                            run("移除笔记", "edit.removeNote", edit_topic && has("notes")),
+                            run(
+                                "移除贴纸、图片或方程",
+                                "edit.removeStickerImage",
+                                edit_topic && has("image"),
+                            ),
+                            entry(
+                                "移除附件",
+                                Action::RemoveAttachment,
+                                None,
+                                editable
+                                    && self
+                                        .selected_topic()
+                                        .and_then(mm_session::commands::attachment_entry)
+                                        .is_some(),
+                                false,
+                            ),
+                            run("移除待办", "todo.remove", edit_topic && has_todo),
+                        ],
                     ),
                     MenuItem::Separator,
                     entry(
@@ -506,6 +616,8 @@ impl App {
                         true,
                     ),
                     entry("查找与替换…", Action::Find, key(CMD, Key::F), true, true),
+                    MenuItem::Separator,
+                    entry("审阅 Agent 改动…", Action::AgentReview, None, true, true),
                 ],
             },
             Menu {
@@ -533,25 +645,63 @@ impl App {
                         false,
                     ),
                     entry(
-                        "自由主题",
-                        Action::AddFloating,
-                        None,
-                        editable && !self.session.view().outliner,
-                        false,
-                    ),
-                    entry(
-                        "专区（拖拽创建）",
-                        Action::ZoneTool,
-                        None,
-                        editable && !self.session.view().outliner,
-                        false,
-                    ),
-                    entry(
                         "上级主题",
                         Action::AddParent,
                         key(CMD, Key::Enter),
                         edit_topic,
                         false,
+                    ),
+                    entry(
+                        "自由主题",
+                        Action::AddFloating,
+                        None,
+                        editable && on_map,
+                        false,
+                    ),
+                    MenuItem::Separator,
+                    run_key("联系", "rel.add", key(CMD, Key::L), edit_topic && on_map),
+                    run("概要", "topic.addSummary", edit_topic),
+                    run_key(
+                        "外框",
+                        "boundary.add",
+                        key(CMD | SHIFT, Key::B),
+                        edit_topic && not_root,
+                    ),
+                    run("标注", "topic.addCallout", edit_topic),
+                    entry(
+                        "专区（拖拽创建）",
+                        Action::ZoneTool,
+                        None,
+                        editable && on_map,
+                        false,
+                    ),
+                    MenuItem::Separator,
+                    run("标签…", "insert.label", edit_topic),
+                    MenuItem::Submenu(
+                        "链接",
+                        vec![
+                            run_key("网页链接…", "insert.webLink", key(CMD, Key::K), edit_topic),
+                            run("主题链接…", "insert.topicLink", edit_topic),
+                            run("本地文件链接…", "insert.fileLink", edit_topic),
+                            run("本地文件夹链接…", "insert.folderLink", edit_topic),
+                        ],
+                    ),
+                    run("本地图片…", "insert.localImage", edit_topic),
+                    run("附件…", "insert.attachment", edit_topic),
+                    run("贴纸…", "insert.sticker", edit_topic),
+                    run("插画…", "insert.illustration", edit_topic),
+                    run("方程…", "insert.equation", edit_topic),
+                    MenuItem::Separator,
+                    run("任务", "insert.task", edit_topic),
+                    run("待办", "insert.todo", edit_topic && !has_todo),
+                    MenuItem::Submenu(
+                        "待办状态",
+                        vec![
+                            run("标记为已完成", "todo.check", edit_topic && has_todo),
+                            run("标记为未完成", "todo.uncheck", edit_topic && has_todo),
+                            run("标记为已取消", "todo.cancel", edit_topic && has_todo),
+                            run("移除待办", "todo.remove", edit_topic && has_todo),
+                        ],
                     ),
                     MenuItem::Separator,
                     entry(
@@ -611,38 +761,46 @@ impl App {
                         edit_topic && self.selection_count() == 1,
                         false,
                     ),
-                    entry("自由主题居左", Action::AlignLeft, None, can_align, false),
-                    entry(
-                        "自由主题垂直居中",
-                        Action::AlignCenter,
-                        None,
-                        can_align,
-                        false,
+                    MenuItem::Submenu(
+                        "对齐自由主题",
+                        vec![
+                            entry("自由主题居左", Action::AlignLeft, None, can_align, false),
+                            entry(
+                                "自由主题垂直居中",
+                                Action::AlignCenter,
+                                None,
+                                can_align,
+                                false,
+                            ),
+                            entry("自由主题居右", Action::AlignRight, None, can_align, false),
+                            MenuItem::Separator,
+                            entry("自由主题居上", Action::AlignTop, None, can_align, false),
+                            entry(
+                                "自由主题水平居中",
+                                Action::AlignMiddle,
+                                None,
+                                can_align,
+                                false,
+                            ),
+                            entry("自由主题居下", Action::AlignBottom, None, can_align, false),
+                            MenuItem::Separator,
+                            entry(
+                                "自由主题横向等距分布",
+                                Action::DistributeH,
+                                None,
+                                can_align && self.multiple.len() >= 3,
+                                false,
+                            ),
+                            entry(
+                                "自由主题纵向等距分布",
+                                Action::DistributeV,
+                                None,
+                                can_align && self.multiple.len() >= 3,
+                                false,
+                            ),
+                        ],
                     ),
-                    entry("自由主题居右", Action::AlignRight, None, can_align, false),
-                    entry("自由主题居上", Action::AlignTop, None, can_align, false),
-                    entry(
-                        "自由主题水平居中",
-                        Action::AlignMiddle,
-                        None,
-                        can_align,
-                        false,
-                    ),
-                    entry("自由主题居下", Action::AlignBottom, None, can_align, false),
-                    entry(
-                        "自由主题横向等距分布",
-                        Action::DistributeH,
-                        None,
-                        can_align && self.multiple.len() >= 3,
-                        false,
-                    ),
-                    entry(
-                        "自由主题纵向等距分布",
-                        Action::DistributeV,
-                        None,
-                        can_align && self.multiple.len() >= 3,
-                        false,
-                    ),
+                    MenuItem::Separator,
                     entry(
                         "重设样式",
                         Action::ResetStyle,
@@ -655,6 +813,16 @@ impl App {
             Menu {
                 title: "视图",
                 items: vec![
+                    entry("导图视图", Action::MindMap, None, true, true),
+                    entry("大纲视图", Action::Outliner, None, true, true),
+                    entry(
+                        "切换导图与大纲",
+                        Action::SwitchRepresentation,
+                        key(mods(true, true, false), Key::M),
+                        true,
+                        true,
+                    ),
+                    MenuItem::Separator,
                     entry("放大", Action::ZoomIn, key(CMD, Key::Equals), true, true),
                     entry("缩小", Action::ZoomOut, key(CMD, Key::Minus), true, true),
                     entry(
@@ -665,37 +833,148 @@ impl App {
                         true,
                     ),
                     entry("适应窗口", Action::FitScreen, None, true, true),
-                    entry("窗口列表…", Action::WindowList, None, true, false),
+                    MenuItem::Separator,
                     entry(
-                        "缩放窗口（所有标签页）",
-                        Action::ZoomWindow,
-                        None,
-                        true,
-                        true,
-                    ),
-                    entry("前置全部窗口", Action::BringAllFront, None, true, true),
-                    entry("最小化", Action::Minimize, key(CMD, Key::M), true, true),
-                    entry(
-                        "全部最小化",
-                        Action::MinimizeAll,
-                        key(CMD | Modifiers::ALT, Key::M),
-                        true,
-                        true,
-                    ),
-                    entry(
-                        "上一个标签页",
-                        Action::PrevTab,
-                        key(Modifiers::CTRL | SHIFT, Key::Tab),
-                        true,
+                        "折叠或展开",
+                        Action::ToggleFold,
+                        key(CMD, Key::Slash),
+                        edit_topic,
                         false,
                     ),
                     entry(
-                        "下一个标签页",
-                        Action::NextTab,
-                        key(Modifiers::CTRL, Key::Tab),
-                        true,
+                        "折叠或展开所有次级分支",
+                        Action::ToggleFoldAll,
+                        key(mods(true, false, true), Key::Slash),
+                        editable,
                         false,
                     ),
+                    entry(
+                        if self.native_menu {
+                            "仅显示该分支 / 显示全部内容"
+                        } else if self.session.branch_root(sheet).is_some() {
+                            "显示全部内容"
+                        } else {
+                            "仅显示该分支"
+                        },
+                        Action::ShowBranchOnly,
+                        key(CMD, Key::Semicolon),
+                        selected || self.session.branch_root(sheet).is_some(),
+                        false,
+                    ),
+                    MenuItem::Submenu(
+                        "选择",
+                        vec![
+                            entry("全选主题", Action::SelectAll, key(CMD, Key::A), true, false),
+                            entry(
+                                "选择全部后代主题",
+                                Action::SelectDescendants,
+                                None,
+                                selected,
+                                false,
+                            ),
+                            entry(
+                                "选择并列主题",
+                                Action::SelectSiblings,
+                                None,
+                                selected,
+                                false,
+                            ),
+                            entry("选择同级主题", Action::SelectLevel, None, selected, false),
+                            MenuItem::Separator,
+                            entry("选择自由主题", Action::SelectFloating, None, true, true),
+                            entry("选择概要", Action::SelectSummaries, None, true, true),
+                            entry("选择联系", Action::SelectRelationships, None, true, true),
+                            entry("选择所有图片", Action::SelectImages, None, true, true),
+                            entry("选择标注", Action::SelectCallouts, None, true, true),
+                        ],
+                    ),
+                    MenuItem::Separator,
+                    entry(
+                        "格式面板",
+                        Action::TogglePanel,
+                        key(CMD, Key::CloseBracket),
+                        true,
+                        true,
+                    ),
+                    MenuItem::Submenu(
+                        "面板",
+                        vec![
+                            entry("画布格式", Action::MapPanel, None, true, true),
+                            entry("配色方案", Action::ColorThemePanel, None, true, true),
+                            entry("标记面板", Action::MarkerPanel, None, true, true),
+                            MenuItem::Separator,
+                            entry("主题导航", Action::ToggleOutline, None, true, true),
+                            entry("笔记导航", Action::ToggleNotes, None, true, true),
+                            entry("标记和标签导航", Action::ToggleTags, None, true, true),
+                        ],
+                    ),
+                    MenuItem::Submenu(
+                        "显示",
+                        vec![
+                            entry(
+                                "工具栏仅显示图标",
+                                Action::ToolbarStyle(false),
+                                None,
+                                self.session.toolbar_text(),
+                                true,
+                            ),
+                            entry(
+                                "工具栏显示图标和文字",
+                                Action::ToolbarStyle(true),
+                                None,
+                                !self.session.toolbar_text(),
+                                true,
+                            ),
+                            MenuItem::Separator,
+                            entry(
+                                "显示或隐藏标签页栏",
+                                Action::ToggleTabBar,
+                                key(CMD | SHIFT, Key::T),
+                                true,
+                                true,
+                            ),
+                            entry("显示或隐藏画布栏", Action::ToggleSheetBar, None, true, true),
+                            entry(
+                                "显示或隐藏状态栏",
+                                Action::ToggleStatusBar,
+                                None,
+                                true,
+                                true,
+                            ),
+                            entry(
+                                "切换画布统计",
+                                Action::ToggleCounts,
+                                None,
+                                !self.session.doc().sheets().is_empty(),
+                                true,
+                            ),
+                            entry("画布概览", Action::ToggleOverview, None, true, true),
+                            entry("快速入门", Action::ToggleBeginner, None, true, true),
+                            MenuItem::Separator,
+                            entry(
+                                "显示或隐藏添加主题按钮",
+                                Action::ToggleAddTopicButton,
+                                None,
+                                true,
+                                true,
+                            ),
+                            entry(
+                                "当前标签页显示或隐藏智能辅助线",
+                                Action::ToggleGuideline,
+                                None,
+                                !self.session.always_guideline(),
+                                true,
+                            ),
+                            entry(
+                                "始终显示智能辅助线（开关）",
+                                Action::ToggleAlwaysGuideline,
+                                None,
+                                true,
+                                true,
+                            ),
+                        ],
+                    ),
+                    MenuItem::Separator,
                     entry(
                         "全屏演说",
                         Action::PitchPresent,
@@ -729,135 +1008,36 @@ impl App {
                         true,
                     ),
                     MenuItem::Separator,
+                    entry("窗口列表…", Action::WindowList, None, true, false),
                     entry(
-                        "折叠或展开",
-                        Action::ToggleFold,
-                        key(CMD, Key::Slash),
-                        edit_topic,
+                        "缩放窗口（所有标签页）",
+                        Action::ZoomWindow,
+                        None,
+                        true,
+                        true,
+                    ),
+                    entry("前置全部窗口", Action::BringAllFront, None, true, true),
+                    entry("最小化", Action::Minimize, key(CMD, Key::M), true, true),
+                    entry(
+                        "全部最小化",
+                        Action::MinimizeAll,
+                        key(CMD | Modifiers::ALT, Key::M),
+                        true,
+                        true,
+                    ),
+                    entry(
+                        "上一个标签页",
+                        Action::PrevTab,
+                        key(Modifiers::CTRL | SHIFT, Key::Tab),
+                        true,
                         false,
                     ),
                     entry(
-                        "折叠或展开所有次级分支",
-                        Action::ToggleFoldAll,
-                        key(mods(true, false, true), Key::Slash),
-                        editable,
+                        "下一个标签页",
+                        Action::NextTab,
+                        key(Modifiers::CTRL, Key::Tab),
+                        true,
                         false,
-                    ),
-                    MenuItem::Separator,
-                    entry(
-                        "切换画布统计",
-                        Action::ToggleCounts,
-                        None,
-                        !self.session.doc().sheets().is_empty(),
-                        true,
-                    ),
-                    entry(
-                        "显示或隐藏标签页栏",
-                        Action::ToggleTabBar,
-                        key(CMD | SHIFT, Key::T),
-                        true,
-                        true,
-                    ),
-                    entry("显示或隐藏画布栏", Action::ToggleSheetBar, None, true, true),
-                    entry(
-                        "显示或隐藏状态栏",
-                        Action::ToggleStatusBar,
-                        None,
-                        true,
-                        true,
-                    ),
-                    entry("笔记导航", Action::ToggleNotes, None, true, true),
-                    entry("标记和标签导航", Action::ToggleTags, None, true, true),
-                    entry("配色方案", Action::ColorThemePanel, None, true, true),
-                    entry("标记面板", Action::MarkerPanel, None, true, true),
-                    entry("画布格式", Action::MapPanel, None, true, true),
-                    entry("大纲视图", Action::Outliner, None, true, true),
-                    entry("导图视图", Action::MindMap, None, true, true),
-                    entry(
-                        "切换导图与大纲",
-                        Action::SwitchRepresentation,
-                        key(mods(true, true, false), Key::M),
-                        true,
-                        true,
-                    ),
-                    entry("全选主题", Action::SelectAll, key(CMD, Key::A), true, false),
-                    entry(
-                        "选择全部后代主题",
-                        Action::SelectDescendants,
-                        None,
-                        selected,
-                        false,
-                    ),
-                    entry(
-                        "选择并列主题",
-                        Action::SelectSiblings,
-                        None,
-                        selected,
-                        false,
-                    ),
-                    entry("选择同级主题", Action::SelectLevel, None, selected, false),
-                    entry("选择自由主题", Action::SelectFloating, None, true, true),
-                    entry("选择概要", Action::SelectSummaries, None, true, true),
-                    entry("选择联系", Action::SelectRelationships, None, true, true),
-                    entry("选择所有图片", Action::SelectImages, None, true, true),
-                    entry("选择标注", Action::SelectCallouts, None, true, true),
-                    entry(
-                        "工具栏仅显示图标",
-                        Action::ToolbarStyle(false),
-                        None,
-                        self.session.toolbar_text(),
-                        true,
-                    ),
-                    entry(
-                        "工具栏显示图标和文字",
-                        Action::ToolbarStyle(true),
-                        None,
-                        !self.session.toolbar_text(),
-                        true,
-                    ),
-                    entry(
-                        "显示或隐藏添加主题按钮",
-                        Action::ToggleAddTopicButton,
-                        None,
-                        true,
-                        true,
-                    ),
-                    entry(
-                        "当前标签页显示或隐藏智能辅助线",
-                        Action::ToggleGuideline,
-                        None,
-                        !self.session.always_guideline(),
-                        true,
-                    ),
-                    entry(
-                        "始终显示智能辅助线（开关）",
-                        Action::ToggleAlwaysGuideline,
-                        None,
-                        true,
-                        true,
-                    ),
-                    entry(
-                        if self.native_menu {
-                            "仅显示该分支 / 显示全部内容"
-                        } else if self.session.branch_root(sheet).is_some() {
-                            "显示全部内容"
-                        } else {
-                            "仅显示该分支"
-                        },
-                        Action::ShowBranchOnly,
-                        key(CMD, Key::Semicolon),
-                        selected || self.session.branch_root(sheet).is_some(),
-                        false,
-                    ),
-                    entry("画布概览", Action::ToggleOverview, None, true, true),
-                    entry("快速入门", Action::ToggleBeginner, None, true, true),
-                    entry("主题导航", Action::ToggleOutline, None, true, true),
-                    entry(
-                        "格式面板",
-                        Action::TogglePanel,
-                        key(CMD, Key::CloseBracket),
-                        true,
-                        true,
                     ),
                 ],
             },
@@ -878,6 +1058,7 @@ impl App {
                         sheet + 1 < self.session.doc().sheets().len(),
                         true,
                     ),
+                    MenuItem::Separator,
                     entry("拷贝当前画布", Action::CopySheet(sheet), None, true, true),
                     entry(
                         "粘贴画布",
@@ -900,6 +1081,7 @@ impl App {
                         editable,
                         true,
                     ),
+                    MenuItem::Separator,
                     entry(
                         "删除当前画布",
                         Action::RemoveSheet(sheet),

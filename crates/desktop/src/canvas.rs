@@ -1,6 +1,6 @@
 //! 画布：把布局结果画出来，处理选中、拖动、缩放和就地编辑。
 
-use crate::{Action, App};
+use crate::{Action, App, MenuItem};
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 use mm_format_xmind::Access;
 use mm_layout::{Placed, SheetLayout};
@@ -313,6 +313,10 @@ impl App {
                 if let Some(id) = self.id_of(layout.nodes[index].topic) {
                     self.run("topic.setFolded", json!({ "topic": id }));
                 }
+            } else if self.linking_from().is_some() && response.clicked() {
+                // 插入联系：起点已选，这一下点的是终点（点空白取消）。
+                let target = hit.and_then(|index| self.id_of(layout.nodes[index].topic));
+                self.finish_link(target);
             } else if summary_hit.is_none() {
                 let next = hit.and_then(|index| self.id_of(layout.nodes[index].topic));
                 let reclicked = self.session.floating_toolbar_mode() == "reclick"
@@ -716,6 +720,95 @@ impl App {
             let mut chosen = None;
             let has = self.selected.is_some();
             self.highlight_controls(ui);
+            let menus = self.menus();
+            // 右键菜单按选中的对象给出常用操作；每一项都取自菜单栏里的同一项，
+            // 可用与否和菜单栏一致。动作分组给出，组与组之间画分隔线。
+            let pick = |groups: &[&[Action]]| -> Vec<MenuItem> {
+                let mut items = Vec::new();
+                for group in groups {
+                    if !items.is_empty() {
+                        items.push(MenuItem::Separator);
+                    }
+                    items.extend(group.iter().filter_map(|action| {
+                        menus
+                            .iter()
+                            .flat_map(|m| m.entries())
+                            .find(|e| e.action == *action)
+                            .map(|e| MenuItem::Entry(e.clone()))
+                    }));
+                }
+                items
+            };
+            let submenu = |title: &str| {
+                menus
+                    .iter()
+                    .flat_map(|m| m.items.iter())
+                    .find(|item| matches!(item, MenuItem::Submenu(t, _) if *t == title))
+                    .cloned()
+            };
+            let items: Vec<MenuItem> = if self.relationships.len() == 1 && !has {
+                pick(&[&[Action::EditRelationship], &[Action::SelectRelationships]])
+            } else if has {
+                let mut items = pick(&[
+                    &[
+                        Action::AddChild,
+                        Action::AddSibling { before: false },
+                        Action::AddParent,
+                    ],
+                    &[
+                        Action::Run("rel.add"),
+                        Action::Run("topic.addSummary"),
+                        Action::Run("boundary.add"),
+                        Action::Run("topic.addCallout"),
+                    ],
+                    &[
+                        Action::Run("insert.label"),
+                        Action::Run("insert.webLink"),
+                        Action::Run("insert.localImage"),
+                        Action::Run("insert.attachment"),
+                        Action::Run("insert.todo"),
+                    ],
+                    &[
+                        Action::StartEdit,
+                        Action::ToggleFold,
+                        Action::Cut,
+                        Action::Copy,
+                        Action::Paste,
+                        Action::CopyStyle,
+                        Action::PasteStyle,
+                    ],
+                    &[
+                        Action::Run("export.branch"),
+                        Action::RunWith(
+                            "export.copyAsImage",
+                            r#"{"format":"png","topic":"$selected"}"#,
+                        ),
+                    ],
+                ]);
+                items.extend(submenu("移除"));
+                items.extend(submenu("待办状态"));
+                items.push(MenuItem::Separator);
+                items.extend(pick(&[&[Action::Delete]]));
+                items
+            } else {
+                pick(&[
+                    &[Action::SelectAll],
+                    &[Action::GoToCentral, Action::FitScreen],
+                    &[Action::MapPanel, Action::ColorThemePanel],
+                    &[
+                        Action::Run("export.pdf"),
+                        Action::RunWith("export.copyAsImage", r#"{"format":"png"}"#),
+                        Action::AgentReview,
+                    ],
+                ])
+            };
+            if !has && editable && ui.button("插入自由主题").clicked() {
+                insert_at = egui::Popup::position_of_id(
+                    ui.ctx(),
+                    egui::Popup::context_menu(&response).get_id(),
+                );
+                ui.close();
+            }
             if editable
                 && self
                     .selected_topic()
@@ -751,30 +844,7 @@ impl App {
                 chosen = Some(Action::SaveTopicImage);
                 ui.close();
             }
-            if !has && editable && ui.button("插入自由主题").clicked() {
-                insert_at = egui::Popup::position_of_id(
-                    ui.ctx(),
-                    egui::Popup::context_menu(&response).get_id(),
-                );
-                ui.close();
-            }
-            for (label, enabled, action) in [
-                ("定位中心主题", true, Action::GoToCentral),
-                ("插入子主题", editable, Action::AddChild),
-                (
-                    "插入同级主题",
-                    editable && has,
-                    Action::AddSibling { before: false },
-                ),
-                ("编辑标题", editable && has, Action::StartEdit),
-                ("折叠或展开", editable && has, Action::ToggleFold),
-                ("删除", editable && has, Action::Delete),
-            ] {
-                if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
-                    chosen = Some(action);
-                    ui.close();
-                }
-            }
+            crate::menu_items(ui, &items, &mut chosen);
             if let Some(action) = chosen {
                 self.perform(action);
             }

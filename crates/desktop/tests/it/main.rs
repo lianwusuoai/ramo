@@ -5252,6 +5252,8 @@ fn zen_popovers_without_selection() {
     assert!(!h.state().session().is_dirty());
 }
 
+mod entries;
+
 mod pitch;
 
 mod raster;

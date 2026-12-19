@@ -1,0 +1,461 @@
+//! 第一批补齐的界面入口（插入、移除、导入导出、Agent 审阅）：每个入口都要真的
+//! 调用对应的引擎命令。断言落在文档、文件和撤销历史上。
+use super::*;
+use egui::accesskit::Role;
+use egui_kittest::kittest::NodeT;
+use serde_json::{Value, json};
+
+fn harness_dialogs(open: Option<PathBuf>, save: Option<PathBuf>) -> Harness<'static, App> {
+    harness_with(App::new(
+        Session::blank_seeded(7),
+        Box::new(FakeDialogs { open, save }),
+    ))
+}
+
+fn topic_extra(h: &Harness<'_, App>, title: &str, field: &str) -> Option<Value> {
+    let doc = doc(h);
+    let key = doc.find(&id_by_title(h, title)).unwrap();
+    doc.topic(key).unwrap().extra.get(field).cloned()
+}
+
+fn select_title(h: &mut Harness<'_, App>, title: &str) {
+    let id = id_by_title(h, title);
+    h.state_mut().select(Some(&id));
+    h.run();
+}
+
+fn run_entry(h: &mut Harness<'_, App>, id: &'static str) {
+    h.state_mut().perform(Action::Run(id));
+    // 表单窗口第一帧只量尺寸，第二帧才画出内容。
+    h.run();
+    h.run();
+}
+
+/// 菜单里（不是工具栏上）名称以 `label` 开头的项。菜单项的名称后面带快捷键。
+fn click_menu_item(h: &mut Harness<'_, App>, label: &str) {
+    h.get_all_by_label_contains(label)
+        .find(|n| {
+            !n.accesskit_node()
+                .label()
+                .unwrap_or_default()
+                .starts_with("工具栏")
+        })
+        .expect("菜单里有这一项")
+        .click();
+    h.run();
+}
+
+/// 表单里按名称找输入框并输入文字。
+fn fill(h: &mut Harness<'_, App>, field: &str, text: &str) {
+    let input = h
+        .query_by_role_and_label(Role::TextInput, field)
+        .or_else(|| h.query_by_role_and_label(Role::MultilineTextInput, field))
+        .unwrap_or_else(|| panic!("表单里没有「{field}」输入框"));
+    input.click();
+    h.run();
+    type_text(h, text);
+}
+
+fn temp_path(name: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("ramo-entries-{}-{name}", std::process::id()))
+}
+
+/// 菜单、工具栏、右键菜单里出现的命令都必须是第一版的正式命令。
+#[test]
+fn every_new_entry_uses_a_stable_command() {
+    use mm_session::tiers::{self, Tier};
+    let h = harness();
+    let ids: Vec<&str> = h
+        .state()
+        .menus()
+        .iter()
+        .flat_map(|m| m.entries())
+        .filter_map(|e| e.action.command())
+        .collect();
+    for id in [
+        "topic.addSummary",
+        "boundary.add",
+        "rel.add",
+        "topic.addCallout",
+        "insert.label",
+        "insert.webLink",
+        "insert.topicLink",
+        "insert.fileLink",
+        "insert.folderLink",
+        "insert.localImage",
+        "insert.attachment",
+        "insert.sticker",
+        "insert.illustration",
+        "insert.equation",
+        "insert.task",
+        "insert.todo",
+        "edit.removeLabel",
+        "edit.removeLink",
+        "edit.removeNote",
+        "edit.removeStickerImage",
+        "label.delete",
+        "todo.check",
+        "todo.uncheck",
+        "todo.cancel",
+        "todo.remove",
+        "export.pdf",
+        "export.textBundle",
+        "export.branch",
+        "export.zone",
+        "export.copyAsImage",
+        "import.markdown",
+        "import.opml",
+        "import.freeMind",
+        "import.textBundle",
+        "import.pasteContent",
+        "ai.agent.review",
+    ] {
+        assert!(ids.contains(&id), "菜单里缺少 {id} 的入口");
+    }
+    for id in ids {
+        assert_eq!(
+            tiers::classify(id).0,
+            Tier::Stable,
+            "{id} 不是正式命令，不能放进界面"
+        );
+    }
+}
+
+#[test]
+fn todo_entries_insert_check_and_remove_with_undo() {
+    let mut h = harness();
+    build_small_tree(&mut h);
+    select_title(&mut h, "A");
+    run_entry(&mut h, "insert.todo");
+    let task = |h: &Harness<'_, App>| {
+        topic_extra(h, "A", "extensions")
+            .and_then(|v| v.as_array().cloned())
+            .unwrap_or_default()
+            .into_iter()
+            .find(|e| e["provider"] == "org.xmind.ui.task")
+            .map(|e| e["content"]["status"].clone())
+    };
+    assert_eq!(task(&h), Some(json!("todo")));
+    run_entry(&mut h, "todo.check");
+    assert_eq!(task(&h), Some(json!("done")));
+    h.state_mut().perform(Action::Undo);
+    h.run();
+    assert_eq!(task(&h), Some(json!("todo")), "撤销回到未完成");
+    run_entry(&mut h, "todo.remove");
+    assert_eq!(task(&h), None);
+}
+
+#[test]
+fn label_form_inserts_a_label_and_remove_clears_it() {
+    let mut h = harness();
+    build_small_tree(&mut h);
+    select_title(&mut h, "A");
+    run_entry(&mut h, "insert.label");
+    assert_eq!(
+        h.state().form_command(),
+        Some("insert.label"),
+        "缺标签文字，先弹表单"
+    );
+    fill(&mut h, "标签", "紧急");
+    h.get_by_label("确定").click();
+    h.run();
+    assert_eq!(h.state().form_command(), None, "成功后表单关闭");
+    assert_eq!(topic_extra(&h, "A", "labels"), Some(json!(["紧急"])));
+
+    run_entry(&mut h, "edit.removeLabel");
+    assert_eq!(topic_extra(&h, "A", "labels"), None);
+}
+
+#[test]
+fn form_keeps_the_engine_error_and_cancel_changes_nothing() {
+    let mut h = harness();
+    build_small_tree(&mut h);
+    select_title(&mut h, "A");
+    let before = doc(&h).revision();
+    run_entry(&mut h, "insert.webLink");
+    fill(&mut h, "网址", "不是网址");
+    h.get_by_label("确定").click();
+    h.run();
+    assert_eq!(
+        h.state().form_command(),
+        Some("insert.webLink"),
+        "失败时表单留着"
+    );
+    assert_eq!(doc(&h).revision(), before);
+    h.get_by_label("取消").click();
+    h.run();
+    assert_eq!(h.state().form_command(), None);
+    assert_eq!(doc(&h).revision(), before);
+}
+
+#[test]
+fn summary_boundary_and_callout_entries_work_on_the_selection() {
+    let mut h = harness();
+    build_small_tree(&mut h);
+    select_title(&mut h, "A1");
+    // 工具栏上的「概要」：概要记在父主题 A 上，覆盖选中的 A1。
+    h.get_by_label("工具栏·概要").click();
+    h.run();
+    let summaries = topic_extra(&h, "A", "summaries").expect("A 上应有概要");
+    assert_eq!(summaries.as_array().map(Vec::len), Some(1));
+    assert!(h.state().is_editing(), "新概要直接进入编辑");
+    press(&mut h, Key::Escape);
+
+    select_title(&mut h, "B");
+    h.get_by_label("工具栏·外框").click();
+    h.run();
+    let root = doc(&h).sheets()[0].root;
+    let boundaries = doc(&h)
+        .topic(root)
+        .unwrap()
+        .extra
+        .get("boundaries")
+        .cloned();
+    assert_eq!(boundaries.and_then(|b| b.as_array().map(Vec::len)), Some(1));
+
+    select_title(&mut h, "B");
+    let callouts = |h: &Harness<'_, App>| {
+        let doc = doc(h);
+        let key = doc.find(&id_by_title(h, "B")).unwrap();
+        doc.topic(key)
+            .unwrap()
+            .aux()
+            .iter()
+            .filter(|g| g.kind == "callout")
+            .map(|g| g.items.len())
+            .sum::<usize>()
+    };
+    h.get_by_label("工具栏·标注").click();
+    h.run();
+    assert_eq!(callouts(&h), 1, "B 上有一个标注");
+    h.state_mut().perform(Action::Undo);
+    h.run();
+    assert_eq!(callouts(&h), 0, "撤销后标注消失");
+}
+
+#[test]
+fn relationship_entry_waits_for_a_second_click() {
+    let mut h = harness();
+    build_small_tree(&mut h);
+    select_title(&mut h, "A");
+    h.get_by_label("工具栏·联系").click();
+    h.run();
+    assert_eq!(
+        h.state().session().doc().sheets()[0]
+            .extra
+            .get("relationships"),
+        None
+    );
+    let b = center_of(&h, "B");
+    click_at(&mut h, b);
+    let rels = doc(&h).sheets()[0]
+        .extra
+        .get("relationships")
+        .and_then(|r| r.as_array().cloned())
+        .unwrap_or_default();
+    assert_eq!(rels.len(), 1, "点第二个主题后建立一条联系");
+    assert_eq!(rels[0]["end1Id"], json!(id_by_title(&h, "A")));
+    assert_eq!(rels[0]["end2Id"], json!(id_by_title(&h, "B")));
+
+    // Esc 取消：再点主题也不会建联系。
+    select_title(&mut h, "A1");
+    run_entry(&mut h, "rel.add");
+    press(&mut h, Key::Escape);
+    let b = center_of(&h, "B");
+    click_at(&mut h, b);
+    let count = doc(&h).sheets()[0]
+        .extra
+        .get("relationships")
+        .and_then(|r| r.as_array().map(Vec::len));
+    assert_eq!(count, Some(1));
+}
+
+#[test]
+fn context_menu_on_a_topic_offers_insert_commands() {
+    let mut h = harness();
+    build_small_tree(&mut h);
+    let b = center_of(&h, "B");
+    h.hover_at(b);
+    h.event(egui::Event::PointerButton {
+        pos: b,
+        button: PointerButton::Secondary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
+    h.run();
+    h.event(egui::Event::PointerButton {
+        pos: b,
+        button: PointerButton::Secondary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    h.run();
+    assert_eq!(h.state().selected(), Some(id_by_title(&h, "B").as_str()));
+    click_menu_item(&mut h, "外框");
+    let root = doc(&h).sheets()[0].root;
+    assert!(
+        doc(&h)
+            .topic(root)
+            .unwrap()
+            .extra
+            .get("boundaries")
+            .is_some()
+    );
+}
+
+#[test]
+fn export_pdf_entry_asks_for_content_then_writes_a_pdf() {
+    let path = temp_path("map.pdf");
+    let _ = std::fs::remove_file(&path);
+    let mut h = harness_dialogs(None, Some(path.clone()));
+    build_small_tree(&mut h);
+    run_entry(&mut h, "export.pdf");
+    assert_eq!(h.state().form_command(), Some("export.pdf"));
+    h.get_by_label("大纲").click();
+    h.run();
+    h.get_by_label("导出…").click();
+    h.run();
+    let bytes = std::fs::read(&path).expect("应写出 PDF");
+    assert!(bytes.starts_with(b"%PDF"), "是 PDF 文件");
+    assert_eq!(h.state().form_command(), None);
+    assert!(h.state().status().unwrap_or("").contains("已导出"));
+}
+
+#[test]
+fn export_text_bundle_and_branch_entries_write_files() {
+    let pack = temp_path("map.textpack");
+    let _ = std::fs::remove_file(&pack);
+    let mut h = harness_dialogs(None, Some(pack.clone()));
+    build_small_tree(&mut h);
+    run_entry(&mut h, "export.textBundle");
+    assert!(pack.exists(), "TextBundle 写出到选的位置");
+
+    let branch = temp_path("branch.md");
+    let _ = std::fs::remove_file(&branch);
+    let mut h = harness_dialogs(None, Some(branch.clone()));
+    build_small_tree(&mut h);
+    select_title(&mut h, "A");
+    run_entry(&mut h, "export.branch");
+    h.get_by_label("Markdown").click();
+    h.run();
+    h.get_by_label("导出…").click();
+    h.run();
+    let text = std::fs::read_to_string(&branch).expect("分支导出为 Markdown");
+    assert!(text.contains("A1"));
+    assert!(!text.contains("B"), "只导出选中的分支");
+}
+
+#[test]
+fn import_markdown_entry_adds_a_sheet_and_switches_to_it() {
+    let md = temp_path("import.md");
+    std::fs::write(&md, "# 导入的中心\n\n- 甲\n- 乙\n").unwrap();
+    let mut h = harness_dialogs(Some(md), None);
+    let sheets = doc(&h).sheets().len();
+    run_entry(&mut h, "import.markdown");
+    assert_eq!(doc(&h).sheets().len(), sheets + 1);
+    assert_eq!(h.state().sheet(), sheets, "切到导入的画布");
+    assert!(titles(&h).contains(&"甲".to_string()));
+    h.state_mut().perform(Action::Undo);
+    h.run();
+    assert_eq!(doc(&h).sheets().len(), sheets);
+}
+
+#[test]
+fn local_image_entry_inserts_the_picked_file() {
+    let png = temp_path("pic.png");
+    image::RgbaImage::from_pixel(4, 4, image::Rgba([200, 30, 30, 255]))
+        .save(&png)
+        .unwrap();
+    let mut h = harness_dialogs(Some(png), None);
+    build_small_tree(&mut h);
+    select_title(&mut h, "A");
+    run_entry(&mut h, "insert.localImage");
+    assert!(topic_extra(&h, "A", "image").is_some(), "主题上有图片");
+    run_entry(&mut h, "edit.removeStickerImage");
+    assert_eq!(topic_extra(&h, "A", "image"), None);
+}
+
+#[test]
+fn copy_as_image_entry_puts_a_png_on_the_clipboard() {
+    let mut h = harness();
+    build_small_tree(&mut h);
+    let before = doc(&h).revision();
+    h.state_mut()
+        .perform(Action::RunWith("export.copyAsImage", r#"{"format":"png"}"#));
+    h.run();
+    assert_eq!(h.state().status(), Some("已拷贝为图片"));
+    assert_eq!(doc(&h).revision(), before, "拷贝不改文档");
+}
+
+#[test]
+fn agent_review_reverts_only_the_agent_change() {
+    let mut h = harness();
+    let root = root_id(&h);
+    let mut args = serde_json::Map::new();
+    args.insert("parent".into(), json!(root));
+    args.insert("title".into(), json!("Agent 加的"));
+    h.state_mut()
+        .run_for_agent("topic.addChild", &args)
+        .expect("Agent 改动成功");
+    h.run();
+    assert!(titles(&h).contains(&"Agent 加的".to_string()));
+
+    h.get_by_label("工具栏·审阅").click();
+    h.run();
+    assert!(h.state().review_open());
+    h.get_by_label_contains("撤回 ").click();
+    h.run();
+    assert!(
+        !titles(&h).contains(&"Agent 加的".to_string()),
+        "Agent 的改动被撤回"
+    );
+}
+
+#[test]
+fn agent_review_without_changes_shows_an_empty_state() {
+    let mut h = harness();
+    h.state_mut().perform(Action::AgentReview);
+    h.run();
+    h.get_by_label("还没有 Agent 改动");
+}
+
+#[test]
+fn sticker_form_searches_the_catalog_and_inserts_the_pick() {
+    let mut h = harness();
+    build_small_tree(&mut h);
+    select_title(&mut h, "A");
+    run_entry(&mut h, "insert.sticker");
+    assert_eq!(h.state().form_command(), Some("insert.sticker"));
+    fill(&mut h, "搜索", "cat");
+    h.run();
+    let first = h
+        .get_all_by_role(Role::Button)
+        .find(|n| {
+            n.accesskit_node()
+                .label()
+                .is_some_and(|l| l.to_lowercase().contains("cat"))
+        })
+        .expect("搜索结果里有猫");
+    first.click();
+    h.run();
+    h.get_by_label("确定").click();
+    h.run();
+    assert_eq!(h.state().form_command(), None);
+    assert!(
+        topic_extra(&h, "A", "image").is_some(),
+        "贴纸作为图片插到主题上"
+    );
+}
+
+#[test]
+fn paste_content_entry_asks_for_text_and_adds_topics_under_the_selection() {
+    let mut h = harness();
+    build_small_tree(&mut h);
+    select_title(&mut h, "B");
+    run_entry(&mut h, "import.pasteContent");
+    assert_eq!(h.state().form_command(), Some("import.pasteContent"));
+    fill(&mut h, "文本", "粘贴来的");
+    h.get_by_label("确定").click();
+    h.run();
+    assert_eq!(children_of(&h, "B"), ["粘贴来的"]);
+}

@@ -42,6 +42,8 @@ fn code(key: egui::Key) -> Option<Code> {
         K::F => Code::KeyF,
         K::H => Code::KeyH,
         K::I => Code::KeyI,
+        K::K => Code::KeyK,
+        K::L => Code::KeyL,
         K::M => Code::KeyM,
         K::N => Code::KeyN,
         K::O => Code::KeyO,
@@ -109,6 +111,29 @@ fn plain_hint(key: egui::Key, shift: bool) -> String {
     }
 }
 
+/// 一个菜单项对应的系统菜单项。不交给系统的按键写进文字里。
+fn native_item(id: String, entry: &crate::MenuEntry) -> Slot {
+    let (label, accel) = match entry.shortcut {
+        Some(s) if s.is_plain() => (
+            format!(
+                "{}（{}）",
+                entry.label,
+                plain_hint(s.key, s.modifiers.shift)
+            ),
+            None,
+        ),
+        Some(s) => (entry.label.to_string(), accelerator(s)),
+        None => (entry.label.to_string(), None),
+    };
+    let item = MenuItem::with_id(MenuId::new(&id), label, entry.enabled, accel);
+    Slot {
+        id,
+        item,
+        action: entry.action.clone(),
+        enabled: entry.enabled,
+    }
+}
+
 impl NativeMenu {
     /// 建好菜单并挂到系统菜单栏上。`wake` 在菜单被点时调用，用来叫醒界面。
     pub fn install(app: &App, wake: impl Fn() + Send + Sync + 'static) -> muda::Result<Self> {
@@ -135,37 +160,32 @@ impl NativeMenu {
                 match item {
                     Item::Separator => submenu.append(&PredefinedMenuItem::separator())?,
                     Item::Entry(entry) => {
-                        let (label, accel) = match entry.shortcut {
-                            Some(s) if s.is_plain() => (
-                                format!(
-                                    "{}（{}）",
-                                    entry.label,
-                                    plain_hint(s.key, s.modifiers.shift)
-                                ),
-                                None,
-                            ),
-                            Some(s) => (entry.label.to_string(), accelerator(s)),
-                            None => (entry.label.to_string(), None),
-                        };
-                        let id = format!("{m}.{i}");
-                        let native =
-                            MenuItem::with_id(MenuId::new(&id), label, entry.enabled, accel);
+                        let native = native_item(format!("{m}.{i}"), entry);
                         // 保留系统菜单位置，动作仍由统一的命令入口处理。
                         match entry.action {
                             Action::ZoomWindow | Action::WindowList | Action::Minimize => {
-                                window.append(&native)?
+                                window.append(&native.item)?
                             }
-                            Action::Preferences => app_menu.insert(&native, 0)?,
-                            Action::About => app_menu.insert(&native, 0)?,
-                            Action::Quit => app_menu.append(&native)?,
-                            _ => submenu.append(&native)?,
+                            Action::Preferences => app_menu.insert(&native.item, 0)?,
+                            Action::About => app_menu.insert(&native.item, 0)?,
+                            Action::Quit => app_menu.append(&native.item)?,
+                            _ => submenu.append(&native.item)?,
                         }
-                        entries.push(Slot {
-                            id,
-                            item: native,
-                            action: entry.action.clone(),
-                            enabled: entry.enabled,
-                        });
+                        entries.push(native);
+                    }
+                    Item::Submenu(title, items) => {
+                        let nested = Submenu::new(*title, true);
+                        for (j, item) in items.iter().enumerate() {
+                            match item {
+                                Item::Entry(entry) => {
+                                    let native = native_item(format!("{m}.{i}.{j}"), entry);
+                                    nested.append(&native.item)?;
+                                    entries.push(native);
+                                }
+                                _ => nested.append(&PredefinedMenuItem::separator())?,
+                            }
+                        }
+                        submenu.append(&nested)?;
                     }
                 }
             }
@@ -208,14 +228,8 @@ impl NativeMenu {
     /// 每帧调用：按当前状态更新可用与否，以及带画布序号的动作。
     pub fn update(&mut self, app: &App) {
         let typing = app.is_typing();
-        let entries = app
-            .menus()
-            .into_iter()
-            .flat_map(|menu| menu.items)
-            .filter_map(|item| match item {
-                Item::Entry(entry) => Some(entry),
-                Item::Separator => None,
-            });
+        let menus = app.menus();
+        let entries = menus.iter().flat_map(|menu| menu.entries()).cloned();
         for (slot, entry) in self.entries.iter_mut().zip(entries) {
             let enabled = entry.enabled && (entry.while_typing || !typing);
             if slot.enabled != enabled {
