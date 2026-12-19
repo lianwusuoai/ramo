@@ -1379,12 +1379,11 @@ pub(super) fn marker_legend(session: &mut Session, args: &Args) -> Result<Value,
     }
 
     // 真实统计画布使用的标记并生成图例条目：内容随使用情况实时计算。
-    // 次数与显示名与导出层图例同源（mm_export::legend_entries，传入即将写回的
+    // 次数与显示名与导出层、桌面图例同源（mm_layout::legend_entries，传入即将写回的
     // legend 以带上本次新写的说明）；这里只补充分类（内置/自定义）与所属分组。
     let custom_groups = read_custom_groups(session, sheet_idx);
-    let legend_now = Value::Object(next.clone());
     let mut entries = Vec::new();
-    for entry in mm_export::legend_entries(session.doc(), sheet_idx, Some(&legend_now)) {
+    for entry in mm_layout::legend_entries(session.doc(), sheet_idx, Some(&next)) {
         let id = entry.marker_id.as_str();
         let (kind, group) = if let Some((gi, _)) = find_marker_group(&custom_groups, id) {
             let gid = custom_groups[gi]

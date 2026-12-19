@@ -8,6 +8,8 @@
 mod draw;
 mod engine;
 pub use engine::map_cuts;
+mod legend;
+pub use legend::{LegendDraw, LegendEntry, LegendRow, legend_entries, legend_layout};
 mod marker;
 mod numbering;
 mod table;

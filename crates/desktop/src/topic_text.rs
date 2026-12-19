@@ -1,4 +1,5 @@
-//! 画布上主题里的文字和附属行：标题（含富文本分段）、编号、笔记卡片、任务行、表格格线。
+//! 画布上主题里的文字和附属行：标题（含富文本分段）、编号、笔记卡片、任务行、表格格线，
+//! 以及整张画布的标记图例。
 //!
 //! 和导出（`mm_export::draw_node`）画同样的布局结果，口径一致：
 //! - 粗体：egui 没有粗体字形，按粗体的部分再画一遍、横向错开约 1/18 字号来加粗。
@@ -271,6 +272,65 @@ pub(crate) fn paint_table_cells(
                 text,
             );
         }
+    }
+}
+
+/// 标记图例（#263）：白底框、标题「图例」、每行标记图标与名称。
+/// 几何来自 `mm_layout::legend_layout`（导出用同一份），量字用界面真实字体；
+/// 配色与导出 SVG 相同，是本软件的设计，未经原版确认。
+pub(crate) fn paint_legend(
+    painter: &egui::Painter,
+    doc: &mm_model::Document,
+    sheet: usize,
+    layout: &SheetLayout,
+    zoom: f32,
+    to_screen: impl Fn(mm_layout::Rect) -> Rect,
+) {
+    let measurer = crate::measure::EguiMeasurer::new(painter.ctx());
+    let Some(legend) = mm_layout::legend_layout(doc, sheet, layout, &measurer) else {
+        return;
+    };
+    let ink = Color32::from_rgb(0x1f, 0x2a, 0x44);
+    let point = |x: f32, y: f32| {
+        to_screen(mm_layout::Rect {
+            x,
+            y,
+            w: 0.0,
+            h: 0.0,
+        })
+        .min
+    };
+    painter.rect(
+        to_screen(legend.body),
+        6.0 * zoom,
+        Color32::from_rgba_unmultiplied(0xff, 0xff, 0xff, 242),
+        Stroke::new(1.0, Color32::from_rgb(0xc9, 0xce, 0xd6)),
+        StrokeKind::Inside,
+    );
+    if 13.0 * zoom < 3.0 {
+        return;
+    }
+    // 导出里的坐标是文字基线；egui 按左下角对齐，效果相同。
+    let title = point(legend.title.0, legend.title.1);
+    for dx in [0.0, bold_offset(14.0 * zoom)] {
+        painter.text(
+            title + Vec2::new(dx, 0.0),
+            Align2::LEFT_BOTTOM,
+            "图例",
+            FontId::proportional(14.0 * zoom),
+            ink,
+        );
+    }
+    for row in &legend.rows {
+        let (ix, iy, size) = row.icon;
+        crate::canvas::paint_marker(painter, point(ix, iy), size * zoom, &row.marker_id);
+        painter.text(
+            point(row.text.0, row.text.1),
+            Align2::LEFT_BOTTOM,
+            &row.name,
+            FontId::proportional(13.0 * zoom),
+            ink,
+        );
     }
 }
 

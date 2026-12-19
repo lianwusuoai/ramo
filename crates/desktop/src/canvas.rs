@@ -154,7 +154,7 @@ impl SummaryGeometry {
 pub(crate) const SUMMARY_HANDLE_RADIUS: f32 = 6.0;
 
 /// 按布局给的图元画一个标记。`origin` 是方格的左上角，`cell` 是它的边长。
-fn paint_marker(painter: &egui::Painter, origin: Pos2, cell: f32, id: &str) {
+pub(crate) fn paint_marker(painter: &egui::Painter, origin: Pos2, cell: f32, id: &str) {
     use mm_layout::Prim;
     let at = |p: (f32, f32)| origin + Vec2::new(p.0, p.1) * cell;
     for prim in mm_layout::marker_art(id).prims {
@@ -1447,6 +1447,13 @@ impl App {
                     );
                 }
             }
+        }
+
+        // 标记图例（#263）画在主题之上，几何与导出共用 mm_layout::legend_layout。
+        if zen.is_none() {
+            crate::topic_text::paint_legend(painter, doc, self.sheet, layout, view.zoom, |r| {
+                view.to_screen(center, r)
+            });
         }
 
         if let Some(drop) = drop {

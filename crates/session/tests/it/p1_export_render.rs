@@ -355,3 +355,47 @@ fn p1_263_marker_legend_rendered_in_export() {
     let svg = export_svg(&mut s, &dir, "off.svg");
     assert!(!svg.contains("class=\"legend\""));
 }
+
+/// 图例几何在布局层（mm_layout::legend_layout），导出和桌面画布共用：
+/// 整张画布的布局给出图例框，条目与 marker.legend 同源；以分支为根的布局
+/// （分支导出、聚焦）不给——这条规则以前只在导出里，挪到布局层后由这里守住。
+#[test]
+fn p1_263_legend_geometry_shared_and_whole_sheet_only() {
+    let mut s = Session::blank_seeded(4308);
+    let r = root(&mut s, 0);
+    let t1 = add(&mut s, &r, "甲");
+    add(&mut s, &t1, "甲一");
+    ok(
+        &mut s,
+        "insert.marker",
+        json!({ "topic": t1, "marker": "priority-2" }),
+    );
+    // 不可见时没有图例框。
+    assert!(
+        mm_layout::legend_layout(s.doc(), 0, &layout0(&s), &mm_layout::EstimateMeasurer).is_none()
+    );
+    ok(&mut s, "marker.legend", json!({ "enabled": true }));
+
+    let whole = layout0(&s);
+    let legend = mm_layout::legend_layout(s.doc(), 0, &whole, &mm_layout::EstimateMeasurer)
+        .expect("整张画布的布局应给出图例");
+    let ids: Vec<&str> = legend.rows.iter().map(|r| r.marker_id.as_str()).collect();
+    assert_eq!(ids, vec!["priority-2"]);
+    // 没写位置时放在内容右侧，与内容顶边对齐。
+    assert!(legend.body.x > whole.bounds.right());
+    assert!((legend.body.y - whole.bounds.y).abs() < 0.01);
+
+    let branch_key = s.doc().find(&t1).unwrap();
+    let branch = mm_layout::layout_branch(
+        s.doc(),
+        0,
+        Some(branch_key),
+        &mm_layout::EstimateMeasurer,
+        &mm_layout::Metrics::default(),
+    )
+    .unwrap();
+    assert!(
+        mm_layout::legend_layout(s.doc(), 0, &branch, &mm_layout::EstimateMeasurer).is_none(),
+        "分支为根的布局不画整张画布的图例"
+    );
+}
