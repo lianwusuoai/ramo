@@ -1030,6 +1030,167 @@ fn p1_167_summary_lays_out_right_of_range_with_brace() {
     );
 }
 
+/// 节点 `i` 是否在 `root` 的子树里（含自身），沿 parent 向上找。
+fn in_subtree(layout: &mm_layout::SheetLayout, mut i: usize, root: usize) -> bool {
+    loop {
+        if i == root {
+            return true;
+        }
+        match layout.nodes[i].parent {
+            Some(p) => i = p,
+            None => return false,
+        }
+    }
+}
+
+/// 每个概要主题（连同它的子树）不与子树外的任何主题重叠，
+/// 且括线的竖线落在概要与被概要范围之间。返回检查过的概要个数。
+fn assert_summaries_clear(layout: &mm_layout::SheetLayout) -> usize {
+    let mut checked = 0;
+    for (si, summary) in layout.nodes.iter().enumerate() {
+        if summary.aux.as_deref() != Some("summary") {
+            continue;
+        }
+        checked += 1;
+        for (j, other) in layout.nodes.iter().enumerate() {
+            if in_subtree(layout, j, si) {
+                continue;
+            }
+            assert!(
+                !summary.rect.intersects(&other.rect),
+                "概要 {:?} 与主题 {:?} 重叠",
+                summary.rect,
+                other.rect
+            );
+        }
+        let link = layout
+            .links
+            .iter()
+            .find(|l| l.node == si)
+            .expect("概要应有括线");
+        let mm_layout::Connector::Polyline { points, .. } = &link.shape else {
+            panic!("概要括线应是折线");
+        };
+        // 括线竖线（前两点）与概要主题不相交：竖线在概要盒外侧。
+        let brace_x = points[0].0;
+        assert!(
+            brace_x <= summary.rect.x || brace_x >= summary.rect.right(),
+            "括线竖线 x={brace_x} 穿过概要主题 {:?}",
+            summary.rect
+        );
+    }
+    checked
+}
+
+/// 回归：左侧生长分支的概要必须镜像到范围左侧（真实样本复现过中心只差 2.9px 的重叠）。
+#[test]
+fn p1_167_summary_on_left_branch_mirrors_to_left_real_sample() {
+    let s = Session::open(
+        &std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../corpus/real/xmindparser-2026-clockwise-summary.xmind"),
+    )
+    .unwrap();
+    let l = layout(&s);
+    let title = |i: usize| {
+        s.doc()
+            .topic(l.nodes[i].topic)
+            .map(|t| t.title_str().to_string())
+            .unwrap_or_default()
+    };
+    let aaa = (0..l.nodes.len())
+        .find(|&i| title(i) == "aaa")
+        .expect("样本里有概要 aaa");
+    let parent = l.nodes[aaa].parent.expect("概要有父主题");
+    assert_eq!(title(parent), "c");
+    let summary = l.nodes[aaa].rect;
+    let c = l.nodes[parent].rect;
+    assert!(
+        !summary.intersects(&c),
+        "概要 aaa {summary:?} 与父主题 c {c:?} 重叠"
+    );
+    // 被概要的子主题都在 c 左侧，概要也必须在它们左侧。
+    let range_left = l
+        .nodes
+        .iter()
+        .filter(|n| n.parent == Some(parent) && n.aux.is_none())
+        .map(|n| n.rect.x)
+        .fold(f32::MAX, f32::min);
+    assert!(range_left < c.x, "样本前提：c 的子主题在左侧");
+    assert!(
+        summary.right() <= range_left,
+        "左侧概要应在范围左侧：概要右缘 {} 范围左缘 {range_left}",
+        summary.right()
+    );
+    assert!(assert_summaries_clear(&l) >= 1);
+}
+
+/// 回归：导图根主题的 grow 恒为右，但左半边的主分支也会被概要；
+/// 朝向必须按被概要主题实际所在的一侧判断，而不是父主题的 grow。
+#[test]
+fn p1_167_summary_of_left_side_map_branch_goes_left() {
+    let mut s = Session::blank_seeded(1303);
+    let r = root(&mut s, 0);
+    for t in ["东一", "东二", "西一", "西二"] {
+        let b = add(&mut s, &r, t);
+        add(&mut s, &b, &format!("{t}孙"));
+    }
+    let l = layout(&s);
+    let root_rect = l.nodes[0].rect;
+    let kids: Vec<usize> = (0..l.nodes.len())
+        .filter(|&i| l.nodes[i].parent == Some(0))
+        .collect();
+    let left_index = kids
+        .iter()
+        .position(|&i| l.nodes[i].rect.right() < root_rect.x)
+        .expect("平衡导图应有左侧主分支");
+    let rid = id_of(&mut s, &r);
+    ok(
+        &mut s,
+        "topic.addSummary",
+        json!({ "topic": rid, "start": left_index, "end": left_index, "title": "西小结" }),
+    );
+    let l = layout(&s);
+    let summary = node_of(&mut s, &l, "西小结").rect;
+    let member = l.nodes[kids[left_index]].rect;
+    assert!(
+        summary.right() <= member.x,
+        "左半边主分支的概要应在其左侧：概要 {summary:?} 成员 {member:?}"
+    );
+    assert!(assert_summaries_clear(&l) >= 1);
+
+    // logic.left：父主题自身向左生长。
+    let mut s = Session::blank_seeded(1304);
+    let r = root(&mut s, 0);
+    ok(
+        &mut s,
+        "structure.set",
+        json!({ "topic": r, "structure": "logic.left" }),
+    );
+    let p = add(&mut s, &r, "父");
+    for t in ["子一", "子二", "子三"] {
+        add(&mut s, &p, t);
+    }
+    let pid = id_of(&mut s, &p);
+    ok(
+        &mut s,
+        "topic.addSummary",
+        json!({ "topic": pid, "start": 0, "end": 1, "title": "左小结" }),
+    );
+    let l = layout(&s);
+    let summary = node_of(&mut s, &l, "左小结").rect;
+    let c1 = rect_of(&mut s, &l, "子一");
+    let c2 = rect_of(&mut s, &l, "子二");
+    let parent = rect_of(&mut s, &l, "父");
+    assert!(
+        summary.right() <= c1.x.min(c2.x),
+        "logic.left 概要应在范围左侧：概要 {summary:?}"
+    );
+    assert!(!summary.intersects(&parent), "概要不得压住父主题");
+    let mid = (c1.y + c2.bottom()) / 2.0;
+    assert!((summary.y + summary.h / 2.0 - mid).abs() < 30.0);
+    assert!(assert_summaries_clear(&l) >= 1);
+}
+
 /// #166：标注参与排版，默认在父节点正上方、有引线、碰撞时推开。
 #[test]
 fn p1_166_callout_lays_out_above_parent_with_leader() {

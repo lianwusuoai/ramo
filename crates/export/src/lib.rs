@@ -366,21 +366,6 @@ fn render_svg(scene: &SceneInput, spec: &SvgFrame) -> String {
     }
 
     if let Some(ads) = adornments {
-        // 编号画在节点标题左边。
-        for number in &ads.numbers {
-            let node_index = layout.nodes.iter().position(|n| n.topic == number.topic);
-            let (size, color) = node_index
-                .map(|i| (layout.nodes[i].font_size, layout.nodes[i].style.text_color))
-                .unwrap_or((14.0, mm_layout::Color::BLACK));
-            let _ = write!(
-                out,
-                r#"<text x="{:.1}" y="{:.1}" font-size="{size:.0}" fill="{}">{}</text>"#,
-                number.x,
-                number.y,
-                color.to_hex(),
-                escape(&number.text)
-            );
-        }
         // 概要：括号 + 概要主题节点。
         for summary in &ads.summaries {
             let _ = write!(
@@ -503,6 +488,8 @@ fn draw_node(
     if style.italic {
         attrs.push_str(r#" font-style="italic""#);
     }
+    // 编号沿用标题的字重/斜体，不带下划线/删除线（装饰只属于标题文字）。
+    let font_attrs = attrs.clone();
     let decoration = match (style.underline, style.strike) {
         (true, true) => "underline line-through",
         (true, false) => "underline",
@@ -528,6 +515,21 @@ fn draw_node(
         );
     }
     out.push_str("</text>");
+    // 编号：直接画布局层产出的 Placed.numbering（单一事实源：文本、计数规则、
+    // 位置都由 mm_layout::numbering 与 tidy 决定，盒子里已为它预留了宽度）。
+    // 基线取编号框中线下方 0.35 个字号，与标题同一口径。
+    if let Some(number) = &node.numbering {
+        let at = node.absolute(number.rect);
+        let _ = write!(
+            out,
+            r#"<text class="numbering" x="{:.1}" y="{:.1}" font-size="{:.0}" fill="{}"{font_attrs}>{}</text>"#,
+            at.x,
+            at.center_y() + node.font_size * 0.35,
+            node.font_size,
+            style.text_color.to_hex(),
+            escape(&number.text)
+        );
+    }
 
     if let Some(picture) = &node.image {
         let at = node.absolute(picture.rect);

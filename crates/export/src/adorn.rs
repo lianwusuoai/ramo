@@ -1,9 +1,9 @@
-//! 附加物几何：关系线、外框、概要、标注、编号。
+//! 附加物几何：关系线、外框、专区、概要、标注。编号由布局层产出（Placed.numbering），这里不再计算。
 //!
 //! 布局层（mm-layout）目前只排普通子主题，不产出这些对象的坐标。本模块在
-//! 已有布局结果之上，按 docs/format/05 §12、06 §3 的规则把它们的显示几何算
+//! 已有布局结果之上，按 docs/format/06 §3 的规则把它们的显示几何算
 //! 出来，供 SVG/位图/PDF 渲染共用。所有几何都标注了依据；标注「推断」的
-//! 部分是没有用原版样本核对过的近似（括号形状、编号分隔符等）。
+//! 部分是没有用原版样本核对过的近似（括号形状等）。
 //!
 //! 只读文档与布局结果，不修改任何东西。
 
@@ -97,15 +97,6 @@ pub struct ZoneDraw {
 /// 专区标题露出高度（docs/observed/02 §6：区域整体高 = 体高 + 34）。
 pub const ZONE_TITLE_HEIGHT: f32 = 34.0;
 
-/// 一个编号标签。x/y 是文本基线起点（左对齐）。
-#[derive(Clone, Debug)]
-pub struct NumberDraw {
-    pub topic: TopicKey,
-    pub x: f32,
-    pub y: f32,
-    pub text: String,
-}
-
 /// 一张画布的附加物计算结果与如实统计。
 #[derive(Clone, Debug, Default)]
 pub struct Adornments {
@@ -117,7 +108,6 @@ pub struct Adornments {
     pub skipped_zones: usize,
     pub summaries: Vec<SummaryDraw>,
     pub callouts: Vec<CalloutDraw>,
-    pub numbers: Vec<NumberDraw>,
     /// 画出来的关系线条数与其中带标题的条数。
     pub rendered_relationships: usize,
     pub rendered_relationship_titles: usize,
@@ -138,7 +128,6 @@ impl Adornments {
             && self.zones.is_empty()
             && self.summaries.is_empty()
             && self.callouts.is_empty()
-            && self.numbers.is_empty()
     }
 
     /// 附加物在布局坐标系里的包围盒（用于扩展画布尺寸）。
@@ -167,16 +156,6 @@ impl Adornments {
         }
         for c in &self.callouts {
             grow(c.node.rect);
-        }
-        for n in &self.numbers {
-            // 编号文字向左伸出节点，给出一个保守的宽度估计参与画布扩展。
-            let w = n.text.chars().count() as f32 * 14.0;
-            grow(Rect {
-                x: n.x - w,
-                y: n.y - 16.0,
-                w: w + 4.0,
-                h: 20.0,
-            });
         }
         acc
     }
@@ -249,7 +228,6 @@ pub fn adorn_sheet(
         summaries_for(&cx, key, topic, pi, &mut out);
         callouts_for(&cx, key, pi, &mut out);
     }
-    compute_numbering(doc, sheet_obj.root, layout, &at, measurer, &mut out);
     out
 }
 
@@ -1149,200 +1127,9 @@ fn callouts_for(cx: &AuxCtx, parent_key: TopicKey, parent_index: usize, out: &mu
     }
 }
 
-// ---- 编号 ----
-
-/// 读取主题的编号扩展 `org.xmind.ui.numbering`。
-fn numbering_ext(topic: &mm_model::Topic) -> Option<(String, bool, Option<i64>)> {
-    let exts = topic.extra.get("extensions")?.as_array()?;
-    for ext in exts {
-        if ext.get("provider").and_then(Value::as_str) == Some("org.xmind.ui.numbering") {
-            let content = ext.get("content")?;
-            let pattern = content
-                .get("pattern")
-                .and_then(Value::as_str)
-                .unwrap_or("numeral-arabic")
-                .to_string();
-            let tiered = content
-                .get("tiered")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            let fixed = content.get("fixedIndex").and_then(Value::as_i64);
-            return Some((pattern, tiered, fixed));
-        }
-    }
-    None
-}
-
-/// 序号文本。`n` 从 1 起。模式见 docs/format/05 §12。
-pub(crate) fn number_text(n: i64, pattern: &str) -> Option<String> {
-    if n < 1 {
-        return None;
-    }
-    let n = n as u64;
-    Some(match pattern {
-        "numeral-roman" => format!("{}.", roman(n)?),
-        "alphabet-uppercase" => format!("{}.", letters(n, true)),
-        "alphabet-lowercase" => format!("{}.", letters(n, false)),
-        _ => format!("{n}."),
-    })
-}
-
-/// 1-3999 的罗马数字（大写）。
-fn roman(n: u64) -> Option<String> {
-    if n == 0 || n > 3999 {
-        return None;
-    }
-    const TABLE: &[(u64, &str)] = &[
-        (1000, "M"),
-        (900, "CM"),
-        (500, "D"),
-        (400, "CD"),
-        (100, "C"),
-        (90, "XC"),
-        (50, "L"),
-        (40, "XL"),
-        (10, "X"),
-        (9, "IX"),
-        (5, "V"),
-        (4, "IV"),
-        (1, "I"),
-    ];
-    let mut rest = n;
-    let mut out = String::new();
-    for &(v, s) in TABLE {
-        while rest >= v {
-            out.push_str(s);
-            rest -= v;
-        }
-    }
-    Some(out)
-}
-
-/// A..Z, AA, AB, ...（类似表格列名）。
-fn letters(mut n: u64, upper: bool) -> String {
-    let mut buf = Vec::new();
-    while n > 0 {
-        n -= 1;
-        buf.push((n % 26) as u8);
-        n /= 26;
-    }
-    buf.reverse();
-    buf.iter()
-        .map(|c| {
-            if upper {
-                (b'A' + c) as char
-            } else {
-                (b'a' + c) as char
-            }
-        })
-        .collect()
-}
-
-fn compute_numbering(
-    doc: &Document,
-    root: TopicKey,
-    layout: &SheetLayout,
-    at: &HashMap<TopicKey, usize>,
-    measurer: &dyn TextMeasurer,
-    out: &mut Adornments,
-) {
-    // 父主题 → 每个子主题的编号文本。按 docs/format/05 §12：连续同 pattern 计数，
-    // fixedIndex 重置计数器；tiered 时拼接父编号（分隔符推断为直接相连）。
-    // 显式栈遍历整棵树。
-    let mut labels: HashMap<TopicKey, String> = HashMap::new();
-    let mut stack = vec![root];
-    while let Some(key) = stack.pop() {
-        let Some(topic) = doc.topic(key) else {
-            continue;
-        };
-        let children = topic.children();
-        let mut counter: i64 = 0;
-        let mut active_pattern: Option<String> = None;
-        for &child in children {
-            stack.push(child);
-            let Some(ctopic) = doc.topic(child) else {
-                continue;
-            };
-            let Some((pattern, tiered, fixed)) = numbering_ext(ctopic) else {
-                continue;
-            };
-            if active_pattern.as_deref() != Some(pattern.as_str()) {
-                // 新的一组：计数器从第一个主题的 fixedIndex（缺省 0）开始。
-                counter = fixed.unwrap_or(0);
-                active_pattern = Some(pattern.clone());
-            } else if let Some(f) = fixed {
-                counter = f;
-            }
-            // 序号 = 计数器；文本用 序号+1（序号从 0 起算，docs §12）。
-            let own = number_text(counter + 1, &pattern);
-            counter += 1;
-            let Some(own) = own else { continue };
-            let label = if tiered {
-                match labels.get(&key) {
-                    Some(parent_label) => {
-                        // 推断：父编号末尾的 "." 不重复出现。
-                        format!("{}{}", parent_label.trim_end_matches('.'), {
-                            let own_core = own.trim_end_matches('.');
-                            format!(".{own_core}.")
-                        })
-                    }
-                    None => own.clone(),
-                }
-            } else {
-                own.clone()
-            };
-            labels.insert(child, label);
-        }
-    }
-    // 把编号放到节点标题左边。y 对齐标题第一行基线。
-    for (key, label) in &labels {
-        let Some(&idx) = at.get(key) else { continue };
-        let node = &layout.nodes[idx];
-        let text = node.absolute(node.text);
-        let line_height = node.font_size * 1.4;
-        let size = measurer.measure(label, node.font_size);
-        let y = text.center_y() - line_height * (line_count(doc, *key) as f32 - 1.0) / 2.0
-            + node.font_size * 0.35;
-        out.numbers.push(NumberDraw {
-            topic: *key,
-            x: text.x - size.w - 6.0,
-            y,
-            text: label.clone(),
-        });
-    }
-}
-
-fn line_count(doc: &Document, key: TopicKey) -> usize {
-    doc.topic(key)
-        .map(|t| t.title_str().split('\n').count())
-        .unwrap_or(1)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn number_text_patterns() {
-        assert_eq!(number_text(1, "numeral-arabic").as_deref(), Some("1."));
-        assert_eq!(number_text(12, "numeral-arabic").as_deref(), Some("12."));
-        assert_eq!(number_text(1, "numeral-roman").as_deref(), Some("I."));
-        assert_eq!(number_text(9, "numeral-roman").as_deref(), Some("IX."));
-        assert_eq!(
-            number_text(2024, "numeral-roman").as_deref(),
-            Some("MMXXIV.")
-        );
-        assert_eq!(number_text(4000, "numeral-roman"), None);
-        assert_eq!(number_text(1, "alphabet-uppercase").as_deref(), Some("A."));
-        assert_eq!(
-            number_text(27, "alphabet-uppercase").as_deref(),
-            Some("AA.")
-        );
-        assert_eq!(
-            number_text(28, "alphabet-lowercase").as_deref(),
-            Some("ab.")
-        );
-    }
 
     #[test]
     fn parse_range_validation() {

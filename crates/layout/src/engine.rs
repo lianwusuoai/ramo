@@ -1183,23 +1183,46 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree) -> Arranged {
                     continue;
                 }
                 let end = end.min(visible.len() - 1);
-                let (mut top, mut bottom, mut right) = (f32::MAX, f32::MIN, f32::MIN);
-                for &m in &visible[start..=end.max(start).min(visible.len() - 1)] {
+                let members = &visible[start..=end.max(start).min(visible.len() - 1)];
+                let (mut top, mut bottom) = (f32::MAX, f32::MIN);
+                let (mut left, mut right) = (f32::MAX, f32::MIN);
+                // 范围包住被概要主题的整棵可见分支（与导出层 range_union 一致），
+                // 否则概要会压到被概要主题的子孙上。显式栈遍历。
+                let mut stack: Vec<usize> = members.to_vec();
+                while let Some(m) = stack.pop() {
                     let r = tree.nodes[m].rect;
                     top = top.min(r.y);
                     bottom = bottom.max(r.bottom());
+                    left = left.min(r.x);
                     right = right.max(r.right());
+                    stack.extend_from_slice(&tree.children[m]);
                 }
-                // 括号与参考位置（规范坐标向右生长，lw 取概要线宽，最小 1）。
+                // 朝向按被概要主题实际所在的一侧判断，不能看父主题的 grow：
+                // 导图根主题的 grow 恒为右，左半边的主分支也会被概要。
+                // 只区分左右；上下生长结构（组织结构图等）仍按右侧放置，
+                // 原版在这些结构里的概要位置未经原版确认。
+                // 已知限制：父主题本身向右生长（如导图根主题）而概要在左侧时，
+                // 概要主题自己的子主题仍按父主题的方向向右排，会伸向被概要范围；
+                // 整棵概要子树的镜像尚未实现。
+                let leftward = members
+                    .first()
+                    .is_some_and(|&m| tree.nodes[m].side == Side::Left);
+                // 括号与参考位置（规范坐标向右生长，向左时镜像；lw 取概要线宽，最小 1）。
                 let lw = tree.nodes[index].style.line_width.max(1.0);
-                let ref_x = right + 2.5 * lw + 40.0;
                 let ref_y = (top - 2.0 - lw / 2.0 + bottom + 2.0 + lw / 2.0) / 2.0;
                 let rect = tree.nodes[index].rect;
-                // 概要主题分支盒左边 = 参考 x：用节点盒近似（简化，见文件头注释）。
-                let target = (ref_x, ref_y - rect.h / 2.0);
-                // 括线：右缘竖线 + 尖端横线（angle 形状的简化路径）。
-                let brace_x = right + 9.0 + lw / 2.0;
-                let tip_x = brace_x + lw + 22.0 + lw;
+                // 概要主题分支盒靠范围一侧的边 = 参考 x：用节点盒近似（简化，见文件头注释）。
+                // 括线：范围外缘竖线 + 尖端横线（angle 形状的简化路径）。
+                let (target_x, brace_x, tip_x) = if leftward {
+                    let ref_x = left - 2.5 * lw - 40.0;
+                    let brace_x = left - 9.0 - lw / 2.0;
+                    (ref_x - rect.w, brace_x, brace_x - lw - 22.0 - lw)
+                } else {
+                    let ref_x = right + 2.5 * lw + 40.0;
+                    let brace_x = right + 9.0 + lw / 2.0;
+                    (ref_x, brace_x, brace_x + lw + 22.0 + lw)
+                };
+                let target = (target_x, ref_y - rect.h / 2.0);
                 let connector = Connector::Polyline {
                     points: vec![
                         (brace_x, top - 2.0 - lw / 2.0),

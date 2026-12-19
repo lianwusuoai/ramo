@@ -91,3 +91,22 @@ fn alpha(n: u64, upper: bool) -> String {
     }
     digits.iter().rev().collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::format;
+
+    /// 编号文本格式（从导出层迁来：导出层不再自己生成编号，规则只在这里）。
+    /// `format` 的序号从 0 起，文本显示序号 + 1。
+    #[test]
+    fn format_patterns() {
+        assert_eq!(format("numeral-arabic", 0), "1.");
+        assert_eq!(format("numeral-arabic", 11), "12.");
+        assert_eq!(format("numeral-roman", 0), "I.");
+        assert_eq!(format("numeral-roman", 8), "IX.");
+        assert_eq!(format("numeral-roman", 2023), "MMXXIV.");
+        assert_eq!(format("alphabet-uppercase", 0), "A.");
+        assert_eq!(format("alphabet-uppercase", 26), "AA.");
+        assert_eq!(format("alphabet-lowercase", 27), "ab.");
+    }
+}

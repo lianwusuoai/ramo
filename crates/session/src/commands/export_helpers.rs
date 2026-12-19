@@ -241,22 +241,17 @@ pub(crate) fn branch_layout_adornments(
     Ok((layout, adornments))
 }
 
-/// 专区裁切：把专区范围（文件坐标，原点在中心主题锚点，未经原版确认）
-/// 换算成布局坐标矩形。
-pub(crate) fn zone_rect_in_layout(
-    layout: &SheetLayout,
-    x: f64,
-    y: f64,
-    width: f64,
-    height: f64,
-) -> Option<Rect> {
-    let root = layout.nodes.first()?;
-    let ax = root.rect.x + root.rect.w / 2.0;
-    let ay = root.rect.center_y();
-    Some(Rect {
-        x: ax + x as f32,
-        y: ay + y as f32,
+/// 专区裁切：把专区范围（position/size）换算成布局坐标矩形。
+///
+/// 坐标约定：专区 position/size 直接就是布局坐标，与 SVG 渲染（mm_export adorn
+/// `compute_zones`）、桌面画布（`relzone_canvas::sheet_zones`）和 `zone.autoFit`
+/// 写回的几何同一约定，不再叠加中心主题锚点（grid 等结构下根主题中心不在原点，
+/// 叠加会让裁切窗口与画出来的专区错位）。原点位置未经原版确认。
+pub(crate) fn zone_rect_in_layout(x: f64, y: f64, width: f64, height: f64) -> Rect {
+    Rect {
+        x: x as f32,
+        y: y as f32,
         w: width.max(1.0) as f32,
         h: height.max(1.0) as f32,
-    })
+    }
 }

@@ -112,6 +112,58 @@ fn p1_numbering_boundary_callout_rendered() {
     assert!(nonwhite > 200, "PNG 里必须有外框/标注/编号的墨迹");
 }
 
+/// 编号单一事实源：导出直接画布局层产出的 `Placed.numbering`，
+/// 文本与位置都与布局一致（不再在导出层重算、偏移）。
+#[test]
+fn p1_numbering_export_uses_layout_numbering() {
+    // 甲、乙阿拉伯连续；丙 roman 且 fixedIndex=3999 → 第 4000 个，超出罗马数字上限。
+    let content = r#"[{"id":"s","class":"sheet","title":"画布","rootTopic":{
+        "id":"r","title":"中心","children":{"attached":[
+            {"id":"b1","title":"甲","extensions":[{"provider":"org.xmind.ui.numbering","content":{"pattern":"numeral-arabic"}}]},
+            {"id":"b2","title":"乙","extensions":[{"provider":"org.xmind.ui.numbering","content":{"pattern":"numeral-arabic"}}]},
+            {"id":"b3","title":"丙","extensions":[{"provider":"org.xmind.ui.numbering","content":{"pattern":"numeral-roman","fixedIndex":3999}}]}
+        ]}}}]"#;
+    let mut s = from_content(content);
+    let layout = mm_layout::layout_sheet(
+        s.doc(),
+        0,
+        &mm_layout::EstimateMeasurer,
+        &mm_layout::Metrics::default(),
+    )
+    .unwrap();
+    let dir = TempDir::new("p1-numbering-source");
+    let svg_path = dir.path("n.svg");
+    ok(&mut s, "file.export.svg", json!({ "path": svg_path }));
+    let svg = std::fs::read_to_string(&svg_path).unwrap();
+    let numbered: Vec<&str> = svg.split("<text class=\"numbering\"").skip(1).collect();
+    assert_eq!(numbered.len(), 3, "三个编号各画一次，不重复：{svg}");
+    for id in ["b1", "b2", "b3"] {
+        let key = s.doc().find(id).unwrap();
+        let node = layout.nodes.iter().find(|n| n.topic == key).unwrap();
+        let num = node.numbering.as_ref().expect("布局层应产出编号");
+        let abs = node.absolute(num.rect);
+        let label = format!(">{}<", num.text);
+        let el = numbered
+            .iter()
+            .find(|e| e.contains(&label))
+            .unwrap_or_else(|| panic!("SVG 缺少布局编号 {}", num.text));
+        let x: f32 = el
+            .split("x=\"")
+            .nth(1)
+            .and_then(|r| r.split('"').next())
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!(
+            (x - abs.x).abs() < 0.11,
+            "{id} 编号 x={x} 应与布局编号左缘 {} 对齐",
+            abs.x
+        );
+        // 编号框在主题盒内、标题左侧。
+        assert!(abs.x >= node.rect.x && abs.right() <= node.absolute(node.text).x);
+    }
+}
+
 /// #53 export.pdf：导图页带附加物；演说页复用演说序列（每主分支一页+列表）。
 #[test]
 fn p1_pdf_map_and_pitch_real_content() {
@@ -523,6 +575,124 @@ fn p1_zone_export_crops_pixels() {
     );
     let svg = std::fs::read_to_string(&svg_path).unwrap();
     assert!(svg.contains("viewBox=\"0 0"), "SVG 必须有归一化视口");
+
+    // 根主题中心不在原点的布局（grid 结构由表格求解器重新放置根主题）：
+    // 专区 position/size 与渲染、桌面、autoFit 同为布局坐标，裁切不能再叠加根锚点。
+    let mut s = Session::blank();
+    let r = root(&mut s, 0);
+    ok(
+        &mut s,
+        "structure.set",
+        json!({ "topic": r, "structure": "grid" }),
+    );
+    let inside = add(&mut s, &r, "区内主题");
+    let outside = add(&mut s, &r, "区外主题");
+    add(&mut s, &inside, "区内孙");
+    add(&mut s, &outside, "区外孙");
+    // 成员涂纯红、区外涂纯蓝，用像素颜色判断裁切窗口落在哪里。
+    ok(
+        &mut s,
+        "style.fillColor",
+        json!({ "topic": inside, "value": "#FF0000" }),
+    );
+    ok(
+        &mut s,
+        "style.fillColor",
+        json!({ "topic": outside, "value": "#0000FF" }),
+    );
+    let layout = mm_layout::layout_sheet(
+        s.doc(),
+        0,
+        &mm_layout::EstimateMeasurer,
+        &mm_layout::Metrics::default(),
+    )
+    .unwrap();
+    let root_rect = layout.nodes[0].rect;
+    let (ax, ay) = (root_rect.x + root_rect.w / 2.0, root_rect.center_y());
+    assert!(
+        ax.abs() > 1.0 || ay.abs() > 1.0,
+        "前提：grid 结构下根主题中心不在原点，实际 ({ax}, {ay})"
+    );
+    let rect_of = |id: &str| {
+        let key = s.doc().find(id).unwrap();
+        layout.nodes.iter().find(|n| n.topic == key).unwrap().rect
+    };
+    let (m, o) = (rect_of(&inside), rect_of(&outside));
+    let zone = mm_layout::Rect {
+        x: m.x - 6.0,
+        y: m.y - 6.0,
+        w: m.w + 12.0,
+        h: m.h + 12.0,
+    };
+    assert!(!zone.intersects(&o), "前提：区外主题不在专区范围内");
+    let zone_id = ok(
+        &mut s,
+        "zone.create",
+        json!({
+            "title": "表格专区", "x": zone.x, "y": zone.y,
+            "width": zone.w, "height": zone.h, "items": [inside],
+        }),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    // SVG：整图内容经 translate 平移后由视口裁切。成员与专区本体必须在视口内，
+    // 区外主题必须在视口外。
+    let svg_path = dir.path("zone-matrix.svg");
+    ok(
+        &mut s,
+        "export.zone",
+        json!({ "zone": zone_id, "path": svg_path }),
+    );
+    let svg = std::fs::read_to_string(&svg_path).unwrap();
+    let num_after = |hay: &str, key: &str| -> f32 {
+        let at = hay.find(key).unwrap_or_else(|| panic!("SVG 缺少 {key}")) + key.len();
+        hay[at..]
+            .split(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-'))
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap()
+    };
+    let (vw, vh) = (num_after(&svg, "width=\""), num_after(&svg, "height=\""));
+    let tr = &svg[svg.find("translate(").unwrap() + "translate(".len()..];
+    let mut parts = tr.split([' ', ')']);
+    let tx: f32 = parts.next().unwrap().parse().unwrap();
+    let ty: f32 = parts.next().unwrap().parse().unwrap();
+    let in_view = |x: f32, y: f32| x >= 0.0 && x <= vw && y >= 0.0 && y <= vh;
+    let body = &svg[svg.find("class=\"zone-body\"").expect("专区本体应画出")..];
+    let (bx, by) = (num_after(body, " x=\""), num_after(body, " y=\""));
+    assert!(
+        in_view(bx + tx, by + ty) && in_view(bx + tx + zone.w, by + ty + zone.h),
+        "专区本体 ({bx},{by}) 平移后应落在视口 {vw}x{vh} 内"
+    );
+    assert!(
+        in_view(m.x + m.w / 2.0 + tx, m.center_y() + ty),
+        "成员主题中心平移后应在视口内"
+    );
+    assert!(
+        !in_view(o.x + o.w / 2.0 + tx, o.center_y() + ty),
+        "区外主题中心平移后应在视口外"
+    );
+
+    // PNG：裁切图里有成员的红色填充，没有区外主题的蓝色填充。
+    let png_path = dir.path("zone-matrix.png");
+    ok(
+        &mut s,
+        "export.zone",
+        json!({ "zone": zone_id, "path": png_path }),
+    );
+    let img = png_pixels(&png_path);
+    let count = |want: [u8; 3]| {
+        img.pixels()
+            .filter(|p| {
+                (0..3).all(|i| (i32::from(p.0[i]) - i32::from(want[i])).abs() <= 8) && p.0[3] > 200
+            })
+            .count()
+    };
+    assert!(count([255, 0, 0]) > 50, "裁切图应包含成员主题的红色填充");
+    assert_eq!(count([0, 0, 255]), 0, "裁切图不得包含区外主题的蓝色填充");
 }
 
 /// #83：copyAsImage 引擎层产出真实 PNG 字节，clipboard 尝试有明确成败回报。

@@ -513,11 +513,9 @@ pub(super) fn export_zone(session: &mut Session, args: &Args) -> Result<Value, C
         .map_or(0, Vec::len);
 
     let (layout, adornments) = super::export_helpers::layout_with_adornments(session, sheet_idx)?;
-    // 专区范围（文件坐标，原点在中心主题锚点）→ 布局坐标矩形；
-    // 换算假设未经原版确认（docs/observed 无专区坐标的逆向记录）。
-    let zone_rect =
-        super::export_helpers::zone_rect_in_layout(&layout, zone_x, zone_y, zone_w, zone_h)
-            .ok_or_else(|| CommandError::Internal("画布无法排版".into()))?;
+    // 专区范围直接是布局坐标（与渲染、桌面、autoFit 同一约定，未经原版确认；
+    // docs/observed 无专区坐标原点的逆向记录）。
+    let zone_rect = super::export_helpers::zone_rect_in_layout(zone_x, zone_y, zone_w, zone_h);
 
     let image =
         |name: &str| -> Option<Vec<u8>> { session.package().entry_bytes(name).ok().flatten() };
@@ -875,12 +873,13 @@ fn write_image_clipboard(
 ) -> Value {
     #[cfg(not(target_os = "macos"))]
     {
+        // 两个平台分支都是函数尾表达式（每个平台只编译其一），非 macOS 不写 return。
         let _ = (png_bytes, session, layout, adornments, overlays);
-        return json!({
+        json!({
             "requested": true,
             "written": false,
             "note": "当前平台未实现图片剪贴板（macOS 经 osascript 写入）",
-        });
+        })
     }
     #[cfg(target_os = "macos")]
     {

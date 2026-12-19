@@ -7,6 +7,8 @@ use crate::{CommandError, Session};
 use mm_export::{PdfImagePage, PrintPageOptions, pdf_from_jpegs};
 use serde_json::{Map, Value, json};
 use std::path::Path;
+// 打印机枚举与 lp 提交只在非 Windows 平台实现（Windows 如实报不支持）。
+#[cfg(not(target_os = "windows"))]
 use std::process::Command;
 
 pub(super) const PRINT_CONFIG_KEY: &str = "printConfig";
@@ -172,8 +174,8 @@ pub(crate) fn enumerate_printers() -> Result<(Vec<String>, Option<String>), Stri
     #[cfg(target_os = "windows")]
     {
         // Windows 的 Get-Printer 依赖 PowerShell 执行策略，headless 环境无法验证，
-        // 如实报告不支持。
-        return Ok((Vec::new(), Some("windows 暂不支持打印机枚举".into())));
+        // 如实报告不支持。两个平台分支都是尾表达式（每个平台只编译其一）。
+        Ok((Vec::new(), Some("windows 暂不支持打印机枚举".into())))
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -230,9 +232,9 @@ pub(crate) fn spool_pdf(
     #[cfg(target_os = "windows")]
     {
         let _ = (bytes, printer, copies, title);
-        return Err(CommandError::BadArgs(
+        Err(CommandError::BadArgs(
             "windows 暂不支持打印队列提交（macOS/Unix 经 lp 提交）".into(),
-        ));
+        ))
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -280,6 +282,8 @@ pub(crate) fn spool_pdf(
     }
 }
 
+/// 打印临时文件名用的时间戳序号（只有非 Windows 的 lp 提交路径用到）。
+#[cfg(not(target_os = "windows"))]
 fn uuidish() -> u128 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -648,13 +652,8 @@ pub(super) fn print_zone(session: &mut Session, args: &Args) -> Result<Value, Co
     let has_rect = zw > 0.0 && zh > 0.0;
 
     let cfg = load_print_config(session);
-    // 计算布局得到专区在布局坐标里的矩形；专区没有有效范围时如实报错。
-    let (layout, _) = super::export_helpers::layout_with_adornments(session, sheet_idx)?;
-    let zone_rect = if has_rect {
-        super::export_helpers::zone_rect_in_layout(&layout, zx, zy, zw, zh)
-    } else {
-        None
-    };
+    // 专区 position/size 即布局坐标矩形；专区没有有效范围时如实报错。
+    let zone_rect = has_rect.then(|| super::export_helpers::zone_rect_in_layout(zx, zy, zw, zh));
     let Some(zone_rect) = zone_rect else {
         return Err(CommandError::BadArgs(format!(
             "专区 {zone_id} 没有有效的范围（position/size），无法按边界打印"

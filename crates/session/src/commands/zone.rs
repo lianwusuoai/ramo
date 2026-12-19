@@ -823,9 +823,10 @@ pub(super) fn arrange_backward(session: &mut Session, args: &Args) -> Result<Val
 // （padding 与 zone.resizeToFit 一致取 24）。重算产出的 Op 并入同一事务，
 // 撤销时成员修改与专区几何原子还原。
 //
-// 坐标约定：专区 position/size 按布局坐标系解读（未经原版确认，
-// docs/observed/03 只固定了字段形态，未逆向坐标原点；本仓库导出裁切
-// zone_rect_in_layout 已按布局坐标使用，这里保持一致）。
+// 坐标约定：专区 position/size 直接按布局坐标系解读（未经原版确认，
+// docs/observed/03 只固定了字段形态，未逆向坐标原点）。SVG 渲染、桌面画布
+// 与导出/打印裁切（export_helpers::zone_rect_in_layout）都用同一约定，
+// 不叠加中心主题锚点。
 
 /// 不参与持续重算的命令：显式几何类命令（用户意图优先，不被尾钩覆盖）、
 /// 创建类（初始几何是用户/拖拽给定）与撤销重做。
