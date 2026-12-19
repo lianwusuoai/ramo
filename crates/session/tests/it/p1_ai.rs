@@ -1717,9 +1717,29 @@ fn p1_ai_cli_install_detection_and_skill_package() {
 
     let mut s = Session::blank();
 
-    // 1. 未安装时 status 如实报告未找到（不虚构安装状态）
+    // 1. 没登记安装位置时，status 只按 PATH 里真实存在的 mm 报告（不虚构安装状态）。
+    //    预期按本机 PATH 独立算出：cargo 在 Windows 上会把 target\debug 加进 PATH，
+    //    那里有本工作区编出来的 mm.exe，这时如实报告「已找到」才是对的。
+    let exe = format!("mm{}", std::env::consts::EXE_SUFFIX);
+    let mm_in_path = || {
+        std::env::var_os("PATH").and_then(|p| {
+            std::env::split_paths(&p)
+                .map(|d| d.join(&exe))
+                .find(|c| c.is_file())
+        })
+    };
     let st = ok(&mut s, "ai.cli", json!({ "action": "status" }));
-    assert_eq!(st["installed"], false, "未安装必须如实报告：{st}");
+    match mm_in_path() {
+        None => assert_eq!(st["installed"], false, "未安装必须如实报告：{st}"),
+        Some(found) => {
+            assert_eq!(st["installed"], true, "PATH 里有 mm 必须如实报告：{st}");
+            assert_eq!(
+                st["installPath"].as_str().map(std::path::PathBuf::from),
+                Some(found),
+                "报告的位置必须是 PATH 里真实存在的那个文件：{st}"
+            );
+        }
+    }
 
     // 2. install 无 binaryPath 明确报错（不再只翻布尔值）
     assert!(
@@ -1800,6 +1820,7 @@ fn p1_ai_cli_install_detection_and_skill_package() {
         !std::path::Path::new(&installed_path).exists(),
         "卸载必须真实删除文件"
     );
+    // 卸载后回到「只看 PATH」：同第 1 步，按本机 PATH 独立算出预期。
     let st3 = ok(&mut s, "ai.cli", json!({ "action": "status" }));
-    assert_eq!(st3["installed"], false);
+    assert_eq!(st3["installed"], mm_in_path().is_some(), "{st3}");
 }
