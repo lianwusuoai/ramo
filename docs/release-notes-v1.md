@@ -1,6 +1,20 @@
-# 千枝 · Ramo 0.1.0-beta.4
+# Ramo · 千枝 0.1.0-beta.5
 
-这是面向 Apple 芯片 Mac 的离线测试版。首次使用请编辑副本，尤其是旧版、多根主题、带附件或加密的导图。重要文件请保留独立备份。
+## Beta 5 · Public preview
+
+Ramo now restores the saved positions of floating notes near the central topic and handles branch direction more accurately on imported Xmind maps. The status bar shows visible and total topics. Reopen a map in the same window to resume your view. Large images load in the background and may sharpen after zooming in.
+
+Download the DMG or ZIP for Apple silicon Macs, or the portable EXE for Windows x64. Compare your file with the SHA-256 list on the [release page](https://github.com/wang5333/ramo/releases/tag/v0.1.0-beta.5). Drag Ramo.app to Applications from the mounted DMG or extracted ZIP. The Mac app has an ad hoc signature and no Apple notarization. The Windows app is unsigned. Your system may block launch.
+
+Start with a copy. Modern JSON maps are editable. Older XML maps are read-only. Check complex layouts in Xmind, especially embedded tables, which may appear as branches.
+
+## Beta 5 · 公开预览版
+
+- 修复部分导图中自由主题远离中心、主分支左右换侧的问题。右向图打开时给右侧分支留出更多空间。
+- 同时显示可见主题数和总数。遇到内嵌表格按分支显示时，可从提示定位到对应位置。
+- 同一窗口内重新打开文件时，按画布恢复缩放与位置。大图在后台加载，放大后可能需要稍等片刻才变清晰。
+
+首次使用请编辑副本，重要文件请保留独立备份。
 
 ## Beta 4 更新
 
@@ -30,10 +44,12 @@
 
 ## 安装与校验
 
-本包仅含 arm64。应用声明最低 macOS 12，本轮真机验收使用 macOS 27.2.1。没有验证所有旧系统、Intel Mac 或 Windows。
+Windows x64 请下载免安装 EXE，用 PowerShell 的 `Get-FileHash .\Ramo-0.1.0-beta.5-windows-x64.exe -Algorithm SHA256` 核对校验表。程序未签名，系统可能提示风险。
 
-1. 将下载文件和 SHA256SUMS.txt 放在同一个目录。用终端执行 `shasum -a 256 Ramo-0.1.0-beta.4-macos-arm64.dmg`，与校验表对应行核对。如果下载了所有文件，可以执行 `shasum -a 256 -c SHA256SUMS.txt`。
-2. 打开 DMG，把 Ramo.app 拖到「应用程序」。也可以解压 ZIP 安装。两种方式任选其一。命令行工具单独提供。
+Mac 包适用于 Apple 芯片，声明最低 macOS 12。本轮使用 macOS 27.2.1，未验证所有旧系统。
+
+1. 将下载文件和 SHA256SUMS.txt 放在同一个目录。用终端执行 `shasum -a 256 Ramo-0.1.0-beta.5-macos-arm64.dmg`，与校验表对应行核对。如果下载了所有文件，可以执行 `shasum -a 256 -c SHA256SUMS.txt`。
+2. 打开 DMG，把 Ramo.app 拖到「应用程序」。也可以解压 ZIP 安装。两种方式任选其一。命令行工具需从源码单独构建。
 3. 首次打开导图可选「打开方式 → Ramo」。安装不会主动更改 .xmind 默认关联。
 
 应用使用本地临时签名，未使用 Developer ID 签名，也未经 Apple 公证。macOS 可能阻止打开。来源或校验有疑问时请停止安装。

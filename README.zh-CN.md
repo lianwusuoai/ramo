@@ -4,12 +4,25 @@
   <p><strong>把已有的 .xmind 笔记带回来，在本地接着画。</strong></p>
   <p>免费开源 · 离线编辑 · Rust 桌面应用 · 可选 MCP 接入</p>
   <p><a href="README.md">English</a>　·　<strong>简体中文</strong></p>
-  <p><a href="#开始使用">开始使用</a>　·　<a href="docs/interop-desktop.md">文件兼容性</a>　·　<a href="docs/agents.md">连接 AI 助手</a>　·　<a href="https://github.com/wang5333/ramo/issues">反馈问题</a></p>
+  <p><a href="https://github.com/wang5333/ramo/releases/tag/v0.1.0-beta.5"><strong>下载 Beta 5</strong></a>　·　<a href="#千枝与-xmind-对比">与 Xmind 对比</a>　·　<a href="#开始使用">开始使用</a>　·　<a href="docs/interop-desktop.md">文件兼容性</a>　·　<a href="docs/agents.md">连接 AI 助手</a>　·　<a href="https://github.com/wang5333/ramo/issues">反馈问题</a></p>
 </div>
 
 [![千枝导出的观星计划导图，从中心向两侧展开时间、目的地、观测目标和装备四个分支](docs/examples/stargazing-zh.svg)](docs/examples/stargazing-zh.xmind)
 
 <p align="center"><a href="docs/examples/stargazing-zh.xmind">打开可编辑示例</a>　·　上图由千枝的命令行工具从同一份文件导出</p>
+
+## 千枝与 Xmind 对比
+
+如果你平时把导图存在电脑上，千枝可以免登录离线编辑，免费导出不带产品水印的图，还能批量处理文件。[源代码](LICENSE-MIT)公开，可以自行检查和修改。
+
+| 日常场景 | 千枝 Ramo | Xmind |
+| --- | --- | --- |
+| 打开笔记查资料 | 实测首次看到导图的中位数为 **0.31 秒** | 同一组文件为 **2.56 秒** |
+| 导出图片或文档 | 免费导出 PNG、SVG、PDF，不加千枝水印 | [官方方案页将去水印列在 Pro 权益中](https://xmind.com/pricing) |
+| 自动整理导图 | 用本地 `mm` 批量操作文件，也可以让 MCP 客户端连接当前窗口 | [官方托管 MCP](https://xmind.com/integrations/mcp) 通过 OAuth 连接工作区 |
+| 团队审阅复杂导图 | 通过本地文件交换，部分内嵌表格会展开为分支 | 需要[实时协作](https://xmind.com/pricing)或核对原始排版时，建议使用 Xmind |
+
+[查看样本与测试方法](https://github.com/wang5333/ramo/issues/1) · 同一台 M1 Pro Mac，7 份公开文件，100% 缩放，每份测一次。应用均已启动，千枝 `f420850` 复用窗口，Xmind 27.01.05089 新开窗口。计时含窗口准备和截图采样等待，只反映首次看到导图的时间，不能推算可编辑或图片全部载入的时间。数据采集于 Beta 5 之前。
 
 ## 开始使用
 
@@ -17,7 +30,10 @@
 
 **目前为测试版。** 主要在 Apple 芯片 Mac 上验证，Windows 提供预览构建。首次试用请打开副本，重要文件保留独立备份。
 
-- **试用构建**　进入 [GitHub Actions](https://github.com/wang5333/ramo/actions/workflows/ci.yml)，选择最近一次成功的运行，在 Artifacts 中下载对应系统的压缩包。需要登录 GitHub，构建保留 14 天。Mac 版未经 Apple 公证，Windows 版未签名。
+**[下载 v0.1.0-beta.5](https://github.com/wang5333/ramo/releases/tag/v0.1.0-beta.5)** · Apple 芯片 Mac [DMG](https://github.com/wang5333/ramo/releases/download/v0.1.0-beta.5/Ramo-0.1.0-beta.5-macos-arm64.dmg) 或 [ZIP](https://github.com/wang5333/ramo/releases/download/v0.1.0-beta.5/Ramo-0.1.0-beta.5-macos-arm64.zip) · Windows x64 [免安装 EXE](https://github.com/wang5333/ramo/releases/download/v0.1.0-beta.5/Ramo-0.1.0-beta.5-windows-x64.exe) · [SHA-256 校验表](https://github.com/wang5333/ramo/releases/download/v0.1.0-beta.5/SHA256SUMS.txt)
+
+[Mac 版](docs/install-unsigned.md)使用本机临时签名，未经 Apple 公证。Windows 版未签名。打开前请先核对校验值。可选的 `mm` 命令行工具需按下文单独构建。
+
 - **从源码运行**　先安装 [Rustup](https://rustup.rs/) 和系统编译工具。仓库已固定 Rust 工具链，首次构建需要联网下载依赖。
 
 ```bash
