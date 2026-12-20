@@ -69,14 +69,31 @@ def check(mm, out):
         require(damaged.read_bytes() == data and not destination.exists(), "损坏输入发生写入")
     print("通过拒绝隐式覆盖、截断包和无效文件")
     commands = json.loads(subprocess.check_output([mm, "commands", "--json"]))
-    additions = [d for d in commands if d["id"] == "file.localHistory"]
-    require(len(additions) == 1 and additions[0].get("tier", "stable") == "stable", additions)
-    tiers = Counter(d.get("tier", "stable") for d in commands if d not in additions)
-    require(tiers == {"stable": 350, "experimental": 69, "fieldOnly": 69}, tiers)
+    by_id = {d["id"]: d.get("tier", "stable") for d in commands}
+    require(len(by_id) == len(commands), "命令 ID 重复")
+    for name in ("file.localHistory", "edit.batch", "doc.preview"):
+        require(by_id.get(name) == "stable", name)
+    # release-v1-scope.md 中从只写字段转入实验档的 36 项，防止总数相同但档位互换。
+    for name in (
+        "map.autoColorFloating", "map.branchLineWidth", "map.compact",
+        "map.freeBranch", "map.relLineFollowTopic", "map.showBoundaryTitle",
+        "map.showRelTitle", "map.taperedLine", "map.texture",
+        "map.topicOverlap", "map.watermark", "style.boundary.border",
+        "style.boundary.fill", "style.boundary.shape", "style.boundary.text",
+        "style.branchColored", "style.branchEndArrow", "style.callout.shape",
+        "style.grid.cellAlign", "style.grid.cellBorder", "style.grid.cellFill",
+        "style.grid.columns", "style.rel.arrows", "style.rel.line",
+        "style.rel.shape", "style.rel.text", "style.summary.line",
+        "style.summary.shape", "style.zone.border", "style.zone.fill",
+        "text.align", "text.colorFollowBranch", "text.transform",
+        "map.globalFont", "text.cjkFont", "text.fontFamily",
+    ):
+        require(by_id.get(name) == "experimental", name)
+    tiers = Counter(by_id.values())
+    require(tiers == {"stable": 353, "experimental": 105, "fieldOnly": 33}, tiers)
     for name in ("edit.dictation", "edit.spellCheck", "edit.writingTools", "app.checkForUpdates"):
         require(all(d["id"] != name for d in commands), name)
         require("unavailable-in-v1" in rejected(mm, "run", "-c", name), name)
-    tiers["stable"] += len(additions)
     print("通过发布档位检查", dict(tiers))
 
 
