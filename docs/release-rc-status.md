@@ -91,3 +91,10 @@ Linux 上按 `cargo xtask gate` 的步骤逐项执行（见 `tmp/rc/linux_gate.s
 - 功能清单里仍有部分实现和未接通项（见 `docs/parity-checklist.md`），开放 AI 的「导图主动调用自选模型」尚未完成。
 
 Ramo 有、原版没有的：任意 Agent 通过标准 MCP 控制同一套命令、整组原子执行、画面预览、命令行批处理，以及一条命令接好各家客户端。
+
+## 2026-12-20 大图与多图性能（Linux 无窗口实测，只含 CPU 端，不含显卡合成）
+
+- 测法：`crates/desktop/examples/canvas_bench.rs`、`overview_bench.rs`；压力文件用 `tools/stress_map.py`、`tools/stress_images.py` 生成。
+- 10 万主题：打开 0.19 s，首帧约 1 s；100%/50%/25%/10% 缩放下滚动每帧中位数 0.3–0.5 ms（视口裁剪生效）；改标题约 12 ms；增、移、删各约 40 ms，再加撤销约 40 ms。增删移的大头是整图重排（约 30 ms），增量重排没做。
+- 图片：原来每帧在界面线程按原尺寸解码全部可见图片，500 张 1600 像素照片打开时卡 6.5 s、纹理近 4 GB。改为 `crates/desktop/src/image_loader.rs`：只载入视口附近的图，后台线程解码，按屏幕尺寸取 2 的幂档位缩小，放大时换清楚的一档，纹理超过 384 MB 丢最久没用的。同一文件首帧 49 ms，可见图片 0.11 s 内就绪，纹理 4.5 MB。
+- 还要在 Mac 上看：真实帧率（含 GPU）、Retina 下图片清晰度。

@@ -12,6 +12,7 @@ pub mod drag_shortcut_hooks;
 mod highlight;
 mod home;
 mod icons;
+mod image_loader;
 mod measure;
 pub use measure::EguiMeasurer;
 
@@ -506,9 +507,9 @@ pub struct App {
     /// AI Agent 连进来的通道。
     agent: Option<mm_agent::bridge::Bridge>,
     /// 主题图片的纹理，按文件包里的条目名存。解不出来的记 `None`，不反复重试。
-    textures: std::collections::HashMap<String, Option<egui::TextureHandle>>,
+    images: image_loader::ImageLoader,
     /// 纹理是给哪一份文档载入的。
-    textures_epoch: u64,
+    images_epoch: u64,
     /// 正在填的命令表单。
     form: Option<command_ui::Form>,
     /// 添加联系：已选起点，等用户点终点。
@@ -598,8 +599,8 @@ impl App {
             close_window: false,
             quit: false,
             agent: None,
-            textures: Default::default(),
-            textures_epoch: 0,
+            images: Default::default(),
+            images_epoch: 0,
             form: None,
             link_from: None,
             local_versions: None,
@@ -680,6 +681,11 @@ impl App {
 
     pub fn view(&self) -> View {
         self.view
+    }
+
+    /// 画布图片纹理当前占用的字节数（性能检查用）。
+    pub fn image_texture_bytes(&self) -> usize {
+        self.images.texture_bytes()
     }
 
     /// 当前导图小地图在窗口中的范围。

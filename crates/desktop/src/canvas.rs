@@ -205,59 +205,44 @@ pub(crate) fn paint_marker(painter: &egui::Painter, origin: Pos2, cell: f32, id:
     }
 }
 
-/// 一张图片最多多少字节、边长最多多少像素。超过的不载入，画占位框。
-const IMAGE_MAX_BYTES: usize = 64 * 1024 * 1024;
-const IMAGE_MAX_SIDE: u32 = 8192;
-
-fn decode(bytes: &[u8]) -> Option<egui::ColorImage> {
-    if bytes.len() > IMAGE_MAX_BYTES {
-        return None;
-    }
-    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
-        .with_guessed_format()
-        .ok()?;
-    let mut limits = image::Limits::default();
-    limits.max_image_width = Some(IMAGE_MAX_SIDE);
-    limits.max_image_height = Some(IMAGE_MAX_SIDE);
-    reader.limits(limits);
-    let pixels = reader.decode().ok()?.to_rgba8();
-    let size = [pixels.width() as usize, pixels.height() as usize];
-    Some(egui::ColorImage::from_rgba_unmultiplied(
-        size,
-        pixels.as_raw(),
-    ))
-}
-
 fn color32(color: mm_layout::Color) -> Color32 {
     Color32::from_rgba_unmultiplied(color.r, color.g, color.b, color.a)
 }
 
 impl App {
-    /// 把画面上用到、还没载入的图片从文件包里读出来。
-    fn load_textures(&mut self, ctx: &egui::Context, layout: &SheetLayout) {
-        if self.textures_epoch != self.epoch {
-            self.textures.clear();
-            self.textures_epoch = self.epoch;
+    /// 画面里（含半屏余量）看得见的图片按屏幕尺寸排进后台解码，见 image_loader。
+    fn request_images(&mut self, ctx: &egui::Context, layout: &SheetLayout, area: Rect) {
+        if self.images_epoch != self.epoch {
+            self.images.reset();
+            self.images_epoch = self.epoch;
         }
+        let view = self.view;
+        let center = area.center();
+        let world = |p: Pos2| Pos2::ZERO + (p - center - view.pan) / view.zoom;
+        let margin = area.size().max_elem() * 0.5 / view.zoom;
+        let viewport = Rect::from_two_pos(world(area.min), world(area.max)).expand(margin);
+        let ppp = ctx.pixels_per_point();
         for &i in &self.viewport_index.images {
-            let node = &layout.nodes[i];
-            let Some(entry) = node.image.as_ref().and_then(|picture| picture.entry()) else {
+            let Some(node) = layout.nodes.get(i) else {
                 continue;
             };
-            if self.textures.contains_key(entry) {
+            let Some(picture) = &node.image else {
+                continue;
+            };
+            let Some(entry) = picture.entry() else {
+                continue;
+            };
+            let r = node.absolute(picture.rect);
+            let rect = Rect::from_min_size(Pos2::new(r.x, r.y), Vec2::new(r.w, r.h));
+            if !viewport.intersects(rect) {
                 continue;
             }
-            let texture = self
-                .session
-                .package()
-                .entry_bytes(entry)
-                .ok()
-                .flatten()
-                .and_then(|bytes| mm_session::commands::display_image_bytes(entry, bytes).ok())
-                .and_then(|bytes| decode(&bytes))
-                .map(|image| ctx.load_texture(entry, image, egui::TextureOptions::LINEAR));
-            self.textures.insert(entry.to_string(), texture);
+            let side = crate::image_loader::side_for(r.w.max(r.h) * view.zoom * ppp);
+            self.images.want(entry, side);
         }
+        let package = self.session.package();
+        self.images
+            .dispatch(ctx, |entry| package.entry_bytes(entry).ok().flatten());
     }
 
     pub(crate) fn canvas(&mut self, ui: &mut egui::Ui) {
@@ -274,7 +259,7 @@ impl App {
             crate::relzone_canvas::sheet_relationships(self.session.doc(), self.sheet, &layout);
         let rz_zones = crate::relzone_canvas::sheet_zones(self.session.doc(), self.sheet);
         let rz_boundaries = self.viewport_index.boundaries.clone();
-        self.load_textures(ui.ctx(), &layout);
+        self.images.receive(ui.ctx());
         let center = area.center();
 
         self.place_view(&layout, area);
@@ -931,6 +916,7 @@ impl App {
             }
         });
 
+        self.request_images(ui.ctx(), &layout, area);
         self.paint(ui, &painter, &layout, area, drop);
         // W8：关系线 + 控制点/手柄 + 拖动预览画在主题节点之上。
         {
@@ -1624,10 +1610,12 @@ impl App {
 
             if let Some(picture) = &node.image {
                 let slot = view.to_screen(center, node.absolute(picture.rect));
+                let side = crate::image_loader::side_for(
+                    slot.width().max(slot.height()) * painter.ctx().pixels_per_point(),
+                );
                 let texture = picture
                     .entry()
-                    .and_then(|entry| self.textures.get(entry))
-                    .and_then(Option::as_ref);
+                    .and_then(|entry| self.images.best(entry, side));
                 match texture {
                     Some(texture) => {
                         // 等比放进给它的位置里。

@@ -727,14 +727,17 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree, mut links: Vec<Link>) -> 
     let mut previous: Vec<Option<usize>> = vec![None; n];
     for kids in &tree.children {
         // 附属主题不参与序数（编号计数、交替分侧都只看普通子主题）。
-        let plain: Vec<usize> = kids
-            .iter()
-            .copied()
-            .filter(|&k| tree.nodes[k].aux.is_none())
-            .collect();
-        for (i, &kid) in plain.iter().enumerate() {
+        // 逐个累加，不为每个主题分配临时数组（十万主题时这一步原本要 4 ms）。
+        let mut last = None;
+        let mut i = 0;
+        for &kid in kids {
+            if tree.nodes[kid].aux.is_some() {
+                continue;
+            }
             ordinal[kid] = i;
-            previous[kid] = i.checked_sub(1).map(|p| plain[p]);
+            previous[kid] = last;
+            last = Some(kid);
+            i += 1;
         }
     }
 
