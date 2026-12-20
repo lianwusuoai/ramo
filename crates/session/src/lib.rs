@@ -32,6 +32,16 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+/// 对外版本号省略为零的补丁位，命令和文件元数据仍保留完整的语义化版本号。
+pub fn display_version() -> &'static str {
+    let version = env!("CARGO_PKG_VERSION");
+    if env!("CARGO_PKG_VERSION_PRE").is_empty() {
+        version.strip_suffix(".0").unwrap_or(version)
+    } else {
+        version
+    }
+}
+
 /// 临时界面状态，独立于文档和撤销栈。
 pub struct ViewState {
     /// 最近一次「选择」命令写入的可操作画布选区，供桌面联动高亮与后续命令使用。

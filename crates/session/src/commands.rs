@@ -839,6 +839,7 @@ static REGISTRY: &[CommandSpec] = &[
             Ok(json!({
                 "name": "千枝 · Ramo",
                 "version": env!("CARGO_PKG_VERSION"),
+                "displayVersion": crate::display_version(),
                 "os": std::env::consts::OS,
                 "arch": std::env::consts::ARCH,
             }))

@@ -5,6 +5,8 @@ cd "$(dirname "$0")/.."
 [[ "$(uname -s)-$(uname -m)" == Darwin-arm64 ]]
 version=$(awk -F'"' '/^version = "/ {print $2;exit}' Cargo.toml)
 [[ -n "$version" ]]
+# 与桌面版一致：正式版本省略为零的补丁位。
+if [[ "$version" =~ ^[0-9]+\.[0-9]+\.0$ ]]; then version="${version%.0}"; fi
 tag="Ramo-$version-macos-arm64"
 out="$PWD/target/release/dist/$version"
 [[ ! -e "$out" ]] || { echo "已有同版本产物，请先核对，拒绝覆盖。" >&2; exit 1; }

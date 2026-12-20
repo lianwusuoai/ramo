@@ -4399,6 +4399,24 @@ fn desktop_select_images() {
 }
 
 #[test]
+fn about_shows_public_release_number() {
+    let mut h = harness();
+    h.state_mut().perform(Action::About);
+    h.run();
+    let version =
+        if env!("CARGO_PKG_VERSION_PATCH") == "0" && env!("CARGO_PKG_VERSION_PRE").is_empty() {
+            concat!(
+                env!("CARGO_PKG_VERSION_MAJOR"),
+                ".",
+                env!("CARGO_PKG_VERSION_MINOR")
+            )
+        } else {
+            env!("CARGO_PKG_VERSION")
+        };
+    h.get_by_label(&format!("版本  {version}"));
+}
+
+#[test]
 fn test_about_dialog() {
     let mut h = harness();
     h.state_mut().perform(Action::About);

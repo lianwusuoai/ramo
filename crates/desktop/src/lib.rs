@@ -3855,7 +3855,7 @@ impl App {
         let response = egui::Modal::new(egui::Id::unique("about")).show(ctx, |ui| {
             ui.heading("关于千枝 · Ramo");
 
-            for (k, label) in [("version", "版本"), ("os", "系统"), ("arch", "架构")] {
+            for (k, label) in [("displayVersion", "版本"), ("os", "系统"), ("arch", "架构")] {
                 if let Some(s) = v.get(k).and_then(|x| x.as_str()) {
                     ui.label(format!("{label}  {s}"));
                 }

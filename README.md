@@ -4,7 +4,7 @@
   <p><strong>Open an existing .xmind file and keep mapping, offline.</strong></p>
   <p>Free and open source · Built in Rust · Optional MCP support</p>
   <p><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></p>
-  <p><a href="https://github.com/wang5333/ramo/releases/tag/v0.1.0-beta.5"><strong>Download Beta 5</strong></a> · <a href="#ramo-vs-xmind">Ramo vs. Xmind</a> · <a href="#get-started">Get started</a> · <a href="#file-compatibility">File compatibility</a> · <a href="#cli-and-ai-assistants">CLI and AI assistants</a> · <a href="https://github.com/wang5333/ramo/issues">Report an issue</a></p>
+  <p><a href="https://github.com/wang5333/ramo/releases/tag/0.15"><strong>Download 0.15</strong></a> · <a href="#ramo-vs-xmind">Ramo vs. Xmind</a> · <a href="#get-started">Get started</a> · <a href="#file-compatibility">File compatibility</a> · <a href="#cli-and-ai-assistants">CLI and AI assistants</a> · <a href="https://github.com/wang5333/ramo/issues">Report an issue</a></p>
 </div>
 
 [![An evening of stargazing planned in Ramo, with branches for the schedule, location, targets and gear](docs/examples/stargazing-en.svg)](docs/examples/stargazing-en.xmind)
@@ -22,15 +22,15 @@ If you keep your maps on disk, Ramo lets you edit them offline without an accoun
 | Automate edits | Run the local `mm` CLI on files or attach an MCP client to the open window | [Xmind’s hosted MCP](https://xmind.com/integrations/mcp) connects to your workspace via OAuth |
 | Review a complex map with a team | Exchange local files. Some embedded tables appear as branches | Prefer Xmind for [live collaboration](https://xmind.com/pricing) and checking the original layout |
 
-[How we timed opening](https://github.com/wang5333/ramo/issues/1) · Seven public files at 100% zoom on one M1 Pro Mac, one run per file, both apps already open. Ramo `f420850` reused a window and Xmind 27.01.05089 opened a new one. Timing includes window setup and screenshot sampling. It measures when the map first appeared, before we tested editing or checked whether all images had loaded. These measurements predate Beta 5.
+[How we timed opening](https://github.com/wang5333/ramo/issues/1) · Seven public files at 100% zoom on one M1 Pro Mac, one run per file, both apps already open. Ramo [`c428d8d`](https://github.com/wang5333/ramo/commit/c428d8dac163142716f0c5d86fff2b4420c25aa9) (originally `f420850`) reused a window and Xmind 27.01.05089 opened a new one. Timing includes window setup and screenshot sampling. It measures when the map first appeared, before we tested editing or checked whether all images had loaded. These measurements predate 0.15.
 
 ## Get started
 
 Ramo reads and writes modern `.xmind` files directly. Edit without an account or a network connection. Drag a branch on the canvas, reorganize it in the outline, then share a PDF, image or Markdown document.
 
-**Ramo is in beta.** Most testing takes place on Apple silicon Macs. Windows builds are available for preview. Start with a copy of your map and keep an independent backup of important files.
+**Before you start** — Most testing takes place on Apple silicon Macs. The Windows build has passed automated checks but has had less hands-on testing. Start with a copy of your map and keep an independent backup of important files.
 
-**[Download v0.1.0-beta.5](https://github.com/wang5333/ramo/releases/tag/v0.1.0-beta.5)** · Apple silicon Mac [DMG](https://github.com/wang5333/ramo/releases/download/v0.1.0-beta.5/Ramo-0.1.0-beta.5-macos-arm64.dmg) or [ZIP](https://github.com/wang5333/ramo/releases/download/v0.1.0-beta.5/Ramo-0.1.0-beta.5-macos-arm64.zip) · Windows x64 [portable EXE](https://github.com/wang5333/ramo/releases/download/v0.1.0-beta.5/Ramo-0.1.0-beta.5-windows-x64.exe) · [SHA-256](https://github.com/wang5333/ramo/releases/download/v0.1.0-beta.5/SHA256SUMS.txt)
+**[Download 0.15](https://github.com/wang5333/ramo/releases/tag/0.15)** · Apple silicon Mac [DMG](https://github.com/wang5333/ramo/releases/download/0.15/Ramo-0.15-macos-arm64.dmg) or [ZIP](https://github.com/wang5333/ramo/releases/download/0.15/Ramo-0.15-macos-arm64.zip) · Windows x64 [portable EXE](https://github.com/wang5333/ramo/releases/download/0.15/Ramo-0.15-windows-x64.exe) · [SHA-256](https://github.com/wang5333/ramo/releases/download/0.15/SHA256SUMS.txt)
 
 The Mac app has an ad hoc signature and no Apple notarization. The Windows app is unsigned. Verify your download before opening. The optional `mm` CLI is built separately below.
 
@@ -55,7 +55,7 @@ On macOS, run `cargo xtask bundle` to create `target/release/bundle/Ramo.app`.
 
 ### File compatibility
 
-Modern JSON-based maps are editable. The project tested [round-trip editing on 15 modern files](docs/interop-desktop.md) with Xmind 27.01.05089. Fonts, floating topics, complex connectors and embedded tables can look different. Legacy XML-only files can only be saved as unchanged copies. See the [beta notes](docs/release-notes-v1.md) and [layout comparison](https://github.com/wang5333/ramo/issues/1) in Chinese.
+Modern JSON-based maps are editable. The project tested [round-trip editing on 15 modern files](docs/interop-desktop.md) with Xmind 27.01.05089. Fonts, floating topics, complex connectors and embedded tables can look different. Legacy XML-only files can only be saved as unchanged copies. See the [release notes](docs/release-notes-v1.md) and [layout comparison](https://github.com/wang5333/ramo/issues/1) in Chinese.
 
 ### CLI and AI assistants
 

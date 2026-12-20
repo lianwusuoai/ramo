@@ -51,11 +51,16 @@ pub fn run(root: &Path) -> Result<()> {
 }
 
 fn info_plist() -> String {
-    let release = env!("CARGO_PKG_VERSION");
+    let release = mm_session::display_version();
     let build = release
         .rsplit_once("-beta.")
         .and_then(|(_, n)| n.parse::<u32>().ok())
-        .unwrap_or(1);
+        .unwrap_or_else(|| {
+            env!("CARGO_PKG_VERSION_MINOR")
+                .parse::<u32>()
+                .unwrap_or(1)
+                .max(1)
+        });
     let version = release.split_once('-').map_or(release, |(v, _)| v);
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
