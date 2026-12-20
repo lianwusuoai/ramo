@@ -909,3 +909,38 @@ fn local_history_rejects_corruption_and_never_archives_protected_content() {
     assert_eq!(slot.parent().unwrap().read_dir().unwrap().count(), 1);
     assert!(run(&mut s, "file.localHistory", json!({})).is_err());
 }
+
+#[test]
+fn local_history_reports_sibling_order_and_sheet_properties() {
+    let dir = TempDir::new("history-order");
+    let mut s = Session::blank();
+    s.load_preferences(dir.path("prefs.json").into()).unwrap();
+    let r = root(&mut s, 0);
+    let first = add(&mut s, &r, "甲");
+    add(&mut s, &r, "乙");
+    ok(
+        &mut s,
+        "file.saveAs",
+        json!({"path":dir.path("甲乙.xmind")}),
+    );
+    ok(
+        &mut s,
+        "topic.move",
+        json!({"topic":first,"parent":r,"index":1}),
+    );
+    ok(
+        &mut s,
+        "sheet.rename",
+        json!({"sheet":0,"title":"新画布名"}),
+    );
+    ok(&mut s, "file.save", json!({}));
+    let list = ok(&mut s, "file.localHistory", json!({}));
+    let d = ok(
+        &mut s,
+        "file.localHistory",
+        json!({"action":"compare","version":list["versions"][0]["id"]}),
+    );
+    assert_eq!(d["reorderedGroups"], 1);
+    assert_eq!(d["changedSheets"], 1);
+    assert_eq!(d["changed"], 0);
+}

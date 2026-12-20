@@ -378,6 +378,45 @@ impl Package {
         !self.staged.is_empty()
     }
 
+    /// 比较本机历史用。按资源名读取原条目，暂存资源优先。总解压量超过
+    /// 预算时明确返回未比较，绝不把未读取的资源当作相等。
+    pub fn resource_digests(
+        &self,
+        mut budget: u64,
+    ) -> Result<Option<BTreeMap<String, String>>, FormatError> {
+        let mut hashes = BTreeMap::new();
+        if let Some(bytes) = self.source() {
+            let mut zip = ZipArchive::new(Cursor::new(bytes))?;
+            for e in &self.entries {
+                if !e.name.starts_with("resources/")
+                    || e.name.ends_with('/')
+                    || self.staged.contains_key(&e.name)
+                {
+                    continue;
+                }
+                if e.size > budget {
+                    return Ok(None);
+                }
+                let file = zip.by_name(&e.name)?;
+                let mut data = Vec::new();
+                file.take(e.size.saturating_add(1)).read_to_end(&mut data)?;
+                if data.len() as u64 != e.size {
+                    return Ok(None);
+                }
+                budget -= e.size;
+                hashes.insert(e.name.clone(), crate::sha256_hex(&data));
+            }
+        }
+        for (name, bytes) in &self.staged {
+            let Some(left) = budget.checked_sub(bytes.len() as u64) else {
+                return Ok(None);
+            };
+            budget = left;
+            hashes.insert(name.clone(), crate::sha256_hex(bytes));
+        }
+        Ok(Some(hashes))
+    }
+
     pub fn generation(&self) -> Generation {
         self.generation
     }

@@ -70,9 +70,11 @@ pub(crate) fn measure(
     measurer: &dyn TextMeasurer,
     metrics: &Metrics,
     styles: &SheetStyles,
+    mut nodes: Vec<Placed>,
 ) -> Tree {
+    nodes.clear();
     let mut tree = Tree {
-        nodes: Vec::new(),
+        nodes,
         children: Vec::new(),
         skipped_aux: 0,
         zone_hidden: 0,

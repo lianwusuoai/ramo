@@ -122,7 +122,27 @@ fn compare(old: &Document, new: &Document) -> Value {
     let mut added = 0;
     let mut removed = 0;
     let mut changed = 0;
+    let mut reordered = 0;
     let mut details = Vec::new();
+    let sheets: std::collections::HashMap<_, _> = old
+        .sheets()
+        .iter()
+        .enumerate()
+        .map(|(i, s)| (&s.id, (i, s)))
+        .collect();
+    let mut changed_sheets = 0;
+    for (i, s) in new.sheets().iter().enumerate() {
+        if sheets.get(&s.id).is_none_or(|(j, p)| {
+            *j != i
+                || p.title != s.title
+                || p.extra != s.extra
+                || old.topic(p.root).map(|t| &t.id) != new.topic(s.root).map(|t| &t.id)
+        }) {
+            changed_sheets += 1;
+        }
+    }
+    let current: std::collections::HashSet<_> = new.sheets().iter().map(|s| &s.id).collect();
+    changed_sheets += sheets.keys().filter(|id| !current.contains(*id)).count();
     let mut detail = |kind: &str, before: &str, after: &str| {
         if details.len() < 100 {
             details.push(json!({"kind":kind,"before":before.chars().take(160).collect::<String>(),"after":after.chars().take(160).collect::<String>()}));
@@ -134,6 +154,28 @@ fn compare(old: &Document, new: &Document) -> Value {
             detail("新增", "", t.title_str());
             continue;
         };
+        // 只比较两版中仍留在同一父主题下的普通子项，忽略插入和删除引起的位移。
+        if t.children().len() > 1 && p.children().len() > 1 {
+            let ranks: std::collections::HashMap<_, _> = p
+                .children()
+                .iter()
+                .enumerate()
+                .filter_map(|(i, &k)| Some((&old.topic(k)?.id, i)))
+                .collect();
+            let mut previous = None;
+            for rank in t
+                .children()
+                .iter()
+                .filter_map(|&k| ranks.get(&new.topic(k)?.id))
+            {
+                if previous.is_some_and(|last| last > rank) {
+                    reordered += 1;
+                    detail("子主题排序", p.title_str(), t.title_str());
+                    break;
+                }
+                previous = Some(rank);
+            }
+        }
         let from = p.parent().and_then(|k| old.topic(k)).map(|p| &p.id);
         let to = t.parent().and_then(|k| new.topic(k)).map(|p| &p.id);
         let kind = if t.title != p.title {
@@ -154,7 +196,7 @@ fn compare(old: &Document, new: &Document) -> Value {
             detail("移除", t.title_str(), "");
         }
     }
-    json!({"added":added,"removed":removed,"changed":changed,"details":details})
+    json!({"added":added,"removed":removed,"changed":changed,"details":details,"changedSheets":changed_sheets,"reorderedGroups":reordered})
 }
 
 pub(crate) fn run(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
@@ -195,7 +237,23 @@ pub(crate) fn run(session: &mut Session, args: &Args) -> Result<Value, CommandEr
         return Err(CommandError::VerifyFailed);
     }
     match action {
-        "compare" => Ok(compare(older.doc(), session.doc())),
+        "compare" => {
+            let mut result = compare(older.doc(), session.doc());
+            let limit = 64 * 1024 * 1024;
+            result["resourceChanges"] = match (
+                older.package().resource_digests(limit)?,
+                session.package().resource_digests(limit)?,
+            ) {
+                (Some(old), Some(new)) => json!(
+                    old.iter()
+                        .filter(|(name, v)| new.get(*name) != Some(*v))
+                        .count()
+                        + new.keys().filter(|name| !old.contains_key(*name)).count()
+                ),
+                _ => Value::Null,
+            };
+            Ok(result)
+        }
         "copy" => {
             older.saved_state = u64::MAX;
             session.add_tab();

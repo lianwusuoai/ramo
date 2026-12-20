@@ -414,3 +414,33 @@ fn svg_preview_is_png_and_preserves_the_packaged_original() {
     assert!(std::str::from_utf8(&bytes).unwrap().contains("<svg"));
     assert!(!session.is_dirty() && !session.can_undo());
 }
+
+#[test]
+fn history_compares_unsaved_binary_resources_and_reports_budget_limit() {
+    let dir = TempDir::new("history-bytes");
+    let mut s = Session::blank();
+    s.load_preferences(dir.path("prefs.json").into()).unwrap();
+    let root = root(&mut s, 0);
+    ok(
+        &mut s,
+        "file.saveAs",
+        json!({"path":dir.path("资源.xmind")}),
+    );
+    add(&mut s, &root, "保存一次");
+    ok(&mut s, "file.save", json!({}));
+    let note = dir.path("附件.txt");
+    std::fs::write(&note, "中文资源").unwrap();
+    ok(
+        &mut s,
+        "insert.attachment",
+        json!({"topic":root,"path":note}),
+    );
+    let list = ok(&mut s, "file.localHistory", json!({}));
+    let diff = ok(
+        &mut s,
+        "file.localHistory",
+        json!({"action":"compare","version":list["versions"][0]["id"]}),
+    );
+    assert_eq!(diff["resourceChanges"], 1);
+    assert!(s.package().resource_digests(2).unwrap().is_none());
+}

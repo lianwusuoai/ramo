@@ -13,6 +13,17 @@ mod highlight;
 mod home;
 mod icons;
 mod measure;
+pub use measure::EguiMeasurer;
+
+/// Metal 下保留垂直同步，允许下一帧在上一帧等待显示时提交。
+pub fn graphics_options() -> eframe::WgpuConfiguration {
+    let surface = if cfg!(target_os = "macos") {
+        eframe::SurfaceConfig::HIGH_THROUGHPUT
+    } else {
+        eframe::SurfaceConfig::LOW_LATENCY
+    };
+    eframe::WgpuConfiguration::default().with_surface_config(surface)
+}
 mod menu;
 #[cfg(target_os = "macos")]
 pub mod native_menu;
@@ -34,7 +45,7 @@ use search::Search;
 
 use eframe::egui;
 use mm_format_xmind::Access;
-use mm_layout::{Metrics, SheetLayout, layout_branch};
+use mm_layout::{Metrics, SheetLayout, layout_reusing};
 use mm_model::TopicKey;
 use mm_session::Session;
 use mm_session::commands::Args;
@@ -441,6 +452,7 @@ pub struct App {
     layout: Option<SheetLayout>,
     /// 布局是按哪一版文档算的；`None` 表示要重算。
     viewport_index: viewport_index::ViewportIndex,
+    dimensions: Option<measure::Dimensions>,
     layout_stamp: Option<(u64, usize, u64)>,
     /// 每次换文档加一，因为不同文档的版本号可能相同。
     epoch: u64,
@@ -544,6 +556,7 @@ impl App {
             note_draft: None,
             layout: None,
             viewport_index: Default::default(),
+            dimensions: None,
             layout_stamp: None,
             epoch: 0,
             frames: 0,
@@ -1414,6 +1427,7 @@ impl App {
         self.preview = None;
         self.preview_texture = None;
         self.layout_stamp = None;
+        self.dimensions = None;
         self.epoch += 1;
         self.sheet = 0;
         // 换了文档（新建、打开、从模板新建）就离开主页。
@@ -2225,34 +2239,61 @@ impl App {
     }
 
     fn refresh_layout(&mut self, ctx: &egui::Context) {
-        // 系统字体是按需在后台加载的，头几帧量出来的宽度可能还不准，所以多算几次。
-        let warmup = if self.session.doc().live_count() >= 20000 {
-            // 大图初始化时只在字体预热结束后额外复排一次。
-            u64::from(self.frames >= 8)
-        } else {
-            self.frames.min(8)
-        };
-        let stamp = (
-            self.session.doc().revision(),
-            self.sheet,
-            self.epoch + warmup * 1_000_003,
-        );
+        let doc = self.session.doc();
+        let large = doc.live_count() >= 2048;
+        // 独立字体引擎同步量字，无需按帧重复预热。屏幕密度或字体变化时重新量。
+        if large != self.dimensions.is_some()
+            || self.dimensions.as_ref().is_some_and(|d| !d.matches(ctx))
+        {
+            self.dimensions = large.then(|| measure::Dimensions::new(ctx));
+            self.layout_stamp = None;
+        }
+        let warmup = if large { 0 } else { self.frames.min(8) };
+        let stamp = (doc.revision(), self.sheet, self.epoch + warmup * 1_000_003);
         if self.layout_stamp == Some(stamp) && self.layout.is_some() {
             return;
         }
-        let measurer = measure::EguiMeasurer::new(ctx);
-        self.layout = layout_branch(
-            self.session.doc(),
-            self.sheet,
-            self.session.branch_root(self.sheet),
-            &measurer,
-            &Metrics::default(),
-        );
+        let direct = measure::EguiMeasurer::new(ctx);
+        let measurer: &dyn mm_layout::TextMeasurer = match &self.dimensions {
+            Some(m) => m,
+            None => &direct,
+        };
+        let t = std::time::Instant::now();
+        if large
+            && let Some((revision, sheet, epoch)) = self.layout_stamp
+            && sheet == self.sheet
+            && epoch == stamp.2
+            && let Some(layout) = self.layout.as_mut()
+            && let Some(changed) = layout.refresh_edit(doc, sheet, revision, measurer)
+        {
+            if !changed {
+                self.layout_stamp = Some(stamp);
+                return;
+            }
+        } else {
+            self.layout = layout_reusing(
+                doc,
+                self.sheet,
+                self.session.branch_root(self.sheet),
+                measurer,
+                &Metrics::default(),
+                self.layout.take(),
+            );
+        }
+        let l = t.elapsed();
         self.viewport_index = self
             .layout
             .as_ref()
             .map(|l| viewport_index::ViewportIndex::build(self.session.doc(), l))
             .unwrap_or_default();
+        if std::env::var_os("RAMO_PROFILE").is_some() {
+            eprintln!(
+                "布局替换 {:?} 索引 {:?} 字形缓存 {}",
+                l,
+                t.elapsed() - l,
+                ctx.fonts(|f| f.num_galleys_in_cache())
+            );
+        }
         self.layout_stamp = Some(stamp);
     }
 
@@ -4036,6 +4077,7 @@ impl App {
         self.layout = None;
         self.layout_stamp = None;
         self.counts = None;
+        self.dimensions = None;
         self.epoch += 1;
         self.session.sync_full_screen(self.full_screen);
     }

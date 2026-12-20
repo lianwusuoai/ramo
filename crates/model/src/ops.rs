@@ -604,6 +604,16 @@ impl Document {
             Op::InsertSheet { index, sheet } => self.insert_sheet(index, *sheet)?,
             Op::RemoveSheet { index } => self.remove_sheet(index)?,
         };
+        self.last_branch = match &inverse {
+            Op::Attach { topic, .. } | Op::Detach { topic } | Op::Move { topic, .. } => {
+                Some(*topic)
+            }
+            _ => None,
+        };
+        self.last_title = match &inverse {
+            Op::SetTitle { topic, .. } => Some(*topic),
+            _ => None,
+        };
         self.revision += 1;
         Ok(inverse)
     }

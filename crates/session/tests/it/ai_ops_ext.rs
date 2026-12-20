@@ -409,3 +409,35 @@ fn review_shows_original_titles_and_reverses_only_independent_edits() {
         .is_err()
     );
 }
+
+#[test]
+fn review_storage_failure_keeps_document_and_pending_transaction() {
+    let dir = TempDir::new("review-failure");
+    for action in ["accept", "revert"] {
+        let path = dir.path(action);
+        let mut s = Session::blank();
+        s.load_preferences(path.clone().into()).unwrap();
+        let r = root(&mut s, 0);
+        s.run_as_agent(
+            "topic.setTitle",
+            json!({"topic":r,"title":"候审建议"}).as_object().unwrap(),
+        )
+        .unwrap();
+        let before = s.doc().clone();
+        let preview = ok(&mut s, "ai.agent.review", json!({"action":"preview"}));
+        std::fs::write(path, b"{").unwrap();
+        assert!(
+            run(
+                &mut s,
+                "ai.agent.review",
+                json!({"action":action,"expectedState":preview["currentState"]})
+            )
+            .is_err()
+        );
+        assert!(before.content_eq(s.doc()));
+        assert_eq!(
+            preview,
+            ok(&mut s, "ai.agent.review", json!({"action":"preview"}))
+        );
+    }
+}

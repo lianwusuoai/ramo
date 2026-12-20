@@ -904,9 +904,9 @@ impl Session {
             .collect()
     }
 
-    /// 确认一条智能体事务（指定 `txn_id` 时必须存在且为 AI 事务；省略时确认最新未确认项）。
-    pub(crate) fn accept_ai_txn(
-        &mut self,
+    /// 选择待确认的智能体事务，偏好写入成功后再落审阅状态（指定 `txn_id` 时必须存在且为 AI 事务；省略时确认最新未确认项）。
+    pub(crate) fn check_ai_acceptance(
+        &self,
         txn_id: Option<&str>,
     ) -> Result<Option<AiTxnSummary>, CommandError> {
         let reversed = self.history.reversed();
@@ -942,7 +942,7 @@ impl Session {
         let Some(pos) = target_pos else {
             return Ok(None);
         };
-        self.history.undo[pos].review = ReviewStatus::Accepted;
+
         let len = self.history.undo.len();
         let entry = &self.history.undo[pos];
         let blockers: Vec<&'static str> = self.history.undo[pos + 1..]
@@ -964,7 +964,7 @@ impl Session {
             serial: entry.serial(),
             command_id: entry.command_id,
             label: entry.label,
-            status: entry.review.as_str(),
+            status: ReviewStatus::Accepted.as_str(),
             base_state: entry.base_state,
             op_count: entry.txn.forward.len(),
             can_revert_safely,

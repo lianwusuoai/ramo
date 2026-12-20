@@ -488,3 +488,24 @@ fn beta_hide_unconnected_editor_services() {
         assert_eq!(tiers::classify(id).0, Tier::Hidden, "{id}");
     }
 }
+
+#[test]
+fn imported_floating_labels_clear_root_unless_overlap_is_explicit() {
+    let s = from_root(
+        r#"{"id":"r","title":"中心标题","children":{"detached":[{"id":"a","title":"导入浮动甲","position":{"x":1,"y":2}},{"id":"b","title":"导入浮动乙","position":{"x":3,"y":4}}]}}"#,
+    );
+    let l = layout0(&s);
+    assert_eq!(l.nodes.len(), 3);
+    for (i, n) in l.nodes.iter().enumerate() {
+        assert!(l.nodes[..i].iter().all(|p| !p.rect.intersects(&n.rect)))
+    }
+    assert_eq!(
+        s.doc().topic(s.doc().find("a").unwrap()).unwrap().extra["position"]["x"],
+        1
+    );
+    let s = from_content(
+        r#"[{"id":"s","topicOverlapping":"overlap","rootTopic":{"id":"r","title":"中心","children":{"detached":[{"id":"a","title":"手工层叠","position":{"x":1,"y":2}}]}}}]"#,
+    );
+    let l = layout0(&s);
+    assert!(l.nodes[0].rect.intersects(&l.nodes[1].rect));
+}

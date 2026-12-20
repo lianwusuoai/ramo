@@ -169,6 +169,7 @@ fn main() -> eframe::Result {
         viewport = viewport.with_icon(Arc::new(icon));
     }
     let options = eframe::NativeOptions {
+        wgpu_options: mm_desktop::graphics_options(),
         viewport,
         ..Default::default()
     };

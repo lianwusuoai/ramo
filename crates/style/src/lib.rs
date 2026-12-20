@@ -79,7 +79,7 @@ impl LineClass {
 ///
 /// 手绘线（`handdrawn-solid`、`handdrawn-dash`）暂按对应的直线样式画，不做抖动。
 /// 虚实长度按线宽比例取，原版的具体长度未经原版确认。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum LinePattern {
     Solid,
     Dash,
@@ -323,7 +323,23 @@ struct Pending {
 
 /// 算出一张画布上全部主题的外观。画布序号无效时返回 `None`。
 pub fn resolve(doc: &Document, sheet: usize) -> Option<SheetStyles> {
+    resolve_branch(doc, sheet, None)
+}
+
+/// 局部排版只解析祖先链和目标子树。沿用主分支在完整画布里的序号。
+pub fn resolve_branch(
+    doc: &Document,
+    sheet: usize,
+    branch: Option<TopicKey>,
+) -> Option<SheetStyles> {
     let entry = doc.sheets().get(sheet)?;
+    let mut path = Vec::new();
+    if let Some(mut k) = branch {
+        while k != entry.root {
+            path.push(k);
+            k = doc.topic(k)?.parent()?;
+        }
+    }
     let builtin = theme::builtin();
     let file_theme = entry.extra.get("theme").filter(|t| t.is_object());
     let theme = file_theme.unwrap_or(&builtin);
@@ -354,6 +370,7 @@ pub fn resolve(doc: &Document, sheet: usize) -> Option<SheetStyles> {
         .unwrap_or(Color::WHITE);
 
     let mut topics: HashMap<TopicKey, TopicStyle> = HashMap::new();
+    let mut defaults = HashMap::new();
     let mut stack = vec![Pending {
         key: entry.root,
         kind: Kind::Central,
@@ -367,11 +384,35 @@ pub fn resolve(doc: &Document, sheet: usize) -> Option<SheetStyles> {
         };
         let style = {
             let parent = item.parent.and_then(|key| topics.get(&key));
-            compute(&cascade, topic, &item, parent, background)
+            // 普通子主题只从父主题继承这三个线条属性。层级参与 levelN 级联，
+            // 主分支配色、用户类和显式样式仍走完整解析。
+            let resolve = || compute(&cascade, topic, &item, parent, background);
+            if item.kind == Kind::Sub
+                && !topic.extra.contains_key("style")
+                && !topic.extra.contains_key("class")
+                && let Some(p) = parent
+                && defaults.len() < 4096
+            {
+                defaults
+                    .entry((
+                        item.depth,
+                        p.line_color,
+                        p.line_width.to_bits(),
+                        p.line_pattern,
+                    ))
+                    .or_insert_with(resolve)
+                    .clone()
+            } else {
+                resolve()
+            }
         };
         topics.insert(item.key, style);
 
+        let next = path.pop();
         for (index, child) in topic.children().iter().enumerate() {
+            if next.is_some_and(|key| key != *child) {
+                continue;
+            }
             stack.push(Pending {
                 key: *child,
                 kind: if item.depth == 0 {
@@ -392,6 +433,9 @@ pub fn resolve(doc: &Document, sheet: usize) -> Option<SheetStyles> {
                 _ => Kind::Sub,
             };
             for child in &group.items {
+                if next.is_some_and(|key| key != *child) {
+                    continue;
+                }
                 stack.push(Pending {
                     key: *child,
                     kind,

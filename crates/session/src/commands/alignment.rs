@@ -54,14 +54,14 @@ pub(crate) fn align(
     let root = s.doc().sheets()[page].root;
 
     let owned;
-    let layout =
-        if let Some(l) = visible.filter(|l| l.nodes.first().is_some_and(|n| n.topic == root)) {
-            l
-        } else {
-            owned = layout_sheet(s.doc(), page, &EstimateMeasurer, &Metrics::default())
-                .ok_or(mm_model::ModelError::NoSuchSheet)?;
-            &owned
-        };
+    let visible = visible.filter(|l| l.nodes.first().is_some_and(|n| n.topic == root));
+    let layout = if let Some(l) = visible {
+        l
+    } else {
+        owned = layout_sheet(s.doc(), page, &EstimateMeasurer, &Metrics::default())
+            .ok_or(mm_model::ModelError::NoSuchSheet)?;
+        &owned
+    };
 
     let rects: HashMap<TopicKey, Rect> = layout.nodes.iter().map(|n| (n.topic, n.rect)).collect();
 
@@ -96,6 +96,15 @@ pub(crate) fn align(
         let rect = *rects
             .get(&key)
             .ok_or_else(|| CommandError::BadArgs("自由主题没有可用布局".into()))?;
+        // 桌面版按避让后的可见位置对齐，否则重排时部分标签会被主树再次推开。
+        let (x, y) = if visible.is_some() {
+            (
+                f64::from(rect.x) + f64::from(rect.w) / 2.,
+                f64::from(rect.y) + f64::from(rect.h) / 2.,
+            )
+        } else {
+            (x, y)
+        };
         let (center, half) = match mode {
             Alignment::Top | Alignment::Middle | Alignment::Bottom | Alignment::DistributeV => {
                 (y, f64::from(rect.h) / 2.0)
@@ -116,7 +125,7 @@ pub(crate) fn align(
     };
     let mut cursor = min;
     let mut changed = 0usize;
-    for (key, mut pos, old_center, half) in pending {
+    for (key, mut pos, _, half) in pending {
         let (axis, new_center) = match mode {
             Alignment::DistributeH | Alignment::DistributeV => {
                 let axis = if matches!(mode, Alignment::DistributeV) {
@@ -138,7 +147,10 @@ pub(crate) fn align(
         if new_center.abs() > 1e7 {
             return Err(CommandError::BadArgs("调整后的位置超出范围".into()));
         }
-        if (new_center - old_center).abs() < 1e-8 {
+        if pos[axis]
+            .as_f64()
+            .is_some_and(|old| (new_center - old).abs() < 1e-8)
+        {
             continue;
         }
         pos[axis] = json!(new_center);

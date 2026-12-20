@@ -1470,3 +1470,67 @@ fn p1_179_182_arrange_layer_order_drives_draw_order() {
         "read-only"
     );
 }
+
+#[test]
+fn summary_descendants_grow_away_from_left_members() {
+    let mut s = Session::blank_seeded(1427);
+    let r = root(&mut s, 0);
+    for t in ["东一", "东二", "西一", "西二"] {
+        add(&mut s, &r, t);
+    }
+    let rid = id_of(&mut s, &r);
+    ok(
+        &mut s,
+        "topic.addSummary",
+        json!({"topic":rid,"start":2,"end":3,"title":"西侧汇总"}),
+    );
+    let sid = id_of(&mut s, "西侧汇总");
+    add(&mut s, &sid, "汇总的下一级");
+    let l = layout(&s);
+    let summary = node_of(&mut s, &l, "西侧汇总");
+    assert!(rect_of(&mut s, &l, "汇总的下一级").right() < summary.rect.x);
+    assert_eq!(summary.grow, mm_layout::Side::Left);
+}
+
+#[test]
+fn embedded_table_never_collapses_cells_onto_map_origin() {
+    let s = from_root(
+        r#"{"id":"r","title":"主图","children":{"attached":[{"id":"m","title":"内嵌","structureClass":"org.xmind.ui.spreadsheet","children":{"attached":[{"id":"a","title":"项目一"},{"id":"b","title":"项目二"}]}}]}}"#,
+    );
+    let l = layout(&s);
+    assert_eq!(l.nodes.len(), 4);
+    for (i, n) in l.nodes.iter().enumerate() {
+        assert!(l.nodes[..i].iter().all(|p| !p.rect.intersects(&n.rect)))
+    }
+    assert!(l.unsupported_structure.is_some() || !l.table_cells.is_empty());
+}
+
+#[test]
+fn aux_orphan_summary_keeps_text_clear_without_inventing_a_range() {
+    let s = from_root(
+        r#"{"id":"r","title":"父主题","children":{"attached":[{"id":"a","title":"普通分支"}],"summary":[{"id":"s","title":"缺少范围的概要"}]}}"#,
+    );
+    let l = layout(&s);
+    assert_eq!(l.nodes.len(), 3);
+    assert_eq!(l.links.len(), 1);
+    assert!(
+        l.nodes[..2]
+            .iter()
+            .all(|n| !n.rect.intersects(&l.nodes[2].rect))
+    );
+}
+
+#[test]
+fn aux_callout_reserves_space_for_entire_branch() {
+    let s = from_root(
+        r#"{"id":"r","title":"主图","structureClass":"org.xmind.ui.logic.right","children":{"attached":[{"id":"a","title":"普通分支","children":{"attached":[{"id":"1","title":"很宽很宽很宽很宽很宽的主题"},{"id":"2","title":"下一个主题"},{"id":"3","title":"最后一个主题"}],"callout":[{"id":"m","title":"注","children":{"attached":[{"id":"c","title":"标注的子主题很宽很宽很宽"}]}}]}}]}}"#,
+    );
+    let l = layout(&s);
+    assert_eq!(l.nodes.len(), 7);
+    for (i, n) in l.nodes.iter().enumerate() {
+        assert!(
+            l.nodes[..i].iter().all(|p| !p.rect.intersects(&n.rect)),
+            "标注的分支不应重叠 {i}"
+        );
+    }
+}

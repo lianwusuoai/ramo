@@ -116,6 +116,8 @@ pub struct Document {
     /// 所有分配过的 ID，包括已删除但还能撤销回来的主题。
     known_ids: HashSet<String>,
     revision: u64,
+    last_title: Option<TopicKey>,
+    last_branch: Option<TopicKey>,
 }
 
 impl Document {
@@ -126,6 +128,24 @@ impl Document {
     /// 每成功应用一次操作加一。后台任务用它判断结果是否过期。
     pub fn revision(&self) -> u64 {
         self.revision
+    }
+
+    /// 仅当调用者的版本之后恰好执行过一次纯改名时，允许复用其余主题的布局。
+    pub fn single_title_since(&self, revision: u64) -> Option<TopicKey> {
+        if revision.checked_add(1) == Some(self.revision) {
+            self.last_title
+        } else {
+            None
+        }
+    }
+
+    /// 最近一步只改变一棵普通子树的挂接位置（包括增删和撤销）。
+    pub fn single_branch_since(&self, revision: u64) -> Option<TopicKey> {
+        if revision.checked_add(1) == Some(self.revision) {
+            self.last_branch
+        } else {
+            None
+        }
     }
 
     pub fn sheets(&self) -> &[Sheet] {

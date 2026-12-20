@@ -168,29 +168,43 @@ fn route(
     if span < 0.01 {
         return best;
     }
-    for dir in dirs {
-        for other in dirs {
-            if dir.0 * other.0 + dir.1 * other.1 < 0. {
-                continue;
-            }
-            for length in [
-                (span * 0.4).clamp(38., 130.),
-                span * 0.8 + 60.,
-                span + title_width + 105.,
-            ] {
-                let start = edge(a, dir);
-                let end = edge(b, other);
-                let candidate = [
-                    start,
-                    offset(start, dir, length),
-                    offset(end, other, length),
-                    end,
-                ];
-                // 父子间已有一条分支线，联系从同一外侧进出。
-                let c = cost(candidate) + if related && dir != other { 1500. } else { 0. };
-                if c < score {
-                    best = candidate;
-                    score = c;
+    let lengths = [
+        (span * 0.4).clamp(38., 130.),
+        span * 0.8 + 60.,
+        span + title_width + 105.,
+    ];
+    // 先找两端对称的弧线。狭窄通道才尝试两个不同的控制柄长度。
+    for asymmetric in [false, true] {
+        if asymmetric && score < 10000. {
+            break;
+        }
+        for dir in dirs {
+            for other in dirs {
+                // 交错障碍需要从相反方向进出。仅在普通候选仍有明显碰撞时
+                // 额外尝试 S 形路径，避免无障碍时替换更自然的短弧。
+                if score < 10000. && dir.0 * other.0 + dir.1 * other.1 < 0. {
+                    continue;
+                }
+                for length in lengths {
+                    for last in lengths {
+                        if (length != last) != asymmetric {
+                            continue;
+                        }
+                        let start = edge(a, dir);
+                        let end = edge(b, other);
+                        let candidate = [
+                            start,
+                            offset(start, dir, length),
+                            offset(end, other, last),
+                            end,
+                        ];
+                        // 父子间已有一条分支线，联系从同一外侧进出。
+                        let c = cost(candidate) + if related && dir != other { 1500. } else { 0. };
+                        if c < score {
+                            best = candidate;
+                            score = c;
+                        }
+                    }
                 }
             }
         }
@@ -382,6 +396,43 @@ mod route_tests {
         }
     }
 
+    #[test]
+    fn opposite_exits_can_thread_staggered_obstacles() {
+        let a = around((-150., 0.), 20., 20.);
+        let b = around((150., 0.), 20., 20.);
+        let blocks = [
+            around((-90., 140.), 42., 320.),
+            around((90., -140.), 42., 320.),
+        ];
+        let line = route(a, b, &blocks, 0., false, &[]);
+        for i in 1..100 {
+            let p = cubic_point(line, i as f32 / 100.);
+            assert!(
+                !blocks.iter().any(|r| r.intersects(&around(p, 1., 1.))),
+                "{line:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn exits_can_take_unequal_turns_in_a_narrow_gap() {
+        let a = around((0., 0.), 20., 20.);
+        let b = around((300., 0.), 20., 20.);
+        let blocks = [
+            around((35., 120.), 50., 140.),
+            around((265., 60.), 50., 100.),
+            around((150., -40.), 50., 220.),
+            around((245., -140.), 50., 220.),
+        ];
+        let line = route(a, b, &blocks, 0., false, &[]);
+        for i in 1..100 {
+            let p = cubic_point(line, i as f32 / 100.);
+            assert!(
+                !blocks.iter().any(|r| r.intersects(&around(p, 1., 1.))),
+                "{line:?}"
+            );
+        }
+    }
     #[test]
     fn crossing_excludes_shared_endpoints_and_collinear_edges() {
         let a = (0., 0.);

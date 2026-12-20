@@ -84,6 +84,14 @@ impl App {
                                             "从此版本到当前  ·  新增 {}   移除 {}   修改 {}",
                                             d["added"], d["removed"], d["changed"]
                                         ));
+                                        let resources = d["resourceChanges"].as_u64().map_or_else(
+                                            || "超过比较上限".to_owned(),
+                                            |n| n.to_string(),
+                                        );
+                                        ui.label(format!(
+                                            "画布变化 {}   子主题排序 {} 组   资源变化 {resources}",
+                                            d["changedSheets"], d["reorderedGroups"]
+                                        ));
                                         for line in d["details"].as_array().into_iter().flatten() {
                                             let before =
                                                 line["before"].as_str().unwrap_or_default();

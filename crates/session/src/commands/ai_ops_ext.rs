@@ -1058,7 +1058,7 @@ pub(super) fn ai_agent_review(session: &mut Session, args: &Args) -> Result<Valu
                 ));
             }
             let feedback = text(args, "feedback").unwrap_or("");
-            let accepted = session.accept_ai_txn(txn_id)?;
+            let accepted = session.check_ai_acceptance(txn_id)?;
             let accepted_id = accepted.as_ref().map(|e| e.txn_id.clone());
             let mut state = load_ai_state(session);
             state.insert(
@@ -1070,6 +1070,15 @@ pub(super) fn ai_agent_review(session: &mut Session, args: &Args) -> Result<Valu
                 }),
             );
             save_ai_state(session, state)?;
+            if let Some(target) = &accepted
+                && let Some(entry) = session
+                    .history
+                    .undo
+                    .iter_mut()
+                    .find(|e| e.serial() == target.serial)
+            {
+                entry.review = crate::ReviewStatus::Accepted;
+            }
             Ok(json!({
                 "action": "accept",
                 "decision": "accepted",
@@ -1091,7 +1100,11 @@ pub(super) fn ai_agent_review(session: &mut Session, args: &Args) -> Result<Valu
                     "revertedCommand": summary.label,
                 }),
             );
-            save_ai_state(session, state)?;
+            if let Err(e) = save_ai_state(session, state) {
+                // 撤回走的是普通撤销栈。记录写失败时恢复原事务和原来的重做栈。
+                session.redo()?;
+                return Err(e);
+            }
             Ok(json!({
                 "action": "revert",
                 "decision": "reverted",

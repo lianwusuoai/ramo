@@ -411,9 +411,22 @@ fn half_along(half: (f32, f32), dir: Side) -> f32 {
 }
 
 /// 通用的「一列」排位。返回每个子主题锚点相对父主题锚点的偏移。
+#[cfg(test)]
 fn column(parent_half: (f32, f32), kids: &[Kid], c: &Column) -> Vec<(f32, f32)> {
+    column_with_gap(parent_half, kids, c).0
+}
+
+// 普通水平树的列间距只依赖主题样式和分支高度。分开存两个加数，
+// 编辑宽度时严格沿用原顺序相加，不能对上一次位置不断叠加差值。
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Gap {
+    major: f32,
+    push: f32,
+}
+
+fn column_with_gap(parent_half: (f32, f32), kids: &[Kid], c: &Column) -> (Vec<(f32, f32)>, Gap) {
     if kids.is_empty() {
-        return Vec::new();
+        return (Vec::new(), Gap::default());
     }
     let lengths: Vec<(f32, f32)> = kids.iter().map(|k| k.bounds.along(c.secondary)).collect();
     let total: f32 = lengths.iter().map(|(a, b)| b - a).sum();
@@ -467,7 +480,8 @@ fn column(parent_half: (f32, f32), kids: &[Kid], c: &Column) -> Vec<(f32, f32)> 
 
     let (px, py) = unit(c.primary);
     let (sx, sy) = unit(c.secondary);
-    kids.iter()
+    let spots = kids
+        .iter()
         .zip(along)
         .map(|(kid, s)| {
             let p = if c.branch_edge {
@@ -477,7 +491,14 @@ fn column(parent_half: (f32, f32), kids: &[Kid], c: &Column) -> Vec<(f32, f32)> 
             };
             (p * px + s * sx, p * py + s * sy)
         })
-        .collect()
+        .collect();
+    (
+        spots,
+        Gap {
+            major: c.major,
+            push,
+        },
+    )
 }
 
 /// 切口 i 在外框或概要内部时，分支 i 必须与上一支同侧。
@@ -605,18 +626,21 @@ enum Route {
 }
 
 pub(crate) struct Arranged {
+    pub horizontal: Vec<Gap>,
     pub structure: Structure,
     pub unsupported: Option<String>,
     pub links: Vec<Link>,
     pub table_cells: Vec<crate::table::TableCell>,
 }
 
-pub(crate) fn arrange(doc: &Document, tree: &mut Tree) -> Arranged {
+pub(crate) fn arrange(doc: &Document, tree: &mut Tree, mut links: Vec<Link>) -> Arranged {
+    links.clear();
     let n = tree.nodes.len();
     let mut structure = Structure::MindMap;
     let mut unsupported = None;
     if n == 0 {
         return Arranged {
+            horizontal: Vec::new(),
             structure,
             unsupported,
             links: Vec::new(),
@@ -651,7 +675,11 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree) -> Arranged {
         let class = doc
             .topic(tree.nodes[index].topic)
             .and_then(|t| t.structure.as_deref());
-        let parsed = class.and_then(parse);
+        // 表格求解器目前只处理画布根。非根表格若走 Table 路径，所有
+        // 单元格都没有锚点，会叠在原点。显式报告降级，按继承结构展开内容。
+        let parsed = class
+            .and_then(parse)
+            .filter(|(_, f, _, _)| index == 0 || *f != Family::Table);
         if class.is_some() && parsed.is_none() && unsupported.is_none() {
             unsupported = class.map(str::to_string);
         }
@@ -735,6 +763,19 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree) -> Arranged {
         }
     }
 
+    // 没有反向分支、批注或附属物时，后代均向外生长，列近边对齐量恒为零。
+    let mut horizontal = if matches!(family[0], Family::Map { .. })
+        && tree.nodes.iter().enumerate().all(|(i, node)| {
+            node.note.is_none()
+                && node.aux.is_none()
+                && !flip[i]
+                && !flop[i]
+                && (i == 0 || (node.parent.is_some() && family[i] == Family::Logic))
+        }) {
+        vec![Gap::default(); n]
+    } else {
+        Vec::new()
+    };
     // 第二遍：子主题的偏移和每个分支的包围盒。
     let mut offset = vec![(0.0f32, 0.0f32); n];
     let mut bounds = vec![Bounds::default(); n];
@@ -743,6 +784,15 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree) -> Arranged {
     for index in (0..n).rev() {
         let node = &tree.nodes[index];
         let half = (node.rect.w / 2.0, node.rect.h / 2.0);
+        if tree.children[index].is_empty() && node.note.is_none() {
+            bounds[index] = Bounds {
+                l: -half.0,
+                t: -half.1,
+                r: half.0,
+                b: half.1,
+            };
+            continue;
+        }
         // 概要与标注不占普通子主题位次，位置由第三遍后的附属物规则计算。
         let kids: Vec<usize> = tree.children[index]
             .iter()
@@ -813,7 +863,7 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree) -> Arranged {
                     };
                     let left = side == Side::Left;
                     let items: Vec<Kid> = part.iter().map(|&c| kid(c, left, flop[c])).collect();
-                    let spots = column(
+                    let (spots, gap) = column_with_gap(
                         half,
                         &items,
                         &Column {
@@ -833,6 +883,9 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree) -> Arranged {
                         },
                     );
                     for (&c, spot) in part.iter().zip(spots) {
+                        if !horizontal.is_empty() {
+                            horizontal[c] = gap;
+                        }
                         flip[c] = left;
                         placed.push((c, spot, side));
                     }
@@ -848,7 +901,7 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree) -> Arranged {
                 // 表格定位主题自己由求解器摆放（offset 不用），但它的非表格后代
                 // 按普通 logic 列排开，格内分支由此成形。
                 let items: Vec<Kid> = kids.iter().map(|&c| kid(c, flip[c], flop[c])).collect();
-                let spots = column(
+                let (spots, gap) = column_with_gap(
                     half,
                     &items,
                     &Column {
@@ -867,6 +920,9 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree) -> Arranged {
                     },
                 );
                 for (&c, spot) in kids.iter().zip(spots) {
+                    if !horizontal.is_empty() {
+                        horizontal[c] = gap;
+                    }
                     placed.push((c, spot, primary));
                 }
             }
@@ -1157,38 +1213,44 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree) -> Arranged {
         let Some(parent) = tree.nodes[index].parent else {
             continue;
         };
-        let (dx, dy, connector) = match kind.as_str() {
-            "summary" => {
-                // 范围 = summaries 条目里 range "(start,end)" 按父主题子主题序数。
-                let range = doc
-                    .topic(tree.nodes[parent].topic)
-                    .and_then(|t| t.extra.get("summaries"))
-                    .and_then(|v| v.as_array())
-                    .and_then(|arr| {
-                        let topic_id = doc.topic(tree.nodes[index].topic)?.id.clone();
-                        arr.iter().find_map(|e| {
-                            (e.get("topicId").and_then(|v| v.as_str()) == Some(&*topic_id))
-                                .then(|| {
-                                    e.get("range").and_then(|v| v.as_str()).map(str::to_string)
-                                })
-                                .flatten()
-                        })
+        let end_index = index
+            + 1
+            + tree.nodes[index + 1..]
+                .iter()
+                .take_while(|n| n.depth > tree.nodes[index].depth)
+                .count();
+        let visible = &tree.children[parent];
+        let range = if kind == "summary" {
+            // 范围 = summaries 条目里 range "(start,end)" 按父主题子主题序数。
+            doc.topic(tree.nodes[parent].topic)
+                .and_then(|t| t.extra.get("summaries"))
+                .and_then(|v| v.as_array())
+                .and_then(|arr| {
+                    let topic_id = doc.topic(tree.nodes[index].topic)?.id.clone();
+                    arr.iter().find_map(|e| {
+                        (e.get("topicId").and_then(|v| v.as_str()) == Some(&*topic_id))
+                            .then(|| e.get("range").and_then(|v| v.as_str()).map(str::to_string))
+                            .flatten()
                     })
-                    .and_then(|range| {
-                        let inner = range.trim_matches(|c| c == '(' || c == ')');
-                        let (a, b) = inner.split_once(',')?;
-                        Some((
-                            a.trim().parse::<usize>().ok()?,
-                            b.trim().parse::<usize>().ok()?,
-                        ))
-                    });
-                let visible = &tree.children[parent];
-                let Some((start, end)) = range else {
-                    continue;
-                };
-                if visible.is_empty() || start >= visible.len() {
-                    continue;
-                }
+                })
+                .and_then(|range| {
+                    let inner = range.trim_matches(|c| c == '(' || c == ')');
+                    let (a, b) = inner.split_once(',')?;
+                    Some((
+                        a.trim().parse::<usize>().ok()?,
+                        b.trim().parse::<usize>().ok()?,
+                    ))
+                })
+                .filter(|&(start, end)| {
+                    start <= end
+                        && start < visible.len()
+                        && tree.nodes[visible[start]].aux.is_none()
+                })
+        } else {
+            None
+        };
+        let (dx, dy, connector) = match range {
+            Some((start, end)) => {
                 let end = end.min(visible.len() - 1);
                 let members = &visible[start..=end.max(start).min(visible.len() - 1)];
                 let (mut top, mut bottom) = (f32::MAX, f32::MIN);
@@ -1208,12 +1270,24 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree) -> Arranged {
                 // 导图根主题的 grow 恒为右，左半边的主分支也会被概要。
                 // 只区分左右；上下生长结构（组织结构图等）仍按右侧放置，
                 // 原版在这些结构里的概要位置未经原版确认。
-                // 已知限制：父主题本身向右生长（如导图根主题）而概要在左侧时，
-                // 概要主题自己的子主题仍按父主题的方向向右排，会伸向被概要范围；
-                // 整棵概要子树的镜像尚未实现。
                 let leftward = members
                     .first()
                     .is_some_and(|&m| tree.nodes[m].side == Side::Left);
+                // 概要的子树要向范围外生长。以概要锚点为轴镜像，连线稍后统一生成。
+                if matches!(tree.nodes[index].grow, Side::Left | Side::Right)
+                    && (tree.nodes[index].grow == Side::Left) != leftward
+                {
+                    let axis = anchor[index].0;
+                    for i in index..end_index {
+                        let n = &mut tree.nodes[i];
+                        n.grow = turned(n.grow, true, false);
+                        n.side = turned(n.side, true, false);
+                        n.horizontal_order = n.horizontal_order.map(|s| turned(s, true, false));
+                        flipped[i] = !flipped[i];
+                        anchor[i].0 = 2. * axis - anchor[i].0;
+                        n.rect.x = anchor[i].0 - n.rect.w / 2.;
+                    }
+                }
                 // 括号与参考位置（规范坐标向右生长，向左时镜像；lw 取概要线宽，最小 1）。
                 let lw = tree.nodes[index].style.line_width.max(1.0);
                 let ref_y = (top - 2.0 - lw / 2.0 + bottom + 2.0 + lw / 2.0) / 2.0;
@@ -1229,18 +1303,57 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree) -> Arranged {
                     let brace_x = right + 9.0 + lw / 2.0;
                     (ref_x, brace_x, brace_x + lw + 22.0 + lw)
                 };
-                let target = (target_x, ref_y - rect.h / 2.0);
+                let mut target = (target_x, ref_y - rect.h / 2.0);
+                // 多组概要和相邻分支可能占用同一高度。按水平方向依次避开，
+                // 未定位的后续概要不参与碰撞。
+                let mut area = tree.nodes[index..end_index]
+                    .iter()
+                    .map(Placed::occupied)
+                    .reduce(|a, b| a.union(&b))
+                    .unwrap_or(rect);
+                area.x += target.0 - rect.x;
+                area.y += target.1 - rect.y;
+                let mut obstacles: Vec<_> = tree
+                    .nodes
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, n)| *i < index || (*i >= end_index && n.aux.is_none()))
+                    .map(|(_, n)| n.occupied())
+                    .filter(|r| r.y < area.bottom() && r.bottom() > area.y)
+                    .collect();
+                obstacles.sort_by(|a, b| {
+                    if leftward {
+                        b.right().total_cmp(&a.right())
+                    } else {
+                        a.x.total_cmp(&b.x)
+                    }
+                });
+                for r in obstacles {
+                    if area.intersects(&r) {
+                        let dx = if leftward {
+                            r.x - area.right() - 8.
+                        } else {
+                            r.right() - area.x + 8.
+                        };
+                        target.0 += dx;
+                        area.x += dx;
+                    }
+                }
+                let bend = ((bottom - top) * 0.2).min(10.);
                 let connector = Connector::Polyline {
                     points: vec![
-                        (brace_x, top - 2.0 - lw / 2.0),
-                        (brace_x, bottom + 2.0 + lw / 2.0),
+                        (brace_x, top - 2. - lw / 2.),
+                        (brace_x, ref_y - bend),
                         (tip_x, ref_y),
+                        (brace_x, ref_y + bend),
+                        (brace_x, bottom + 2. + lw / 2.),
                     ],
-                    rounded: false,
+                    rounded: true,
                 };
                 (target.0 - rect.x, target.1 - rect.y, Some(connector))
             }
-            _ => {
+            None => {
+                // 缺少对应范围的概要仍须可见，借用标注的避让，不绘制虚构的括号或引线。
                 // 标注：position 是相对父锚点的偏移，缺省放父节点正上方、
                 // 水平居中、间隔 5；与父节点及可见后代的外盒碰撞时推开 5。
                 let parent_rect = tree.nodes[parent].rect;
@@ -1261,20 +1374,25 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree) -> Arranged {
                 // 防重叠：对所有已排好的普通主题外盒（不含标注自己与其子树）。
                 // 先前已定位的标注也是障碍（aux 节点的 rect 此时已是最终坐标），
                 // 否则同父多个标注会叠在同一默认位置。
+                let area = tree.nodes[index..end_index]
+                    .iter()
+                    .map(Placed::occupied)
+                    .reduce(|a, b| a.union(&b))
+                    .unwrap_or(rect);
+                let footprint = |x: f32, y: f32| Rect {
+                    x: x + (area.x - rect.x),
+                    y: y + (area.y - rect.y),
+                    ..area
+                };
                 let mut guard = 0;
                 'outer: loop {
                     guard += 1;
                     if guard > 64 {
                         break;
                     }
-                    let me = Rect {
-                        x: tx,
-                        y: ty,
-                        w: rect.w,
-                        h: rect.h,
-                    };
+                    let me = footprint(tx, ty);
                     for (j, other) in tree.nodes.iter().enumerate() {
-                        if j == index {
+                        if (index..end_index).contains(&j) {
                             continue;
                         }
                         // 概要/标注等尚未处理的 aux 节点仍是初始位置，不能当障碍；
@@ -1282,16 +1400,12 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree) -> Arranged {
                         if other.aux.is_some() && j >= index {
                             continue;
                         }
-                        // 标注自己的后代不是障碍（它们随标注移动）。
-                        if tree.nodes[j].parent == Some(index) {
-                            continue;
-                        }
                         if me.intersects(&other.occupied()) {
                             let above = ty + rect.h / 2.0 < parent_rect.y + parent_rect.h / 2.0;
                             if above || explicit.is_none() {
-                                ty = other.rect.y - rect.h - 5.0;
+                                ty += other.occupied().y - me.bottom() - 5.0;
                             } else {
-                                ty = other.occupied().bottom() + 5.0;
+                                ty += other.occupied().bottom() - me.y + 5.0;
                             }
                             continue 'outer;
                         }
@@ -1312,7 +1426,7 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree) -> Arranged {
                 let clear = |r: Rect| {
                     !tree.nodes.iter().enumerate().any(|(j, other)| {
                         j != parent
-                            && j != index
+                            && !(index..end_index).contains(&j)
                             && (j < index || other.aux.is_none())
                             && other.parent != Some(index)
                             && r.intersects(&other.occupied())
@@ -1332,8 +1446,10 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree) -> Arranged {
                             w: rect.w + 12.,
                             h: rect.h,
                         };
-                        if clear(slot) {
-                            tx = slot.x + if toward_right { 12. } else { 0. };
+                        let x = slot.x + if toward_right { 12. } else { 0. };
+                        let candidate = footprint(x, slot.y);
+                        if clear(slot) && clear(candidate) && !candidate.intersects(&parent_rect) {
+                            tx = x;
                             ty = slot.y;
                             let ends = if toward_right {
                                 (tx, parent_rect.right())
@@ -1364,7 +1480,11 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree) -> Arranged {
                     }),
                     rounded: false,
                 };
-                (tx - rect.x, ty - rect.y, Some(connector))
+                (
+                    tx - rect.x,
+                    ty - rect.y,
+                    (kind != "summary").then_some(connector),
+                )
             }
         };
         if dx.abs() > 0.001 || dy.abs() > 0.001 {
@@ -1384,7 +1504,7 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree) -> Arranged {
         }
     }
 
-    let mut links = Vec::with_capacity(n.saturating_sub(1));
+    links.reserve(n.saturating_sub(1));
     for (index, &route) in route.iter().enumerate().skip(1) {
         let Some(parent) = tree.nodes[index].parent else {
             continue;
@@ -1458,6 +1578,7 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree) -> Arranged {
     }
 
     Arranged {
+        horizontal,
         structure,
         unsupported,
         links,
@@ -1465,8 +1586,25 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree) -> Arranged {
     }
 }
 
+/// 高度未变，左右分配、纵坐标及列间距都不变。沿先序从精确中心重建横坐标。
+pub(crate) fn reflow_width(nodes: &mut [Placed], links: &mut [Link], gaps: &[Gap]) -> Option<()> {
+    let mut centers = vec![0.0; nodes.len()];
+    nodes[0].rect.x = -nodes[0].rect.w / 2.0;
+    for i in 1..nodes.len() {
+        let p = nodes[i].parent?;
+        let half = nodes[i].rect.w / 2.0;
+        let dx = nodes[p].rect.w / 2.0 + gaps[i].major + gaps[i].push + half;
+        centers[i] = centers[p] + if nodes[i].side == Side::Left { -dx } else { dx };
+        nodes[i].rect.x = centers[i] - half;
+        let route = if p == 0 { Route::Radial } else { Route::Side };
+        links.get_mut(i - 1)?.shape =
+            link_shape(&nodes[p], &nodes[p], &nodes[i], route, false, false, false)?;
+    }
+    Some(())
+}
+
 /// 各版本的量字与分支间距不同，导入的自由分支可能压住主树。
-/// 只有它的可见主题确实碰撞才整体挪到最近一侧。单个自由主题之间允许手工堆叠。
+/// 只有它的可见主题确实碰撞才整体挪到最近一侧。画布明确开启层叠时保留手工堆叠。
 /// 调整只影响本次布局，不写回文件中的 position。
 fn separate_floating_branches(doc: &Document, tree: &mut Tree, anchor: &mut [(f32, f32)]) {
     if tree.nodes.iter().skip(1).all(|n| n.parent.is_some()) {
@@ -1479,6 +1617,11 @@ fn separate_floating_branches(doc: &Document, tree: &mut Tree, anchor: &mut [(f3
         .map(|(i, n)| (n.topic, i))
         .collect();
     let mut start = 0;
+    let overlap = doc
+        .sheet_of(tree.nodes[0].topic)
+        .and_then(|i| doc.sheets()[i].extra.get("topicOverlapping"))
+        .and_then(|v| v.as_str())
+        == Some("overlap");
     let mut occupied: Option<Rect> = None;
     while start < tree.nodes.len() {
         let end = start
@@ -1516,7 +1659,7 @@ fn separate_floating_branches(doc: &Document, tree: &mut Tree, anchor: &mut [(f3
             && area.intersects(&bounds)
             && previous.iter().any(|node| {
                 node.aux.is_none()
-                    && (group.len() > 1 || owner.is_some() || node.parent.is_some())
+                    && (!overlap || group.len() > 1 || owner.is_some() || node.parent.is_some())
                     && node.occupied().intersects(&bounds)
                     && group.iter().any(|child| {
                         child.aux.is_none() && child.occupied().intersects(&node.occupied())
@@ -1531,6 +1674,8 @@ fn separate_floating_branches(doc: &Document, tree: &mut Tree, anchor: &mut [(f3
                 (area.x - gap - bounds.right(), 0.),
             ]
             .into_iter()
+            // 单个浮动标签优先沿竖轴避让，保留横向分布的边缘和间距。
+            .filter(|d| group.len() > 1 || d.0 == 0.)
             .min_by(|a, b| (a.0.abs() + a.1.abs()).total_cmp(&(b.0.abs() + b.1.abs())))
             .unwrap_or_default();
             for (node, point) in group.iter_mut().zip(&mut anchor[start..end]) {

@@ -422,6 +422,7 @@ pub struct PlacedTask {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct SheetLayout {
+    horizontal: Vec<engine::Gap>,
     pub structure: Structure,
     /// 文件要求的结构还没实现时，这里是它的名称。
     pub unsupported_structure: Option<String>,
@@ -461,14 +462,30 @@ pub fn layout_branch(
     measurer: &dyn TextMeasurer,
     metrics: &Metrics,
 ) -> Option<SheetLayout> {
+    layout_reusing(doc, sheet, branch, measurer, metrics, None)
+}
+
+/// 重排时沿用上次的主题和连线数组，只保留容量，内容全部重新生成。
+pub fn layout_reusing(
+    doc: &Document,
+    sheet: usize,
+    branch: Option<TopicKey>,
+    measurer: &dyn TextMeasurer,
+    metrics: &Metrics,
+    previous: Option<SheetLayout>,
+) -> Option<SheetLayout> {
+    let (nodes, links) = previous.map(|p| (p.nodes, p.links)).unwrap_or_default();
     let root = match branch {
         Some(key) if doc.is_live(key) && doc.sheet_of(key) == Some(sheet) => key,
         Some(_) => return None,
         None => doc.sheets().get(sheet)?.root,
     };
+    let t = std::time::Instant::now();
     let styles = mm_style::resolve(doc, sheet)?;
-    let mut tree = tidy::measure(doc, root, measurer, metrics, &styles);
-    let arranged = engine::arrange(doc, &mut tree);
+    let s = t.elapsed();
+    let mut tree = tidy::measure(doc, root, measurer, metrics, &styles, nodes);
+    let m = t.elapsed();
+    let arranged = engine::arrange(doc, &mut tree, links);
 
     // 画布范围包住全部主题盒与表格格子（格子带内边距，会比格内主题盒更大，
     // 不并入时导出会把表格外框裁掉）。
@@ -481,7 +498,16 @@ pub fn layout_branch(
         .chain(arranged.table_cells.iter().map(|c| c.rect))
         .reduce(|a, b| a.union(&b))
         .unwrap_or_default();
+    if std::env::var_os("RAMO_PROFILE").is_some() {
+        eprintln!(
+            "样式 {:?} 量字和建树 {:?} 排位连线和边界 {:?}",
+            s,
+            m - s,
+            t.elapsed() - m
+        );
+    }
     Some(SheetLayout {
+        horizontal: arranged.horizontal,
         structure: arranged.structure,
         unsupported_structure: arranged.unsupported,
         links: arranged.links,
@@ -494,6 +520,212 @@ pub fn layout_branch(
         zone_hidden: tree.zone_hidden,
         table_cells: arranged.table_cells,
     })
+}
+
+enum Resize {
+    Same,
+    Width,
+    Rebuild,
+}
+impl SheetLayout {
+    /// 仅适用于同一文档、画布、分支、量字环境和默认间距下的连续版本。
+    /// 返回是否需要重建视口索引。复杂标题、表格或多步修改交回完整布局。
+    pub fn refresh_edit(
+        &mut self,
+        doc: &Document,
+        sheet: usize,
+        previous: u64,
+        measurer: &dyn TextMeasurer,
+    ) -> Option<bool> {
+        if let Some(key) = doc.single_branch_since(previous) {
+            self.splice_branch(doc, sheet, key, measurer)?;
+        } else {
+            match self.resize_title(doc, previous, measurer)? {
+                Resize::Same => return Some(false),
+                Resize::Width if !self.horizontal.is_empty() => {
+                    engine::reflow_width(&mut self.nodes, &mut self.links, &self.horizontal)?;
+                    self.finish_geometry(doc, sheet, measurer);
+                    return Some(true);
+                }
+                _ => {}
+            }
+        }
+        self.rearrange(doc, sheet, measurer);
+        Some(true)
+    }
+
+    fn resize_title(
+        &mut self,
+        doc: &Document,
+        previous: u64,
+        measurer: &dyn TextMeasurer,
+    ) -> Option<Resize> {
+        let key = doc.single_title_since(previous)?;
+        let topic = doc.topic(key)?;
+        if !topic.extra.is_empty() || !self.table_cells.is_empty() {
+            return None;
+        }
+        let node = self.nodes.iter_mut().find(|n| n.topic == key)?;
+        if node.numbering.is_some() {
+            return None;
+        }
+        let size = measurer.measure(topic.title_str(), node.font_size);
+        if node.text.w == size.w && node.text.h == size.h {
+            return Some(Resize::Same);
+        }
+        let metrics = Metrics::default();
+        let (x, y) = padding(&node.style, self.builtin_theme, &metrics);
+        let (w, h) = draw::grow(
+            node.style.shape,
+            (size.w + 2. * x).max(metrics.min_width),
+            size.h + 2. * y,
+        );
+        node.pad_x = (w - size.w) / 2.;
+        node.pad_y = (h - size.h) / 2.;
+        node.text = Rect {
+            x: node.pad_x,
+            y: node.pad_y,
+            w: size.w,
+            h: size.h,
+        };
+        if (w, h) == (node.rect.w, node.rect.h) {
+            return Some(Resize::Same);
+        }
+        let same_height = h == node.rect.h;
+        node.rect.w = w;
+        node.rect.h = h;
+        Some(if same_height {
+            Resize::Width
+        } else {
+            Resize::Rebuild
+        })
+    }
+
+    /// 普通树的先序区间可以整段替换。主分支顺序可能影响其它分支的配色，
+    /// 折叠、编号、自由主题和附属对象也有跨分支依赖，这些情况回退完整布局。
+    fn splice_branch(
+        &mut self,
+        doc: &Document,
+        sheet: usize,
+        key: TopicKey,
+        measurer: &dyn TextMeasurer,
+    ) -> Option<()> {
+        let root = doc.sheets().get(sheet)?.root;
+        if self.nodes.first()?.topic != root
+            || self.nodes.first()?.hidden != 0
+            || self.skipped_aux != 0
+            || self.zone_hidden != 0
+            || !self.table_cells.is_empty()
+            || self.nodes.iter().skip(1).any(|n| {
+                n.parent.is_none() || n.hidden != 0 || n.aux.is_some() || n.numbering.is_some()
+            })
+            || doc.sheets()[sheet].extra.contains_key("zones")
+        {
+            return None;
+        }
+        let old = self.nodes.iter().position(|n| n.topic == key);
+        let range = if let Some(start) = old {
+            let depth = self.nodes[start].depth;
+            if depth < 2 {
+                return None;
+            }
+            let count = self.nodes[start + 1..]
+                .iter()
+                .take_while(|n| n.depth > depth)
+                .count();
+            start..start + 1 + count
+        } else {
+            0..0
+        };
+        let (mut at, branch) = if doc.is_live(key) {
+            let parent = doc.topic(key)?.parent()?;
+            if parent == root || doc.topic(parent)?.folded || numbering::spec_of(doc, key).is_some()
+            {
+                return None;
+            }
+            let p = self.nodes.iter().position(|n| n.topic == parent)?;
+            let depth = self.nodes[p].depth + 1;
+            let siblings = doc.topic(parent)?.children();
+            let ordinal = siblings.iter().position(|&k| k == key)?;
+            let at = if let Some(next) = siblings.get(ordinal + 1) {
+                self.nodes.iter().position(|n| n.topic == *next)?
+            } else {
+                p + 1
+                    + self.nodes[p + 1..]
+                        .iter()
+                        .take_while(|n| n.depth >= depth)
+                        .count()
+            };
+            let styles = mm_style::resolve_branch(doc, sheet, Some(key))?;
+            let mut tree =
+                tidy::measure(doc, key, measurer, &Metrics::default(), &styles, Vec::new());
+            if tree.skipped_aux != 0
+                || tree.zone_hidden != 0
+                || tree.nodes.iter().enumerate().any(|(i, n)| {
+                    (i > 0 && n.parent.is_none())
+                        || n.aux.is_some()
+                        || n.numbering.is_some()
+                        || n.hidden != 0
+                })
+            {
+                return None;
+            }
+            for n in &mut tree.nodes {
+                n.depth += depth;
+            }
+            (at, tree.nodes)
+        } else {
+            (0, Vec::new())
+        };
+        if at >= range.end {
+            at -= range.len()
+        } else if at > range.start {
+            return None;
+        }
+        self.nodes.drain(range);
+        self.nodes.splice(at..at, branch);
+        let mut parents = Vec::new();
+        for (i, n) in self.nodes.iter_mut().enumerate() {
+            parents.truncate(n.depth);
+            n.parent = parents.last().copied();
+            parents.push(i);
+        }
+        Some(())
+    }
+
+    fn rearrange(&mut self, doc: &Document, sheet: usize, measurer: &dyn TextMeasurer) {
+        // 尺寸变化会改变祖先的分支分配和关系线选路。复用已量好的盒子，
+        // 仍由完整求解器重新确定位置和连线，避免累计浮点平移误差。
+        let mut children = vec![Vec::new(); self.nodes.len()];
+        for (i, n) in self.nodes.iter().enumerate() {
+            if let Some(p) = n.parent {
+                children[p].push(i);
+            }
+        }
+        let mut tree = tidy::Tree {
+            nodes: std::mem::take(&mut self.nodes),
+            children,
+            skipped_aux: self.skipped_aux,
+            zone_hidden: self.zone_hidden,
+        };
+        let arranged = engine::arrange(doc, &mut tree, std::mem::take(&mut self.links));
+        self.nodes = tree.nodes;
+        self.horizontal = arranged.horizontal;
+        self.links = arranged.links;
+        self.table_cells = arranged.table_cells;
+        self.finish_geometry(doc, sheet, measurer);
+    }
+    fn finish_geometry(&mut self, doc: &Document, sheet: usize, measurer: &dyn TextMeasurer) {
+        self.relationships = relationships::layout(doc, sheet, &self.nodes, measurer);
+        self.bounds = self
+            .nodes
+            .iter()
+            .map(Placed::occupied)
+            .chain(self.relationships.iter().map(|r| r.bounds))
+            .chain(self.table_cells.iter().map(|c| c.rect))
+            .reduce(|a, b| a.union(&b))
+            .unwrap_or_default();
+    }
 }
 
 impl Placed {

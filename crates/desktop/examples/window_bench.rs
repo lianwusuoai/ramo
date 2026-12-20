@@ -71,12 +71,14 @@ impl eframe::App for Replay {
                 let name = if i < STEPS { "平移" } else { "捏合" };
                 self.deltas.sort_by(f64::total_cmp);
                 println!(
-                    "{name} · 视图变化 {}/{} 帧，界面更新 {:.1} 帧/秒，帧间隔中位数 {:.2} ms，P95 {:.2} ms",
+                    "{name} · 视图变化 {}/{} 帧，界面更新 {:.1} 帧/秒，帧间隔中位数 {:.2} ms，P95 {:.2} ms，P99 {:.2} ms，最大 {:.2} ms",
                     self.changes,
                     STEPS,
                     STEPS as f64 / (now - self.start).as_secs_f64(),
                     self.deltas[STEPS / 2],
-                    self.deltas[STEPS * 95 / 100 - 1]
+                    self.deltas[STEPS * 95 / 100 - 1],
+                    self.deltas[(STEPS * 99).div_ceil(100) - 1],
+                    self.deltas[STEPS - 1]
                 );
                 if self.changes < STEPS * 95 / 100 {
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
@@ -117,7 +119,8 @@ fn main() -> Result<(), String> {
     }
     let ok = Rc::new(Cell::new(false));
     let completed = ok.clone();
-    let options = eframe::NativeOptions {
+    let mut options = eframe::NativeOptions {
+        wgpu_options: mm_desktop::graphics_options(),
         viewport: egui::ViewportBuilder::default()
             .with_active(false)
             .with_position(position)
@@ -125,6 +128,17 @@ fn main() -> Result<(), String> {
         persist_window: false,
         ..Default::default()
     };
+    if let Ok(n) = std::env::var("RAMO_BENCH_QUEUE") {
+        options.wgpu_options.surface.desired_maximum_frame_latency = Some(
+            n.parse()
+                .ok()
+                .filter(|q| (1..=2).contains(q))
+                .ok_or("队列深度必须为 1 或 2")?,
+        );
+    }
+    if std::env::var_os("RAMO_BENCH_IMMEDIATE").is_some() {
+        options.wgpu_options.surface.present_mode = eframe::wgpu::PresentMode::AutoNoVsync;
+    }
     eframe::run_native(
         "Ramo · 画布回放",
         options,

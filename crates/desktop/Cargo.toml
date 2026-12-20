@@ -21,6 +21,7 @@ mm-agent.workspace = true
 mm-platform.workspace = true
 serde_json.workspace = true
 eframe = { version = "0.38", default-features = false, features = ["wgpu", "accesskit", "system_fonts", "clipboard", "default_fonts"] }
+egui_system_font_provider = "0.38"
 rfd = { version = "0.18", default-features = false }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 
@@ -31,7 +32,6 @@ muda = { version = "0.22", default-features = false }
 
 [dev-dependencies]
 egui_kittest = { version = "0.38", features = ["wgpu", "snapshot"] }
-egui_system_font_provider = "0.38"
 
 [lints]
 workspace = true
