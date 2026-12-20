@@ -635,6 +635,67 @@ pub(crate) struct Arranged {
     pub unsupported: Option<String>,
     pub links: Vec<Link>,
     pub table_cells: Vec<crate::table::TableCell>,
+    pub solved: Solved,
+}
+
+/// 第二遍（子主题偏移和分支盒）的结果，按 `nodes` 下标对齐。
+/// 下一次只改动了个别分支时，没动的分支直接沿用，见 [`Reuse`]。
+/// 第二遍里一个主题的结果只取决于它自己的子树、它在第一遍得到的结构和翻转，
+/// 以及父主题替它定的偏移和翻转，所以分支没动、祖先也没重算时，结果和重算一样。
+#[derive(Clone, Default)]
+pub(crate) struct Solved {
+    offset: Vec<(f32, f32)>,
+    bounds: Vec<Bounds>,
+    placed_on: Vec<Side>,
+    /// 父主题第二遍定下的最终翻转（第一遍的值可能被父主题改写）。
+    flip: Vec<bool>,
+    flop: Vec<bool>,
+}
+
+impl Solved {
+    pub(crate) fn len(&self) -> usize {
+        self.bounds.len()
+    }
+
+    /// 和 `nodes` 做同样的拼接：删掉 `removed`，在 `at` 处插入 `inserted` 个占位。
+    /// 占位都在被标记重算的子树里，第二遍会重新算出它们。
+    pub(crate) fn splice(&mut self, removed: std::ops::Range<usize>, at: usize, inserted: usize) {
+        fn redo<T: Clone>(
+            v: &mut Vec<T>,
+            removed: std::ops::Range<usize>,
+            at: usize,
+            n: usize,
+            fill: T,
+        ) {
+            v.drain(removed);
+            v.splice(at..at, std::iter::repeat_n(fill, n));
+        }
+        redo(&mut self.offset, removed.clone(), at, inserted, (0.0, 0.0));
+        redo(
+            &mut self.bounds,
+            removed.clone(),
+            at,
+            inserted,
+            Bounds::default(),
+        );
+        redo(
+            &mut self.placed_on,
+            removed.clone(),
+            at,
+            inserted,
+            Side::Center,
+        );
+        redo(&mut self.flip, removed.clone(), at, inserted, false);
+        redo(&mut self.flop, removed, at, inserted, false);
+    }
+}
+
+/// 沿用上一次第二遍的结果：`dirty` 里每个主题的整棵子树和它的全部祖先重算，其余照抄。
+pub(crate) struct Reuse {
+    pub solved: Solved,
+    /// 上一次的列间距（与 `nodes` 对齐；为空表示上一次不记）。
+    pub horizontal: Vec<Gap>,
+    pub dirty: Vec<usize>,
 }
 
 /// 标注相对父锚点的偏移。没有 position 或偏移为 (0,0) 时返回 `None`，表示默认位置：
@@ -707,7 +768,12 @@ fn callout_offset(doc: &Document, topic: mm_model::TopicKey) -> Option<(f32, f32
         .filter(|&(x, y)| x != 0.0 || y != 0.0)
 }
 
-pub(crate) fn arrange(doc: &Document, tree: &mut Tree, mut links: Vec<Link>) -> Arranged {
+pub(crate) fn arrange(
+    doc: &Document,
+    tree: &mut Tree,
+    mut links: Vec<Link>,
+    reuse: Option<Reuse>,
+) -> Arranged {
     links.clear();
     let n = tree.nodes.len();
     let mut structure = Structure::MindMap;
@@ -719,6 +785,7 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree, mut links: Vec<Link>) -> 
             unsupported,
             links: Vec::new(),
             table_cells: Vec::new(),
+            solved: Solved::default(),
         };
     }
 
@@ -854,11 +921,35 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree, mut links: Vec<Link>) -> 
         Vec::new()
     };
     // 第二遍：子主题的偏移和每个分支的包围盒。
-    let mut offset = vec![(0.0f32, 0.0f32); n];
-    let mut bounds = vec![Bounds::default(); n];
-    // 子主题在父主题的哪一边（翻转之前）。
-    let mut placed_on = vec![Side::Center; n];
+    // 只改了个别分支时（见 Reuse），只重算 redo 标记的主题，其余沿用上一次的结果。
+    let reused = reuse.and_then(|r| reuse_plan(tree, r, family[0], horizontal.len()));
+    let (mut offset, mut bounds, mut placed_on, redo) = match reused {
+        Some((solved, old_horizontal, redo)) => {
+            for i in 0..n {
+                // 父主题不重算时，父主题替它定的偏移、翻转、列间距都照抄；
+                // 父主题重算时保留第一遍的值，由父主题重新改写。
+                if tree.nodes[i].parent.is_some_and(|p| !redo[p]) {
+                    flip[i] = solved.flip[i];
+                    flop[i] = solved.flop[i];
+                    if let Some(gap) = horizontal.get_mut(i) {
+                        *gap = old_horizontal[i];
+                    }
+                }
+            }
+            (solved.offset, solved.bounds, solved.placed_on, Some(redo))
+        }
+        None => (
+            vec![(0.0f32, 0.0f32); n],
+            vec![Bounds::default(); n],
+            // 子主题在父主题的哪一边（翻转之前）。
+            vec![Side::Center; n],
+            None,
+        ),
+    };
     for index in (0..n).rev() {
+        if redo.as_ref().is_some_and(|r| !r[index]) {
+            continue;
+        }
         let node = &tree.nodes[index];
         let half = (node.rect.w / 2.0, node.rect.h / 2.0);
         if tree.children[index].is_empty() && node.note.is_none() {
@@ -1715,7 +1806,51 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree, mut links: Vec<Link>) -> 
         unsupported,
         links,
         table_cells,
+        solved: Solved {
+            offset,
+            bounds,
+            placed_on,
+            flip,
+            flop,
+        },
     }
+}
+
+/// 检查上一次的结果还能不能沿用，能的话标出要重算的主题：
+/// `dirty` 每一项的整棵子树（先序下标连续）和它的全部祖先。
+fn reuse_plan(
+    tree: &Tree,
+    reuse: Reuse,
+    root_family: Family,
+    horizontal_len: usize,
+) -> Option<(Solved, Vec<Gap>, Vec<bool>)> {
+    let n = tree.nodes.len();
+    let Reuse {
+        solved,
+        horizontal,
+        dirty,
+    } = reuse;
+    // 表格由求解器整体摆放；列间距记不记要和上一次一致才能照抄。
+    if solved.len() != n || root_family == Family::Table || horizontal.len() != horizontal_len {
+        return None;
+    }
+    let mut redo = vec![false; n];
+    for &d in &dirty {
+        let depth = tree.nodes.get(d)?.depth;
+        let end = d
+            + 1
+            + tree.nodes[d + 1..]
+                .iter()
+                .take_while(|x| x.depth > depth)
+                .count();
+        redo[d..end].fill(true);
+        let mut up = tree.nodes[d].parent;
+        while let Some(p) = up {
+            redo[p] = true;
+            up = tree.nodes[p].parent;
+        }
+    }
+    Some((solved, horizontal, redo))
 }
 
 /// 高度未变，左右分配、纵坐标及列间距都不变。沿先序从精确中心重建横坐标。

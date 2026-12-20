@@ -504,3 +504,177 @@ fn fishbone_alternates_bones_above_and_below_the_spine() {
         );
     }
 }
+
+/// 只改一支时沿用上一次排位结果（SheetLayout::refresh_edit）必须和整张重排完全一样。
+/// 随机建图、随机增删移改标题，各种结构都走一遍。
+#[test]
+fn incremental_relayout_matches_a_full_layout_after_random_edits() {
+    struct Rng(u64);
+    impl Rng {
+        fn next(&mut self, n: usize) -> usize {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            (self.0 % n as u64) as usize
+        }
+    }
+    fn title(rng: &mut Rng, i: usize) -> String {
+        let words = [
+            "计划",
+            "A long English title",
+            "第二行\n换行",
+            "x",
+            "预算与排期",
+            "Q",
+        ];
+        let mut t = format!("{i}");
+        for _ in 0..rng.next(3) {
+            t.push_str(words[rng.next(words.len())]);
+        }
+        t
+    }
+    fn live(doc: &Document, root: TopicKey) -> Vec<(TopicKey, usize)> {
+        let mut out = Vec::new();
+        let mut stack = vec![(root, 0)];
+        while let Some((k, d)) = stack.pop() {
+            out.push((k, d));
+            for &c in doc.topic(k).unwrap().children() {
+                stack.push((c, d + 1));
+            }
+        }
+        out
+    }
+    fn inside(doc: &Document, key: TopicKey, ancestor: TopicKey) -> bool {
+        let mut at = Some(key);
+        while let Some(k) = at {
+            if k == ancestor {
+                return true;
+            }
+            at = doc.topic(k).unwrap().parent();
+        }
+        false
+    }
+    let roots = [
+        None,
+        Some("org.xmind.ui.map.unbalanced"),
+        Some("org.xmind.ui.map.clockwise"),
+        Some("org.xmind.ui.logic.right"),
+        Some("org.xmind.ui.logic.left"),
+        Some("org.xmind.ui.org-chart.down"),
+        Some("org.xmind.ui.brace.right"),
+        Some("org.xmind.ui.tree.branch-aligned.left"),
+        Some("org.xmind.ui.timeline.horizontal"),
+        Some("org.xmind.ui.timeline.sided.horizontal"),
+        Some("org.xmind.ui.timeline.vertical"),
+        Some("org.xmind.ui.fishbone.leftHeaded"),
+    ];
+    let branch_structures = [
+        Some("org.xmind.ui.org-chart.up"),
+        Some("org.xmind.ui.logic.left"),
+        Some("org.xmind.ui.brace.right"),
+        Some("org.xmind.ui.tree.branch-aligned.left"),
+    ];
+    let m = EstimateMeasurer;
+    let metrics = Metrics::default();
+    let mut incremental = 0;
+    for (case, structure) in roots.iter().enumerate() {
+        let mut rng = Rng(0x9e37_79b9_7f4a_7c15 ^ ((case as u64 + 1) * 0x1234_5678));
+        let mut doc = Document::new();
+        let mut root_topic = Topic::new("root", Some("中心主题".into()));
+        root_topic.structure = structure.map(str::to_string);
+        let root = doc.alloc(root_topic).unwrap();
+        let mut next = 0;
+        // 随机长出一棵四层左右的树。
+        let mut grown = vec![(root, 0usize)];
+        while grown.len() < 120 {
+            let (parent, depth) = grown[rng.next(grown.len())];
+            if depth >= 4 {
+                continue;
+            }
+            next += 1;
+            let mut t = Topic::new(format!("t{next}"), Some(title(&mut rng, next)));
+            if depth == 1 && rng.next(4) == 0 {
+                t.structure =
+                    branch_structures[rng.next(branch_structures.len())].map(str::to_string);
+            }
+            let key = doc.alloc(t).unwrap();
+            doc.link(parent, Slot::Attached, key).unwrap();
+            grown.push((key, depth + 1));
+        }
+        doc.push_sheet(Sheet {
+            id: "s".into(),
+            title: None,
+            root,
+            extra: Default::default(),
+        })
+        .unwrap();
+        let mut layout = layout_sheet(&doc, 0, &m, &metrics).unwrap();
+        for _ in 0..150 {
+            let topics = live(&doc, root);
+            let before = doc.revision();
+            let (key, depth) = topics[rng.next(topics.len())];
+            let op = match rng.next(4) {
+                0 => {
+                    next += 1;
+                    let t = doc
+                        .create(Topic::new(format!("t{next}"), Some(title(&mut rng, next))))
+                        .unwrap();
+                    let index = rng.next(doc.topic(key).unwrap().children().len() + 1);
+                    Op::Attach {
+                        topic: t,
+                        parent: key,
+                        index,
+                    }
+                }
+                1 if depth >= 2 => Op::Detach { topic: key },
+                2 if depth >= 2 => {
+                    let (parent, _) = topics[rng.next(topics.len())];
+                    if inside(&doc, parent, key) {
+                        continue;
+                    }
+                    let mut index = rng.next(doc.topic(parent).unwrap().children().len() + 1);
+                    if doc.topic(key).unwrap().parent() == Some(parent) {
+                        index = index.min(doc.topic(parent).unwrap().children().len() - 1);
+                    }
+                    Op::Move {
+                        topic: key,
+                        parent,
+                        index,
+                    }
+                }
+                _ => Op::SetTitle {
+                    topic: key,
+                    title: Some(title(&mut rng, next + 1000)),
+                },
+            };
+            if doc.apply(op).is_err() {
+                continue;
+            }
+            let full = layout_sheet(&doc, 0, &m, &metrics).unwrap();
+            if layout.refresh_edit(&doc, 0, before, &m).is_some() {
+                incremental += 1;
+                for (i, (a, b)) in layout.nodes.iter().zip(&full.nodes).enumerate() {
+                    assert_eq!(a, b, "结构 {structure:?}：第 {i} 个主题和整张重排不同");
+                }
+                assert_eq!(layout.nodes.len(), full.nodes.len(), "结构 {structure:?}");
+                assert_eq!(layout.links, full.links, "结构 {structure:?}：连线不同");
+                assert!(layout == full, "结构 {structure:?}：布局不同");
+            }
+            layout = full_or_keep(layout, full);
+        }
+    }
+    // 大部分编辑应当走增量路径，否则这个测试什么也没守住。
+    assert!(incremental > 600, "只有 {incremental} 次走了增量重排");
+
+    /// 增量结果已和整张重排比过；继续用增量结果，让沿用的缓存跨多次编辑累积。
+    fn full_or_keep(
+        layout: mm_layout::SheetLayout,
+        full: mm_layout::SheetLayout,
+    ) -> mm_layout::SheetLayout {
+        if layout.nodes.len() == full.nodes.len() && layout == full {
+            layout
+        } else {
+            full
+        }
+    }
+}

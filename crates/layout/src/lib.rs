@@ -513,6 +513,40 @@ pub struct SheetLayout {
     pub zone_hidden: usize,
     /// 表格族（矩阵/树型表格/网格）的格线几何；其他结构为空。
     pub table_cells: Vec<TableCell>,
+    /// 上一次排位的中间结果，供只改了一支时沿用。不参与比较。
+    reuse: Reusable,
+}
+
+/// 排位的中间结果和此后改动过的主题。`solved` 为空表示不能沿用。
+#[derive(Clone, Default)]
+struct Reusable {
+    solved: Option<engine::Solved>,
+    /// 自上一次排位以来尺寸或子主题变了的主题：重排时重算它们的整棵子树和祖先。
+    dirty: Vec<TopicKey>,
+}
+
+impl PartialEq for Reusable {
+    /// 只是缓存：两份布局画出来一样就算相等。
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl std::fmt::Debug for Reusable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Reusable")
+            .field("cached", &self.solved.is_some())
+            .field("dirty", &self.dirty.len())
+            .finish()
+    }
+}
+
+impl Reusable {
+    fn mark(&mut self, key: TopicKey) {
+        if !self.dirty.contains(&key) {
+            self.dirty.push(key);
+        }
+    }
 }
 
 /// 排布一张画布。画布序号无效时返回 `None`。
@@ -555,7 +589,7 @@ pub fn layout_reusing(
     let s = t.elapsed();
     let mut tree = tidy::measure(doc, root, measurer, metrics, &styles, nodes);
     let m = t.elapsed();
-    let arranged = engine::arrange(doc, &mut tree, links);
+    let arranged = engine::arrange(doc, &mut tree, links, None);
 
     // 画布范围包住全部主题盒与表格格子（格子带内边距，会比格内主题盒更大，
     // 不并入时导出会把表格外框裁掉）。
@@ -590,6 +624,10 @@ pub fn layout_reusing(
         skipped_aux: tree.skipped_aux,
         zone_hidden: tree.zone_hidden,
         table_cells: arranged.table_cells,
+        reuse: Reusable {
+            solved: Some(arranged.solved),
+            dirty: Vec::new(),
+        },
     })
 }
 
@@ -723,6 +761,7 @@ impl SheetLayout {
         let same_height = h == node.rect.h;
         node.rect.w = w;
         node.rect.h = h;
+        self.reuse.mark(key);
         Some(if same_height {
             Resize::Width
         } else {
@@ -745,14 +784,46 @@ impl SheetLayout {
             || self.skipped_aux != 0
             || self.zone_hidden != 0
             || !self.table_cells.is_empty()
-            || self.nodes.iter().skip(1).any(|n| {
-                n.parent.is_none() || n.hidden != 0 || n.aux.is_some() || n.numbering.is_some()
-            })
             || doc.sheets()[sheet].extra.contains_key("zones")
         {
             return None;
         }
-        let old = self.nodes.iter().position(|n| n.topic == key);
+        // 新位置的父主题和下一个兄弟。十万主题时每扫一遍都要毫秒级，
+        // 所以检查和三个查找合在一遍里做。
+        let new_parent = if doc.is_live(key) {
+            Some(doc.topic(key)?.parent()?)
+        } else {
+            None
+        };
+        let next_sibling = match new_parent {
+            Some(parent) => {
+                let siblings = doc.topic(parent)?.children();
+                let ordinal = siblings.iter().position(|&k| k == key)?;
+                siblings.get(ordinal + 1).copied()
+            }
+            None => None,
+        };
+        let (mut old, mut parent_at, mut next_at) = (None, None, None);
+        for (i, n) in self.nodes.iter().enumerate() {
+            if i > 0
+                && (n.parent.is_none() || n.hidden != 0 || n.aux.is_some() || n.numbering.is_some())
+            {
+                return None;
+            }
+            if old.is_none() && n.topic == key {
+                old = Some(i);
+            }
+            if parent_at.is_none() && Some(n.topic) == new_parent {
+                parent_at = Some(i);
+            }
+            if next_at.is_none() && Some(n.topic) == next_sibling {
+                next_at = Some(i);
+            }
+        }
+        // 原来的父主题和新的父主题：重排时重算它们的子树和祖先。
+        let old_parent = old
+            .and_then(|i| self.nodes[i].parent)
+            .map(|p| self.nodes[p].topic);
         let range = if let Some(start) = old {
             let depth = self.nodes[start].depth;
             if depth < 2 {
@@ -766,18 +837,15 @@ impl SheetLayout {
         } else {
             0..0
         };
-        let (mut at, branch) = if doc.is_live(key) {
-            let parent = doc.topic(key)?.parent()?;
+        let (mut at, branch) = if let Some(parent) = new_parent {
             if parent == root || doc.topic(parent)?.folded || numbering::spec_of(doc, key).is_some()
             {
                 return None;
             }
-            let p = self.nodes.iter().position(|n| n.topic == parent)?;
+            let p = parent_at?;
             let depth = self.nodes[p].depth + 1;
-            let siblings = doc.topic(parent)?.children();
-            let ordinal = siblings.iter().position(|&k| k == key)?;
-            let at = if let Some(next) = siblings.get(ordinal + 1) {
-                self.nodes.iter().position(|n| n.topic == *next)?
+            let at = if next_sibling.is_some() {
+                next_at?
             } else {
                 p + 1
                     + self.nodes[p + 1..]
@@ -811,6 +879,20 @@ impl SheetLayout {
         } else if at > range.start {
             return None;
         }
+        let inserted = branch.len();
+        if let Some(solved) = self.reuse.solved.as_mut() {
+            solved.splice(range.clone(), at, inserted);
+        }
+        if !self.horizontal.is_empty() {
+            self.horizontal.drain(range.clone());
+            self.horizontal.splice(
+                at..at,
+                std::iter::repeat_n(engine::Gap::default(), inserted),
+            );
+        }
+        for parent in [old_parent, new_parent].into_iter().flatten() {
+            self.reuse.mark(parent);
+        }
         self.nodes.drain(range);
         self.nodes.splice(at..at, branch);
         let mut parents = Vec::new();
@@ -825,25 +907,52 @@ impl SheetLayout {
     fn rearrange(&mut self, doc: &Document, sheet: usize, measurer: &dyn TextMeasurer) {
         // 尺寸变化会改变祖先的分支分配和关系线选路。复用已量好的盒子，
         // 仍由完整求解器重新确定位置和连线，避免累计浮点平移误差。
-        let mut children = vec![Vec::new(); self.nodes.len()];
+        // 先数好每个主题有几个子主题，一次分配到位。
+        let mut counts = vec![0usize; self.nodes.len()];
+        for n in &self.nodes {
+            if let Some(p) = n.parent {
+                counts[p] += 1;
+            }
+        }
+        let mut children: Vec<Vec<usize>> = counts.into_iter().map(Vec::with_capacity).collect();
         for (i, n) in self.nodes.iter().enumerate() {
             if let Some(p) = n.parent {
                 children[p].push(i);
             }
         }
+        let reuse = self.take_reuse();
         let mut tree = tidy::Tree {
             nodes: std::mem::take(&mut self.nodes),
             children,
             skipped_aux: self.skipped_aux,
             zone_hidden: self.zone_hidden,
         };
-        let arranged = engine::arrange(doc, &mut tree, std::mem::take(&mut self.links));
+        let arranged = engine::arrange(doc, &mut tree, std::mem::take(&mut self.links), reuse);
         self.nodes = tree.nodes;
         self.horizontal = arranged.horizontal;
+        self.reuse.solved = Some(arranged.solved);
         self.links = arranged.links;
         self.table_cells = arranged.table_cells;
         self.finish_geometry(doc, sheet, measurer);
     }
+    /// 取出可沿用的中间结果。改动过的主题必须都还在画面上，否则整张重算。
+    fn take_reuse(&mut self) -> Option<engine::Reuse> {
+        let solved = self.reuse.solved.take()?;
+        let keys = std::mem::take(&mut self.reuse.dirty);
+        if solved.len() != self.nodes.len() {
+            return None;
+        }
+        let mut dirty = Vec::with_capacity(keys.len());
+        for key in keys {
+            dirty.push(self.nodes.iter().position(|n| n.topic == key)?);
+        }
+        Some(engine::Reuse {
+            solved,
+            horizontal: std::mem::take(&mut self.horizontal),
+            dirty,
+        })
+    }
+
     fn finish_geometry(&mut self, doc: &Document, sheet: usize, measurer: &dyn TextMeasurer) {
         self.relationships = relationships::layout(doc, sheet, &self.nodes, measurer);
         self.bounds = self
