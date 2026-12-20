@@ -233,12 +233,29 @@ pub(crate) fn layout(
             (c1, c2) => {
                 let first = c1.unwrap_or_else(|| offset(centers[0], delta, 1. / 3.));
                 let last = c2.unwrap_or_else(|| offset(centers[1], delta, -1. / 3.));
-                [
+                let explicit = [
                     edge(a, diff(first, centers[0])),
                     first,
                     last,
                     edge(b, diff(last, centers[1])),
-                ]
+                ];
+                // 原版升级文档常带极坐标的默认弧度。量字不同可能让原曲线穿过节点。
+                // 手动拖出的 x/y 控制柄保留精确位置。
+                let manual = ["0", "1"]
+                    .iter()
+                    .any(|i| rel["controlPoints"][i].get("x").is_some());
+                if !manual
+                    && (1..64).any(|i| {
+                        let (x, y) = cubic_point(explicit, i as f32 / 64.);
+                        obstacles
+                            .iter()
+                            .any(|r| x > r.x && x < r.right() && y > r.y && y < r.bottom())
+                    })
+                {
+                    route(a, b, &obstacles, tw, related)
+                } else {
+                    explicit
+                }
             }
         };
         let [p, u, v, q] = points;

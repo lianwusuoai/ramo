@@ -1144,7 +1144,7 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree) -> Arranged {
         node.rect.y = anchor[index].1 - node.rect.h / 2.0;
     }
 
-    separate_floating_branches(tree, &mut anchor);
+    separate_floating_branches(doc, tree, &mut anchor);
 
     // 概要与标注的后处理（docs/format/06 §3.3、§3.4）：
     // 位置依赖普通主题的排布结果，所以在第三遍后统一改写。
@@ -1466,9 +1466,18 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree) -> Arranged {
 }
 
 /// 各版本的量字与分支间距不同，导入的自由分支可能压住主树。
-/// 只有它的可见主题确实碰撞才整体挪到最近一侧。单个自由主题保留用户的定位。
+/// 只有它的可见主题确实碰撞才整体挪到最近一侧。单个自由主题之间允许手工堆叠。
 /// 调整只影响本次布局，不写回文件中的 position。
-fn separate_floating_branches(tree: &mut Tree, anchor: &mut [(f32, f32)]) {
+fn separate_floating_branches(doc: &Document, tree: &mut Tree, anchor: &mut [(f32, f32)]) {
+    if tree.nodes.iter().skip(1).all(|n| n.parent.is_some()) {
+        return;
+    }
+    let indices: std::collections::HashMap<_, _> = tree
+        .nodes
+        .iter()
+        .enumerate()
+        .map(|(i, n)| (n.topic, i))
+        .collect();
     let mut start = 0;
     let mut occupied: Option<Rect> = None;
     while start < tree.nodes.len() {
@@ -1480,6 +1489,22 @@ fn separate_floating_branches(tree: &mut Tree, anchor: &mut [(f32, f32)]) {
                 .count();
         let (previous, rest) = tree.nodes.split_at_mut(start);
         let group = &mut rest[..end - start];
+        // 嵌套自由主题的坐标按所属主题的锚点解释（本地近似）。
+        let owner = doc
+            .topic(group[0].topic)
+            .and_then(|t| t.parent())
+            .and_then(|key| indices.get(&key))
+            .copied()
+            .filter(|&i| i > 0 && i < start);
+        if let Some(i) = owner {
+            let (x, y) = anchor[i];
+            for (node, point) in group.iter_mut().zip(&mut anchor[start..end]) {
+                node.rect.x += x;
+                node.rect.y += y;
+                point.0 += x;
+                point.1 += y;
+            }
+        }
         // 概要与标注稍后才有最终坐标。
         let mut bounds = group
             .iter()
@@ -1488,10 +1513,10 @@ fn separate_floating_branches(tree: &mut Tree, anchor: &mut [(f32, f32)]) {
             .reduce(|a, b| a.union(&b))
             .unwrap_or_default();
         if let Some(area) = occupied
-            && group.len() > 1
             && area.intersects(&bounds)
             && previous.iter().any(|node| {
                 node.aux.is_none()
+                    && (group.len() > 1 || owner.is_some() || node.parent.is_some())
                     && node.occupied().intersects(&bounds)
                     && group.iter().any(|child| {
                         child.aux.is_none() && child.occupied().intersects(&node.occupied())

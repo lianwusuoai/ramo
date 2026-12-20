@@ -146,7 +146,10 @@ pub(crate) fn measure(
     let mut full_texts: Vec<Option<String>> = Vec::new();
 
     let mut stack: Vec<(TopicKey, Option<usize>, usize)> = vec![(root, None, 0)];
-    while let Some((key, parent, depth)) = stack.pop() {
+    // 新版 Xmind 转换 XML 后，自由主题也可能挂在非根主题下。
+    // 延后排这些分支，保持每棵主树在 nodes 中连续。
+    let mut floating = Vec::new();
+    while let Some((key, parent, depth)) = stack.pop().or_else(|| floating.pop()) {
         let Some(topic) = doc.topic(key) else {
             continue;
         };
@@ -399,11 +402,15 @@ pub(crate) fn measure(
                     // 已在上面按层序处理。
                     continue;
                 }
-                if key == root
+                if (key == root || !topic.folded)
                     && group.kind == "detached"
                     && doc.topic(*child_key).and_then(floating_position).is_some()
                 {
-                    stack.push((*child_key, None, 0));
+                    if key == root {
+                        stack.push((*child_key, None, 0));
+                    } else {
+                        floating.push((*child_key, None, 0));
+                    }
                 } else if matches!(group.kind.as_str(), "summary" | "callout") && !topic.folded {
                     // 概要与标注参与排版：位置由 engine 的后处理按规则计算
                     //（docs/format/06 §3.3、§3.4），不占父主题的普通子主题位次。

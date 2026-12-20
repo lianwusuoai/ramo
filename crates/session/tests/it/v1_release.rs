@@ -431,3 +431,53 @@ fn real_sheets_keep_topics_and_connectors_clear() {
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+#[test]
+fn legacy_upgrade_keeps_nested_floating_topics_visible() {
+    let s = from_root(
+        r#"{"id":"r","title":"根","children":{"attached":[
+      {"id":"a","title":"第一分支","children":{"detached":[
+        {"id":"d","title":"嵌套浮动","position":{"x":10,"y":78}}]}},
+      {"id":"b","title":"第二分支"}]}}"#,
+    );
+    let l = layout0(&s);
+    assert_eq!(l.nodes.len(), 4);
+    assert_eq!(l.skipped_aux, 0);
+    assert!(mm_export::svg(s.doc(), &l).contains("嵌套浮动"));
+}
+
+#[test]
+fn imported_floating_topic_avoids_an_attached_topic_without_rewriting_position() {
+    let mut s = Session::blank();
+    let r = root(&mut s, 0);
+    let a = add(&mut s, &r, "主题");
+    let b = layout0(&s).nodes[1].rect;
+    let x = b.x + b.w / 2.;
+    let y = b.center_y();
+    ok(
+        &mut s,
+        "topic.addFloating",
+        json!({"x":x,"y":y,"title":"自由"}),
+    );
+    let l = layout0(&s);
+    assert!(
+        l.nodes
+            .iter()
+            .all(|n| n.topic == s.doc().find(&a).unwrap() || !n.occupied().intersects(&b))
+    );
+}
+
+#[test]
+fn polar_relationship_avoids_intervening_topic() {
+    let s = from_content(
+        r#"[{"id":"s","rootTopic":{"id":"r","title":"中间障碍","children":{
+     "detached":[{"id":"a","title":"左","position":{"x":-250,"y":0}},{"id":"b","title":"右","position":{"x":250,"y":0}}]}},
+     "relationships":[{"id":"line","end1Id":"a","end2Id":"b","controlPoints":{"0":{"amount":0.3,"angle":0},"1":{"amount":0.3,"angle":0}}}]}]"#,
+    );
+    let l = layout0(&s);
+    let a = l.nodes[0].rect;
+    for i in 1..100 {
+        let (x, y) = mm_layout::cubic_point(l.relationships[0].points, i as f32 / 100.);
+        assert!(!(x > a.x && x < a.right() && y > a.y && y < a.bottom()));
+    }
+}
