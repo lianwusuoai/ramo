@@ -5329,6 +5329,13 @@ fn embedded_svg_is_visible_on_canvas_and_in_preview() {
         .join("../../corpus/real/sdk-swift-example0-two-sheets-image.xmind");
     h.state_mut().perform(Action::OpenPath(file));
     h.run();
+    // 无窗口测试没有事件循环，显式等后台 SVG 解码完成，再核对真实绘制内容。
+    let start = std::time::Instant::now();
+    while h.state().image_texture_bytes() == 0 {
+        assert!(start.elapsed().as_secs() < 10, "内嵌 SVG 没有上传");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        h.step();
+    }
     let id = id_by_title(&h, "分支主题 3");
     let on_canvas = h.output().shapes.iter().any(|shape| {
         matches!(&shape.shape, egui::Shape::Mesh(mesh) if mesh.texture_id != egui::TextureId::default())

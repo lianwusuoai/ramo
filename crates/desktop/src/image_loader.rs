@@ -172,7 +172,8 @@ impl ImageLoader {
         self.frame += 1;
         for _ in 0..UPLOADS_PER_FRAME {
             let Ok(done) = self.done_rx.try_recv() else {
-                break;
+                // 队列已空。解码线程发送结果后会唤醒界面，不在等待期间空转。
+                return;
             };
             if done.generation != self.generation {
                 continue;
@@ -204,10 +205,8 @@ impl ImageLoader {
                 None => slot.failed = true,
             }
         }
-        // 还有没收完的，下一帧接着收。
-        if self.slots.values().any(|s| s.pending.is_some()) {
-            ctx.request_repaint();
-        }
+        // 达到单帧上限，合并的唤醒可能对应多帧结果。旧文档的结果也占用额度。
+        ctx.request_repaint();
     }
 
     /// 画面要用这张图的这一档：记下用到，没有的话排进请求。
