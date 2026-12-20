@@ -815,6 +815,7 @@ pub(crate) fn arrange(
     let mut flop = vec![false; n];
     // 表格求解器定位的主题（矩阵主表头与内容、树型表格节点、网格子格）。
     let mut is_table_member = vec![false; n];
+    let mut matrix_extra = std::collections::HashMap::new();
     for index in 0..n {
         let class = doc
             .topic(tree.nodes[index].topic)
@@ -824,6 +825,19 @@ pub(crate) fn arrange(
         let parsed = class
             .and_then(parse)
             .filter(|(_, f, _, _)| index == 0 || *f != Family::Table);
+        if index != 0
+            && class == Some("org.xmind.ui.spreadsheet")
+            && let Some(extra) = crate::table::matrix_balance_extra(doc, &tree.nodes[index])
+        {
+            let mut branch = index;
+            while let Some(parent) = tree.nodes[branch].parent {
+                if matches!(family[parent], Family::Map { .. }) {
+                    *matrix_extra.entry(branch).or_insert(0.) += extra;
+                    break;
+                }
+                branch = parent;
+            }
+        }
         if class.is_some() && parsed.is_none() && unsupported.is_none() {
             unsupported = class.map(str::to_string);
         }
@@ -986,7 +1000,12 @@ pub(crate) fn arrange(
                 symmetric,
                 clockwise,
             } => {
-                let heights: Vec<f32> = kids.iter().map(|&k| bounds[k].b - bounds[k].t).collect();
+                let heights: Vec<f32> = kids
+                    .iter()
+                    .map(|&k| {
+                        bounds[k].b - bounds[k].t + matrix_extra.get(&k).copied().unwrap_or(0.)
+                    })
+                    .collect();
                 let fixed = if unbalanced {
                     right_number(doc, node.topic)
                 } else {

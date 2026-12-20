@@ -1602,3 +1602,43 @@ fn zero_offset_callout_sits_above_parent_and_siblings_make_room() {
         }
     }
 }
+
+#[test]
+fn balanced_map_includes_folded_matrix_footprint_when_choosing_sides() {
+    // Issue #1：自动平衡图的旧 right-number 是 2。末支含内嵌矩阵，
+    // Xmind 27 把前三支放在右侧，第四支单独放在左侧。
+    let leaves = |id: &str, count| {
+        (0..count)
+            .map(|i| {
+                json!({
+                    "id":format!("{id}{i}"),"title":"条目"
+                })
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut s = from_root(&json!({
+        "id":"root","title":"课程大纲","structureClass":"org.xmind.ui.map",
+        "extensions":[{"provider":"org.xmind.ui.map.unbalanced",
+            "content":[{"name":"right-number","content":"2"}]}],
+        "children":{"attached":[
+            {"id":"a","title":"一","children":{"attached":leaves("a",5)}},
+            {"id":"b","title":"二","children":{"attached":leaves("b",2)}},
+            {"id":"c","title":"三","children":{"attached":leaves("c",3)}},
+            {"id":"d","title":"四","children":{"attached":[
+                {"id":"m","title":"矩阵","branch":"folded","structureClass":"org.xmind.ui.spreadsheet",
+                 "children":{"attached":[{"id":"h","title":" ","children":{"attached":leaves("h",6)}}]}},
+                {"id":"last","title":"小结"}
+            ]}}
+        ]}
+    }).to_string());
+    let l = layout(&s);
+    let third = node_of(&mut s, &l, "c");
+    assert_eq!(third.side, mm_layout::Side::Right);
+    assert!(third.rect.center_y() > 0.);
+    assert_eq!(node_of(&mut s, &l, "d").side, mm_layout::Side::Left);
+    assert_eq!(node_of(&mut s, &l, "m").hidden, 7);
+    // 用户主动选定的分侧优先于自动估算。
+    ok(&mut s, "structure.unbalancedRightCount", json!({"count":2}));
+    let fixed = layout(&s);
+    assert_eq!(node_of(&mut s, &fixed, "c").side, mm_layout::Side::Left);
+}

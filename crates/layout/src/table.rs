@@ -287,6 +287,30 @@ fn label_set(doc: &Document, key: TopicKey) -> Vec<String> {
     labels
 }
 
+/// Xmind 27 显示《金字塔原理》时，折叠的内嵌矩阵仍占多行。
+/// 降级预览只画标题，分侧时补估缺少的高度，不在画布上制造等高的空白。
+/// 按 05 §9.3–4 的未合并单元格估算，精确行高未经原版确认。
+pub(crate) fn matrix_balance_extra(doc: &Document, node: &crate::Placed) -> Option<f32> {
+    let topic = doc.topic(node.topic)?;
+    if !topic.folded || topic.children().is_empty() {
+        return None;
+    }
+    let mut rows = 0;
+    for &key in topic.children() {
+        let row = doc.topic(key)?;
+        // 不同标签属于并排的列，只计最高列的堆叠行数。
+        let mut columns = std::collections::HashMap::new();
+        for &child in row.children() {
+            let labels = label_set(doc, child);
+            *columns.entry(labels).or_insert(0usize) += 1;
+        }
+        rows += columns.values().copied().max().unwrap_or(1);
+    }
+    let title = node.text.h + 2. * 16. + 1.;
+    let cell = node.text.h + 2. * 8. + 1.;
+    Some((title + (1 + rows) as f32 * cell - node.rect.h).max(0.))
+}
+
 // 矩阵扩展的解析用内联闭包完成：serde_json 不在本 crate 的直接依赖里
 //（分层白名单限制），通过 mm_model::Extra 里的值经类型推断调用其方法，
 // 避免在函数签名里写出具体类型。两个调用点各自内联一遍查找逻辑。
