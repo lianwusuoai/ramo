@@ -1084,6 +1084,17 @@ impl App {
                 root.rect.x + root.rect.w / 2.0,
                 root.rect.y + root.rect.h / 2.0,
             ) * self.view.zoom;
+            // 右向逻辑图首次打开时利用左侧留白。仅移动溢出的距离，
+            // 给根主题和左侧的自由主题留边；显式“回到中心”仍严格居中。
+            if layout.structure == mm_layout::Structure::LogicRight
+                && self.selected.is_none()
+                && self.session.path().is_some()
+            {
+                let visible = self.view.to_screen(area.center(), layout.bounds);
+                let spare = (visible.left() - area.left() - 32.).max(0.);
+                let overflow = (visible.right() - area.right() + 32.).max(0.);
+                self.view.pan.x -= spare.min(overflow);
+            }
         }
         if let Some(id) = self.reveal.take()
             && let Some(key) = self.session.doc().find(&id)

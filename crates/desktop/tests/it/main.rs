@@ -5370,3 +5370,51 @@ fn folded_sheet_shows_total_and_can_locate_an_embedded_table() {
     h.run();
     h.get_by_label("可见 4 个主题");
 }
+
+#[test]
+fn reopening_a_map_restores_zoom_and_pan_per_sheet() {
+    let mut h = harness();
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../corpus");
+    let map = dir.join("real/x2case-jira-demo-two-sheets.xmind");
+    h.state_mut().perform(Action::OpenPath(map.clone()));
+    h.run();
+    h.state_mut().perform(Action::FitScreen);
+    h.run();
+    let first = h.state().view();
+    h.state_mut().perform(Action::SwitchSheet(1));
+    h.run();
+    h.state_mut().perform(Action::ZoomOut);
+    h.run();
+    let second = h.state().view();
+    assert_ne!(second, first);
+    h.state_mut().perform(Action::SwitchSheet(0));
+    h.run();
+    assert_eq!(h.state().view(), first);
+    h.state_mut()
+        .perform(Action::OpenPath(dir.join("synthetic/unknown-fields.xmind")));
+    h.run();
+    assert_ne!(h.state().view(), first);
+    h.state_mut().perform(Action::OpenPath(map));
+    h.run();
+    assert_eq!(h.state().view(), first);
+    h.state_mut().perform(Action::SwitchSheet(1));
+    h.run();
+    assert_eq!(h.state().view(), second);
+    assert!(!h.state().session().is_dirty());
+}
+
+#[test]
+fn wide_right_logic_map_opens_with_room_for_its_children() {
+    let mut h = harness();
+    let file = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../corpus/real/xmind2testlink-zen-test-v2-deep.xmind");
+    h.state_mut().perform(Action::OpenPath(file));
+    h.run();
+    let root = h.state().topic_screen_rect(&root_id(&h)).unwrap();
+    assert!(root.left() >= 0. && h.state().view().pan.x < -50.);
+    h.state_mut()
+        .run_for_agent("edit.goToCentral", &Default::default())
+        .unwrap();
+    h.run();
+    assert_eq!(h.state().view().pan.x, 0.);
+}

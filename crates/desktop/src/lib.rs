@@ -431,7 +431,16 @@ struct TabUi {
     highlight: Option<highlight::Highlight>,
     reveal: Option<String>,
 }
+struct ReadingPosition {
+    path: PathBuf,
+    sheet_id: String,
+    root_id: String,
+    view: View,
+}
+
 pub struct App {
+    // 仅在当前窗口内保留最近的阅读位置，不写进导图或本地历史文件。
+    reading_positions: std::collections::VecDeque<ReadingPosition>,
     tabs: Vec<TabUi>,
     session: Session,
     dialogs: Box<dyn Dialogs>,
@@ -537,6 +546,7 @@ impl App {
         let zoom = session.zoom();
         Self {
             tabs: Vec::new(),
+            reading_positions: Default::default(),
             session,
             dialogs,
             sheet: 0,
@@ -777,6 +787,11 @@ impl App {
     fn run_window(&mut self, id: &str, args: &Args) -> Result<Value, mm_session::CommandError> {
         if self.quit || self.close_window {
             return Err(mm_session::CommandError::BadArgs("窗口正在退出".into()));
+        }
+        if matches!(id, "file.open" | "file.new" | "file.closeWindow") {
+            self.remember_view();
+        } else if id == "file.clearRecent" {
+            self.reading_positions.clear();
         }
         if matches!(id, "pitch.present" | "pitch.presentWindowed") {
             let mut args = args.clone();
@@ -1442,11 +1457,57 @@ impl App {
         self.editing = None;
         self.search = None;
         self.rename = None;
-        self.center_root = true;
-        self.view = View {
-            zoom: self.session.zoom(),
-            ..Default::default()
+        self.restore_reading_position(self.session.zoom());
+    }
+
+    fn reading_key(&self) -> Option<(&std::path::Path, &str, &str)> {
+        let path = self.session.path()?;
+        let doc = self.session.doc();
+        let sheet = doc.sheets().get(self.sheet)?;
+        if self.session.branch_root(self.sheet).is_some() {
+            return None;
+        }
+        Some((path, &sheet.id, &doc.topic(sheet.root)?.id))
+    }
+
+    fn remember_view(&mut self) {
+        if self.center_root
+            || self.view.fit_requested
+            || self.layout_stamp.is_none_or(|(rev, sheet, _)| {
+                rev != self.session.doc().revision() || sheet != self.sheet
+            })
+        {
+            return;
+        }
+        let Some((path, sheet, root)) = self.reading_key() else {
+            return;
         };
+        let entry = ReadingPosition {
+            path: path.to_owned(),
+            sheet_id: sheet.to_owned(),
+            root_id: root.to_owned(),
+            view: self.view,
+        };
+        self.reading_positions
+            .retain(|p| p.path != entry.path || p.sheet_id != entry.sheet_id);
+        self.reading_positions.push_front(entry);
+        self.reading_positions.truncate(64);
+    }
+
+    fn restore_reading_position(&mut self, zoom: f32) {
+        let saved = self.reading_key().and_then(|(path, sheet, root)| {
+            self.reading_positions
+                .iter()
+                .find(|p| p.path == path && p.sheet_id == sheet && p.root_id == root)
+                .map(|p| p.view)
+        });
+        self.reveal = None;
+        self.center_root = saved.is_none();
+        self.view = saved.unwrap_or(View {
+            zoom,
+            ..Default::default()
+        });
+        self.session.sync_zoom(self.view.zoom);
     }
 
     fn start_edit(&mut self, id: &str, replace_with: Option<&str>) {
@@ -1964,13 +2025,13 @@ impl App {
 
     fn switch_sheet(&mut self, index: usize) {
         if index < self.session.doc().sheets().len() && index != self.sheet {
+            self.remember_view();
             self.blank_click = None;
             self.drag = None;
             self.sheet = index;
             self.highlight = None;
             self.select_one(None);
-            self.center_root = true;
-            self.view = View::default();
+            self.restore_reading_position(1.0);
         }
     }
 
