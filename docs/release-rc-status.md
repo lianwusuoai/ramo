@@ -55,7 +55,7 @@ Linux 上按 `cargo xtask gate` 的步骤逐项执行（见 `tmp/rc/linux_gate.s
 2. **视觉检查**：`python3 -B tools/check_visual.py --public tmp/advance/public --extra tmp/xmind-mac --out …`。本轮的标注改动会让桌面量字下的数字一并下降，需把 `docs/visual-beta4-baseline.json` 的上限收紧到新值。
 3. **实窗帧率**。Beta 4 实测 33.9–38.6 帧/秒，完整帧间隔 P99 超过 100 ms，而界面逻辑 P99 低于 4 ms，瓶颈在网格化、GPU 提交或合成。必须在 Mac 上用 Instruments（Metal System Trace）或分段计时定位，本轮无法测量，因此没有改动渲染代码。
 4. **与原版同机对比**。Xmind 窗口查询返回 -25204，需要老板在 Mac 上手动打开原版，或允许用别的方式计时。没有这一步，就不能宣称「全面超过原版」。
-5. **签名与公证**。目前是临时签名。正式发布需要 Apple Developer ID 证书和公证。仓库和知识库都没有登记这类凭据，开通需要付费，由老板决定。
+5. **签名与公证**：老板 2026-12-20 决定「先不签名」。下一版按不签名的公开预览版发布，仍用临时签名，DMG 和下载页附 [首次打开说明](install-unsigned.md)。打包时把这份说明放进 DMG 或发布页，并在 Mac 上照着实际走一遍，核对各步骤的按钮文字。正式面向普通用户推广前再决定是否开通 Developer ID。
 6. **Windows 真机**。目前只有静态检查，没有运行记录。
 7. **对外发布**（GitHub、官网等）须老板确认。
 
