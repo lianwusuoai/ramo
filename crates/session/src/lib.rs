@@ -1312,7 +1312,8 @@ impl Session {
         }
 
         let enc = self.active_encryption();
-        let encryption_changed = enc.is_some() != self.package.is_encrypted();
+        // 未解锁的只读文件没有编辑会话，另存只复制原包，不能当作用户移除了密码。
+        let encryption_changed = self.is_readable() && enc.is_some() != self.package.is_encrypted();
         if let (false, false, false, Some(source)) = (
             self.is_dirty(),
             self.package.has_staged(),
@@ -1330,7 +1331,10 @@ impl Session {
                     (bytes, reopened)
                 }
                 None => {
-                    let bytes = self.package.write(&self.doc)?;
+                    let preview = commands::thumbnail(self);
+                    let bytes = self
+                        .package
+                        .write_with_thumbnail(&self.doc, preview.as_deref())?;
                     let reopened = mm_format_xmind::open(bytes.clone())?;
                     (bytes, reopened)
                 }

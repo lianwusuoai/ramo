@@ -177,6 +177,28 @@ pub fn rasterize_full(
     format: RasterFormat,
     scene: &crate::SceneInput,
 ) -> Result<(Vec<u8>, u32, u32, usize), String> {
+    render(options, date, format, scene, None)
+}
+
+/// 包内预览直接按目标像素栅格化，大图不分配原尺寸位图。
+pub fn thumbnail_png(scene: &crate::SceneInput) -> Result<Vec<u8>, String> {
+    render(
+        &RasterOptions::default(),
+        None,
+        RasterFormat::Png,
+        scene,
+        Some(1024),
+    )
+    .map(|(bytes, ..)| bytes)
+}
+
+fn render(
+    options: &RasterOptions,
+    date: Option<&str>,
+    format: RasterFormat,
+    scene: &crate::SceneInput,
+    max_side: Option<u32>,
+) -> Result<(Vec<u8>, u32, u32, usize), String> {
     let (doc, layout, image, adornments, overlays) = (
         scene.doc,
         scene.layout,
@@ -294,6 +316,8 @@ pub fn rasterize_full(
     if scale == 0 || scale > 3 {
         return Err(format!("非法倍数: {scale}"));
     }
+    let ratio = max_side.map_or(1., |limit| (limit as f32 / outer.0.max(outer.1)).min(1.));
+    let scaled = |side: u32| ((side as f32 * ratio).ceil() as u32).max(1);
     let w = size
         .width()
         .checked_mul(scale)
@@ -302,6 +326,7 @@ pub fn rasterize_full(
         .height()
         .checked_mul(scale)
         .ok_or_else(|| "高度溢出".to_string())?;
+    let (w, h) = (scaled(w), scaled(h));
     if w > 16384 || h > 16384 {
         return Err(format!("边长超限: {w}x{h}"));
     }
@@ -312,7 +337,7 @@ pub fn rasterize_full(
         return Err(format!("像素总数超限: {pixels}"));
     }
     let pad = inset * scale;
-    let transform = tiny_skia::Transform::from_scale(scale as f32, scale as f32)
+    let transform = tiny_skia::Transform::from_scale(scale as f32 * ratio, scale as f32 * ratio)
         .post_translate(pad as f32, pad as f32);
     let mut pixmap =
         tiny_skia::Pixmap::new(w, h).ok_or_else(|| format!("画布创建失败: {w}x{h}"))?;

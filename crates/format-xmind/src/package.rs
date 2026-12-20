@@ -415,6 +415,15 @@ impl Package {
 
     /// 把文档写成未加密的文件包。若原包是加密包（例如刚移除密码），会把所有已解密条目写为明文并清除 `encryption-data`。
     pub fn write(&self, doc: &Document) -> Result<Vec<u8>, FormatError> {
+        self.write_with_thumbnail(doc, None)
+    }
+
+    /// 普通文件另存时可刷新已存在的预览。没有新预览时保留原始条目。
+    pub fn write_with_thumbnail(
+        &self,
+        doc: &Document,
+        preview: Option<&[u8]>,
+    ) -> Result<Vec<u8>, FormatError> {
         if let Access::ReadOnly(reason) = &self.access {
             return Err(FormatError::ReadOnly(reason.clone()));
         }
@@ -476,6 +485,11 @@ impl Package {
                         drop(file);
                         out.start_file(CONTENT_JSON, options)?;
                         out.write_all(&content)?;
+                    } else if name == THUMBNAIL_PNG
+                        && let Some(bytes) = preview
+                    {
+                        out.start_file(THUMBNAIL_PNG, options)?;
+                        out.write_all(bytes)?;
                     } else if name == MANIFEST_JSON {
                         saw_manifest = true;
                         if self.staged.is_empty() {

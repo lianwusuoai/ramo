@@ -289,3 +289,83 @@ fn review_relationships_keep_clear_of_nodes_and_parent_links() {
         }
     }
 }
+
+#[test]
+fn edited_map_refreshes_existing_preview_only_on_save() {
+    let dir = TempDir::new("edited-preview");
+    let mut s = sports();
+    let name = "Thumbnails/thumbnail.png";
+    let before = s.package().entry_bytes(name).unwrap().unwrap();
+    let topic = root(&mut s, 0);
+    ok(
+        &mut s,
+        "topic.setTitle",
+        json!({"topic":topic, "title":"预览已更新"}),
+    );
+    let path = dir.path("preview.xmind");
+    ok(&mut s, "file.saveAs", json!({"path":path}));
+    let after = s.package().entry_bytes(name).unwrap().unwrap();
+    assert!(after != before, "保存后仍显示原版旧缩略图");
+    let png = image::load_from_memory(&after).unwrap();
+    assert!(png.width().max(png.height()) <= 1024);
+}
+
+/// 格式层的往返测试之外，走用户真正用到的会话、事务与另存命令。
+#[test]
+fn real_corpus_two_edit_sessions_and_unchanged_copy() {
+    let dir = TempDir::new("interop");
+    let corpus = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../corpus");
+    let manifest: Value =
+        serde_json::from_slice(&std::fs::read(corpus.join("manifest.json")).unwrap()).unwrap();
+    for (i, item) in manifest["files"].as_array().unwrap().iter().enumerate() {
+        if item["origin"] != "xmind-app" {
+            continue;
+        }
+        let source = corpus.join(item["path"].as_str().unwrap());
+        let mut session = Session::open(&source).unwrap();
+        let copy = dir.path(&format!("{i}-copy.xmind"));
+        ok(&mut session, "file.saveAs", json!({"path":copy}));
+        assert!(
+            std::fs::read(&source).unwrap() == std::fs::read(&copy).unwrap(),
+            "{source:?}"
+        );
+        if item["expect"] == "readonly" {
+            assert!(matches!(session.package().access(), Access::ReadOnly(_)));
+            continue;
+        }
+
+        let before = session.doc().clone();
+        let parent = root(&mut session, 0);
+        let title = "跨版本回读·第一轮";
+        ok(
+            &mut session,
+            "topic.setTitle",
+            json!({"topic":parent,"title":title}),
+        );
+        ok(&mut session, "edit.undo", json!({}));
+        assert!(session.doc().content_eq(&before), "{source:?}");
+        ok(&mut session, "edit.redo", json!({}));
+        let first = dir.path(&format!("{i}-first.xmind"));
+        ok(&mut session, "file.saveAs", json!({"path":first}));
+        let mut next = Session::open(std::path::Path::new(&first)).unwrap();
+        assert_eq!(id(&mut next, title), parent);
+        let extra = "回读后新增的子主题";
+        let child = add(&mut next, &parent, extra);
+        let second = dir.path(&format!("{i}-second.xmind"));
+        ok(&mut next, "file.saveAs", json!({"path":second}));
+        let mut last = Session::open(std::path::Path::new(&second)).unwrap();
+        assert_eq!(id(&mut last, extra), child);
+        assert!(last.doc().content_eq(next.doc()), "{source:?}");
+        let original = Session::open(&source).unwrap();
+        for entry in original.package().entries() {
+            if entry.name != "content.json" && entry.name != "Thumbnails/thumbnail.png" {
+                assert!(
+                    original.package().entry_bytes(&entry.name).unwrap()
+                        == last.package().entry_bytes(&entry.name).unwrap(),
+                    "{source:?} {}",
+                    entry.name
+                );
+            }
+        }
+    }
+}
