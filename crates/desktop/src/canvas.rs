@@ -252,6 +252,7 @@ impl App {
                 .entry_bytes(entry)
                 .ok()
                 .flatten()
+                .and_then(|bytes| mm_session::commands::display_image_bytes(entry, bytes).ok())
                 .and_then(|bytes| decode(&bytes))
                 .map(|image| ctx.load_texture(entry, image, egui::TextureOptions::LINEAR));
             self.textures.insert(entry.to_string(), texture);

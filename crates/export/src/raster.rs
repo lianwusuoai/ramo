@@ -394,6 +394,59 @@ pub fn rasterize_zone(
     Ok((bytes, w, h, skipped))
 }
 
+/// 只为包内静态矢量图生成缩略图。禁止外部资源、嵌套位图、滤镜和 DTD。
+/// 预览最多放大四倍，长边不超过 1024 像素，不改变包内原始 SVG。
+pub fn svg_preview_png(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    if bytes.len() > 2 * 1024 * 1024 {
+        return Err("SVG 预览上限为 2 MiB".into());
+    }
+    let text = std::str::from_utf8(bytes).map_err(|_| "SVG 需要 UTF-8 编码")?;
+    let xml = usvg::roxmltree::Document::parse(text).map_err(|_| "无效的 SVG 文件")?;
+    if xml.root_element().tag_name().name() != "svg" {
+        return Err("缺少 SVG 根元素".into());
+    }
+    for (i, node) in xml.descendants().enumerate() {
+        if i >= 20000
+            || matches!(
+                node.tag_name().name(),
+                "filter" | "image" | "foreignObject" | "script"
+            )
+            || node
+                .attributes()
+                .any(|a| a.name() == "href" && !a.value().starts_with('#'))
+        {
+            return Err("仅支持不含外部引用的简单静态 SVG".into());
+        }
+    }
+    let resolvers = usvg::Resolvers {
+        font: FONT_DB.get_or_init(system_fonts),
+        image_href: usvg::ImageHrefResolver {
+            resolve_data: Box::new(|_, _, _, _| None),
+            resolve_string: Box::new(|_, _, _| None),
+        },
+    };
+    let options = usvg::Options {
+        max_depth: 64,
+        ..Default::default()
+    };
+    let tree = usvg::Tree::from_xmltree(&xml, &options, &resolvers).map_err(|_| "SVG 解析失败")?;
+    let size = tree.size();
+    let side = size.width().max(size.height());
+    if !side.is_finite() || side > 65536.0 {
+        return Err("SVG 画布尺寸超出预览上限".into());
+    }
+    let scale = (1024.0 / side).min(4.0);
+    let pixels = |n: f32| (n * scale).ceil().clamp(1.0, 1024.0) as u32;
+    let mut pixmap = tiny_skia::Pixmap::new(pixels(size.width()), pixels(size.height()))
+        .ok_or("无法分配 SVG 预览")?;
+    resvg::render(
+        &tree,
+        tiny_skia::Transform::from_scale(scale, scale),
+        &mut pixmap.as_mut(),
+    );
+    RasterFormat::Png.encode(&pixmap)
+}
+
 /// 把一段独立的 SVG 栅格化为 PNG 或 JPEG 字节。
 /// 返回 `(图像字节, 宽, 高)`。
 pub fn svg_to_raster(svg: &str, format: RasterFormat) -> Result<(Vec<u8>, u32, u32), String> {
@@ -589,5 +642,33 @@ mod font_tests {
             None,
             "一个都没有时保留字体库默认值"
         );
+    }
+}
+
+#[cfg(test)]
+mod svg_preview_tests {
+    use super::*;
+
+    #[test]
+    fn unsupported_and_oversized_svg_resources_are_rejected() {
+        for body in [
+            r#"<image href="outside.png"/>"#,
+            r#"<image href="data:image/png;base64,AAAA"/>"#,
+            r#"<use href="file:///external.svg"/>"#,
+            "<filter/>",
+            "<script/>",
+        ] {
+            let svg = format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32">{body}</svg>"#
+            );
+            assert!(svg_preview_png(svg.as_bytes()).is_err());
+        }
+        assert!(
+            svg_preview_png(
+                br#"<svg xmlns="http://www.w3.org/2000/svg" width="999999" height="999999"/>"#
+            )
+            .is_err()
+        );
+        assert!(svg_preview_png(&vec![0; 2 * 1024 * 1024 + 1]).is_err());
     }
 }

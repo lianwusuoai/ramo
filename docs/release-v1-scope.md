@@ -1,6 +1,6 @@
 # 第一版发布范围
 
-0.1.0-beta.1 · 本轮只打包 Apple 芯片 Mac 版本（命令表 `crates/session/src/tiers.rs`）
+0.1.0-beta.2 · 本轮只打包 Apple 芯片 Mac 版本（命令表 `crates/session/src/tiers.rs`）
 
 ## 第一版承诺
 
@@ -75,7 +75,7 @@
 
 ## 发布准备
 
-- [本轮验收](release-beta1-validation.md)记录实际运行环境、样本、通过项和待确认项。[版本说明](release-notes-v1.md)随安装镜像提供。
+- [本轮验收](release-beta2-validation.md)记录实际运行环境、样本、通过项和待确认项。[版本说明](release-notes-v1.md)随安装镜像提供。
 - Mac 的「打开文档」事件由 `crates/platform` 接收。应用声明为备选打开方式，不改变默认关联。原生平台代码的边界由 `cargo xtask unsafe` 检查。
 - 产品名为千枝 · Ramo，包标识为 `io.github.wang5333.ramo`。采用 MIT 或 Apache-2.0 双许可。商标、域名与公开发布安排仍需单独确认。
 - 本地打包使用临时签名，第一版暂不购买开发者证书。GitHub Actions 配置在 `.github/workflows/ci.yml`，本地验收不代表远程构建结果。

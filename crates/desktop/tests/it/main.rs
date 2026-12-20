@@ -5321,3 +5321,23 @@ fn title_editor_uses_legible_ink_even_when_topic_text_is_white() {
         "编辑框文字对比度不足 {ink:?}"
     );
 }
+
+#[test]
+fn embedded_svg_is_visible_on_canvas_and_in_preview() {
+    let mut h = harness();
+    let file = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../corpus/real/sdk-swift-example0-two-sheets-image.xmind");
+    h.state_mut().perform(Action::OpenPath(file));
+    h.run();
+    let id = id_by_title(&h, "分支主题 3");
+    let on_canvas = h.output().shapes.iter().any(|shape| {
+        matches!(&shape.shape, egui::Shape::Mesh(mesh) if mesh.texture_id != egui::TextureId::default())
+    });
+    h.state_mut().select(Some(&id));
+    h.state_mut().perform(Action::PreviewImage);
+    assert!(on_canvas, "画布应绘制内嵌 SVG 纹理");
+    let [w, height] = h.state().preview_size().expect("应能预览内嵌 SVG");
+    assert_eq!(w, height);
+    assert!((64..=1024).contains(&w));
+    assert!(!h.state().session().is_dirty());
+}

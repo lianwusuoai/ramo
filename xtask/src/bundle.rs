@@ -52,6 +52,10 @@ pub fn run(root: &Path) -> Result<()> {
 
 fn info_plist() -> String {
     let release = env!("CARGO_PKG_VERSION");
+    let build = release
+        .rsplit_once("-beta.")
+        .and_then(|(_, n)| n.parse::<u32>().ok())
+        .unwrap_or(1);
     let version = release.split_once('-').map_or(release, |(v, _)| v);
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -64,7 +68,7 @@ fn info_plist() -> String {
   <key>CFBundleExecutable</key><string>mindmap</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>{version}</string>
-  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleVersion</key><string>{build}</string>
   <key>CFBundleGetInfoString</key><string>{APP_NAME} {release}</string>
   <key>LSMinimumSystemVersion</key><string>12.0</string>
   <key>NSHighResolutionCapable</key><true/>

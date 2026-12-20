@@ -472,7 +472,7 @@ impl Form {
 }
 
 /// 把 base64 文本解成字节。只接受标准字母表；遇到别的字符返回 `None`。
-fn base64_decode(text: &str) -> Option<Vec<u8>> {
+pub(super) fn base64_decode(text: &str) -> Option<Vec<u8>> {
     fn sextet(c: u8) -> Option<u32> {
         Some(match c {
             b'A'..=b'Z' => u32::from(c - b'A'),

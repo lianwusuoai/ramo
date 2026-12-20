@@ -3264,15 +3264,13 @@ impl App {
 
     fn preview_image(&mut self, args: &Args) -> Result<Value, mm_session::CommandError> {
         let result = self.session.run("image.preview", args)?;
-        let entry = result
-            .get("entry")
+        // 预览命令已把静态 SVG 渲染成 PNG，不要再次从文件读取原图。
+        let bytes = result
+            .get("dataUrl")
             .and_then(Value::as_str)
-            .ok_or_else(|| mm_session::CommandError::BadArgs("缺少 entry".into()))?;
-        let bytes = self
-            .session
-            .package()
-            .entry_bytes(entry)?
-            .ok_or_else(|| mm_session::CommandError::BadArgs("包内找不到资源".into()))?;
+            .and_then(|url| url.split_once(";base64,"))
+            .and_then(|(_, data)| command_ui::base64_decode(data))
+            .ok_or_else(|| mm_session::CommandError::BadArgs("缺少可解码的图片预览".into()))?;
 
         let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
             .with_guessed_format()

@@ -40,7 +40,7 @@ pub(crate) use raster::thumbnail;
 mod relationship;
 mod resources;
 mod rich_elements;
-pub use resources::{attachment_entry, topic_image_entry};
+pub use resources::{attachment_entry, display_image_bytes, topic_image_entry};
 mod palette;
 pub use palette::PALETTES;
 mod pdf;
@@ -1586,7 +1586,7 @@ static REGISTRY: &[CommandSpec] = &[
     },
     CommandSpec {
         id: "image.preview",
-        title: "预览主题的包内 PNG/JPEG（最多 8 MiB），返回 entry 和 dataUrl，窗口解码最大 4096×4096，不加载外链或公式",
+        title: "预览包内 PNG/JPEG（最多 8 MiB）或静态 SVG（最多 2 MiB，转 PNG），返回 entry 和 dataUrl，窗口解码最大 4096×4096，不加载外链或公式",
         effect: Effect::Query,
         params: &[TOPIC],
         run: resources::preview,

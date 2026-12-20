@@ -394,3 +394,23 @@ fn image_selection_skips_formula_and_does_not_fetch_links() {
     );
     assert!(!s.can_undo());
 }
+
+#[test]
+fn svg_preview_is_png_and_preserves_the_packaged_original() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../corpus/real/sdk-swift-example0-two-sheets-image.xmind");
+    let mut session = Session::open(&path).unwrap();
+    let id = "67ddbcb1-85c9-4478-a0aa-580e9fdcd971";
+    let val = ok(&mut session, "image.preview", json!({"topic":id}));
+    let entry = val["entry"].as_str().unwrap();
+    assert!(entry.ends_with(".svg"));
+    assert!(
+        val["dataUrl"]
+            .as_str()
+            .unwrap()
+            .starts_with("data:image/png;base64,iVBORw0KGgo")
+    );
+    let bytes = session.package().entry_bytes(entry).unwrap().unwrap();
+    assert!(std::str::from_utf8(&bytes).unwrap().contains("<svg"));
+    assert!(!session.is_dirty() && !session.can_undo());
+}
