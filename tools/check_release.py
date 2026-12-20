@@ -71,7 +71,7 @@ def check(mm, out):
     commands = json.loads(subprocess.check_output([mm, "commands", "--json"]))
     by_id = {d["id"]: d.get("tier", "stable") for d in commands}
     require(len(by_id) == len(commands), "命令 ID 重复")
-    for name in ("file.localHistory", "edit.batch", "doc.preview"):
+    for name in ("pref.language", "file.localHistory", "edit.batch", "doc.preview"):
         require(by_id.get(name) == "stable", name)
     # release-v1-scope.md 中从只写字段转入实验档的 36 项，防止总数相同但档位互换。
     for name in (
@@ -90,7 +90,7 @@ def check(mm, out):
     ):
         require(by_id.get(name) == "experimental", name)
     tiers = Counter(by_id.values())
-    require(tiers == {"stable": 353, "experimental": 105, "fieldOnly": 33}, tiers)
+    require(tiers == {"stable": 354, "experimental": 105, "fieldOnly": 32}, tiers)
     for name in ("edit.dictation", "edit.spellCheck", "edit.writingTools", "app.checkForUpdates"):
         require(all(d["id"] != name for d in commands), name)
         require("unavailable-in-v1" in rejected(mm, "run", "-c", name), name)
