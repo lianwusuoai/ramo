@@ -633,6 +633,16 @@ pub(crate) struct Arranged {
     pub table_cells: Vec<crate::table::TableCell>,
 }
 
+/// 标注相对父锚点的偏移。没有 position 或偏移为 (0,0) 时返回 `None`，表示默认位置：
+/// 父主题正上方、间隔 5。原版缩略图里 (0,0) 的标注都画在父主题上方
+/// （样本 7b64fac480…，Xmind 生成的缩略图）；被自己的子主题挡住时才到下方，
+/// 后一种情况这里仍按向上避让处理，未经原版确认。
+fn callout_offset(doc: &Document, topic: mm_model::TopicKey) -> Option<(f32, f32)> {
+    doc.topic(topic)
+        .and_then(crate::tidy::floating_position)
+        .filter(|&(x, y)| x != 0.0 || y != 0.0)
+}
+
 pub(crate) fn arrange(doc: &Document, tree: &mut Tree, mut links: Vec<Link>) -> Arranged {
     links.clear();
     let n = tree.nodes.len();
@@ -1101,6 +1111,36 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree, mut links: Vec<Link>) -> 
             placed_on[c] = side;
             own.include(bounds[c].turned(flip[c], flop[c]), spot.0, spot.1);
         }
+        // 没有 position 的标注默认放在父主题正上方、间隔 5，多个依次向上叠放。
+        // 把这块位置算进分支盒，相邻分支就会让出空间，标注不必被推到远处、
+        // 拉出穿过别的主题的长引线。原版用 marginsForChildTopicById 给子分支留边，
+        // 推断与此相当，未经原版确认（见 docs/format/06-主题盒子排版.md §5 第 7 条）。
+        let mut top = -half.1;
+        for &c in &tree.children[index] {
+            if tree.nodes[c].aux.as_deref() != Some("callout") {
+                continue;
+            }
+            let h = tree.nodes[c].rect.h;
+            match callout_offset(doc, tree.nodes[c].topic) {
+                None => {
+                    let center = top - 5.0 - h / 2.0;
+                    own.include(bounds[c], 0.0, center);
+                    top = center - h / 2.0;
+                }
+                // 指定了偏移的标注按偏移留位；和父主题相交时按 §3.4 推到上方或下方。
+                Some((px, py)) => {
+                    let clear = half.1 + 5.0 + h / 2.0;
+                    let cy = if py.abs() >= clear {
+                        py
+                    } else if py < 0.0 {
+                        -clear
+                    } else {
+                        clear
+                    };
+                    own.include(bounds[c], px, cy);
+                }
+            }
+        }
         bounds[index] = own;
     }
 
@@ -1358,9 +1398,7 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree, mut links: Vec<Link>) -> 
                 // 水平居中、间隔 5；与父节点及可见后代的外盒碰撞时推开 5。
                 let parent_rect = tree.nodes[parent].rect;
                 let rect = tree.nodes[index].rect;
-                let explicit = doc
-                    .topic(tree.nodes[index].topic)
-                    .and_then(crate::tidy::floating_position);
+                let explicit = callout_offset(doc, tree.nodes[index].topic);
                 let (mut tx, mut ty) = match explicit {
                     Some((px, py)) => (
                         parent_rect.x + parent_rect.w / 2.0 + px - rect.w / 2.0,
@@ -1466,8 +1504,18 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree, mut links: Vec<Link>) -> 
                 }
                 let connector = Connector::Polyline {
                     points: side.unwrap_or_else(|| {
+                        // 父主题中心在标注左右两侧之外时，从标注靠近父主题的侧边中点引出，
+                        // 免得引线贴着标注自己的底边或顶边穿进框内。
+                        let to_x = parent_rect.x + parent_rect.w / 2.0;
+                        let start = if to_x < tx {
+                            (tx, ty + rect.h / 2.0)
+                        } else if to_x > tx + rect.w {
+                            (tx + rect.w, ty + rect.h / 2.0)
+                        } else {
+                            (tx + rect.w / 2.0, if above { ty + rect.h } else { ty })
+                        };
                         vec![
-                            (tx + rect.w / 2.0, if above { ty + rect.h } else { ty }),
+                            start,
                             (
                                 parent_rect.x + parent_rect.w / 2.0,
                                 if above {

@@ -1534,3 +1534,71 @@ fn aux_callout_reserves_space_for_entire_branch() {
         );
     }
 }
+
+/// 文件里 position 为 (0,0) 的标注与没有 position 的一样，放在父主题正上方，
+/// 相邻分支为它让位，引线不穿过别的主题。原版缩略图（样本 7b64fac480…）即如此；
+/// 修复前标注被当作压在父主题中心，先推到下方再被推到远处，长引线穿过四五个主题。
+#[test]
+fn zero_offset_callout_sits_above_parent_and_siblings_make_room() {
+    let s = from_root(
+        r#"{"id":"r","title":"中心","structureClass":"org.xmind.ui.map.unbalanced","children":{"attached":[
+            {"id":"a","title":"上面的分支","children":{"attached":[{"id":"a1","title":"子一"},{"id":"a2","title":"子二"}]}},
+            {"id":"b","title":"带标注的分支","children":{"attached":[{"id":"b1","title":"很长很长很长很长很长的子主题"}],
+                "callout":[{"id":"m","title":"一条比较长的标注文字","position":{"x":0,"y":0}}]}},
+            {"id":"c","title":"下面的分支","children":{"attached":[{"id":"c1","title":"子三"}]}}
+        ]},"extensions":[{"provider":"org.xmind.ui.map.unbalanced","content":[{"name":"right-number","content":"3"}]}]}"#,
+    );
+    let l = layout(&s);
+    let find = |title: &str| {
+        l.nodes
+            .iter()
+            .position(|n| {
+                s.doc()
+                    .topic(n.topic)
+                    .is_some_and(|t| t.title_str() == title)
+            })
+            .unwrap()
+    };
+    let (callout, parent) = (find("一条比较长的标注文字"), find("带标注的分支"));
+    let (cr, pr) = (l.nodes[callout].rect, l.nodes[parent].rect);
+    assert!(cr.bottom() <= pr.y, "标注在父主题上方：{cr:?} / {pr:?}");
+    assert!(
+        pr.y - cr.bottom() < 20.0,
+        "紧贴父主题，不被推远：间隔 {}",
+        pr.y - cr.bottom()
+    );
+    for (i, n) in l.nodes.iter().enumerate() {
+        assert!(
+            l.nodes[..i]
+                .iter()
+                .all(|p| !p.occupied().intersects(&n.occupied())),
+            "主题 {i} 与其他主题重叠"
+        );
+    }
+    // 引线只连标注和父主题，不经过其他主题的框。
+    let leader = l.links.iter().find(|link| link.node == callout).unwrap();
+    for path in leader.shape.flatten() {
+        for w in path.windows(2) {
+            for (j, n) in l.nodes.iter().enumerate() {
+                if j == callout || j == parent {
+                    continue;
+                }
+                let r = n.occupied();
+                for k in 0..=20 {
+                    let t = k as f32 / 20.0;
+                    let (x, y) = (
+                        w[0].0 + t * (w[1].0 - w[0].0),
+                        w[0].1 + t * (w[1].1 - w[0].1),
+                    );
+                    assert!(
+                        !(x > r.x + 1.0
+                            && x < r.right() - 1.0
+                            && y > r.y + 1.0
+                            && y < r.bottom() - 1.0),
+                        "引线穿过主题 {j}"
+                    );
+                }
+            }
+        }
+    }
+}
