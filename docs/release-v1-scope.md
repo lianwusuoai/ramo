@@ -1,6 +1,6 @@
 # 第一版发布范围
 
-0.15 · Apple 芯片 Mac 和 Windows x64（命令表 `crates/session/src/tiers.rs`）
+0.16 · Apple 芯片 Mac 和 Windows x64（命令表 `crates/session/src/tiers.rs`）
 
 ## 第一版承诺
 
@@ -10,7 +10,7 @@
 
 ## 命令档位
 
-下表记录当前源码。已发布的 0.15 有 353 条正式命令和 33 条只写字段命令，多语言界面属于后续开发版本。
+0.16 将 `pref.language` 从只写字段调整为正式命令。桌面界面和连接窗口的 Agent 现在可以即时切换语言。
 
 | 档位 | 桌面界面 | Agent（MCP / CLI） | 命令数 |
 |---|---|---|---:|

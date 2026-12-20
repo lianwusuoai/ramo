@@ -1,20 +1,36 @@
-# Ramo · 千枝 0.15
+# Ramo · 千枝 0.16
 
-## Highlights
+## Choose your language
 
-Ramo now restores the saved positions of floating notes near the central topic and handles branch direction more accurately on imported Xmind maps. The status bar shows visible and total topics. Reopen a map in the same window to resume your view. Large images load in the background and may sharpen after zooming in.
+Ramo 0.16 follows your system language on first launch and uses English if it can’t find a match. Pick **Interface Language** on the home screen or in **Preferences** (**Ramo** on macOS, **File** on Windows). The change takes effect immediately and is remembered next time. New sheets and topics use the selected language for their default names. Your existing maps keep their original text.
 
-Download the DMG or ZIP for Apple silicon Macs, or the portable EXE for Windows x64. Compare your file with the SHA-256 list on the [release page](https://github.com/wang5333/ramo/releases/tag/0.15). Drag Ramo.app to Applications from the mounted DMG or extracted ZIP. The Mac app has an ad hoc signature and no Apple notarization. The Windows app is unsigned. Your system may block launch.
+**15 interface languages** · English · 简体中文 · 繁體中文 · 日本語 · 한국어 · Deutsch · Français · Español · Português · Русский · Italiano · Nederlands · ไทย · Tiếng Việt · Bahasa Indonesia
+
+Some template content, shortcut descriptions and error messages still appear in Chinese. Some translations are machine-assisted. To [suggest a correction](https://github.com/wang5333/ramo/issues/new), include the language, where you saw the text and your suggested wording.
+
+The desktop executable is now named `Ramo` on both platforms. The Mac bundle keeps its existing identifier.
+
+Download the DMG or ZIP for Apple silicon Macs, or the portable EXE for Windows x64. Compare your file with the SHA-256 list on the [release page](https://github.com/wang5333/ramo/releases/tag/0.16). Drag Ramo.app to Applications from the mounted DMG or extracted ZIP. The Mac app has an ad hoc signature and no Apple notarization. The Windows app is unsigned. Your system may block launch.
 
 Start with a copy. Modern JSON maps are editable. Older XML maps are read-only. Check complex layouts in Xmind, especially embedded tables, which may appear as branches.
 
-## 版本亮点
+## 切换界面语言
+
+千枝 0.16 首次启动时跟随系统语言，暂不支持的语言会回退到英语。在首页选择**界面语言**，也可在 Mac 的「Ramo → 偏好设置」或 Windows 的「文件 → 偏好设置」中切换，立即生效，重启后仍会保留。新建画布和主题的默认名称会使用所选语言，已有导图的内容保持原样。
+
+**支持 15 种语言** · 简体中文 · 繁体中文 · 英语 · 日语 · 韩语 · 德语 · 法语 · 西班牙语 · 葡萄牙语 · 俄语 · 意大利语 · 荷兰语 · 泰语 · 越南语 · 印尼语
+
+部分模板内容、快捷键说明和错误提示仍为中文。部分译文由机器辅助生成。欢迎[提交翻译建议](https://github.com/wang5333/ramo/issues/new)，请写明所选语言、出现位置和建议用词。
+
+桌面程序名已从 `mindmap` 统一为 `Ramo`，Mac 的应用标识保持不变。更新前请先保存工作并退出旧版。
+
+首次使用请编辑副本，重要文件请保留独立备份。
+
+## 0.15 更新
 
 - 修复部分导图中自由主题远离中心、主分支左右换侧的问题。右向图打开时给右侧分支留出更多空间。
 - 同时显示可见主题数和总数。遇到内嵌表格按分支显示时，可从提示定位到对应位置。
 - 同一窗口内重新打开文件时，按画布恢复缩放与位置。大图在后台加载，放大后可能需要稍等片刻才变清晰。
-
-首次使用请编辑副本，重要文件请保留独立备份。
 
 ## Beta 4 更新
 
@@ -44,11 +60,11 @@ Start with a copy. Modern JSON maps are editable. Older XML maps are read-only. 
 
 ## 安装与校验
 
-Windows x64 请下载免安装 EXE，用 PowerShell 的 `Get-FileHash .\Ramo-0.15-windows-x64.exe -Algorithm SHA256` 核对校验表。程序未签名，系统可能提示风险。
+Windows x64 请下载免安装 EXE，用 PowerShell 的 `Get-FileHash .\Ramo-0.16-windows-x64.exe -Algorithm SHA256` 核对校验表。程序未签名，系统可能提示风险。
 
 Mac 包适用于 Apple 芯片，声明最低 macOS 12。本轮使用 macOS 27.2.1，未验证所有旧系统。
 
-1. 将下载文件和 SHA256SUMS.txt 放在同一个目录。用终端执行 `shasum -a 256 Ramo-0.15-macos-arm64.dmg`，与校验表对应行核对。如果下载了所有文件，可以执行 `shasum -a 256 -c SHA256SUMS.txt`。
+1. 将下载文件和 SHA256SUMS.txt 放在同一个目录。用终端执行 `shasum -a 256 Ramo-0.16-macos-arm64.dmg`，与校验表对应行核对。如果下载了所有文件，可以执行 `shasum -a 256 -c SHA256SUMS.txt`。
 2. 打开 DMG，把 Ramo.app 拖到「应用程序」。也可以解压 ZIP 安装。两种方式任选其一。命令行工具需从源码单独构建。
 3. 首次打开导图可选「打开方式 → Ramo」。安装不会主动更改 .xmind 默认关联。
 

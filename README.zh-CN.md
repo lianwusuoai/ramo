@@ -2,9 +2,9 @@
   <img src="crates/desktop/assets/icon-128.png" alt="" width="92">
   <h1>千枝 · Ramo</h1>
   <p><strong>把已有的 .xmind 笔记带回来，在本地接着画。</strong></p>
-  <p>免费开源 · 离线编辑 · Rust 桌面应用 · 可选 MCP 接入</p>
+  <p>免费开源 · 离线编辑 · 15 种界面语言 · Rust 桌面应用</p>
   <p><a href="README.md">English</a>　·　<strong>简体中文</strong></p>
-  <p><a href="https://github.com/wang5333/ramo/releases/tag/0.15"><strong>下载 0.15</strong></a>　·　<a href="#千枝与-xmind-对比">与 Xmind 对比</a>　·　<a href="#开始使用">开始使用</a>　·　<a href="docs/interop-desktop.md">文件兼容性</a>　·　<a href="docs/agents.md">连接 AI 助手</a>　·　<a href="https://github.com/wang5333/ramo/issues">反馈问题</a></p>
+  <p><a href="https://github.com/wang5333/ramo/releases/tag/0.16"><strong>下载 0.16</strong></a>　·　<a href="#切换界面语言">切换语言</a>　·　<a href="#千枝与-xmind-对比">与 Xmind 对比</a>　·　<a href="#开始使用">开始使用</a>　·　<a href="docs/interop-desktop.md">文件兼容性</a>　·　<a href="docs/agents.md">连接 AI 助手</a>　·　<a href="https://github.com/wang5333/ramo/issues">反馈问题</a></p>
 </div>
 
 [![千枝导出的观星计划导图，从中心向两侧展开时间、目的地、观测目标和装备四个分支](docs/examples/stargazing-zh.svg)](docs/examples/stargazing-zh.xmind)
@@ -22,7 +22,7 @@
 | 自动整理导图 | 用本地 `mm` 批量操作文件，也可以让 MCP 客户端连接当前窗口 | [官方托管 MCP](https://xmind.com/integrations/mcp) 通过 OAuth 连接工作区 |
 | 团队审阅复杂导图 | 通过本地文件交换，部分内嵌表格会展开为分支 | 需要[实时协作](https://xmind.com/pricing)或核对原始排版时，建议使用 Xmind |
 
-[查看样本与测试方法](https://github.com/wang5333/ramo/issues/1) · 同一台 M1 Pro Mac，7 份公开文件，100% 缩放，每份测一次。应用均已启动，千枝 [`c428d8d`](https://github.com/wang5333/ramo/commit/c428d8dac163142716f0c5d86fff2b4420c25aa9)（原 `f420850`） 复用窗口，Xmind 27.01.05089 新开窗口。计时含窗口准备和截图采样等待，只反映首次看到导图的时间，不能推算可编辑或图片全部载入的时间。数据采集于 0.15 发布前。
+[查看样本与测试方法](https://github.com/wang5333/ramo/issues/1) · 同一台 M1 Pro Mac，7 份公开文件，100% 缩放，每份测一次。应用均已启动，千枝 [`c428d8d`](https://github.com/wang5333/ramo/commit/c428d8dac163142716f0c5d86fff2b4420c25aa9)（原 `f420850`） 复用窗口，Xmind 27.01.05089 新开窗口。计时含窗口准备和截图采样等待，只反映首次看到导图的时间，不能推算可编辑或图片全部载入的时间。这组数据采集于 0.16 发布前。
 
 ## 开始使用
 
@@ -30,11 +30,21 @@
 
 **首次使用**　主要在 Apple 芯片 Mac 上验证，Windows 版以自动化测试为主。首次试用请打开副本，重要文件保留独立备份。
 
-**[下载 0.15](https://github.com/wang5333/ramo/releases/tag/0.15)** · Apple 芯片 Mac [DMG](https://github.com/wang5333/ramo/releases/download/0.15/Ramo-0.15-macos-arm64.dmg) 或 [ZIP](https://github.com/wang5333/ramo/releases/download/0.15/Ramo-0.15-macos-arm64.zip) · Windows x64 [免安装 EXE](https://github.com/wang5333/ramo/releases/download/0.15/Ramo-0.15-windows-x64.exe) · [SHA-256 校验表](https://github.com/wang5333/ramo/releases/download/0.15/SHA256SUMS.txt)
+**[下载 0.16](https://github.com/wang5333/ramo/releases/tag/0.16)** · Apple 芯片 Mac [DMG](https://github.com/wang5333/ramo/releases/download/0.16/Ramo-0.16-macos-arm64.dmg) 或 [ZIP](https://github.com/wang5333/ramo/releases/download/0.16/Ramo-0.16-macos-arm64.zip) · Windows x64 [免安装 EXE](https://github.com/wang5333/ramo/releases/download/0.16/Ramo-0.16-windows-x64.exe) · [SHA-256 校验表](https://github.com/wang5333/ramo/releases/download/0.16/SHA256SUMS.txt)
 
 [Mac 版](docs/install-unsigned.md)使用本机临时签名，未经 Apple 公证。Windows 版未签名。打开前请先核对校验值。可选的 `mm` 命令行工具需按下文单独构建。
 
-- **从源码运行**　先安装 [Rustup](https://rustup.rs/) 和系统编译工具。仓库已固定 Rust 工具链，首次构建需要联网下载依赖。
+## 切换界面语言
+
+千枝 0.16 首次启动时跟随系统语言，暂不支持的语言会回退到英语。在首页选择**界面语言**，也可在 Mac 的「Ramo → 偏好设置」或 Windows 的「文件 → 偏好设置」中切换，立即生效，重启后仍会保留。新建画布和主题的默认名称会使用所选语言，已有导图的内容保持原样。
+
+**支持 15 种语言** · 简体中文 · 繁体中文 · 英语 · 日语 · 韩语 · 德语 · 法语 · 西班牙语 · 葡萄牙语 · 俄语 · 意大利语 · 荷兰语 · 泰语 · 越南语 · 印尼语
+
+部分模板内容、快捷键说明和错误提示仍为中文。部分译文由机器辅助生成。欢迎[提交翻译建议](https://github.com/wang5333/ramo/issues/new)，请写明所选语言、出现位置和建议用词。
+
+## 从源码运行
+
+先安装 [Rustup](https://rustup.rs/) 和系统编译工具。仓库已固定 Rust 工具链，首次构建需要联网下载依赖。
 
 ```bash
 git clone https://github.com/wang5333/ramo.git
@@ -42,7 +52,7 @@ cd ramo
 cargo run --release -p mm-desktop -- docs/examples/stargazing-zh.xmind
 ```
 
-在 Mac 上执行 `cargo xtask bundle` 可生成 `target/release/bundle/Ramo.app`。
+在 Mac 上执行 `cargo xtask bundle` 可生成 `target/release/macos/Ramo.app`。
 
 ## 用自己的文件试一试
 

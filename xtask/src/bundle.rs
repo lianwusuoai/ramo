@@ -1,7 +1,7 @@
 //! 把桌面端打成 macOS 应用包（`.app`）。
 //!
 //! 只做本机试用的包：临时签名，没有公证，不能直接分发给别人。
-//! 产品名称还没定，这里用工作名。
+//! 包名与程序名一致，避免 macOS 在进程名等位置显示早期内部名称。
 //!
 //! 图标从 `crates/desktop/assets/icon.svg` 现场生成（见 `icon.rs`）。
 //! `Info.plist` 声明能打开 `.xmind`，但处理级别是 Alternate（备选）：
@@ -27,11 +27,14 @@ pub fn run(root: &Path) -> Result<()> {
         return Err("桌面端没有编译通过".into());
     }
 
-    let app = root.join(format!("target/release/bundle/{APP_NAME}.app"));
+    let app = root.join(format!("target/release/macos/{APP_NAME}.app"));
     let contents = app.join("Contents");
     let macos = contents.join("MacOS");
     std::fs::create_dir_all(&macos)?;
-    std::fs::copy(root.join("target/release/mindmap"), macos.join("mindmap"))?;
+    std::fs::copy(
+        root.join("target/release").join(APP_NAME),
+        macos.join(APP_NAME),
+    )?;
     std::fs::write(contents.join("Info.plist"), info_plist())?;
     let resources = contents.join("Resources");
     std::fs::create_dir_all(&resources)?;
@@ -70,19 +73,19 @@ fn info_plist() -> String {
   <key>CFBundleName</key><string>{APP_NAME}</string>
   <key>CFBundleDisplayName</key><string>{APP_NAME}</string>
   <key>CFBundleIdentifier</key><string>{BUNDLE_ID}</string>
-  <key>CFBundleExecutable</key><string>mindmap</string>
+  <key>CFBundleExecutable</key><string>{APP_NAME}</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>{version}</string>
   <key>CFBundleVersion</key><string>{build}</string>
   <key>CFBundleGetInfoString</key><string>{APP_NAME} {release}</string>
   <key>LSMinimumSystemVersion</key><string>12.0</string>
   <key>NSHighResolutionCapable</key><true/>
-  <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleIconFile</key><string>{APP_NAME}</string>
   <key>CFBundleDocumentTypes</key>
   <array>
     <dict>
-      <key>CFBundleTypeName</key><string>思维导图文件（.xmind）</string>
+      <key>CFBundleTypeName</key><string>Xmind Document (.xmind)</string>
       <key>CFBundleTypeRole</key><string>Editor</string>
       <key>CFBundleTypeExtensions</key><array><string>xmind</string></array>
       <key>LSHandlerRank</key><string>Alternate</string>
@@ -93,4 +96,23 @@ fn info_plist() -> String {
 </plist>
 "#
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mac_bundle_uses_the_product_name_for_the_process_too() {
+        let plist = info_plist();
+        for key in ["CFBundleName", "CFBundleDisplayName", "CFBundleExecutable"] {
+            assert!(
+                plist.contains(&format!("<key>{key}</key><string>Ramo</string>")),
+                "{key}"
+            );
+        }
+        assert!(
+            plist.contains("<key>CFBundleIdentifier</key><string>io.github.wang5333.ramo</string>")
+        );
+    }
 }

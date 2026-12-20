@@ -12,11 +12,15 @@ out="$PWD/target/release/dist/$version"
 [[ ! -e "$out" ]] || { echo "已有同版本产物，请先核对，拒绝覆盖。" >&2; exit 1; }
 cargo build --release --locked -p mm-cli -p mm-desktop
 cargo xtask bundle
-app="$PWD/target/release/bundle/Ramo.app"
+app="$PWD/target/release/macos/Ramo.app"
 cli="$PWD/target/release/mm"
 [[ "$(plutil -extract CFBundleGetInfoString raw "$app/Contents/Info.plist")" == "Ramo $version" ]]
 grep -Fq "$version" docs/release-notes-v1.md
-for binary in "$app/Contents/MacOS/mindmap" "$cli"; do
+for key in CFBundleDisplayName CFBundleName CFBundleExecutable; do
+    [[ "$(plutil -extract "$key" raw "$app/Contents/Info.plist")" == Ramo ]]
+done
+[[ ! -e "$app/Contents/MacOS/mindmap" ]]
+for binary in "$app/Contents/MacOS/Ramo" "$cli"; do
     [[ "$(lipo -archs "$binary")" == arm64 ]]
     codesign --verify --strict "$binary"
 done
@@ -35,13 +39,13 @@ cp "$cli" "$dist/mm-$version-macos-arm64"
 ditto -c -k --sequesterRsrc --keepParent "$app" "$dist/$tag.zip"
 ditto -x -k "$dist/$tag.zip" "$work/unpacked"
 codesign --verify --deep --strict "$work/unpacked/Ramo.app"
-cmp "$app/Contents/MacOS/mindmap" "$work/unpacked/Ramo.app/Contents/MacOS/mindmap"
+cmp "$app/Contents/MacOS/Ramo" "$work/unpacked/Ramo.app/Contents/MacOS/Ramo"
 hdiutil create -quiet -volname "Ramo $version" -srcfolder "$stage" -format UDZO "$dist/$tag.dmg"
 hdiutil verify "$dist/$tag.dmg"
 hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mount" "$dist/$tag.dmg"
 trap 'hdiutil detach "$mount"' EXIT
 codesign --verify --deep --strict "$mount/Ramo.app"
-cmp "$app/Contents/MacOS/mindmap" "$mount/Ramo.app/Contents/MacOS/mindmap"
+cmp "$app/Contents/MacOS/Ramo" "$mount/Ramo.app/Contents/MacOS/Ramo"
 [[ "$(readlink "$mount/Applications")" == /Applications ]]
 cmp docs/release-notes-v1.md "$mount/发布说明.md"
 hdiutil detach "$mount"

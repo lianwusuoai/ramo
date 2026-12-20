@@ -55,7 +55,7 @@ jobs:
           cargo xtask bundle
           cargo build --release --locked --package mm-cli
           mkdir -p dist
-          ditto -c -k --keepParent target/release/bundle/Ramo.app dist/Ramo-macos.zip
+          ditto -c -k --keepParent target/release/macos/Ramo.app dist/Ramo-macos.zip
           cp target/release/mm dist/mm
       # Windows：没有签名，首次运行会弹「Windows 已保护你的电脑」，点「更多信息 → 仍要运行」。
       - name: 打包（Windows）
@@ -63,7 +63,7 @@ jobs:
         run: |
           cargo build --release --locked --package mm-desktop --package mm-cli
           mkdir -p dist
-          cp target/release/mindmap.exe dist/Ramo.exe
+          cp target/release/Ramo.exe dist/Ramo.exe
           cp target/release/mm.exe dist/
       - uses: actions/upload-artifact@v4
         with:
