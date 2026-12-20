@@ -369,3 +369,65 @@ fn real_corpus_two_edit_sessions_and_unchanged_copy() {
         }
     }
 }
+
+/// 在每张真实画布上检查主题盒，以及展平后分支、标注与关系线的内部采样点。
+#[test]
+fn real_sheets_keep_topics_and_connectors_clear() {
+    let corpus = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../corpus");
+    let manifest: Value =
+        serde_json::from_slice(&std::fs::read(corpus.join("manifest.json")).unwrap()).unwrap();
+    let mut failures = Vec::new();
+    for item in manifest["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["origin"] == "xmind-app" && f["expect"] == "roundtrip")
+    {
+        let file = item["path"].as_str().unwrap();
+        let session = Session::open(&corpus.join(file)).unwrap();
+        for i in 0..session.doc().sheets().len() {
+            let layout = mm_layout::layout_sheet(
+                session.doc(),
+                i,
+                &mm_layout::EstimateMeasurer,
+                &mm_layout::Metrics::default(),
+            )
+            .unwrap();
+            let segments: Vec<_> = layout
+                .links
+                .iter()
+                .flat_map(|link| link.shape.flatten())
+                .collect();
+            for (j, node) in layout.nodes.iter().enumerate() {
+                let a = node.occupied();
+                if layout.nodes[..j]
+                    .iter()
+                    .any(|other| a.intersects(&other.occupied()))
+                {
+                    failures.push(format!("{file} 画布 {i} 主题 {j} 遮挡"));
+                }
+                let inside = |(x, y): (f32, f32)| {
+                    x > a.x + 1. && x < a.right() - 1. && y > a.y + 1. && y < a.bottom() - 1.
+                };
+                if segments.iter().any(|path| {
+                    path.windows(2).any(|pair| {
+                        (0..=10).any(|step| {
+                            let [(x, y), (u, v)] = [pair[0], pair[1]];
+                            let t = step as f32 / 10.;
+                            inside((x + (u - x) * t, y + (v - y) * t))
+                        })
+                    })
+                }) || layout.relationships.iter().any(|r| {
+                    (1..100)
+                        .any(|step| inside(mm_layout::cubic_point(r.points, step as f32 / 100.)))
+                        || r.title
+                            .as_ref()
+                            .is_some_and(|(_, caption)| caption.intersects(&a))
+                }) {
+                    failures.push(format!("{file} 画布 {i} 主题 {j} 穿线或标题遮挡"));
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}

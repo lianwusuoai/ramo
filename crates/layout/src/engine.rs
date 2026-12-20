@@ -1144,6 +1144,8 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree) -> Arranged {
         node.rect.y = anchor[index].1 - node.rect.h / 2.0;
     }
 
+    separate_floating_branches(tree, &mut anchor);
+
     // 概要与标注的后处理（docs/format/06 §3.3、§3.4）：
     // 位置依赖普通主题的排布结果，所以在第三遍后统一改写。
     // 附属主题的子树随它一起平移。
@@ -1246,7 +1248,7 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree) -> Arranged {
                 let explicit = doc
                     .topic(tree.nodes[index].topic)
                     .and_then(crate::tidy::floating_position);
-                let (tx, mut ty) = match explicit {
+                let (mut tx, mut ty) = match explicit {
                     Some((px, py)) => (
                         parent_rect.x + parent_rect.w / 2.0 + px - rect.w / 2.0,
                         parent_rect.y + parent_rect.h / 2.0 + py - rect.h / 2.0,
@@ -1297,18 +1299,69 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree) -> Arranged {
                     break;
                 }
                 let above = ty + rect.h / 2. < parent_rect.center_y();
-                let connector = Connector::Polyline {
-                    points: vec![
-                        (tx + rect.w / 2.0, if above { ty + rect.h } else { ty }),
-                        (
-                            parent_rect.x + parent_rect.w / 2.0,
-                            if above {
-                                parent_rect.y
+                // 密排的兄弟主题会挡住竖直引线，优先改从父主题外侧水平引出。
+                // 空间足够时保持原始位置和默认的上方引线。
+                let from_x = tx + rect.w * 0.5;
+                let to_x = parent_rect.x + parent_rect.w * 0.5;
+                let corridor = Rect {
+                    x: from_x.min(to_x) - 1.,
+                    y: ty.min(parent_rect.y),
+                    w: (from_x - to_x).abs() + 2.,
+                    h: (ty + rect.h).max(parent_rect.bottom()) - ty.min(parent_rect.y),
+                };
+                let clear = |r: Rect| {
+                    !tree.nodes.iter().enumerate().any(|(j, other)| {
+                        j != parent
+                            && j != index
+                            && (j < index || other.aux.is_none())
+                            && other.parent != Some(index)
+                            && r.intersects(&other.occupied())
+                    })
+                };
+                let mut side = None;
+                if !clear(corridor) {
+                    let right = tree.nodes[parent].side != Side::Left;
+                    for toward_right in [right, !right] {
+                        let slot = Rect {
+                            x: if toward_right {
+                                parent_rect.right()
                             } else {
-                                parent_rect.bottom()
+                                parent_rect.x - rect.w - 12.
                             },
-                        ),
-                    ],
+                            y: parent_rect.center_y() - rect.h * 0.5,
+                            w: rect.w + 12.,
+                            h: rect.h,
+                        };
+                        if clear(slot) {
+                            tx = slot.x + if toward_right { 12. } else { 0. };
+                            ty = slot.y;
+                            let ends = if toward_right {
+                                (tx, parent_rect.right())
+                            } else {
+                                (tx + rect.w, parent_rect.x)
+                            };
+                            side = Some(vec![
+                                (ends.0, parent_rect.center_y()),
+                                (ends.1, parent_rect.center_y()),
+                            ]);
+                            break;
+                        }
+                    }
+                }
+                let connector = Connector::Polyline {
+                    points: side.unwrap_or_else(|| {
+                        vec![
+                            (tx + rect.w / 2.0, if above { ty + rect.h } else { ty }),
+                            (
+                                parent_rect.x + parent_rect.w / 2.0,
+                                if above {
+                                    parent_rect.y
+                                } else {
+                                    parent_rect.bottom()
+                                },
+                            ),
+                        ]
+                    }),
                     rounded: false,
                 };
                 (tx - rect.x, ty - rect.y, Some(connector))
@@ -1409,6 +1462,63 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree) -> Arranged {
         unsupported,
         links,
         table_cells,
+    }
+}
+
+/// 各版本的量字与分支间距不同，导入的自由分支可能压住主树。
+/// 只有它的可见主题确实碰撞才整体挪到最近一侧。单个自由主题保留用户的定位。
+/// 调整只影响本次布局，不写回文件中的 position。
+fn separate_floating_branches(tree: &mut Tree, anchor: &mut [(f32, f32)]) {
+    let mut start = 0;
+    let mut occupied: Option<Rect> = None;
+    while start < tree.nodes.len() {
+        let end = start
+            + 1
+            + tree.nodes[start + 1..]
+                .iter()
+                .take_while(|n| n.parent.is_some())
+                .count();
+        let (previous, rest) = tree.nodes.split_at_mut(start);
+        let group = &mut rest[..end - start];
+        // 概要与标注稍后才有最终坐标。
+        let mut bounds = group
+            .iter()
+            .filter(|node| node.aux.is_none())
+            .map(Placed::occupied)
+            .reduce(|a, b| a.union(&b))
+            .unwrap_or_default();
+        if let Some(area) = occupied
+            && group.len() > 1
+            && area.intersects(&bounds)
+            && previous.iter().any(|node| {
+                node.aux.is_none()
+                    && node.occupied().intersects(&bounds)
+                    && group.iter().any(|child| {
+                        child.aux.is_none() && child.occupied().intersects(&node.occupied())
+                    })
+            })
+        {
+            let gap = 16.;
+            let (dx, dy) = [
+                (0., area.bottom() + gap - bounds.y),
+                (0., area.y - gap - bounds.bottom()),
+                (area.right() + gap - bounds.x, 0.),
+                (area.x - gap - bounds.right(), 0.),
+            ]
+            .into_iter()
+            .min_by(|a, b| (a.0.abs() + a.1.abs()).total_cmp(&(b.0.abs() + b.1.abs())))
+            .unwrap_or_default();
+            for (node, point) in group.iter_mut().zip(&mut anchor[start..end]) {
+                node.rect.x += dx;
+                node.rect.y += dy;
+                point.0 += dx;
+                point.1 += dy;
+            }
+            bounds.x += dx;
+            bounds.y += dy;
+        }
+        occupied = Some(occupied.map_or(bounds, |old| old.union(&bounds)));
+        start = end;
     }
 }
 
