@@ -430,7 +430,7 @@ pub(super) fn file_cache(session: &mut Session, args: &Args) -> Result<Value, Co
                     "count": session.file_cache.len(),
                 }));
             }
-            let bytes = session.package().write(session.doc())?;
+            let bytes = session.recovery_bytes()?;
             let created = now_ms();
             let seq = session.file_cache.len() + 1;
             let id = if cache_dir.is_some() {
@@ -449,7 +449,7 @@ pub(super) fn file_cache(session: &mut Session, args: &Args) -> Result<Value, Co
             if let Some(ref dir) = cache_dir {
                 std::fs::create_dir_all(dir)?;
                 let snap_file = dir.join(format!("{id}.xmind"));
-                std::fs::write(&snap_file, &bytes)?;
+                crate::store::write_new(&snap_file, &bytes)?;
                 let mut disk_items = load_disk_cache_index(dir);
                 disk_items.push(json!({
                     "id": id,
@@ -510,14 +510,20 @@ pub(super) fn file_cache(session: &mut Session, args: &Args) -> Result<Value, Co
                     let dir = cache_dir.as_ref().ok_or_else(|| {
                         CommandError::BadArgs(format!("找不到缓存条目 {target_id}"))
                     })?;
-                    let snap_file = dir.join(format!("{target_id}.xmind"));
+                    let snap_file = cache_file(dir, target_id)
+                        .ok_or_else(|| CommandError::BadArgs("缓存文件无效".into()))?;
                     let b = std::fs::read(&snap_file).map_err(|_| {
                         CommandError::BadArgs(format!("找不到持久化缓存条目 {target_id}"))
                     })?;
                     (b, true)
                 }
             };
-            let restored = Session::from_bytes(bytes)?;
+            let mut restored = Session::from_bytes(bytes)?;
+            if !restored.is_readable() || restored.package().is_encrypted() {
+                return Err(CommandError::VerifyFailed);
+            }
+            // 恢复为无路径的未保存文档，防止静默关闭或覆盖原件。
+            restored.saved_state = u64::MAX;
             let history = session.version_history.clone();
             session.replace_with(restored);
             session.version_history = history;
@@ -550,6 +556,18 @@ pub(super) fn file_cache(session: &mut Session, args: &Args) -> Result<Value, Co
     }
 }
 
+fn cache_file(dir: &Path, id: &str) -> Option<PathBuf> {
+    let suffix = id.strip_prefix("cache-")?;
+    if suffix.is_empty() || !suffix.bytes().all(|c| c.is_ascii_digit() || c == b'-') {
+        return None;
+    }
+    let path = dir.join(format!("{id}.xmind"));
+    std::fs::symlink_metadata(&path)
+        .ok()?
+        .is_file()
+        .then_some(path)
+}
+
 fn load_disk_cache_index(dir: &Path) -> Vec<Value> {
     let idx = dir.join("index.json");
     std::fs::read(&idx)
@@ -559,9 +577,14 @@ fn load_disk_cache_index(dir: &Path) -> Vec<Value> {
         .unwrap_or_default()
         .into_iter()
         .filter(|item| {
-            item.get("file")
+            item.get("id")
                 .and_then(Value::as_str)
-                .is_some_and(|p| Path::new(p).is_file())
+                .and_then(|id| cache_file(dir, id))
+                .is_some_and(|file| {
+                    item.get("file")
+                        .and_then(Value::as_str)
+                        .is_some_and(|v| Path::new(v) == file)
+                })
         })
         .collect()
 }
@@ -570,7 +593,7 @@ fn save_disk_cache_index(dir: &Path, items: &[Value]) -> Result<(), CommandError
     let idx = dir.join("index.json");
     let bytes = serde_json::to_vec_pretty(items)
         .map_err(|e| CommandError::Internal(format!("序列化缓存索引失败：{e}")))?;
-    std::fs::write(idx, bytes)?;
+    crate::store::write_atomic(&idx, &bytes)?;
     Ok(())
 }
 

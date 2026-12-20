@@ -1379,6 +1379,26 @@ impl App {
     }
 
     /// 换了文档之后，界面状态回到初始。
+    /// 只恢复到不关联原文件的副本，已有工作的窗口另开标签。
+    pub fn restore_draft(
+        &mut self,
+        recovery: &mut mm_session::recovery::Recovery,
+        id: &str,
+    ) -> Result<(), mm_session::CommandError> {
+        if self.pending.is_some() || self.is_typing() {
+            return Err(mm_session::CommandError::BadArgs(
+                "请先结束编辑或处理对话框".into(),
+            ));
+        }
+        if self.session.path().is_some() || self.session.is_dirty() {
+            self.run_window("file.newTab", &Args::new())?;
+        }
+        recovery.restore(&mut self.session, id)?;
+        self.document_replaced();
+        self.status = Some("已恢复为独立草稿，请另存到新位置".into());
+        Ok(())
+    }
+
     fn document_replaced(&mut self) {
         self.preview = None;
         self.preview_texture = None;

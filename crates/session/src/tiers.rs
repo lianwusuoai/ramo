@@ -42,6 +42,9 @@ const NO_SERVICE: &str = "第一版不提供：没有可用的服务端，只有
 
 /// 第一版不提供的命令。先于实验表匹配。
 const HIDDEN: &[(&str, &str)] = &[
+    ("edit.dictation", "当前未接入系统听写服务"),
+    ("edit.writingTools", "本地规则不能提供完整的写作与校对服务"),
+    ("edit.spellCheck", "当前未配备完整的拼写检查服务"),
     ("cloud.", NO_SERVICE),
     ("file.saveLocation", NO_SERVICE),
     ("share.", NO_SERVICE),

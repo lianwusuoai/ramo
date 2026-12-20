@@ -736,3 +736,81 @@ fn save_location_version_history_and_close_file_sync_queue_protection() {
     assert_eq!(status_after["flushedCount"], 1);
     assert_eq!(status_after["pendingQueueCount"], 0);
 }
+
+#[test]
+fn beta_protected_document_refuses_plain_cache() {
+    let dir = TempDir::new("beta-protected-cache");
+    let mut s = Session::blank();
+    ok(
+        &mut s,
+        "file.setPassword",
+        json!({"password":"Example-Only-2030!"}),
+    );
+    assert!(
+        run(
+            &mut s,
+            "file.fileCache",
+            json!({"action":"autoBackup","cacheDir":dir.path("cache")})
+        )
+        .is_err()
+    );
+    assert!(!std::path::Path::new(&dir.path("cache")).exists());
+}
+
+#[test]
+fn beta_alias_save_cannot_overwrite_external_changes() {
+    let dir = TempDir::new("beta-alias");
+    let path = dir.path("original.xmind");
+    let mut s = Session::blank();
+    ok(&mut s, "file.saveAs", json!({"path":path}));
+    let parent = root(&mut s, 0);
+    add(&mut s, &parent, "我改的");
+    std::fs::write(&path, b"external update").unwrap();
+    std::fs::create_dir_all(dir.path("sub")).unwrap();
+    let alias = dir.path("sub/../original.xmind");
+    assert!(matches!(
+        run(
+            &mut s,
+            "file.saveAs",
+            json!({"path":alias,"overwrite":true})
+        ),
+        Err(CommandError::Conflict(_))
+    ));
+    assert_eq!(std::fs::read(path).unwrap(), b"external update");
+}
+
+#[test]
+fn beta_recovery_restart_is_unsaved_and_preserves_original() {
+    use mm_session::recovery::Recovery;
+    use std::time::{Duration, Instant};
+    let dir = TempDir::new("beta-recovery-restart");
+    let drafts = PathBuf::from(dir.path("drafts"));
+    let mut s = Session::blank();
+    let path = dir.path("original.xmind");
+    ok(&mut s, "file.saveAs", json!({"path":path}));
+    let original = std::fs::read(&path).unwrap();
+    let parent = root(&mut s, 0);
+    add(&mut s, &parent, "草稿中文");
+    let now = Instant::now();
+    {
+        let mut r = Recovery::open(drafts.clone()).unwrap();
+        assert!(Recovery::open(drafts.clone()).is_err());
+        assert!(r.tick(&s, now).unwrap().is_some());
+        assert!(r.tick(&s, now + Duration::from_secs(3)).unwrap().is_none());
+    }
+    let mut r = Recovery::open(drafts).unwrap();
+    let mut fresh = Session::blank();
+    let draft = r.available()[0].clone();
+    r.restore(&mut fresh, &draft).unwrap();
+    assert!(fresh.path().is_none() && fresh.is_dirty());
+    assert!(tree(&mut fresh, 0).contains("草稿中文"));
+    assert!(run(&mut fresh, "file.save", json!({})).is_err());
+    ok(
+        &mut fresh,
+        "file.saveAs",
+        json!({"path":dir.path("recovered.xmind")}),
+    );
+    r.tick(&fresh, now).unwrap();
+    assert_eq!(original, std::fs::read(path).unwrap());
+    assert!(!PathBuf::from(dir.path(&format!("drafts/{draft}.xmind"))).exists());
+}

@@ -13,6 +13,7 @@ mod focus;
 mod history;
 mod ids;
 mod preferences;
+pub mod recovery;
 mod store;
 pub mod tiers;
 use preferences::Preferences;
@@ -1290,8 +1291,11 @@ impl Session {
     /// - 有改动时先在内存里写出、重新读回并与当前文档比较，一致才落盘。
     /// - 目标就是当前文件时，先确认它没有被别的程序改过。
     pub(crate) fn save_to(&mut self, path: &Path, overwrite: bool) -> Result<bool, CommandError> {
-        let same_file = self.path.as_deref() == Some(path);
-        match std::fs::read(path) {
+        let same_file = self.path.as_deref().is_some_and(|original| {
+            original == path || canonical_target_key(original) == canonical_target_key(path)
+        });
+        let initial = std::fs::read(path);
+        match &initial {
             Ok(on_disk) if same_file => {
                 if Some(on_disk.as_slice()) != self.package.source() {
                     return Err(CommandError::Conflict(path.display().to_string()));
@@ -1307,9 +1311,26 @@ impl Session {
                 )));
             }
             Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && same_file => {
+                return Err(CommandError::Conflict(path.display().to_string()));
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e.into()),
+            Err(e) => return Err(std::io::Error::new(e.kind(), e.to_string()).into()),
         }
+
+        // 写包和重绘预览可能耗时，原子提交前再核对外部变化。新文件使用无覆盖创建。
+        let commit = |bytes: &[u8]| -> Result<(), CommandError> {
+            if let Ok(expected) = &initial {
+                let staged = store::stage(path, bytes)?;
+                if std::fs::read(path).ok().as_ref() != Some(expected) {
+                    return Err(CommandError::Conflict(path.display().to_string()));
+                }
+                staged.commit()?;
+            } else {
+                store::write_new(path, bytes)?;
+            }
+            Ok(())
+        };
 
         let enc = self.active_encryption();
         // 未解锁的只读文件没有编辑会话，另存只复制原包，不能当作用户移除了密码。
@@ -1320,7 +1341,7 @@ impl Session {
             encryption_changed,
             self.package.source(),
         ) {
-            store::write_atomic(path, source)?;
+            commit(source)?;
         } else {
             let (bytes, reopened) = match enc.as_ref() {
                 Some((pw, hint)) => {
@@ -1346,7 +1367,7 @@ impl Session {
             {
                 return Err(CommandError::VerifyFailed);
             }
-            store::write_atomic(path, &bytes)?;
+            commit(&bytes)?;
             self.package = reopened.package;
         }
         self.remember_recent(path);

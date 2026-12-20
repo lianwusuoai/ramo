@@ -112,7 +112,6 @@ fn form_first(id: &str) -> bool {
             | "theme.smartColorTheme"
             | "theme.createFromCurrent"
             | "theme.customList"
-            | "edit.spellCheck"
             | "edit.autofill"
             | "insert.audioNote"
             | "marker.custom"
@@ -142,7 +141,6 @@ fn shows_result(id: &str) -> bool {
             | "topic.get"
             | "pitch.preview"
             | "pitch.presenterView"
-            | "edit.spellCheck"
             | "pref.shortcuts"
             | "pref.calendars"
             | "theme.customList"
@@ -264,12 +262,6 @@ fn choices(id: &str, param: &str) -> Option<&'static [(&'static str, &'static st
             ("done", "已完成"),
             ("cancelled", "已取消"),
         ],
-        ("edit.dictation", "mode") => &[
-            ("append", "接在后面"),
-            ("replace", "替换"),
-            ("child", "作为子主题"),
-            ("note", "写进笔记"),
-        ],
         ("edit.autofill", "pattern") => &[
             ("auto", "自动"),
             ("number", "数字"),
@@ -279,12 +271,6 @@ fn choices(id: &str, param: &str) -> Option<&'static [(&'static str, &'static st
             ("quarter", "季度"),
         ],
         ("edit.autofill", "target") => &[("children", "子主题"), ("siblings", "同级主题")],
-        ("edit.spellCheck", "action") => &[
-            ("check", "检查"),
-            ("learn", "记住单词"),
-            ("ignore", "忽略单词"),
-            ("resetLearning", "清空学习"),
-        ],
         ("note.edit", "display") => &[
             ("icon", "只显示图标"),
             ("block", "显示内容"),
@@ -610,11 +596,8 @@ impl App {
                     }
                 }
                 // 可选的主题参数（结构、自动填充等）默认作用在选中的主题上；
-                // 拼写检查不填时检查整张画布、安全检查按填的网址查，不替用户缩小范围。
-                ("topic", ParamKind::Topic)
-                    if param.required
-                        || !matches!(id, "edit.spellCheck" | "file.securityPrompt") =>
-                {
+                // 安全检查按填的网址查，不替用户缩小范围。
+                ("topic", ParamKind::Topic) if param.required || id != "file.securityPrompt" => {
                     if let Some(id) = self.selected_id() {
                         args.insert("topic".into(), json!(id));
                     }

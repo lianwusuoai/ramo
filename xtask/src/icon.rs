@@ -44,9 +44,6 @@ pub fn run(root: &Path) -> Result<()> {
 pub fn icns(root: &Path, out: &Path) -> Result<()> {
     let svg = std::fs::read(source(root))?;
     let iconset = root.join("target/release/bundle/Ramo.iconset");
-    if iconset.exists() {
-        std::fs::remove_dir_all(&iconset)?;
-    }
     std::fs::create_dir_all(&iconset)?;
     for base in [16u32, 32, 128, 256, 512] {
         render(&svg, base)?.save_png(iconset.join(format!("icon_{base}x{base}.png")))?;

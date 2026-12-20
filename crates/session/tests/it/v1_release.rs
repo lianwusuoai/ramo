@@ -481,3 +481,10 @@ fn polar_relationship_avoids_intervening_topic() {
         assert!(!(x > a.x && x < a.right() && y > a.y && y < a.bottom()));
     }
 }
+
+#[test]
+fn beta_hide_unconnected_editor_services() {
+    for id in ["edit.writingTools", "edit.dictation", "edit.spellCheck"] {
+        assert_eq!(tiers::classify(id).0, Tier::Hidden, "{id}");
+    }
+}

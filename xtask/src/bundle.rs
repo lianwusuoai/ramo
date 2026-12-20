@@ -51,7 +51,8 @@ pub fn run(root: &Path) -> Result<()> {
 }
 
 fn info_plist() -> String {
-    let version = env!("CARGO_PKG_VERSION");
+    let release = env!("CARGO_PKG_VERSION");
+    let version = release.split_once('-').map_or(release, |(v, _)| v);
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -63,7 +64,8 @@ fn info_plist() -> String {
   <key>CFBundleExecutable</key><string>mindmap</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>{version}</string>
-  <key>CFBundleVersion</key><string>{version}</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleGetInfoString</key><string>{APP_NAME} {release}</string>
   <key>LSMinimumSystemVersion</key><string>12.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>

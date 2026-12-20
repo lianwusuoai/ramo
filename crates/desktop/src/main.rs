@@ -18,6 +18,9 @@ const PRODUCT_NAME: &str = "千枝 · Ramo";
 
 struct Shell {
     app: App,
+    recovery: Option<mm_session::recovery::Recovery>,
+    show_drafts: bool,
+    draft_error: Option<String>,
     title: String,
     /// 系统「打开文件」事件（macOS 双击 `.xmind`、拖到程序坞图标）送来的路径。
     opened: Receiver<PathBuf>,
@@ -49,6 +52,64 @@ impl eframe::App for Shell {
             }
         }
         self.app.ui(ui);
+        if let Some(drafts) = &mut self.recovery {
+            if self.app.should_quit() || self.app.should_close_window() {
+                if let Err(e) = drafts.finish() {
+                    eprintln!("无法清理本次临时草稿 {e}");
+                }
+            } else {
+                match drafts.tick(self.app.session(), std::time::Instant::now()) {
+                    Ok(Some(delay)) => ctx.request_repaint_after(delay),
+                    Ok(None) => {}
+                    Err(e) => {
+                        self.draft_error = Some(format!("自动恢复副本写入失败，请及时保存。{e}"));
+                        ctx.request_repaint_after(std::time::Duration::from_secs(10));
+                    }
+                }
+            }
+            if self.show_drafts && !drafts.available().is_empty() {
+                let mut selected = None;
+                egui::Window::new("恢复未保存的导图")
+                    .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+                    .resizable(false)
+                    .collapsible(false)
+                    .show(&ctx, |ui| {
+                        ui.label("上次退出时有未保存的内容。恢复后会打开独立副本。");
+                        egui::ScrollArea::vertical()
+                            .max_height(220.)
+                            .show(ui, |ui| {
+                                for id in drafts.available() {
+                                    ui.horizontal(|ui| {
+                                        if ui.button("恢复草稿").clicked() {
+                                            selected = Some(id.clone());
+                                        }
+                                        ui.weak(id.trim_start_matches("cache-"));
+                                    });
+                                }
+                            });
+                        if ui.button("下次启动再提醒").clicked() {
+                            self.show_drafts = false;
+                        }
+                    });
+                if let Some(id) = selected {
+                    if let Err(e) = self.app.restore_draft(drafts, &id) {
+                        self.draft_error = Some(format!("无法打开草稿。{e}"));
+                    }
+                    ctx.request_repaint();
+                }
+            }
+        }
+        if let Some(msg) = &self.draft_error {
+            let mut open = true;
+            egui::Window::new("草稿恢复提示")
+                .open(&mut open)
+                .show(&ctx, |ui| {
+                    ui.label(msg);
+                });
+            if !open {
+                self.draft_error = None;
+            }
+        }
         #[cfg(target_os = "macos")]
         if let Some(menu) = &mut self.menu {
             menu.update(&self.app);
@@ -97,6 +158,13 @@ fn main() -> eframe::Result {
         .with_inner_size([1200.0, 800.0])
         .with_min_inner_size([480.0, 320.0])
         .with_drag_and_drop(true);
+    // 多屏测试及固定工作区可在窗口首次显示前指定逻辑坐标。
+    if let Ok(position) = std::env::var("RAMO_WINDOW_POSITION")
+        && let Some((x, y)) = position.split_once(',')
+        && let (Ok(x), Ok(y)) = (x.parse::<i32>(), y.parse::<i32>())
+    {
+        viewport = viewport.with_position([x as f32, y as f32]);
+    }
     if let Some(icon) = mm_desktop::app_icon() {
         viewport = viewport.with_icon(Arc::new(icon));
     }
@@ -130,7 +198,23 @@ fn main() -> eframe::Result {
                 app.use_native_menu(menu.is_some());
                 menu
             };
+            let (recovery, draft_error) = match endpoint_file()
+                .filter(|p| p.is_absolute())
+                .map(|p| mm_session::recovery::Recovery::open(p.with_file_name("Recovery")))
+            {
+                Some(Ok(r)) => (Some(r), None),
+                _ => (
+                    None,
+                    Some(
+                        "未能启用自动恢复，可能有另一个窗口正在使用恢复目录。请及时保存。"
+                            .to_string(),
+                    ),
+                ),
+            };
             Ok(Box::new(Shell {
+                recovery,
+                show_drafts: true,
+                draft_error,
                 app,
                 title: String::new(),
                 opened,
