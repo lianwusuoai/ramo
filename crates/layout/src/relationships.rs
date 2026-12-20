@@ -107,10 +107,11 @@ fn route(
         .iter()
         .filter(|r| r.bounds.intersects(&search))
         .flat_map(|r| {
-            (0..15).map(move |i| {
+            // 额外错开半个采样步，避免两条曲线恰好在采样顶点相交时漏判。
+            (0..29).map(move |i| {
                 (
-                    cubic_point(r.points, i as f32 / 15.),
-                    cubic_point(r.points, (i + 1) as f32 / 15.),
+                    cubic_point(r.points, i as f32 / 30.),
+                    cubic_point(r.points, (i + 2) as f32 / 30.),
                 )
             })
         })
@@ -118,6 +119,8 @@ fn route(
     let cost = |points: [Point; 4]| {
         let mut result = 0.;
         let mut prev = points[0];
+        let mut prior_middle = prev;
+        let mut crossed = false;
         for i in 1..=32 {
             let pt = cubic_point(points, i as f32 / 32.);
             result += distance(prev, pt);
@@ -143,8 +146,17 @@ fn route(
             {
                 result += 20000.;
             }
-            if segments.iter().any(|&(c, d)| crosses(prev, pt, c, d)) {
-                result += span.clamp(100., 600.) * 1.5;
+            if !segments.is_empty() {
+                let middle = offset(prev, diff(pt, prev), 0.5);
+                let hit = segments
+                    .iter()
+                    .any(|&(c, d)| crosses(prev, pt, c, d) || crosses(prior_middle, middle, c, d));
+                // 同一个交点可能命中两个相邻区间，只计一次。
+                if hit && !crossed {
+                    result += span.clamp(100., 600.) * 1.5;
+                }
+                crossed = hit;
+                prior_middle = middle;
             }
             prev = pt;
         }
@@ -346,6 +358,30 @@ pub(crate) fn layout(
 #[cfg(test)]
 mod route_tests {
     use super::*;
+    #[test]
+    fn route_detours_around_an_existing_line_at_the_exact_midpoint() {
+        let a = around((-105., 0.), 10., 10.);
+        let b = around((105., 0.), 10., 10.);
+        let vertical = Relationship {
+            id: "v".into(),
+            points: [(0., -30.), (0., -10.), (0., 10.), (0., 30.)],
+            centers: [(0., -30.), (0., 30.)],
+            stroke: Color::rgb(0, 0, 0),
+            width: 1.,
+            dashed: false,
+            arrows: vec![],
+            title: None,
+            bounds: around((0., 0.), 1., 60.),
+        };
+        let points = route(a, b, &[], 0., false, &[vertical]);
+        let mut prev = points[0];
+        for i in 1..=99 {
+            let next = cubic_point(points, i as f32 / 99.);
+            assert!(!crosses(prev, next, (0., -30.), (0., 30.)), "{points:?}");
+            prev = next;
+        }
+    }
+
     #[test]
     fn crossing_excludes_shared_endpoints_and_collinear_edges() {
         let a = (0., 0.);

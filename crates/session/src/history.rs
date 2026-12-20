@@ -28,6 +28,8 @@ impl ReviewStatus {
 pub(crate) struct Txn {
     pub forward: Vec<Op>,
     pub backward: Vec<Op>,
+    pub changes: Vec<String>,
+    pub reverses: Option<u64>,
 }
 
 pub(crate) struct Entry {
@@ -86,5 +88,74 @@ impl History {
     /// 所以「改了再撤销」不算有未保存的修改。
     pub fn state(&self) -> u64 {
         self.undo.last().map_or(0, |e| e.serial)
+    }
+}
+
+impl Txn {
+    /// 提交时记录文案，后续人工改名不能改写当时的建议。限制单条预览的占用。
+    pub fn describe(&mut self, doc: &mm_model::Document) {
+        let brief = |s: &str| -> String {
+            let mut chars = s.chars();
+            let mut out: String = chars.by_ref().take(96).collect();
+            if chars.next().is_some() {
+                out.push('…');
+            }
+            out
+        };
+        let name = |k| {
+            doc.topic(k)
+                .map(|t| brief(t.title_str()))
+                .unwrap_or_default()
+        };
+        for (op, undo) in self.forward.iter().zip(&self.backward).take(12) {
+            let text = match (op, undo) {
+                (Op::SetTitle { title: to, .. }, Op::SetTitle { title: from, .. }) => format!(
+                    "改名  {} → {}",
+                    brief(from.as_deref().unwrap_or_default()),
+                    brief(to.as_deref().unwrap_or_default())
+                ),
+                (Op::Attach { topic, parent, .. }, _) => {
+                    format!("新增  {} › {}", name(*parent), name(*topic))
+                }
+                (Op::Detach { topic }, _) => format!("移除  {}", name(*topic)),
+                (Op::Move { topic, parent, .. }, _) => {
+                    format!("移动  {} → {}", name(*topic), name(*parent))
+                }
+                (Op::SetFolded { topic, folded }, _) => format!(
+                    "{}  {}",
+                    if *folded { "折叠" } else { "展开" },
+                    name(*topic)
+                ),
+                (Op::SetTopicField { topic, key, .. }, _) => {
+                    format!("修改  {} · {}", name(*topic), brief(key))
+                }
+                _ => continue,
+            };
+            self.changes.push(text);
+        }
+    }
+}
+
+impl History {
+    /// 逆向扫过撤销栈。只允许穿过其他主题的简单改名，碰到结构或富文本变化即停。
+    pub fn independent_titles(&self) -> std::collections::HashSet<u64> {
+        let mut seen = std::collections::HashSet::new();
+        let mut allowed = std::collections::HashSet::new();
+        for e in self.undo.iter().rev() {
+            let [Op::SetTitle { topic, .. }] = e.txn.forward.as_slice() else {
+                break;
+            };
+            if seen.insert(*topic)
+                && e.origin == TxnOrigin::Ai
+                && e.review == ReviewStatus::Pending
+                && e.serial() != self.state()
+            {
+                allowed.insert(e.serial());
+            }
+        }
+        allowed
+    }
+    pub fn reversed(&self) -> std::collections::HashSet<u64> {
+        self.undo.iter().filter_map(|e| e.txn.reverses).collect()
     }
 }

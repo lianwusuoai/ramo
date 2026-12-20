@@ -391,3 +391,21 @@ fn new_document_can_be_written_and_read_back() {
         .collect();
     assert_eq!(names, ["content.json", "metadata.json", "manifest.json"]);
 }
+
+#[test]
+fn explicit_empty_children_and_mixed_empty_groups_survive_title_edits() {
+    let mut expected = serde_json::json!([{"id":"s","rootTopic":{"id":"root","title":"before","children":{"attached":[{"id":"a","children":{}},{"id":"b","children":{"attached":[]}}],"future":[]}}}]);
+    let opened = open(xmind(&expected.to_string())).unwrap();
+    let mut doc = opened.document.unwrap();
+    doc.apply(Op::SetTitle {
+        topic: doc.find("root").unwrap(),
+        title: Some("after".into()),
+    })
+    .unwrap();
+    expected[0]["rootTopic"]["title"] = serde_json::json!("after");
+    let saved = content_of(opened.package.write(&doc).unwrap());
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&saved).unwrap(),
+        expected
+    );
+}

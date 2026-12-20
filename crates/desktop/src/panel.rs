@@ -253,6 +253,16 @@ impl App {
             .map(str::to_string)
     }
 
+    pub(crate) fn set_panel_open(&mut self, enabled: bool) {
+        let command = match self.session.view().format_panel {
+            Some("map") => "view.formatPanel.map",
+            Some("colorTheme") => "view.formatPanel.colorTheme",
+            Some("marker") => "view.markerPanel",
+            _ => "view.formatPanel.style",
+        };
+        self.run(command, json!({"enabled":enabled}));
+    }
+
     pub(crate) fn format_panel(&mut self, ui: &mut egui::Ui) {
         if !self.panel_open() {
             ui.vertical_centered(|ui| {
@@ -293,13 +303,7 @@ impl App {
                     .on_hover_text("收起格式面板（⌘]）")
                     .clicked()
                 {
-                    let command = match self.session.view().format_panel {
-                        Some("map") => "view.formatPanel.map",
-                        Some("colorTheme") => "view.formatPanel.colorTheme",
-                        Some("marker") => "view.markerPanel",
-                        _ => "view.formatPanel.style",
-                    };
-                    self.run(command, json!({"enabled":false}));
+                    self.set_panel_open(false);
                 }
             });
         });

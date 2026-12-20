@@ -31,3 +31,18 @@ pub fn install_open_files_handler(on_open: impl Fn(Vec<PathBuf>) + 'static) -> b
         false
     }
 }
+
+/// 在 macOS 主线程读取系统「减少动态效果」，无 AppKit 的测试进程使用默认动效。
+pub fn reduce_motion() -> bool {
+    #[cfg(target_os = "macos")]
+    if objc2::MainThreadMarker::new().is_some()
+        && let Some(class) = objc2::runtime::AnyClass::get(c"NSWorkspace")
+    {
+        // SAFETY: 已限定主线程和 AppKit 的 NSWorkspace 类，sharedWorkspace 返回系统持有的单例。
+        let workspace: objc2::rc::Retained<objc2::runtime::NSObject> =
+            unsafe { objc2::msg_send![class, sharedWorkspace] };
+        // SAFETY: workspace 在本作用域内存活，此无参属性在支持的 macOS 版本中返回 BOOL。
+        return unsafe { objc2::msg_send![&*workspace, accessibilityDisplayShouldReduceMotion] };
+    }
+    false
+}

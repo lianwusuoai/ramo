@@ -459,3 +459,52 @@ fn paste_content_entry_asks_for_text_and_adds_topics_under_the_selection() {
     h.run();
     assert_eq!(children_of(&h, "B"), ["粘贴来的"]);
 }
+
+#[test]
+fn plus_key_and_agent_review_shortcuts_follow_canvas_focus() {
+    let mut h = harness();
+    press_with(&mut h, Modifiers::COMMAND, Key::Plus);
+    assert!((h.state().view().zoom - 1.2).abs() < 0.001);
+    press_with(&mut h, Modifiers::COMMAND | Modifiers::ALT, Key::R);
+    assert!(h.state().review_open());
+}
+
+#[test]
+fn local_history_window_compares_and_keeps_the_original_tab() {
+    let dir = temp_path("history");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("保存历史.xmind");
+    let mut session = Session::blank_seeded(77);
+    session.load_preferences(dir.join("prefs.json")).unwrap();
+    let root = session
+        .doc()
+        .topic(session.doc().sheets()[0].root)
+        .unwrap()
+        .id
+        .clone();
+    session
+        .run("file.saveAs", json!({"path":file}).as_object().unwrap())
+        .unwrap();
+    session
+        .run(
+            "topic.addChild",
+            json!({"parent":root,"title":"历史差异检查"})
+                .as_object()
+                .unwrap(),
+        )
+        .unwrap();
+    session.run("file.save", &Default::default()).unwrap();
+    let hash = std::fs::read(&file).unwrap();
+    let mut h = harness_with(App::new(session, Box::new(FakeDialogs::default())));
+    h.state_mut().perform(Action::LocalHistory);
+    h.run();
+    h.get_by_label("比较").click();
+    h.run();
+    h.get_by_label_contains("新增 1");
+    h.get_by_label("恢复为副本").click();
+    h.run();
+    assert_eq!(h.state().session().tabs().count(), 2);
+    assert!(h.state().session().is_dirty());
+    assert_eq!(doc(&h).live_count(), 1);
+    assert_eq!(std::fs::read(&file).unwrap(), hash);
+}

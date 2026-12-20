@@ -3721,3 +3721,39 @@ mod p1_layout;
 mod p1_media;
 mod p1_relzone;
 mod v1_release;
+
+#[test]
+fn omit_title_is_distinct_from_a_blank_title_and_is_undoable() {
+    let mut s = Session::blank();
+    let r = root(&mut s, 0);
+    assert!(
+        run(
+            &mut s,
+            "topic.setTitle",
+            json!({"topic":r,"title":"不应丢失","omitTitle":true})
+        )
+        .is_err()
+    );
+    ok(&mut s, "topic.setTitle", json!({"topic":r,"title":""}));
+    ok(
+        &mut s,
+        "topic.setTitle",
+        json!({"topic":r,"title":"","omitTitle":true}),
+    );
+    assert!(
+        s.doc()
+            .topic(s.doc().find(&r).unwrap())
+            .unwrap()
+            .title
+            .is_none()
+    );
+    ok(&mut s, "edit.undo", json!({}));
+    assert_eq!(
+        s.doc()
+            .topic(s.doc().find(&r).unwrap())
+            .unwrap()
+            .title
+            .as_deref(),
+        Some("")
+    );
+}

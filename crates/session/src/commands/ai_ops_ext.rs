@@ -1023,13 +1023,24 @@ pub(super) fn ai_agent_review(session: &mut Session, args: &Args) -> Result<Valu
         "preview" => {
             let entries = session.ai_review_entries();
             let pending_count = entries.iter().filter(|e| e.status == "pending").count();
-            let serialized: Vec<Value> = entries.iter().map(ai_txn_to_json).collect();
-            let latest_pending = entries
+            let independent = session.history.independent_titles();
+            let details: std::collections::HashMap<_, _> = session
+                .history
+                .undo
                 .iter()
-                .rev()
-                .find(|e| e.status == "pending")
-                .map(ai_txn_to_json)
-                .unwrap_or(Value::Null);
+                .filter(|e| e.origin == crate::TxnOrigin::Ai)
+                .map(|e| (e.serial(), &e.txn.changes))
+                .collect();
+            let serialized: Vec<_> = entries
+                .iter()
+                .map(|e| {
+                    let mut item = ai_txn_to_json(e);
+                    item["changes"] = json!(details.get(&e.serial));
+                    item["canReverseTitle"] = json!(independent.contains(&e.serial));
+                    item
+                })
+                .collect();
+            let latest_pending = serialized.iter().rev().find(|e| e["status"] == "pending");
             Ok(json!({
                 "action": "preview",
                 "currentState": session.doc_state(),
@@ -1039,7 +1050,13 @@ pub(super) fn ai_agent_review(session: &mut Session, args: &Args) -> Result<Valu
                 "transactions": serialized,
             }))
         }
+        "reverseTitle" => session.reverse_ai_title(txn_id.unwrap_or_default(), expected_state),
         "accept" => {
+            if expected_state.is_some_and(|v| v != session.doc_state()) {
+                return Err(CommandError::ReviewConflict(
+                    "文档版本已变化，请重新审阅".into(),
+                ));
+            }
             let feedback = text(args, "feedback").unwrap_or("");
             let accepted = session.accept_ai_txn(txn_id)?;
             let accepted_id = accepted.as_ref().map(|e| e.txn_id.clone());
@@ -1117,7 +1134,7 @@ pub(super) fn ai_agent_review(session: &mut Session, args: &Args) -> Result<Valu
             }))
         }
         other => Err(CommandError::BadArgs(format!(
-            "action 仅支持 preview/accept/revert/feedback，收到 {other}"
+            "action 仅支持 preview/accept/revert/reverseTitle/feedback，收到 {other}"
         ))),
     }
 }

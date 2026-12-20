@@ -58,6 +58,8 @@ pub struct Topic {
     pub extra: Extra,
     /// 子项顺序被 `extra` 里的数据依赖，结构性修改会被拒绝。由格式层设置。
     pub order_locked: bool,
+    /// 原文件显式保存的空 children 对象或空分组。仅控制写回形状，不创建虚拟子主题。
+    pub empty_child_groups: Option<Box<[String]>>,
     /// 被本软件还不会维护的数据引用，删除会被拒绝。由格式层设置。
     pub pinned: bool,
     parent: Option<TopicKey>,

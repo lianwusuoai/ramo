@@ -82,7 +82,10 @@ def check(mm, source, folder, result, expected):
             root = sheet["rootTopic"]
             if i == 0:
                 root["title"] = f"Ramo 互通 · {j+1} · {result['sha256'][:8]}"
-            edits.append(command("topic.setTitle", topic=root["id"], title=root["title"]))
+            if "title" in root:
+                edits.append(command("topic.setTitle", topic=root["id"], title=root["title"]))
+            else:
+                edits.append(command("topic.setTitle", topic=root["id"], title="", omitTitle=True))
         dest = folder / filename
         run(mm, copy, *edits, "edit.undo", "edit.redo", output=dest)
         verify(dest, content, preserved)

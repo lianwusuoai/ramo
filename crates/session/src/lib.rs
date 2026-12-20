@@ -541,6 +541,10 @@ impl Session {
                     } else {
                         TxnOrigin::User
                     };
+                    let mut txn = txn;
+                    if origin == TxnOrigin::Ai {
+                        txn.describe(&self.doc);
+                    }
                     self.history.push(spec.id, spec.title, origin, txn);
                 }
                 Ok(value)
@@ -816,16 +820,63 @@ impl Session {
         self.history.state()
     }
 
+    /// 使用一条新的反向事务，保留其后其它主题的人工改名与原来的撤销编号。
+    pub(crate) fn reverse_ai_title(
+        &mut self,
+        id: &str,
+        expected: Option<u64>,
+    ) -> Result<Value, CommandError> {
+        let serial = parse_ai_txn_serial(id)?;
+        if expected != Some(self.doc_state())
+            || !self.history.independent_titles().contains(&serial)
+            || self.history.reversed().contains(&serial)
+        {
+            return Err(CommandError::ReviewConflict(
+                "版本已变化，或存在不能绕过的后续修改".into(),
+            ));
+        }
+        if let Access::ReadOnly(reason) = self.package.access() {
+            return Err(CommandError::ReadOnly(reason.clone()));
+        }
+        let op = self
+            .history
+            .undo
+            .iter()
+            .find(|e| e.serial() == serial)
+            .and_then(|e| e.txn.backward.first())
+            .cloned()
+            .ok_or_else(|| CommandError::ReviewConflict("找不到原改名操作".into()))?;
+        let inverse = self.doc.apply(op.clone())?;
+        self.history.push(
+            "ai.agent.review",
+            "撤回独立改名",
+            TxnOrigin::User,
+            Txn {
+                forward: vec![op],
+                backward: vec![inverse],
+                reverses: Some(serial),
+                ..Default::default()
+            },
+        );
+        Ok(
+            serde_json::json!({"decision":"reverted","txnId":id,"revertedCommand":"独立改名","currentState":self.doc_state()}),
+        )
+    }
+
     /// 列出当前文档撤销栈中可追溯的智能体事务，并标注是否可安全撤回。
     pub(crate) fn ai_review_entries(&self) -> Vec<AiTxnSummary> {
+        let reversed = self.history.reversed();
         self.history
             .undo
             .iter()
             .enumerate()
-            .filter(|(_, entry)| entry.origin == TxnOrigin::Ai)
+            .filter(|(_, entry)| {
+                entry.origin == TxnOrigin::Ai && !reversed.contains(&entry.serial())
+            })
             .map(|(pos, entry)| {
                 let blockers: Vec<&'static str> = self.history.undo[pos + 1..]
                     .iter()
+                    .take(3)
                     .map(|e| e.label)
                     .collect();
                 let can_revert_safely = blockers.is_empty();
@@ -834,7 +885,7 @@ impl Session {
                 } else {
                     Some(format!(
                         "其后已有 {} 项修改（{}），无法安全撤回",
-                        blockers.len(),
+                        self.history.undo.len() - pos - 1,
                         blockers.join("、")
                     ))
                 };
@@ -858,6 +909,7 @@ impl Session {
         &mut self,
         txn_id: Option<&str>,
     ) -> Result<Option<AiTxnSummary>, CommandError> {
+        let reversed = self.history.reversed();
         let target_pos = if let Some(raw) = txn_id {
             let serial = parse_ai_txn_serial(raw)?;
             let pos = self
@@ -869,6 +921,9 @@ impl Session {
                     CommandError::ReviewConflict(format!("当前文档中未找到智能体事务 {raw}"))
                 })?;
             let entry = &self.history.undo[pos];
+            if reversed.contains(&entry.serial()) {
+                return Err(CommandError::ReviewConflict("该事务已被撤回".into()));
+            }
             if entry.origin != TxnOrigin::Ai {
                 return Err(CommandError::ReviewConflict(format!(
                     "事务 {raw} 属于人工编辑「{}」，不能作为智能体改动确认",
@@ -877,10 +932,11 @@ impl Session {
             }
             Some(pos)
         } else {
-            self.history
-                .undo
-                .iter()
-                .rposition(|e| e.origin == TxnOrigin::Ai && e.review == ReviewStatus::Pending)
+            self.history.undo.iter().rposition(|e| {
+                e.origin == TxnOrigin::Ai
+                    && !reversed.contains(&e.serial())
+                    && e.review == ReviewStatus::Pending
+            })
         };
 
         let Some(pos) = target_pos else {

@@ -2289,6 +2289,9 @@ impl App {
         self.session.set_agent_origin(true);
         let run_res = self.run_window(id, args);
         self.session.set_agent_origin(false);
+        if id == "ai.agent.review" {
+            self.review = None;
+        }
         let result = run_res?;
         if id == "home.recent" {
             self.recent_query.clear();
@@ -2498,14 +2501,23 @@ impl App {
         }
         self.refresh_layout(ctx);
         if !zen {
-            egui::Panel::right("format")
-                .resizable(false)
-                .exact_size(if self.session.view().format_panel.is_some() {
-                    264.0
-                } else {
-                    28.0
-                })
-                .show(ui, |ui| self.format_panel(ui));
+            let before = self.panel_open();
+            let mut expanded = before;
+            egui::Panel::show_switched(
+                ui,
+                &mut expanded,
+                egui::Panel::right("format-rail")
+                    .resizable(true)
+                    .exact_size(28.0),
+                egui::Panel::right("format")
+                    .resizable(true)
+                    .default_size(264.0)
+                    .size_range(264.0..=412.0),
+                |ui, _| self.format_panel(ui),
+            );
+            if expanded != self.panel_open() && expanded != before {
+                self.set_panel_open(expanded);
+            }
             if let Some(current) = self.session.view().navigation {
                 egui::Panel::left("navigation")
                     .default_size(270.0)
@@ -2648,6 +2660,25 @@ impl App {
                 (shortcut.egui(), action, entry.while_typing)
             })
             .collect();
+        // 不同键盘布局把加号上报成 Plus 或 Shift+Equals，保留自定义快捷键优先级。
+        if !typing && !custom.iter().any(|b| b.command == "view.zoomIn") {
+            global.insert(
+                0,
+                (
+                    Shortcut::new(Modifiers::COMMAND, Key::Plus),
+                    Action::ZoomIn,
+                    false,
+                ),
+            );
+            global.insert(
+                0,
+                (
+                    Shortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::Equals),
+                    Action::ZoomIn,
+                    false,
+                ),
+            );
+        }
         // Windows 习惯用 Ctrl+Y 重做，菜单上只写 ⇧⌘Z。
         global.push((
             Shortcut::new(Modifiers::COMMAND, Key::Y),

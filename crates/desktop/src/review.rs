@@ -63,16 +63,12 @@ impl App {
         }
         self.refresh_review();
         let t = theme::tokens(ctx.theme() == egui::Theme::Dark);
-        let data = self
-            .review
-            .as_ref()
-            .map(|(_, v)| v.clone())
-            .unwrap_or(Value::Null);
+        let data = self.review.as_ref().map(|(_, v)| v).unwrap_or(&Value::Null);
         let current = data.get("currentState").cloned().unwrap_or(Value::Null);
-        let transactions: Vec<Value> = data
+        let transactions: &[Value] = data
             .get("transactions")
             .and_then(Value::as_array)
-            .cloned()
+            .map(Vec::as_slice)
             .unwrap_or_default();
         let mut open = true;
         let mut action: Option<Value> = None;
@@ -84,7 +80,7 @@ impl App {
             .show(ctx, |ui| {
                 ui.label(
                     egui::RichText::new(
-                        "AI Agent 通过 mm mcp --attach 对这份导图做的修改会列在这里。撤回只撤销那一次 Agent 修改；之后若有人工修改，引擎会拒绝撤回并说明原因。",
+                        "AI Agent 通过 mm mcp --attach 对这份导图做的修改会列在这里。每条显示前 12 个操作中可预览的内容。不同主题的简单改名可单独撤回，存在冲突时会保留人工修改。",
                     )
                     .size(theme::size::CAPTION)
                     .color(t.secondary),
@@ -134,20 +130,24 @@ impl App {
                                 .size(theme::size::CAPTION)
                                 .color(t.tertiary),
                             );
+                            for change in txn["changes"].as_array().into_iter().flatten().filter_map(Value::as_str){
+                                ui.label(change);
+                            }
+                            let independent=txn["canReverseTitle"]==true;
                             if status == "pending" {
                                 ui.horizontal(|ui| {
                                     let revert = ui
-                                        .add_enabled(safe, egui::Button::new(format!("撤回 {id}")))
+                                        .add_enabled(safe || independent, egui::Button::new(format!("撤回 {id}")))
                                         .on_disabled_hover_text(reason);
                                     if revert.clicked() {
                                         action = Some(json!({
-                                            "action": "revert",
+                                            "action": if independent {"reverseTitle"}else{"revert"},
                                             "txnId": id,
                                             "expectedState": current,
                                         }));
                                     }
                                     if ui.button(format!("保留 {id}")).clicked() {
-                                        action = Some(json!({"action": "accept", "txnId": id}));
+                                        action = Some(json!({"action": "accept", "txnId": id, "expectedState":current}));
                                     }
                                 });
                             }

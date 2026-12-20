@@ -335,3 +335,77 @@ fn ai_work_breakdown_grow_ideas_todo_explain_generate() {
         );
     }
 }
+
+#[test]
+fn review_shows_original_titles_and_reverses_only_independent_edits() {
+    let mut s = Session::blank();
+    let r = root(&mut s, 0);
+    let other = add(&mut s, &r, "另一支");
+    ok(&mut s, "topic.setTitle", json!({"topic":r,"title":"原文"}));
+    s.run_as_agent(
+        "topic.setTitle",
+        json!({"topic":r,"title":"建议"}).as_object().unwrap(),
+    )
+    .unwrap();
+    let preview = ok(&mut s, "ai.agent.review", json!({"action":"preview"}));
+    let id = &preview["latestPending"]["txnId"];
+    assert_eq!(preview["latestPending"]["changes"][0], "改名  原文 → 建议");
+    ok(
+        &mut s,
+        "topic.setTitle",
+        json!({"topic":other,"title":"人工修改"}),
+    );
+    assert!(
+        run(
+            &mut s,
+            "ai.agent.review",
+            json!({"action":"accept","txnId":id,"expectedState":preview["currentState"]})
+        )
+        .is_err()
+    );
+    let preview = ok(&mut s, "ai.agent.review", json!({"action":"preview"}));
+    assert_eq!(preview["latestPending"]["canReverseTitle"], true);
+    ok(
+        &mut s,
+        "ai.agent.review",
+        json!({"action":"reverseTitle","txnId":id,"expectedState":preview["currentState"]}),
+    );
+    assert_eq!(
+        s.doc()
+            .topic(s.doc().find(&r).unwrap())
+            .unwrap()
+            .title_str(),
+        "原文"
+    );
+    assert_eq!(
+        s.doc()
+            .topic(s.doc().find(&other).unwrap())
+            .unwrap()
+            .title_str(),
+        "人工修改"
+    );
+    assert_eq!(
+        ok(&mut s, "ai.agent.review", json!({"action":"preview"}))["pendingCount"],
+        0
+    );
+    ok(&mut s, "edit.undo", json!({}));
+    assert_eq!(
+        ok(&mut s, "ai.agent.review", json!({"action":"preview"}))["pendingCount"],
+        1
+    );
+    ok(
+        &mut s,
+        "topic.setTitle",
+        json!({"topic":r,"title":"人工决定"}),
+    );
+    let preview = ok(&mut s, "ai.agent.review", json!({"action":"preview"}));
+    assert_eq!(preview["latestPending"]["canReverseTitle"], false);
+    assert!(
+        run(
+            &mut s,
+            "ai.agent.review",
+            json!({"action":"reverseTitle","txnId":id,"expectedState":preview["currentState"]})
+        )
+        .is_err()
+    );
+}

@@ -284,11 +284,23 @@ impl App {
         {
             map.navigate(ui, &mut self.view);
         }
-        let view = self.view;
         let editable = matches!(self.session.access(), Access::Editable);
         let pointer = ui
             .input(|i| i.pointer.interact_pos())
             .filter(|pos| area.contains(*pos));
+        // 滚动平移，捏合或按住 Command 滚动缩放。
+        if response.hovered() {
+            let (scroll, zoom) = ui.input(|i| (i.smooth_scroll_delta(), i.zoom_delta()));
+            if scroll.is_finite() {
+                self.view.pan += scroll;
+            }
+            if zoom.is_finite() && zoom > 0. && (zoom - 1.0).abs() > f32::EPSILON {
+                self.view.zoom_by(zoom, pointer.map(|pos| pos - center));
+            }
+        }
+
+        // 命中、连线和文字在手势当帧使用同一组最新的画布坐标。
+        let view = self.view;
         let hit = pointer.and_then(|pos| {
             let world = ((pos - center - view.pan) / view.zoom).to_pos2();
             self.viewport_index
@@ -309,15 +321,6 @@ impl App {
         };
         if summary_hit.is_some() && self.summary_edge_drag.is_none() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
-        }
-
-        // 滚动平移，捏合或按住 Command 滚动缩放。
-        if response.hovered() {
-            let (scroll, zoom) = ui.input(|i| (i.smooth_scroll_delta(), i.zoom_delta()));
-            self.view.pan += scroll;
-            if (zoom - 1.0).abs() > f32::EPSILON {
-                self.view.zoom_by(zoom, pointer.map(|pos| pos - center));
-            }
         }
 
         if response.clicked() || response.secondary_clicked() {

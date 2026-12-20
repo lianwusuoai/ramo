@@ -808,7 +808,13 @@ impl App {
                     entry("查找与替换…", Action::Find, key(CMD, Key::F), true, true),
                     run("自动填充…", "edit.autofill", edit_topic),
                     MenuItem::Separator,
-                    entry("审阅 Agent 改动…", Action::AgentReview, None, true, true),
+                    entry(
+                        "审阅 Agent 改动…",
+                        Action::AgentReview,
+                        key(mods(true, false, true), Key::R),
+                        true,
+                        false,
+                    ),
                 ],
             },
             Menu {

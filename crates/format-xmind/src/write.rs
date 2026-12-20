@@ -93,7 +93,7 @@ fn topic<'a>(
         out.extend_from_slice(b"\"branch\":\"folded\"");
     }
 
-    let groups: Vec<(&str, &[TopicKey])> = std::iter::once(("attached", topic.children()))
+    let mut groups: Vec<(&str, &[TopicKey])> = std::iter::once(("attached", topic.children()))
         .chain(
             topic
                 .aux()
@@ -103,6 +103,14 @@ fn topic<'a>(
         .filter(|(_, items)| !items.is_empty())
         .collect();
 
+    if let Some(empty) = &topic.empty_child_groups {
+        for name in empty {
+            if !groups.iter().any(|(kind, _)| kind == name) {
+                groups.push((name, &[]));
+            }
+        }
+    }
+    let has_children = !groups.is_empty() || topic.empty_child_groups.is_some();
     for (name, value) in &topic.extra {
         // 已经由模型字段写出的键不再重复写。
         let shadowed = match name.as_str() {
@@ -110,7 +118,7 @@ fn topic<'a>(
             "title" => topic.title.is_some(),
             "structureClass" => topic.structure.is_some(),
             "branch" => topic.folded,
-            "children" => !groups.is_empty(),
+            "children" => has_children,
             _ => false,
         };
         if !shadowed {
@@ -119,7 +127,7 @@ fn topic<'a>(
         }
     }
 
-    if groups.is_empty() {
+    if !has_children {
         out.push(b'}');
         return Ok(());
     }

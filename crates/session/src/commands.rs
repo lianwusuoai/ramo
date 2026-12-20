@@ -2190,7 +2190,15 @@ static REGISTRY: &[CommandSpec] = &[
         id: "topic.setTitle",
         title: "修改标题",
         effect: Effect::Edit,
-        params: &[TOPIC, req("title", ParamKind::Text, "新标题")],
+        params: &[
+            TOPIC,
+            req("title", ParamKind::Text, "新标题"),
+            opt(
+                "omitTitle",
+                ParamKind::Bool,
+                "仅当 title 为空字符串时可用，设为 true 恢复原本缺少标题字段的主题",
+            ),
+        ],
         run: topic_set_title,
     },
     CommandSpec {
@@ -6854,7 +6862,7 @@ static REGISTRY: &[CommandSpec] = &[
             opt(
                 "action",
                 ParamKind::Text,
-                "操作：preview/accept/revert/feedback",
+                "操作：preview/accept/revert/feedback，reverseTitle 仅可撤回 canReverseTitle 为真的独立改名，须传 txnId 和 expectedState",
             ),
             opt(
                 "txnId",
@@ -6864,7 +6872,7 @@ static REGISTRY: &[CommandSpec] = &[
             opt(
                 "expectedState",
                 ParamKind::Index,
-                "可选期望文档版本号，不一致时拒绝撤回",
+                "期望文档版本号，不一致时拒绝确认或撤回",
             ),
             opt("feedback", ParamKind::Text, "确认附言"),
             opt("rating", ParamKind::Text, "评价：up/down"),
@@ -7908,9 +7916,15 @@ fn edit_relationship_title(s: &mut Session, args: &Args) -> Result<Value, Comman
 }
 fn topic_set_title(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
     let key = required_topic(session, args, "topic")?;
+    let omit = flag(args, "omitTitle") == Some(true);
+    if omit && text(args, "title") != Some("") {
+        return Err(CommandError::BadArgs(
+            "省略标题字段时 title 必须为空字符串".into(),
+        ));
+    }
     session.apply(Op::SetTitle {
         topic: key,
-        title: text(args, "title").map(str::to_string),
+        title: text(args, "title").filter(|_| !omit).map(str::to_string),
     })?;
     topic_edit::clear_callout_placeholder(session, key)?;
     Ok(Value::Null)

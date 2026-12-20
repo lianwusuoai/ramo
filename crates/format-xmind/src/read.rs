@@ -101,7 +101,7 @@ pub(crate) fn build(root: Value) -> Result<Built, String> {
     note(
         "empty-groups",
         stats.empty_groups,
-        "个空的子主题列表在重新保存时会被省略",
+        "个空的子主题列表，保存时保留原分组",
     );
 
     Ok(Built {
@@ -152,6 +152,14 @@ fn alloc_topic(
         None => {}
         Some(Value::Object(kinds)) if kinds.values().all(is_topic_list) => {
             if let Some(Value::Object(kinds)) = map.shift_remove("children") {
+                let empty: Vec<_> = kinds
+                    .iter()
+                    .filter(|(_, items)| items.as_array().is_some_and(Vec::is_empty))
+                    .map(|(name, _)| name.clone())
+                    .collect();
+                if kinds.is_empty() || !empty.is_empty() {
+                    topic.empty_child_groups = Some(empty.into_boxed_slice());
+                }
                 groups.extend(kinds);
             }
         }

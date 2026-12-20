@@ -212,8 +212,16 @@ pub(crate) fn install(ctx: &egui::Context) {
         return;
     }
     ctx.data_mut(|d| d.insert_temp(id, true));
+    let motion = if mm_platform::reduce_motion() {
+        0.0
+    } else {
+        0.14
+    };
     for (theme, dark) in [(egui::Theme::Light, false), (egui::Theme::Dark, true)] {
-        ctx.style_mut_of(theme, |s| *s = style(s, dark));
+        ctx.style_mut_of(theme, |s| {
+            *s = style(s, dark);
+            s.animation_time = s.animation_time.min(motion);
+        });
     }
 }
 

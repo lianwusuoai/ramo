@@ -1,6 +1,6 @@
 # 第一版发布范围
 
-0.1.0-beta.2 · 本轮只打包 Apple 芯片 Mac 版本（命令表 `crates/session/src/tiers.rs`）
+0.1.0-beta.3 · 本轮只打包 Apple 芯片 Mac 版本（命令表 `crates/session/src/tiers.rs`）
 
 ## 第一版承诺
 
