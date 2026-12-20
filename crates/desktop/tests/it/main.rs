@@ -5269,3 +5269,55 @@ pub(crate) fn zone_tool_action() -> Action {
 pub(crate) fn undo_action() -> Action {
     Action::Undo
 }
+
+#[test]
+fn light_outline_paints_an_opaque_readable_background() {
+    let mut h = harness();
+    h.input_mut().system_theme = Some(egui::Theme::Light);
+    h.state_mut().perform(Action::Outliner);
+    h.run();
+    assert_eq!(h.ctx.theme(), egui::Theme::Light);
+    assert!(
+        h.output().shapes.iter().any(|e| {
+            matches!(&e.shape, egui::Shape::Rect(r)
+            if r.rect.contains(egui::pos2(350.,350.))
+                && r.rect.top() > 35. && r.rect.width() > 500. && r.rect.height() > 400.
+                && r.fill.a() == 255 && r.fill.r() > 200 && r.fill.g() > 200 && r.fill.b() > 200)
+        }),
+        "浅色大纲不能透出黑色窗口底色"
+    );
+}
+
+#[test]
+fn title_editor_uses_legible_ink_even_when_topic_text_is_white() {
+    let mut h = harness();
+    h.input_mut().system_theme = Some(egui::Theme::Light);
+    let file = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../corpus/real/embed-viewer-test-1.xmind");
+    h.state_mut().perform(Action::OpenPath(file));
+    h.run();
+    let at = center_of(&h, "test-1.xmind");
+    for pressed in [true, false, true, false] {
+        pointer(&mut h, at, pressed);
+        h.step();
+    }
+    h.run();
+    assert!(h.state().is_editing());
+    type_text(&mut h, "中文输入");
+    let ink = h
+        .output()
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Text(t) if t.galley.text().contains("中文输入") => Some(
+                t.override_text_color
+                    .unwrap_or(t.galley.job.sections[0].format.color),
+            ),
+            _ => None,
+        })
+        .expect("编辑框应画出输入文字");
+    assert!(
+        ink.r() < 130 && ink.g() < 130 && ink.b() < 130,
+        "编辑框文字对比度不足 {ink:?}"
+    );
+}

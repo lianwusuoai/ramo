@@ -1,26 +1,27 @@
 # 第一版发布范围
 
-2026-12-18 · 基线 `codex/p1-batch1-fixes` · 状态：**已确认，档位已落地**（命令表 `crates/session/src/tiers.rs`）
+0.1.0-beta.1 · 本轮只打包 Apple 芯片 Mac 版本（命令表 `crates/session/src/tiers.rs`）
 
 ## 第一版承诺
 
-**Mac 用户可以安全地打开、编辑、保存自己的 `.xmind` 文件，导出常用格式，并让任意 AI Agent 通过 MCP 直接操作导图。** 免费、离线、不需要登录。Windows 版同时提供，但标为「预览版」，直到在 Windows 真机上验收。
+**Mac 用户可以安全地打开、编辑、保存自己的 `.xmind` 文件，导出常用格式，并让任意 AI Agent 通过 MCP 直接操作导图。** 免费、离线、不需要登录。Windows 仍处于预览阶段，本轮未打包。
 
 不追求功能数量。界面上出现的功能必须真的能用；做不到的不显示，或明确标「实验」。
 
-## 三档划分
+## 命令档位
 
 | 档位 | 桌面界面 | Agent（MCP / CLI） | 命令数 |
 |---|---|---|---:|
-| **正式** | 可以有入口 | 正常列出、正常执行 | 353 |
-| **实验** | 不放入口 | 列出时标注「实验」与原因；可执行，返回值带 `experimental` 说明 | 69 + 69 |
-| **隐藏** | 不放入口 | 不列出；调用时拒绝并说明「第一版不提供」 | 46 |
+| **正式** | 可以有入口 | 正常列出、正常执行 | 350 |
+| **实验** | 不放入口 | 提供实验原因及 `experimental` 标记 | 69 |
+| **只写字段** | 不放入口 | 标记 `fieldOnly`，不保证本机能呈现 | 69 |
+| **隐藏** | 不放入口 | 不列出；调用时拒绝并说明「第一版不提供」 | 49 |
 
 合计 537 条命令。档位只影响显示与说明，不删除任何代码和测试；以后转正只需改档位表。
 
 实现方式：档位表在 `crates/session/src/tiers.rs`，会话层本身不拦截任何命令（已有行为测试照常覆盖全部命令）。`mindmap_commands` 和 `mm commands` 不列隐藏命令，非正式命令带 `tier`、`tierNote`；`mindmap_run` 和 `mm run` 对隐藏命令返回 `unavailable-in-v1`，其余非正式命令的结果带 `tier`、`tierNote`。开发者调试可设 `MINDMAP_DEV_ALL_COMMANDS=1` 让 `mm` 放行全部命令（MCP 不受此开关影响）。测试 `v1_desktop_entries_use_only_stable_commands` 守住桌面入口只引用正式命令。
 
-## 正式（353 条）
+## 正式（350 条）
 
 除下面列出的实验和隐藏命令以外的全部命令。按用户能做的事归纳：
 
@@ -38,7 +39,7 @@
 | 类别 | 命令 | 原因 |
 |---|---|---|
 | 文件加密 | `file.setPassword` `file.openEncrypted` | 按原版 27.01 规则实现，但没有和原版真机互相打开过 |
-| 恢复与版本 | `file.fileCache` `file.repairOpen` `file.versionHistory` | 有真实实现，没有在真实崩溃和损坏文件上验证过 |
+| 恢复与版本 | `file.fileCache` `file.repairOpen` `file.versionHistory` | 自动草稿已实测强制退出和恢复，手动修复及历史版本仍需更多真实样本 |
 | 主动调用 AI | `ai.*` 中除 `ai.agent.review`、`ai.credits` 外的 21 条 | 需要用户自己配置模型或网关；未配置时如实报不可用；没有连真实服务验收 |
 | 打印 | `print.*` 11 条 | 能出 PDF；系统打印机只在 macOS/Unix 经 `lp` 提交，Windows 报不支持 |
 | 甘特图 | `gantt.*` 11 条 | 引擎和导出可用，桌面没有独立甘特窗口 |
@@ -57,7 +58,7 @@
 - 偏好与窗口：`pref.*` 中 10 条、`app.hide` `app.hideOthers` `app.showAll` `app.openQuickEntry` `app.quitKeepWindows` `window.tile`
 - 其他：`theme.defaultForNew` `theme.themeEditor.preview` `view.formatPanel.pitch` `view.formatPanel.skeleton` `view.stickerPanel` `view.illustrationPanel`
 
-## 隐藏（46 条：第一版不提供）
+## 隐藏（49 条：第一版不提供）
 
 没有真实的服务端，或者与「免费、离线、开源」的定位冲突。代码保留，以后决定去留。
 
@@ -70,30 +71,14 @@
 | 更新与统计 | `app.checkForUpdates` `pref.autoUpdate` `pref.usageStats` `pref.shareItems` | 还没有更新服务器；不收集使用数据 |
 | 帮助 | `help.*` 5 条 | 反馈、新闻、社区等依赖外部服务；用户指南还没写 |
 | 窗口 | `window.mergeAll` | 结果是模拟的 |
+| 系统编辑服务 | `edit.dictation` `edit.spellCheck` `edit.writingTools` | 尚未完整接入系统服务 |
 
-## 发布前必须完成（阻断项）
+## 发布准备
 
-### 我来做
-
-1. ~~**档位落地**~~：已完成。
-2. ~~**桌面画布显示文件里已有的内容**~~：已完成，**待 Mac 真机确认**。笔记卡片、任务行、编号、富文本分段、表格格线、粗体斜体下划线删除线由 `crates/desktop/src/topic_text.rs` 画出；标记图例的几何挪到布局层（`crates/layout/src/legend.rs`），导出和桌面共用。分支线样式 `style.branchPattern` 已补上并转为正式。以上只在 macOS、Windows 目标上通过编译和静态检查，没有在真机窗口里看过。
-3. ~~**macOS 双击 `.xmind` 打开**~~：已接上，**待 Mac 真机确认**。老板 2026-12-18 决定放宽 unsafe 规矩：新建平台适配 crate `crates/platform`（唯一允许 unsafe），用 NSAppleEventManager 接住「打开文档」Apple 事件（不替换 winit 的应用委托），冷启动和运行中再双击都交给桌面端的 OpenPath。`cargo xtask unsafe` 守住边界。Windows 的文件关联把路径作为参数传入（有测试，未在真机确认）。拖进窗口、「文件 → 打开」仍可作为替代。
-4. ~~**已知遗留问题**~~：已全部修复（提交 3167154、07a3172）。
-   - `marker.legend` 往文件写了格式规范之外的 `entries` 字段；
-   - 标签拖到最末尾时落点差一位（`sheet_move_drag_target`）；
-   - 深层嵌套在 debug 模式下栈溢出；
-   - 没有指定字体时栅格化没有中文字体回退。
-5. **自动构建**：配置已写好（`.github/workflows/ci.yml`，产物为 `Ramo-macos.zip`、`Ramo.exe`），**还没有在 GitHub 上跑过**，要等分支推送后看第一次结果。
-6. ~~**发布说明**~~：已完成，见 [release-notes-v1.md](release-notes-v1.md)。
-7. ~~**用户可见的改名**~~：已完成。应用包 `Ramo.app`（包标识 `io.github.wang5333.ramo`）、窗口标题、关于对话框、README、CI 产物名；`mm`、MCP 服务名和工具名不变。
-
-### 需要老板决定或亲自做
-
-1. **产品名已定：千枝 · Ramo**（2026-12-18）。网页搜索未发现同名导图软件，但 App Store 上有一款名字相近的导图编辑器 Rama；正式发布前还要查中美商标（第 9 类）、GitHub 组织名和域名。**开源许可证已定：MIT 与 Apache-2.0 双许可**（2026-12-18），已加入 `LICENSE-MIT`、`LICENSE-APACHE` 并在全部 crate 声明。
-2. 是否开启 GitHub Actions：配置已写好，推送到 GitHub 后自动运行；公开仓库用标准机器不收费。
-3. ~~是否购买苹果开发者证书签名~~：第一版不买，首次打开方法已写进发布说明。
-4. **Mac 真机冒烟验收**：用自己的几份真实文件过下面 10 项，有问题交给我修。
-5. ~~是否为 macOS 双击打开新增 objc2 依赖并放开 `unsafe`~~：老板 2026-12-18 先决定不加，随后改为「改规矩并接上」：只在 `crates/platform` 允许 unsafe，objc2、objc2-foundation（MIT）只在 macOS 上引入。
+- [本轮验收](release-beta1-validation.md)记录实际运行环境、样本、通过项和待确认项。[版本说明](release-notes-v1.md)随安装镜像提供。
+- Mac 的「打开文档」事件由 `crates/platform` 接收。应用声明为备选打开方式，不改变默认关联。原生平台代码的边界由 `cargo xtask unsafe` 检查。
+- 产品名为千枝 · Ramo，包标识为 `io.github.wang5333.ramo`。采用 MIT 或 Apache-2.0 双许可。商标、域名与公开发布安排仍需单独确认。
+- 本地打包使用临时签名，第一版暂不购买开发者证书。GitHub Actions 配置在 `.github/workflows/ci.yml`，本地验收不代表远程构建结果。
 
 ## 第一版冒烟验收（Mac，约 10 项）
 

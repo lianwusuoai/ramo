@@ -1727,10 +1727,8 @@ impl App {
             .desired_rows(1)
             .desired_width(width)
             .margin(Vec2::new(node.pad_x, node.pad_y) * view.zoom)
-            .text_color(self.zen_colors().map_or_else(
-                || color32(node.style.text_color),
-                |_| ui.visuals().text_color(),
-            ))
+            // 编辑框用界面底色，不能沿用深色主题上的白字。提交后仍按导图样式绘制。
+            .text_color(ui.visuals().text_color())
             .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter))
             .lock_focus(true);
         let place = Rect::from_min_size(rect.min, Vec2::new(width, rect.height()));

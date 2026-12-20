@@ -1,0 +1,110 @@
+//! 通过正式桌面入口打开 tools/stress_map.py 生成的文件，测量 CPU 端排版和绘制。
+//! 无窗口，不改输入文件。采样包括 egui 网格生成，不含 GPU 合成与显示器刷新。
+use eframe::egui::{self, Event};
+use mm_desktop::{Action, App};
+use std::path::PathBuf;
+use std::time::Instant;
+
+fn frame(ctx: &egui::Context, app: &mut App, events: Vec<Event>) {
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(1200., 800.),
+        )),
+        events,
+        ..Default::default()
+    };
+    let out = ctx.run_ui(input, |ui| app.ui(ui));
+    std::hint::black_box(ctx.tessellate(out.shapes, out.pixels_per_point));
+}
+
+fn measure(
+    label: &str,
+    count: usize,
+    mut op: impl FnMut(usize) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut samples = Vec::with_capacity(count);
+    for i in 0..count {
+        let start = Instant::now();
+        op(i)?;
+        samples.push(start.elapsed().as_secs_f64() * 1000.);
+    }
+    samples.sort_by(f64::total_cmp);
+    println!(
+        "{label} {count} 次，中位数 {:.2} ms，P95 {:.2} ms",
+        samples[count / 2],
+        samples[(count * 95).div_ceil(100) - 1]
+    );
+    Ok(())
+}
+fn main() -> Result<(), String> {
+    let path = PathBuf::from(std::env::args_os().nth(1).ok_or("缺少压力文件")?);
+    let mut app = App::default();
+    let ctx = egui::Context::default();
+    ctx.add_font_provider(std::sync::Arc::new(
+        egui_system_font_provider::SystemFontProvider::new(),
+    ));
+    let start = Instant::now();
+    app.perform(Action::OpenPath(path));
+    let loaded = start.elapsed();
+    if app.session().doc().live_count() != 10111 {
+        return Err("应使用 tools/stress_map.py 生成的测试图".into());
+    }
+    frame(&ctx, &mut app, vec![]);
+    println!(
+        "打开 {:.1} ms，含首帧 {:.1} ms",
+        loaded.as_secs_f64() * 1000.,
+        start.elapsed().as_secs_f64() * 1000.
+    );
+    for _ in 0..10 {
+        frame(&ctx, &mut app, vec![]);
+    }
+    if app.layout().is_none_or(|l| l.nodes.len() != 10111) {
+        return Err("可见节点数量不符".into());
+    }
+    app.perform(Action::ZoomReset);
+    frame(&ctx, &mut app, vec![]);
+    let initial = app.view().pan;
+    measure("滚动", 80, |_| {
+        frame(
+            &ctx,
+            &mut app,
+            vec![
+                Event::PointerMoved(egui::pos2(430., 350.)),
+                Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0., -9.),
+                    modifiers: egui::Modifiers::NONE,
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Unknown,
+                },
+            ],
+        );
+        Ok(())
+    })?;
+    if initial == app.view().pan {
+        return Err("滚动未生效".into());
+    }
+    measure("缩放", 40, |i| {
+        let prev = app.view().zoom;
+        app.perform(if i % 2 == 0 {
+            Action::ZoomOut
+        } else {
+            Action::ZoomIn
+        });
+        frame(&ctx, &mut app, vec![]);
+        if prev == app.view().zoom {
+            return Err("缩放未生效".into());
+        }
+        Ok(())
+    })?;
+    measure("改标题并重绘", 20, |i| {
+        let mut args = serde_json::Map::new();
+        args.insert("topic".into(), "stress-0".into());
+        args.insert("title".into(), format!("性能验收 {i}").into());
+        app.run_for_agent("topic.setTitle", &args)
+            .map_err(|e| format!("{e:?}"))?;
+        frame(&ctx, &mut app, vec![]);
+        Ok(())
+    })
+}

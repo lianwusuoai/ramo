@@ -2503,15 +2503,19 @@ impl App {
                     });
             }
         }
-        egui::CentralPanel::default()
-            .frame(egui::Frame::NONE)
-            .show(ui, |ui| {
-                if self.session.view().outliner {
-                    self.outliner(ui);
-                } else {
-                    self.canvas(ui);
-                }
-            });
+        // 画布自己铺设导图底色，大纲要使用当前主题的不透明背景。
+        let frame = if self.session.view().outliner {
+            egui::Frame::central_panel(ui.style()).inner_margin(12)
+        } else {
+            egui::Frame::NONE
+        };
+        egui::CentralPanel::default().frame(frame).show(ui, |ui| {
+            if self.session.view().outliner {
+                self.outliner(ui);
+            } else {
+                self.canvas(ui);
+            }
+        });
 
         self.pitch_window(ctx);
         self.zen_popover(ctx);
