@@ -1930,6 +1930,7 @@ fn separate_floating_branches(doc: &Document, tree: &mut Tree, anchor: &mut [(f3
         .and_then(|v| v.as_str())
         == Some("overlap");
     let mut occupied: Option<Rect> = None;
+    let mut branches: Vec<Rect> = Vec::new();
     while start < tree.nodes.len() {
         let end = start
             + 1
@@ -1973,6 +1974,19 @@ fn separate_floating_branches(doc: &Document, tree: &mut Tree, anchor: &mut [(f3
                     })
             })
         {
+            // 主树整体留空（包括连线）。嵌套说明竖直避让时，其他自由
+            // 分支只在同列才是障碍，不能把另一侧的说明也推到整张图以外。
+            let area = if owner.is_some() && group.len() == 1 {
+                branches
+                    .iter()
+                    .enumerate()
+                    .filter(|&(i, r)| i == 0 || (r.x < bounds.right() && bounds.x < r.right()))
+                    .map(|(_, r)| *r)
+                    .reduce(|a, b| a.union(&b))
+                    .unwrap_or(area)
+            } else {
+                area
+            };
             let gap = 16.;
             let (dx, dy) = [
                 (0., area.bottom() + gap - bounds.y),
@@ -1994,6 +2008,7 @@ fn separate_floating_branches(doc: &Document, tree: &mut Tree, anchor: &mut [(f3
             bounds.x += dx;
             bounds.y += dy;
         }
+        branches.push(bounds);
         occupied = Some(occupied.map_or(bounds, |old| old.union(&bounds)));
         start = end;
     }

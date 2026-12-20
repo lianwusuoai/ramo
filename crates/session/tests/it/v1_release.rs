@@ -509,3 +509,60 @@ fn imported_floating_labels_clear_root_unless_overlap_is_explicit() {
     let l = layout0(&s);
     assert!(l.nodes[0].rect.intersects(&l.nodes[1].rect));
 }
+
+#[test]
+fn floating_paragraphs_wrap_at_their_saved_anchors() {
+    // Issue #1：长段落不能因按一整行测量、碰到左右分支而被挪到主树以外。
+    let paragraph = "这是一段说明文字".repeat(8);
+    let s = from_root(&json!({
+        "id":"r","title":"中心主题读书笔记","children":{
+            "attached": (0..4).map(|i|json!({"id":format!("b{i}"),"title":"分支",
+                "children":{"attached":(0..6).map(|j|json!({"id":format!("s{i}-{j}"),"title":"条目"})).collect::<Vec<_>>()}})).collect::<Vec<_>>(),
+            "detached":[
+                {"id":"top","title":paragraph,"position":{"x":13,"y":-134}},
+                {"id":"bottom","title":format!("{paragraph}\n第二段"),"position":{"x":2,"y":133}}
+            ]
+        }
+    }).to_string());
+    let layout = layout0(&s);
+    for (id, x, y) in [("top", 13., -134.), ("bottom", 2., 133.)] {
+        let key = s.doc().find(id).unwrap();
+        let n = layout.nodes.iter().find(|n| n.topic == key).unwrap();
+        assert!((n.rect.center_y() - y).abs() < 0.01, "{id}: {:?}", n.rect);
+        assert!((n.rect.x + n.rect.w / 2. - x).abs() < 0.01);
+        let wrapped = n.wrapped_title.as_deref().unwrap();
+        assert!(wrapped.contains('\n'));
+        assert_eq!(
+            wrapped.replace('\n', ""),
+            s.doc().topic(key).unwrap().title_str().replace('\n', "")
+        );
+        assert!(
+            layout
+                .nodes
+                .iter()
+                .all(|other| other.topic == key || !other.occupied().intersects(&n.occupied()))
+        );
+    }
+}
+
+#[test]
+fn nested_floating_label_avoids_its_owner_without_following_distant_notes() {
+    let s = from_root(
+        r#"{"id":"r","title":"中心","children":{
+        "attached":[{"id":"a","title":"分支","children":{"detached":[
+            {"id":"d","title":"说明","position":{"x":0,"y":1}}]}}],
+        "detached":[{"id":"t","title":"上","position":{"x":-500,"y":-900}},
+                    {"id":"b","title":"下","position":{"x":-500,"y":900}}]}}"#,
+    );
+    let layout = layout0(&s);
+    let rect = |id| {
+        layout
+            .nodes
+            .iter()
+            .find(|n| s.doc().find(id) == Some(n.topic))
+            .unwrap()
+            .rect
+    };
+    assert!(!rect("a").intersects(&rect("d")));
+    assert!((rect("d").center_y() - rect("a").center_y()).abs() < 100.);
+}

@@ -268,15 +268,41 @@ pub(crate) fn measure(
                 wrapped_title = Some(display.clone());
             }
             let title: &str = &cased;
-            if let Some(width) = custom_width {
-                let prefix = prefix_width(ids.len(), font_size, numbering_size).0;
-                let max_w = (width - pad_x * 2.0 - prefix).max(10.);
-                if measurer.measure(title, font_size).w > max_w {
-                    wrapped_title = Some(wrap_text(title, font_size, max_w, measurer));
-                }
+            // 自由主题的正文默认在 300 处折行（06 §2.1）。先折行再避让，
+            // 否则一整段文字的单行宽度会把原本放得下的说明推到主图外。
+            let limit = custom_width
+                .map(|width| {
+                    let prefix = prefix_width(ids.len(), font_size, numbering_size).0;
+                    (width - pad_x * 2.0 - prefix).max(10.)
+                })
+                .or_else(|| {
+                    if key == root || parent.is_some() {
+                        return None;
+                    }
+                    // 中心上下的说明尽量留在两侧主干之间。仅约束自动宽度，
+                    // 嵌套自由主题的坐标相对所属分支，不能拿来和中心比较。
+                    let center = tree.nodes.first()?;
+                    let (x, y) = floating_position(topic)?;
+                    let room = center.rect.w - 2. * (x.abs() + pad_x);
+                    if topic.parent() == Some(root)
+                        && !tree.children[0].is_empty()
+                        && y.abs() > center.rect.h / 2.
+                        && room >= font_size * 8.
+                    {
+                        Some(room.min(300.))
+                    } else {
+                        Some(300.)
+                    }
+                });
+            let size = measurer.measure(title, font_size);
+            if let Some(max_w) = limit.filter(|&w| size.w > w) {
+                let wrapped = wrap_text(title, font_size, max_w, measurer);
+                let size = measurer.measure(&wrapped, font_size);
+                wrapped_title = Some(wrapped);
+                size
+            } else {
+                size
             }
-            let value = wrapped_title.as_deref().unwrap_or(title);
-            measurer.measure(value, font_size)
         } else {
             let mut size = crate::Size::default();
             for (t, f, _, _) in &spans_in {
