@@ -249,7 +249,7 @@ impl App {
             })
             .unwrap_or_default();
 
-        let groups: [&[Tool]; 2] = [
+        let groups: [&[Tool]; 3] = [
             &[
                 tool(Icon::Undo, "撤销", Action::Undo),
                 tool(Icon::Redo, "重做", Action::Redo),
@@ -257,6 +257,8 @@ impl App {
             &[
                 tool(Icon::Topic, "主题", Action::AddSibling { before: false }),
                 tool(Icon::Subtopic, "子主题", Action::AddChild),
+            ],
+            &[
                 tool(Icon::Relationship, "联系", Action::Run("rel.add")),
                 tool(Icon::Summary, "概要", Action::Run("topic.addSummary")),
                 tool(Icon::Boundary, "外框", Action::Run("boundary.add")),
@@ -264,9 +266,10 @@ impl App {
                 tool(Icon::Marker, "标记", Action::MarkerPanel),
             ],
         ];
+        let gap = if ui.available_width() > 1100. { 7. } else { 3. };
         let mut clicked = None;
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 2.0;
+            ui.spacing_mut().item_spacing.x = gap;
             ui.add_space(theme::GRID / 2.0);
             for (index, group) in groups.iter().enumerate() {
                 if index > 0 {

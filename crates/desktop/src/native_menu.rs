@@ -32,11 +32,17 @@ struct Slot {
     enabled: bool,
     /// 菜单上的名字（不含快捷键提示）。有的项随选中对象换名字，例如「移至最前 / 置于顶层」。
     label: &'static str,
+    shortcut: Option<Shortcut>,
 }
 
 fn code(key: egui::Key) -> Option<Code> {
     use egui::Key as K;
     Some(match key {
+        K::E => Code::KeyE,
+        K::G => Code::KeyG,
+        K::J => Code::KeyJ,
+        K::P => Code::KeyP,
+        K::X => Code::KeyX,
         K::A => Code::KeyA,
         K::B => Code::KeyB,
         K::C => Code::KeyC,
@@ -85,6 +91,26 @@ fn code(key: egui::Key) -> Option<Code> {
         K::ArrowDown => Code::ArrowDown,
         K::ArrowLeft => Code::ArrowLeft,
         K::ArrowRight => Code::ArrowRight,
+        K::F1 => Code::F1,
+        K::F2 => Code::F2,
+        K::F3 => Code::F3,
+        K::F4 => Code::F4,
+        K::F5 => Code::F5,
+        K::F6 => Code::F6,
+        K::F7 => Code::F7,
+        K::F8 => Code::F8,
+        K::F9 => Code::F9,
+        K::F10 => Code::F10,
+        K::F11 => Code::F11,
+        K::F12 => Code::F12,
+        K::F13 => Code::F13,
+        K::F14 => Code::F14,
+        K::F15 => Code::F15,
+        K::F16 => Code::F16,
+        K::F17 => Code::F17,
+        K::F18 => Code::F18,
+        K::F19 => Code::F19,
+        K::F20 => Code::F20,
         _ => return None,
     })
 }
@@ -143,12 +169,29 @@ fn native_item(id: String, entry: &crate::MenuEntry) -> Slot {
         action: entry.action.clone(),
         enabled: entry.enabled,
         label: entry.label,
+        shortcut: entry.shortcut,
     }
 }
 
 impl NativeMenu {
     /// 建好菜单并挂到系统菜单栏上。`wake` 在菜单被点时调用，用来叫醒界面。
     pub fn install(app: &App, wake: impl Fn() + Send + Sync + 'static) -> muda::Result<Self> {
+        let (menu, entries) = Self::build(app)?;
+        let (sender, events) = channel();
+        let sender = Mutex::new(sender);
+        MenuEvent::set_event_handler(Some(Arc::new(move |event: MenuEvent| {
+            if let Ok(sender) = sender.lock() {
+                let _ = sender.send(event.id);
+            }
+            wake();
+        })));
+        Ok(Self {
+            _menu: menu,
+            entries,
+            events,
+        })
+    }
+    fn build(app: &App) -> muda::Result<(Menu, Vec<Slot>)> {
         let menu = Menu::new();
 
         // 第一个子菜单在 macOS 上就是以应用名命名的那一个。
@@ -210,20 +253,7 @@ impl NativeMenu {
 
         menu.init_for_nsapp();
 
-        let (sender, events) = channel();
-        let sender = Mutex::new(sender);
-        MenuEvent::set_event_handler(Some(Arc::new(move |event: MenuEvent| {
-            if let Ok(sender) = sender.lock() {
-                let _ = sender.send(event.id);
-            }
-            wake();
-        })));
-
-        Ok(Self {
-            _menu: menu,
-            entries,
-            events,
-        })
+        Ok((menu, entries))
     }
 
     /// 取出用户点过的菜单项。
@@ -242,6 +272,18 @@ impl NativeMenu {
         let typing = app.is_typing();
         let menus = app.menus();
         let entries = menus.iter().flat_map(|menu| menu.entries()).cloned();
+        // macOS 上设为 None 不会清空已经安装的系统快捷键。只在键位变化时
+        // 重建菜单，保留原来的事件通道和窗口唤醒回调。
+        if self
+            .entries
+            .iter()
+            .zip(menus.iter().flat_map(|menu| menu.entries()))
+            .any(|(slot, e)| slot.shortcut != e.shortcut)
+            && let Ok((menu, slots)) = Self::build(app)
+        {
+            self._menu = menu;
+            self.entries = slots;
+        }
         for (slot, entry) in self.entries.iter_mut().zip(entries) {
             let enabled = entry.enabled && (entry.while_typing || !typing);
             if slot.enabled != enabled {

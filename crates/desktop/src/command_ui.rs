@@ -1019,6 +1019,8 @@ impl App {
         args.insert("discardChanges".into(), json!(true));
         let done = self.execute(id, args);
         if done {
+            self.center_root = false;
+            self.view.fit_requested = true;
             self.show_home = false;
         }
         done

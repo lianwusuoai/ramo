@@ -2363,6 +2363,34 @@ impl App {
             self.handle_shortcuts(&ctx);
         }
 
+        if self.show_home {
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE)
+                .show(ui, |ui| self.home_page(ui));
+        } else {
+            self.editor_page(ui, &ctx);
+        }
+        self.recent_dialog(&ctx);
+        self.window_list_dialog(&ctx);
+        self.preferences_dialog(&ctx);
+        self.keys_dialog(&ctx);
+        self.about_dialog(&ctx);
+        self.note_dialog(&ctx);
+        self.unsaved_dialog(&ctx);
+        self.rename_dialog(&ctx);
+        self.command_form(&ctx);
+        self.result_window(&ctx);
+        self.review_window(&ctx);
+        if let Some(image) = self.copy_image.take() {
+            ctx.copy_image(image);
+        }
+        self.flush_zoom(&ctx);
+        self.flush_full_screen(&ctx);
+        self.flush_minimize(&ctx);
+        self.typing = self.typing_text(&ctx);
+    }
+
+    fn editor_page(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let zen = self.session.view().zen.is_some();
         if zen {
             egui::Panel::top("zen").show(ui, |ui| self.zen_bar(ui));
@@ -2370,7 +2398,13 @@ impl App {
             if !self.native_menu {
                 egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui));
             }
-            egui::Panel::top("toolbar").show(ui, |ui| self.toolbar(ui));
+            egui::Panel::top("toolbar")
+                .frame(
+                    egui::Frame::new()
+                        .fill(theme::of(ui).chrome)
+                        .inner_margin(egui::Margin::symmetric(8, 7)),
+                )
+                .show(ui, |ui| self.toolbar(ui));
             if self.session.tab_bar_visible() {
                 egui::Panel::top("tabs").show(ui, |ui| self.tab_bar(ui));
             }
@@ -2413,7 +2447,7 @@ impl App {
             self.summary_handles(ui);
             self.highlight_bar(ui);
         }
-        self.refresh_layout(&ctx);
+        self.refresh_layout(ctx);
         if !zen {
             egui::Panel::right("format")
                 .resizable(false)
@@ -2459,31 +2493,11 @@ impl App {
                 }
             });
 
-        self.pitch_window(&ctx);
-        self.zen_popover(&ctx);
-        self.zen_shortcuts(&ctx);
-        self.show_preview(&ctx);
-        self.home_dialog(&ctx);
-        self.recent_dialog(&ctx);
-        self.window_list_dialog(&ctx);
-        self.preferences_dialog(&ctx);
-        self.keys_dialog(&ctx);
-        self.about_dialog(&ctx);
-        self.note_dialog(&ctx);
-        self.unsaved_dialog(&ctx);
-        self.rename_dialog(&ctx);
-        self.command_form(&ctx);
-        self.result_window(&ctx);
-        self.review_window(&ctx);
-        if let Some(image) = self.copy_image.take() {
-            ctx.copy_image(image);
-        }
-        self.flush_zoom(&ctx);
-        self.flush_full_screen(&ctx);
-        self.flush_minimize(&ctx);
-        self.typing = self.typing_text(&ctx);
+        self.pitch_window(ctx);
+        self.zen_popover(ctx);
+        self.zen_shortcuts(ctx);
+        self.show_preview(ctx);
     }
-
     // Ctrl+Tab 也会让普通按钮获得焦点，只有文本输入需要让出切页键。
     fn typing_text(&self, ctx: &egui::Context) -> bool {
         if self.relationship_draft.is_some() {

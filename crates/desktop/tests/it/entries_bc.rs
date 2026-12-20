@@ -409,3 +409,56 @@ fn topic_context_menu_groups_like_the_original() {
         assert_eq!(after[i], before[i] + 1, "右键菜单里有「{title}」二级菜单");
     }
 }
+
+#[test]
+fn review_small_window_keeps_home_actions_reachable() {
+    let mut h = harness();
+    h.set_size(egui::vec2(480., 320.));
+    h.state_mut().perform(Action::OpenHome);
+    h.run();
+    h.run();
+    let area = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(480., 320.));
+    for label in ["新建导图", "打开文件…", "最近文件", "返回编辑"] {
+        let r = h.get_by_label(label).rect();
+        assert!(area.contains_rect(r), "{label} 在窗口外 {r:?}");
+    }
+}
+
+#[test]
+fn review_shortcut_updates_native_menu_source() {
+    let mut h = harness();
+    h.state_mut().use_native_menu(true);
+    h.state_mut()
+        .run_for_agent(
+            "pref.shortcuts",
+            json!({"action":"set","command":"insert.todo","shortcut":"⇧⌘J"})
+                .as_object()
+                .unwrap(),
+        )
+        .unwrap();
+    let menus = h.state().menus();
+    let s = menus
+        .iter()
+        .flat_map(|m| m.entries())
+        .find(|e| e.action.command() == Some("insert.todo"))
+        .unwrap()
+        .shortcut
+        .unwrap();
+    assert_eq!(s.key, Key::J);
+    assert_eq!(s.modifiers, Modifiers::SHIFT | Modifiers::COMMAND);
+}
+
+#[test]
+fn review_template_centers_the_complete_map() {
+    let mut h = harness();
+    h.state_mut().perform(Action::OpenHome);
+    h.run();
+    h.run();
+    h.get_by_label("模板·项目计划").click();
+    h.run();
+    h.run();
+    let app = h.state();
+    let b = app.layout_ref().unwrap().bounds;
+    let mid = egui::vec2(b.x + b.w / 2., b.center_y()) * app.view().zoom + app.view().pan;
+    assert!(mid.length() < 2., "导图中心偏移 {mid:?}");
+}

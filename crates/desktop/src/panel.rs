@@ -585,6 +585,38 @@ impl App {
     fn sheet_controls(&self, ui: &mut egui::Ui) -> Pick {
         let mut pick: Pick = None;
         let sheet = self.sheet;
+        ui.add_space(theme::GRID);
+        if let Some(layout) = &self.layout {
+            let t = theme::of(ui);
+            let title = self
+                .session
+                .doc()
+                .sheets()
+                .get(sheet)
+                .and_then(|s| self.session.doc().topic(s.root))
+                .map_or("", |topic| topic.title_str());
+            theme::group(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(format!("导图 · {title}"))
+                            .size(15.)
+                            .strong(),
+                    )
+                    .truncate(),
+                );
+                ui.label(
+                    egui::RichText::new(format!(
+                        "{} 个可见主题   ·   {} 张画布",
+                        layout.nodes.len(),
+                        self.session.doc().sheets().len()
+                    ))
+                    .size(12.)
+                    .color(t.secondary),
+                );
+            });
+        }
+        ui.add_space(theme::GRID);
         theme::section_title(ui, "画布");
         let background = self.layout.as_ref().map(|l| color32(l.background));
         if let Some(value) = color_row(ui, "背景颜色", background, false) {
@@ -595,6 +627,7 @@ impl App {
             pick = Some(("map.background", args));
         }
         theme::hairline(ui);
+        ui.add_space(theme::GRID);
         theme::section_title(ui, "彩虹分支");
         let page = self.session.doc().sheets().get(sheet)?;
         if page

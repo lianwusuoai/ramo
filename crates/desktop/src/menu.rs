@@ -239,6 +239,48 @@ fn mods(command: bool, shift: bool, alt: bool) -> Modifiers {
 impl App {
     /// 当前状态下的整套菜单。可用与否随选中、只读、能否撤销而变。
     pub fn menus(&self) -> Vec<Menu> {
+        let mut menus = self.default_menus();
+        let (custom, _) = crate::drag_shortcut_hooks::custom_shortcut_bindings(
+            self.session.preference_value("customShortcuts"),
+        );
+        if custom.is_empty() {
+            return menus;
+        }
+        let mut used = std::collections::HashSet::new();
+        let mut update = |entry: &mut MenuEntry| {
+            if let Some(cmd) = entry.action.command()
+                && let Some(binding) = custom.iter().find(|b| b.command == cmd)
+            {
+                entry.shortcut = used
+                    .insert(cmd)
+                    .then(|| Shortcut::new(binding.modifiers, binding.key));
+            } else if entry.shortcut.is_some_and(|s| {
+                custom
+                    .iter()
+                    .any(|b| s == Shortcut::new(b.modifiers, b.key))
+            }) {
+                entry.shortcut = None;
+            }
+        };
+        for m in &mut menus {
+            for item in &mut m.items {
+                match item {
+                    MenuItem::Entry(e) => update(e),
+                    MenuItem::Submenu(_, items) => {
+                        for item in items {
+                            if let MenuItem::Entry(e) = item {
+                                update(e);
+                            }
+                        }
+                    }
+                    MenuItem::Separator => {}
+                }
+            }
+        }
+        menus
+    }
+
+    fn default_menus(&self) -> Vec<Menu> {
         let editable = matches!(self.session.access(), Access::Editable);
         let selected = self.selected_key().is_some();
         let edit_topic = editable && selected;
@@ -1565,7 +1607,7 @@ impl App {
     /// 带 ⌘/Ctrl/⌥ 的快捷键，修饰键多的排在前面。同一个键只取第一次出现。
     pub(crate) fn modifier_shortcuts(&self) -> Vec<(Shortcut, MenuEntry)> {
         let mut all: Vec<(Shortcut, MenuEntry)> = Vec::new();
-        for menu in self.menus() {
+        for menu in self.default_menus() {
             for entry in menu.entries() {
                 if let Some(shortcut) = entry.shortcut
                     && (!shortcut.is_plain() || shortcut.key == Key::F11)

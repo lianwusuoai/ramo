@@ -15,7 +15,6 @@ pub(crate) enum HomeTab {
     #[default]
     New,
     Library,
-    Recent,
 }
 
 /// 一张模板或图库卡片。
@@ -65,7 +64,7 @@ fn paint_preview(
     branches: usize,
     accent: Color32,
 ) {
-    let ink = accent.gamma_multiply(0.55);
+    let ink = accent.gamma_multiply(0.78);
     let stroke = Stroke::new(1.5, ink);
     let node = |center: Pos2, w: f32| Rect::from_center_size(center, Vec2::new(w, 9.0));
     let c = rect.center();
@@ -81,14 +80,36 @@ fn paint_preview(
     let mut root = node(c, root_w);
     let mut leaves: Vec<Rect> = Vec::new();
     let s = structure.trim_start_matches("org.xmind.ui.");
-    if s.starts_with("logic") || s.starts_with("tree") || s.starts_with("brace") {
+    if s.starts_with("tree") {
+        root = node(Pos2::new(rect.left() + 26., rect.top() + 12.), root_w);
+        let x = root.center().x;
+        for i in 0..n {
+            let y = root.bottom()
+                + 10.
+                + i as f32 * (rect.height() - 34.) / n.saturating_sub(1).max(1) as f32;
+            let leaf = node(Pos2::new(rect.right() - 28., y), 38.);
+            painter.line_segment([root.center_bottom(), Pos2::new(x, y)], stroke);
+            painter.line_segment([Pos2::new(x, y), leaf.left_center()], stroke);
+            leaves.push(leaf);
+        }
+    } else if s.starts_with("logic") || s.starts_with("brace") {
         root = node(Pos2::new(rect.left() + 26.0, c.y), root_w);
         for i in 0..n {
             let y = c.y + spread(i, n, rect.height() - 28.0);
             let leaf = node(Pos2::new(rect.right() - 30.0, y), 30.0);
             if s.starts_with("brace") {
                 let x = root.right() + 14.0;
-                painter.line_segment([Pos2::new(x, c.y - 4.0), Pos2::new(x + 6.0, y)], stroke);
+                painter.add(egui::epaint::CubicBezierShape::from_points_stroke(
+                    [
+                        root.right_center(),
+                        Pos2::new(x, c.y),
+                        Pos2::new(x, y),
+                        leaf.left_center(),
+                    ],
+                    false,
+                    Color32::TRANSPARENT,
+                    stroke,
+                ));
             } else {
                 let elbow = Pos2::new(root.right() + 12.0, y);
                 painter.line_segment(
@@ -185,22 +206,22 @@ fn paint_preview(
         }
     }
     for leaf in leaves {
-        painter.rect_filled(leaf, 3.0, accent.gamma_multiply(0.25));
+        painter.rect_filled(leaf, 3.0, accent.gamma_multiply(0.58));
     }
     painter.rect_filled(root, 4.0, accent);
 }
 
 impl App {
     /// 一张卡片（模板或图库条目）。点了返回 `true`。
-    fn home_card(&self, ui: &mut egui::Ui, card: &Card, prefix: &str) -> bool {
+    fn home_card(&self, ui: &mut egui::Ui, card: &Card, prefix: &str, size: Vec2) -> bool {
         let t = theme::of(ui);
-        let size = Vec2::new(168.0, 128.0);
         let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
-        let label = if prefix.is_empty() {
-            card.title.clone()
+        let name = if card.id == "blank" {
+            "双分支导图"
         } else {
-            format!("{prefix}·{}", card.title)
+            &card.title
         };
+        let label = format!("{prefix}·{name}");
         response.widget_info(|| {
             egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label.as_str())
         });
@@ -218,24 +239,38 @@ impl App {
                 egui::StrokeKind::Inside,
             );
             let preview =
-                Rect::from_min_size(rect.min + Vec2::new(8.0, 8.0), Vec2::new(152.0, 76.0));
-            painter.rect_filled(preview, 6.0, t.chrome);
+                Rect::from_min_max(rect.min + Vec2::splat(7.), rect.max - Vec2::new(7., 52.));
+            let rgb = match card.id.as_str() {
+                "meeting-notes" | "study-roadmap" => [12, 159, 147],
+                "swot" | "decision-tree" => [228, 123, 48],
+                "weekly-plan" | "launch-checklist" => [131, 99, 220],
+                "reading-notes" | "knowledge-base" => [215, 84, 116],
+                "okr" => [36, 151, 101],
+                "product-roadmap" => [22, 151, 195],
+                "brainstorm" | "sprint-retro" => [196, 104, 196],
+                _ => [57, 120, 230],
+            };
+            let accent = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
+            painter.rect_filled(preview, 7.0, accent.gamma_multiply(0.11));
             paint_preview(
                 painter,
-                preview.shrink(4.0),
+                Rect::from_center_size(
+                    preview.center(),
+                    egui::vec2((preview.width() * 0.86).min(210.), preview.height() * 0.91),
+                ),
                 &card.structure,
                 card.branches,
-                t.accent,
+                accent,
             );
             painter.text(
-                Pos2::new(rect.left() + 10.0, rect.top() + 94.0),
+                Pos2::new(rect.left() + 14., rect.bottom() - 34.),
                 egui::Align2::LEFT_CENTER,
-                &card.title,
-                egui::FontId::proportional(theme::size::BODY),
+                name,
+                egui::FontId::proportional(14.),
                 t.label,
             );
             painter.text(
-                Pos2::new(rect.left() + 10.0, rect.top() + 112.0),
+                Pos2::new(rect.left() + 14., rect.bottom() - 15.),
                 egui::Align2::LEFT_CENTER,
                 &card.category,
                 egui::FontId::proportional(theme::size::CAPTION),
@@ -245,158 +280,173 @@ impl App {
         response.clicked()
     }
 
-    /// 主页窗口。
-    pub(crate) fn home_dialog(&mut self, ctx: &egui::Context) {
-        if !self.show_home {
-            return;
-        }
-        let t = theme::tokens(ctx.theme() == egui::Theme::Dark);
-        let mut action: Option<Action> = None;
-        let mut close = false;
-        let mut create: Option<(&'static str, String)> = None;
-        let mut search = false;
-        let tab = self.home_tab;
-        let (command, key, prefix) = match tab {
-            HomeTab::Library => ("home.library", "items", "图库"),
-            _ => ("home.templates", "templates", "模板"),
-        };
-        let mut args = Args::new();
-        if !self.home_query.trim().is_empty() {
-            args.insert("query".into(), json!(self.home_query.trim()));
-        }
-        let recent: Vec<String> = if tab == HomeTab::Recent {
-            self.session
-                .run("file.openRecent", &Args::new())
-                .ok()
-                .and_then(|r| r.get("paths").cloned())
-                .and_then(|p| p.as_array().cloned())
-                .map(|items| {
-                    items
-                        .iter()
-                        .filter_map(|v| v.as_str().map(String::from))
-                        .collect()
-                })
-                .unwrap_or_default()
-        } else {
-            Vec::new()
-        };
-        let listed = if tab == HomeTab::Recent {
-            Vec::new()
-        } else {
-            self.session
-                .run(command, &args)
-                .map(|result| cards(&result, key))
-                .unwrap_or_default()
-        };
-        let response = egui::Modal::new(egui::Id::unique("home")).show(ctx, |ui| {
-            ui.set_width(720.0);
-            ui.horizontal(|ui| {
-                ui.label(
-                    egui::RichText::new("本地主页")
-                        .size(theme::size::TITLE)
-                        .strong(),
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("返回编辑").clicked() {
-                        close = true;
-                    }
-                    if ui.button("最近文件").clicked() {
-                        action = Some(Action::OpenRecent);
-                    }
-                    if ui.button("打开文件…").clicked() {
-                        action = Some(Action::Open);
-                    }
-                });
-            });
-            ui.add_space(theme::GRID);
-            ui.horizontal(|ui| {
-                if let Some(next) = theme::segmented(
-                    ui,
-                    Some(self.home_tab),
-                    &[
-                        (HomeTab::New, "新建"),
-                        (HomeTab::Library, "图库"),
-                        (HomeTab::Recent, "最近"),
-                    ],
-                ) {
-                    self.home_tab = next;
-                }
-                if tab != HomeTab::Recent {
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.home_query)
-                            .hint_text("搜索模板或图库")
-                            .desired_width(200.0),
-                    );
-                }
-            });
-            ui.add_space(theme::GRID);
-            theme::hairline(ui);
-            ui.add_space(theme::GRID);
-            egui::ScrollArea::vertical()
-                .max_height(420.0)
-                .show(ui, |ui| match tab {
-                    HomeTab::Recent => {
-                        if ui.button("搜索导图与文件夹").clicked() {
-                            search = true;
-                        }
-                        ui.add_space(theme::GRID);
-                        if recent.is_empty() {
-                            ui.label(egui::RichText::new("暂无最近文件").color(t.tertiary));
-                        }
-                        for path in &recent {
-                            let name = std::path::Path::new(path)
-                                .file_name()
-                                .and_then(|n| n.to_str())
-                                .unwrap_or(path);
-                            if ui
-                                .add(egui::Button::new(name).frame(false))
-                                .on_hover_text(path)
-                                .clicked()
-                            {
-                                action = Some(Action::OpenPath(path.into()));
-                            }
-                        }
-                    }
-                    _ => {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing = Vec2::splat(theme::GRID * 1.5);
-                            if tab == HomeTab::New {
-                                let blank = Card {
-                                    id: String::new(),
-                                    title: "新建导图".into(),
-                                    category: "空白".into(),
-                                    structure: "org.xmind.ui.map.clockwise".into(),
-                                    branches: 4,
-                                };
-                                if self.home_card(ui, &blank, "") {
-                                    action = Some(Action::New);
-                                }
-                            }
-                            for card in &listed {
-                                if self.home_card(ui, card, prefix) {
-                                    let id = if tab == HomeTab::Library {
-                                        "file.newFromLibrary"
-                                    } else {
-                                        "file.newFromTemplate"
-                                    };
-                                    create = Some((id, card.id.clone()));
-                                }
-                            }
+    /// 首页占用整个内容区。小窗保留固定操作栏，只让模板区滚动。
+    pub(crate) fn home_page(&mut self, ui: &mut egui::Ui) {
+        let t = theme::of(ui);
+        let compact = ui.available_width() < 760. || ui.available_height() < 500.;
+        let margin = if compact { 12 } else { 36 };
+        let mut action = None;
+        let mut create = None;
+        let mut close = ui.input(|i| i.key_pressed(egui::Key::Escape));
+        egui::Frame::new()
+            .inner_margin(margin)
+            .fill(t.chrome)
+            .show(ui, |ui| {
+                ui.set_min_size(ui.available_size());
+                ui.horizontal(|ui| {
+                    let brand = egui::Id::unique("home-brand");
+                    let icon = ui
+                        .ctx()
+                        .data_mut(|d| d.get_temp::<egui::TextureHandle>(brand))
+                        .or_else(|| {
+                            let raw = crate::app_icon()?;
+                            let img = egui::ColorImage::from_rgba_unmultiplied(
+                                [raw.width as usize, raw.height as usize],
+                                &raw.rgba,
+                            );
+                            let tex =
+                                ui.ctx()
+                                    .load_texture("千枝", img, egui::TextureOptions::LINEAR);
+                            ui.ctx().data_mut(|d| d.insert_temp(brand, tex.clone()));
+                            Some(tex)
                         });
-                        if listed.is_empty() && !self.home_query.trim().is_empty() {
-                            ui.label(egui::RichText::new("没有找到匹配的条目").color(t.tertiary));
-                        }
+                    if let Some(texture) = icon {
+                        ui.image((texture.id(), Vec2::splat(if compact { 32. } else { 48. })));
                     }
+                    ui.label(
+                        egui::RichText::new("千枝 · Ramo")
+                            .size(if compact { 16. } else { 22. })
+                            .strong(),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button("返回编辑").clicked() {
+                            close = true;
+                        }
+                        if ui.button("最近文件").clicked() {
+                            action = Some(Action::OpenRecent);
+                        }
+                        if ui.button("打开文件…").clicked() {
+                            action = Some(Action::Open);
+                        }
+                    });
                 });
-        });
+                ui.add_space(if compact { 6. } else { 20. });
+                theme::hairline(ui);
+                ui.add_space(if compact { 6. } else { 24. });
+                ui.horizontal(|ui| {
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new("新建导图").color(t.on_accent).strong(),
+                            )
+                            .fill(t.accent)
+                            .min_size(egui::vec2(if compact { 84. } else { 122. }, 32.)),
+                        )
+                        .clicked()
+                    {
+                        action = Some(Action::New);
+                    }
+                    if let Some(tab) = theme::segmented(
+                        ui,
+                        Some(self.home_tab),
+                        &[(HomeTab::New, "模板"), (HomeTab::Library, "图库")],
+                    ) {
+                        self.home_tab = tab;
+                        self.home_query.clear();
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.home_query)
+                                .hint_text("搜索模板或图库")
+                                .desired_width(ui.available_width().min(242.) - 12.),
+                        );
+                    });
+                });
+                let library = self.home_tab == HomeTab::Library;
+                let (cmd, key, prefix) = if library {
+                    ("home.library", "items", "图库")
+                } else {
+                    ("home.templates", "templates", "模板")
+                };
+                let mut args = Args::new();
+                let query = self.home_query.trim();
+                args.insert(
+                    "query".into(),
+                    json!(if !query.is_empty() && "双分支导图".contains(query) {
+                        "空白导图"
+                    } else {
+                        query
+                    }),
+                );
+                let listed = self
+                    .session
+                    .run(cmd, &args)
+                    .map(|v| cards(&v, key))
+                    .unwrap_or_default();
+                ui.add_space(if compact { 10. } else { 24. });
+                if !compact {
+                    ui.label(
+                        egui::RichText::new(if library {
+                            "精选图库"
+                        } else {
+                            "从模板开始"
+                        })
+                        .size(18.)
+                        .strong(),
+                    );
+                    ui.add_space(10.);
+                }
+                let list_height = ui.available_height();
+                egui::ScrollArea::vertical()
+                    .id_salt(prefix)
+                    .auto_shrink(false)
+                    .show(ui, |ui| {
+                        let gap = if compact { 10. } else { 18. };
+                        let available = ui.available_width() - 10.;
+                        let cols = (((available + gap) / (if compact { 170. } else { 230. } + gap))
+                            .floor() as usize)
+                            .clamp(1, if listed.len() == 9 { 3 } else { 4 });
+                        let w = ((available + gap) / cols as f32 - gap).floor().min(420.);
+                        let h = if compact {
+                            134.
+                        } else {
+                            let rows = listed.len().div_ceil(cols).max(1) as f32;
+                            ((list_height + gap) / rows - gap)
+                                .min(w * 0.72)
+                                .clamp(152., 224.)
+                                .floor()
+                        };
+                        ui.spacing_mut().item_spacing = Vec2::splat(gap);
+                        if listed.is_empty() {
+                            ui.label(egui::RichText::new("没有匹配的条目").color(t.secondary));
+                            if ui.button("清除搜索").clicked() {
+                                self.home_query.clear();
+                            }
+                        }
+                        for row in listed.chunks(cols) {
+                            ui.horizontal(|ui| {
+                                for card in row {
+                                    if self.home_card(ui, card, prefix, Vec2::new(w, h)) {
+                                        create = Some((
+                                            if library {
+                                                "file.newFromLibrary"
+                                            } else {
+                                                "file.newFromTemplate"
+                                            },
+                                            card.id.clone(),
+                                        ));
+                                    }
+                                }
+                            });
+                        }
+                    });
+            });
         if let Some(a) = action {
             self.show_home = false;
             self.perform(a);
         } else if let Some((id, value)) = create {
             self.new_from(id, &value);
-        } else if search {
-            self.run("home.search", json!({}));
-        } else if close || response.should_close() {
+        } else if close {
             self.show_home = false;
         }
     }
