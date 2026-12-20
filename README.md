@@ -1,105 +1,60 @@
-# 千枝 · Ramo
+<div align="center">
+  <img src="crates/desktop/assets/icon-128.png" alt="" width="92">
+  <h1>千枝 · Ramo</h1>
+  <p><strong>把已有的 .xmind 笔记带回来，在本地接着画。</strong></p>
+  <p>免费开源 · 离线编辑 · Rust 桌面应用 · 可选 MCP 接入</p>
+  <p><strong>简体中文</strong>　·　<a href="README.en.md">English</a></p>
+  <p><a href="#开始使用">开始使用</a>　·　<a href="docs/interop-desktop.md">文件兼容性</a>　·　<a href="docs/agents.md">连接 AI 助手</a>　·　<a href="https://github.com/wang5333/ramo/issues">反馈问题</a></p>
+</div>
 
-免费、开源、离线的思维导图软件，用纯 Rust 编写，直接读写 `.xmind` 文件，并通过 MCP 让任意 AI Agent 操作导图。第一版先在 macOS 发布，Windows 版为预览版，见[第一版发布说明](docs/release-notes-v1.md)。
+[![千枝导出的观星计划导图，从中心向两侧展开时间、目的地、观测目标和装备四个分支](docs/examples/stargazing-zh.svg)](docs/examples/stargazing-zh.xmind)
 
-> 只有用户看得到的名字改成了「千枝 · Ramo」（应用包 `Ramo.app`、窗口标题、关于对话框）。仓库目录 `mindmap-rs`、各 crate 名、命令行 `mm`、MCP 的服务名 `mindmap` 和工具名都不变，已接入的 Agent 不受影响。
+<p align="center"><a href="docs/examples/stargazing-zh.xmind">打开可编辑示例</a>　·　上图由千枝的命令行工具从同一份文件导出</p>
 
-## 项目缘起：用纯 Rust 重写 Xmind 桌面端
+## 开始使用
 
-**2026 年 12 月 15 日更新**　当前按[首日开发与验收计划](docs/Xmind纯Rust重写开发与验收计划.docx)准备，以正式开工后 24 小时为首个交付节点。下文的原始排期仅供追溯，保留全部功能与双机验证目标。工作目录暂用 `mindmap-rs`。
+千枝直接读写现代 `.xmind` 文件。日常编辑无需账号或网络。你可以在画布上拖动整条分支，切到大纲整理顺序，再把结果导出为图片、PDF 或 Markdown。
 
-**要做到什么**　一个在 Mac 上用了多年 Xmind 的人，可以把旧文件交给 Windows 同事继续编辑，带着修改回到 Mac 演讲、排期、打印，期间不需要找原版补做任何一步。仍用 Xmind 的同事也能收到可编辑文件。桌面软件开源免费，全部本地功能离线可用、无需登录、没有强制水印。
+**目前为测试版。** 主要在 Apple 芯片 Mac 上验证，Windows 提供预览构建。首次试用请打开副本，重要文件保留独立备份。
 
-**0.1.0-beta.4**　Apple 芯片 Mac 的[验收范围及限制](docs/release-beta4-validation.md)。优化十万节点改名、分支编辑与内存占用，修正概要与标注遮挡，扩展本机版本比较并修复 Agent 审阅保存失败时的回滚。在 macOS 上用 Xmind 27.01.05089 验证了 15 份现代格式文件的双向编辑。纯 XML 文件只支持原样另存，升级副本时有一份样本丢失了三个主题。详见[文件往返验收与复测步骤](docs/interop-desktop.md)和[桌面交接](docs/progress-desktop-ui.md)。整体功能状态以[自动生成的对照清单](docs/parity-checklist.md)为准。
-
-**早期记录（2026 年 12 月 15 日）**　工程框架已经搭好：分层的 Rust 工作区、文档模型、`.xmind` 读写、命令引擎、样式计算、布局、导出、命令行入口、给 AI Agent 的 MCP 服务和一套自动检查。桌面窗口有了第一版（`cargo xtask bundle` 生成 `target/release/bundle/Ramo.app`，当时名为 `Mindmap.app`）：能打开、选中、改标题、增删、拖动改父级、折叠、撤销重做、保存、多画布、大纲、查找，有右侧格式面板和 macOS 顶部菜单栏，并按文件自带的主题配色显示。布局支持 28 种结构变体（导图、逻辑图、括号图、组织结构图、树形图、时间轴、鱼骨图），矩阵、树型表格、网格还没有；标记、备注、图片、关系线、外框、概要、自由主题还不会画。功能清单按原版盘点后共 543 项，已接通 98 项；**原版实测通过 0 项**。布局和样式规则是读原版安装包得出的，没有用原版生成的文件核对过。文件兼容性只在合成样本和一份公开样本上验证过。验收表中的未测项一律不计通过。
-
-| 想了解什么 | 从这里开始 |
-|---|---|
-| 原版有哪些功能、各属于哪档套餐 | [功能盘点](docs/inventory/README.md) |
-| `.xmind` 文件里有什么 | [文件格式说明](docs/format/README.md) |
-| 现在做到哪了、下一项做什么 | [功能对照清单](docs/parity-checklist.md)（自动生成，不手改） |
-| 在这个项目里写代码要遵守什么 | [工作约定](AGENTS.md) |
-| 怎样让 AI Agent 控制它 | [用 AI Agent 控制](docs/agents.md) |
-| 怎样提供原版保存的样本文件 | [样本库说明](corpus/README.md) |
-| 看全局或带走一份可编辑的规划 | [多画布规划导图](docs/重构路线.xmind) |
-| 逐项核对能否替换现有工作流 | [双端功能验收表](docs/acceptance.md) |
-| 文件怎么保真、引擎怎么分层、哪些依赖能用 | [技术设计](docs/architecture.md) |
-| 第一天做什么、何时停下来解决风险、双机怎样验收 | [交付计划](docs/delivery.md) |
-| 第一份原版样本怎样制作、改动、比对和记录 | [双机交稿测试单](docs/roundtrip.md) |
-| 别人在运行中的原版上测到的命令行为和量到的尺寸（不是我们的验收结果） | [原版实测记录](docs/observed/README.md) |
-| 我们的命令和原版记录的行为一不一样、差在哪 | [原版行为对照](docs/conformance.md)（自动生成，不手改），用例写法见 [conformance/README.md](conformance/README.md) |
-
-## 工程现状与运行方式
-
-做法参照 PhotoCraft（纯 Rust 复刻 Photoshop 的开源项目）：所有功能都是一条登记在册的命令，界面、命令行和 Agent 调用同一条；功能清单由脚本对照代码自动生成；用样本文件当标准答案；规则写进检查脚本，不靠自觉。
-
-| 层 | crate | 现状 |
-|---|---|---|
-| L0 | `model` | 主题树、多画布、可逆的原子操作。随机编辑后整组撤销、重做的测试通过 |
-| L0 | `catalog` | 543 项功能清单，来自对原版 27.01.05089 的盘点（`docs/inventory/`），含每项在原版属于哪档套餐 |
-| L0 | `platform` | 平台适配，全工作区唯一允许 unsafe 的 crate（2026-12-18 起）。目前只接 macOS 的「打开文件」事件（objc2，仅 macOS 编译），其他系统为空实现；`cargo xtask unsafe` 检查别处没有 unsafe |
-| L1 | `format-xmind` | 读写 JSON 一代的 `.xmind`。不认识的字段和条目原样保留；旧版 XML 一代和内容读不懂的文件只读，只能原样另存 |
-| L1 | `import` | Markdown、OPML、FreeMind 的解析 |
-| L1 | `style` | 按主题配色、类别和主题自身样式算出外观。能画的形状 8 种，其余按圆角矩形画 |
-| L2 | `layout` | 结构可以混用。28 种结构变体；规则来自 `docs/format/05`，未经原版样本核对 |
-| L3 | `export` | SVG、Markdown、OPML |
-| L4 | `session` | 命令注册表（`mm commands` 可列出）、事务、撤销重做、写后读回校验的安全保存、冲突检测 |
-| L5 | `agent` | MCP 服务，以及连到正在运行的窗口的通道，见 [用 AI Agent 控制](docs/agents.md) |
-| L6 | `cli` | 无界面入口 `mm` |
-| L6 | `desktop` | 桌面窗口第一版（eframe：winit + wgpu + egui）。21 个界面行为测试。右侧格式面板（填充/边框/文字颜色用预设色块，形状、字号、粗斜体、分支线、结构；没选中时改画布背景和结构），可收起，每次改动一步撤销。macOS 用系统顶部菜单栏（muda），Windows 仍是窗口内菜单栏（muda 在 Windows 上挂菜单要 unsafe）。应用图标原创，矢量源和生成方法在 `crates/desktop/assets/`。应用包声明能打开 `.xmind`（备选级别，不抢默认应用）；macOS 双击或 `open -a` 发来的「打开文件」事件由平台适配 crate `mm-platform` 接住（已验证 macOS 打开文档事件的冷启动和运行中打开），命令行参数和拖进窗口同样能打开文件 |
-| 工具 | `xtask` | 分层检查、功能清单生成、样本库摘要检查、提交前总检查 |
+- **试用构建**　进入 [GitHub Actions](https://github.com/wang5333/ramo/actions/workflows/ci.yml)，选择最近一次成功的运行，在 Artifacts 中下载对应系统的压缩包。需要登录 GitHub，构建保留 14 天。Mac 版未经 Apple 公证，Windows 版未签名。
+- **从源码运行**　先安装 [Rustup](https://rustup.rs/) 和系统编译工具。仓库已固定 Rust 工具链，首次构建需要联网下载依赖。
 
 ```bash
-cargo xtask gate                                               # 提交前总检查
-cargo run -p mm-cli -- inspect docs/重构路线.xmind              # 看文件里有什么
-cargo run -p mm-cli -- render docs/重构路线.xmind tmp/路线.svg   # 画成图
-cargo run -p mm-cli -- commands                                # 列出全部命令
-cargo run -p mm-cli -- run -c 'file.new' -c 'doc.outline'      # 不开窗口执行命令，每条输出一行 JSON
+git clone https://github.com/wang5333/ramo.git
+cd ramo
+cargo run --release -p mm-desktop -- docs/examples/stargazing-zh.xmind
 ```
 
-实测数据（Mac，发布构建）：10 万个主题的合成文件读入、重写、比对共 0.87 秒，内存峰值约 317 MB；`mm` 可执行文件约 1 MB。Windows 目标只做过静态检查（`cargo check --target x86_64-pc-windows-msvc`），没有在 Windows 上运行过。
+在 Mac 上执行 `cargo xtask bundle` 可生成 `target/release/bundle/Ramo.app`。
 
-工程结构以 [工作约定](AGENTS.md) 和 `xtask/src/layers.rs` 为准。[技术设计](docs/architecture.md) 是开工前写的，其中「第一批只建 model、format-xmind、desktop」没有照做：先把不依赖窗口的部分和检查体系建全，桌面窗口放到下一批。
+## 用自己的文件试一试
 
-## 第一场验收
+| 想做什么 | 在千枝里怎么做 |
+| --- | --- |
+| 复习读书笔记 | 折叠读完的分支，用查找跳到关键词，切换画布对照不同章节。 |
+| 整理项目计划 | 在大纲中调整层级，在画布上添加任务、图片、概要和关系线。 |
+| 交给同事继续编辑 | 另存为 `.xmind`，保留可编辑的导图。只需要阅读时，可以导出 PDF 或 PNG。 |
+| 批量整理资料 | 用 `mm` 打印大纲、检查文件或导出 SVG，也可以让支持 MCP 的助手操作当前窗口。 |
 
-在 Mac 原版中创建两张画布，含中文、分支、跨画布链接、备注、图片、概要、任务和关系线。Windows 新应用打开副本，移动一整支、修改标题、撤销再重做、另存。回到 Mac 新应用继续编辑，最后用两台机器的原版重开。逐项比对关系线指向、链接目标、任务日期、富文本和附件内容。再从 Windows 反向做一次。
+### 兼容范围
 
-这条完整路线贯穿各阶段。前两周先跑通基本树和两个画布。未支持的结构须保全并标明限制，不能安全编辑时整份文件只读。完整样本全部可编辑并通过双向回读，才能把该类文件标为兼容。
+现代 JSON 格式支持编辑。项目已用 Xmind 27.01.05089 和千枝对 [15 份现代样本做双向编辑验证](docs/interop-desktop.md)。字体、自由主题、复杂连线和内嵌表格仍可能与原图有差异。旧版纯 XML 文件仅支持原样另存。详见[测试版说明](docs/release-notes-v1.md)和[已知排版问题](https://github.com/wang5333/ramo/issues/1)。
 
-## 对标对象
+### 命令行与 AI 助手
 
-以 [桌面更新日志](https://xmind.com/changelog) 在调研日列出的 **27.01.05089** 为第一轮基线。覆盖个人桌面版、Pro、Premium 的桌面功能与团队工作流。各系统实装版本、渠道、语言、套餐、功能开关单独登记。网站能力与桌面能力冲突时，用两个实际版本的行为裁决，缺少实测就保持待验。原版更新时另开一列差异，不悄悄改变当前验收目标。
+```bash
+cargo build --release -p mm-cli
+./target/release/mm outline docs/examples/stargazing-zh.xmind
+./target/release/mm render docs/examples/stargazing-zh.xmind plan.svg
+```
 
-| 替代层次 | 完成才允许作出的承诺 |
-|---|---|
-| 文件互通 | 指定版本的样本在两个方向都能打开、编辑和交回，明确列出只读、迁移与不支持的例外。 |
-| 本地桌面替代 | 个人用户能在断网环境下完成全套创建、编辑、排期、演讲、管理和导出，双端无阻断项。 |
-| 团队工作流替代 | 在自主可控的服务上具备同步、权限、分享、协作、历史和可选 AI 能力，团队能完成实际交接演练。 |
-| 原厂服务互通 | 仅对经过验证的官方接口和用户授权的导出数据承诺互通。原账号、订阅、旧分享网址、第三方连接、云端历史和原厂模型分别记录能否迁移。缺少接口就说明限制，不能把新服务可用算作旧服务互通。 |
+运行 `mm mcp` 可在无窗口模式处理文件，用 `mm mcp --attach` 连接已打开的千枝。助手和桌面编辑器使用同一套命令。建议先让助手列出修改计划，确认后再应用。使用外部助手前，请了解它如何处理导图内容。[接入与审阅指南](docs/agents.md)
 
-**最终承诺**　只有对标范围逐项过关、真实用户演练不再需要回原版、未解决的差异公开列出后，才考虑使用“完整替代”。还有阻断用户迁移的差异时，继续标注阶段和范围。移动端独有的手写输入等不属于这次 Mac / Windows 范围，文件里已有的相关数据仍须保留。
+## 参与开发
 
-## 原版研发顺序与历史排期
+提交前运行 `cargo xtask gate`。报告排版问题时，请附上应用版本、操作系统、缩放比例和复现步骤，示例文件请先脱敏。
 
-| 阶段 | 从开工算起的预算 | 双端必须交付 |
-|---|---|---|
-| R0　验证路线 | 第 1–3 天 | 分代格式样本、双端窗口和中文输入、图形后端、真实样本只读检查 |
-| R1　可试用版本 | 第 4–14 天 | 新建、打开、编辑、移动、撤销、另存、恢复和 PNG 输出，Mac 与 Windows 各一份可运行包 |
-| R2　日常编辑 | 第 3–8 周 | 真实笔记和项目日常可用，多画布、标记、图片、备注、链接、搜索和大纲稳定 |
-| R3　专业绘图 | 第 9–18 周 | 十类结构、方向与混排、主题、区域、复杂对象、历史格式迁移、演讲和矢量输出 |
-| R4　本地替代验收 | 第 19–30 周 | 项目排期、打印、格式交换、密码文件、无障碍、双端发布质量和真实使用回归 |
-| R5　团队与智能功能 | 第 31–52 周及以后 | 同步与多人协作、权限与团队管理、分享迁移、AI、MCP、CLI 和最终双端核验 |
+[工程约定](AGENTS.md) · [架构](docs/architecture.md) · [功能清单](docs/parity-checklist.md) · [原版行为对照](docs/conformance.md) · [样本库](corpus/README.md) · [早期开发记录](https://github.com/wang5333/ramo/blob/f4208502e7a04cd228929844255f15a671a07eef/README.md)
 
-这组时间是最初拆解范围时的假设。后续按首日实测的完成度、剩余缺陷和额度记录重新估算。多日稳定性测试仍需足够的真实使用时间。
-
-## 对标资料
-
-通过[桌面功能指南](https://xmind.com/user-guide/intro-new)、[平台差异](https://xmind.com/help/feature-differences-across-platforms)、[套餐](https://xmind.com/pricing)及[版本更新](https://xmind.com/changelog)交叉核对。在 [26.02 格式变更说明](https://xmind.com/help/why-cant-open-files-created-v26-02-older-versions)和[结构说明](https://xmind.com/user-guide/structure-new/macos)中确认了兼容分界及十类结构。参考公开文件行为，独立设计界面、图标、主题和模板，不复制原版素材。
-
-创建和验证规划导图的命令见[交付计划](docs/delivery.md)。产品名定为「千枝 · Ramo」（代码里尚未改名）。最低系统版本和签名发布方式仍是待决事项，未购买证书、调用付费接口或公开发布。
-
-## 许可证
-
-本项目采用 MIT 与 Apache-2.0 双许可，使用者可任选其一：见 [LICENSE-MIT](LICENSE-MIT) 和 [LICENSE-APACHE](LICENSE-APACHE)。除非另有说明，你有意提交给本项目的贡献，按 Apache-2.0 的定义，同样以上述双许可发布，不附加其他条款。
+千枝是独立的开源项目，与 Xmind 无隶属关系。代码可按 [MIT](LICENSE-MIT) 或 [Apache-2.0](LICENSE-APACHE) 许可使用。
