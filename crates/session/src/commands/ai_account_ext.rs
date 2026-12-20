@@ -772,10 +772,18 @@ pub(super) fn ai_cli(session: &mut Session, args: &Args) -> Result<Value, Comman
 
     /// 真实验证一个可执行文件：运行 --help，输出必须提到 mm/导图 才算数。
     fn verify_binary(path: &Path) -> Option<String> {
-        let output = std::process::Command::new(path)
-            .arg("--help")
-            .output()
-            .ok()?;
+        // Linux 上刚写完的可执行文件可能被同时 fork 的别的线程继承了写句柄，
+        // 立即执行会得到「文件忙」(ETXTBSY)。稍等重试，其他错误照常放弃。
+        let mut attempt = 0;
+        let output = loop {
+            match std::process::Command::new(path).arg("--help").output() {
+                Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && attempt < 20 => {
+                    attempt += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(25));
+                }
+                other => break other.ok()?,
+            }
+        };
         if !output.status.success() {
             return None;
         }
