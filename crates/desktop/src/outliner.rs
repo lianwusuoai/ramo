@@ -1,4 +1,5 @@
 //! 主工作区的大纲按文档顺序显示，不受画布的视觉排列影响。
+use crate::i18n::tr;
 use crate::{Action, App};
 use eframe::egui::{self, Key, Modifiers};
 
@@ -32,13 +33,13 @@ impl App {
     }
     pub(super) fn outliner(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.heading("大纲视图");
-            if ui.button("标题末尾").clicked()
+            ui.heading(tr("大纲视图"));
+            if ui.button(tr("标题末尾")).clicked()
                 && let Some(id) = self.selected.clone()
             {
                 self.run("outline.moveToEnd", serde_json::json!({"topic":id}));
             }
-            if ui.button("下一个同级").clicked()
+            if ui.button(tr("下一个同级")).clicked()
                 && let Some(id) = self.selected.clone()
             {
                 self.commit_edit();
@@ -47,7 +48,7 @@ impl App {
                     serde_json::json!({"topic":id}),
                 );
             }
-            if ui.button("返回画布").clicked() {
+            if ui.button(tr("返回画布")).clicked() {
                 self.commit_edit();
                 self.perform(Action::MindMap);
             }
@@ -65,7 +66,7 @@ impl App {
                     .desired_width(f32::INFINITY),
             );
             ui.ctx()
-                .accesskit_node_builder(r.id, |node| node.set_label("大纲主题标题"));
+                .accesskit_node_builder(r.id, |node| node.set_label(tr("大纲主题标题")));
             if edit.focus {
                 r.request_focus();
                 edit.focus = false;
@@ -117,7 +118,7 @@ impl App {
                         let r = ui.selectable_label(
                             selected == Some(key) || self.multiple.contains(&key),
                             if title.is_empty() {
-                                "（无标题）"
+                                tr("（无标题）")
                             } else {
                                 &title
                             },

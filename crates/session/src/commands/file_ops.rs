@@ -223,13 +223,19 @@ fn now_ms() -> u64 {
 }
 
 fn build_session_from_spec(
+    names: crate::preferences::NewNames,
     spec: &TemplateSpec,
     custom_title: Option<&str>,
 ) -> Result<Session, CommandError> {
     let mut s = Session::blank();
     let root = s.doc().sheets()[0].root;
-    let sheet_title = custom_title.unwrap_or(spec.title).to_string();
-    let root_title = custom_title.unwrap_or(spec.root).to_string();
+    let blank = spec.id == "blank";
+    let sheet_title = custom_title
+        .unwrap_or(if blank { names.blank } else { spec.title })
+        .to_string();
+    let root_title = custom_title
+        .unwrap_or(if blank { names.central } else { spec.root })
+        .to_string();
 
     s.doc.apply(Op::SetSheetTitle {
         sheet: 0,
@@ -245,7 +251,12 @@ fn build_session_from_spec(
     })?;
 
     for (b_idx, (branch_title, leaves)) in spec.branches.iter().enumerate() {
-        let (b_key, _) = s.new_topic((*branch_title).to_string())?;
+        let title = if blank {
+            format!("{} {}", names.main, b_idx + 1)
+        } else {
+            (*branch_title).to_string()
+        };
+        let (b_key, _) = s.new_topic(title)?;
         s.doc.apply(Op::Attach {
             topic: b_key,
             parent: root,
@@ -306,7 +317,7 @@ pub(super) fn new_from_template(session: &mut Session, args: &Args) -> Result<Va
         let ids: Vec<&str> = TEMPLATES.iter().map(|t| t.id).collect();
         CommandError::BadArgs(format!("未知模板 {tid}，可用：{}", ids.join("、")))
     })?;
-    let next = build_session_from_spec(spec, text(args, "title"))?;
+    let next = build_session_from_spec(session.new_names(), spec, text(args, "title"))?;
     session.replace_with(next);
     let mut stats = doc_stats(session, &Args::new())?;
     if let Some(obj) = stats.as_object_mut() {
@@ -331,7 +342,7 @@ pub(super) fn new_from_library(session: &mut Session, args: &Args) -> Result<Val
             let ids: Vec<&str> = LIBRARY_MAPS.iter().map(|t| t.id).collect();
             CommandError::BadArgs(format!("未知图库项 {item_id}，可用：{}", ids.join("、")))
         })?;
-    let next = build_session_from_spec(spec, text(args, "title"))?;
+    let next = build_session_from_spec(session.new_names(), spec, text(args, "title"))?;
     session.replace_with(next);
     let mut stats = doc_stats(session, &Args::new())?;
     if let Some(obj) = stats.as_object_mut() {
@@ -1029,7 +1040,7 @@ pub(super) fn close_file(session: &mut Session, args: &Args) -> Result<Value, Co
     // 即使确认关闭当前标签页，也保留磁盘 pendingQueue 供重连后继续同步
     let closed_tab = session.confirm_close_tab();
     if !closed_tab {
-        session.replace_with(Session::blank());
+        session.replace_with(session.new_blank());
     }
     Ok(json!({
         "closed": true,

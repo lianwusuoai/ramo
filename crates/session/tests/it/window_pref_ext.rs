@@ -89,3 +89,46 @@ fn general_preferences_validate_and_persist() {
     assert_eq!(ok(&mut s, "pref.spellCheck", json!({}))["enabled"], true);
     assert!(!s.is_dirty());
 }
+
+#[test]
+fn language_only_names_new_content_and_respects_explicit_titles() {
+    let mut s = Session::blank_seeded(55);
+    let before = s.doc().revision();
+    ok(&mut s, "pref.language", json!({"language":"en"}));
+    assert_eq!(s.doc().revision(), before);
+    let root_title = |s: &Session| {
+        s.doc()
+            .topic(s.doc().sheets()[0].root)
+            .unwrap()
+            .title_str()
+            .to_owned()
+    };
+    assert_eq!(root_title(&s), "中心主题");
+    ok(&mut s, "file.new", json!({}));
+    assert_eq!(root_title(&s), "Central Topic");
+    assert_eq!(s.doc().sheets()[0].title.as_deref(), Some("Sheet 1"));
+    assert!(!s.is_dirty());
+    let id = root(&mut s, 0);
+    ok(&mut s, "topic.addChild", json!({"parent":id}));
+    ok(
+        &mut s,
+        "topic.addChild",
+        json!({"parent":id,"title":"文件"}),
+    );
+    let topics = |s: &Session| {
+        s.doc()
+            .walk(s.doc().sheets()[0].root)
+            .map(|key| s.doc().topic(key).unwrap().title_str().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(topics(&s), ["Central Topic", "Main Topic 1", "文件"]);
+    ok(&mut s, "pref.language", json!({"language":"ja"}));
+    assert_eq!(topics(&s), ["Central Topic", "Main Topic 1", "文件"]);
+    ok(&mut s, "file.newTab", json!({}));
+    assert_eq!(root_title(&s), "中心トピック");
+    ok(&mut s, "file.newFromTemplate", json!({"template":"blank"}));
+    assert_eq!(
+        topics(&s),
+        ["中心トピック", "メイントピック 1", "メイントピック 2"]
+    );
+}

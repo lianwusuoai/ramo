@@ -4,6 +4,7 @@
 //! 其他系统画在窗口顶部（egui 菜单栏）。带修饰键的快捷键也从这里取，
 //! 菜单上写的和实际按的永远一致。
 
+use crate::i18n::tr;
 use crate::{Action, App};
 use eframe::egui::{Key, KeyboardShortcut, Modifiers};
 use mm_format_xmind::Access;
@@ -240,7 +241,25 @@ fn mods(command: bool, shift: bool, alt: bool) -> Modifiers {
 impl App {
     /// 当前状态下的整套菜单。可用与否随选中、只读、能否撤销而变。
     pub fn menus(&self) -> Vec<Menu> {
+        let _language = self.language_scope();
         let mut menus = self.default_menus();
+        for menu in &mut menus {
+            menu.title = tr(menu.title);
+            for item in &mut menu.items {
+                match item {
+                    MenuItem::Entry(e) => e.label = tr(e.label),
+                    MenuItem::Submenu(title, items) => {
+                        *title = tr(title);
+                        for child in items {
+                            if let MenuItem::Entry(e) = child {
+                                e.label = tr(e.label);
+                            }
+                        }
+                    }
+                    MenuItem::Separator => (),
+                }
+            }
+        }
         let (custom, _) = crate::drag_shortcut_hooks::custom_shortcut_bindings(
             self.session.preference_value("customShortcuts"),
         );

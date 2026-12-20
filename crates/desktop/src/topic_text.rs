@@ -6,6 +6,7 @@
 //! - 斜体、下划线、删除线用 egui 文本格式自带的绘制。
 //! - 富文本分段的字重、颜色、字号覆盖主题样式；斜体和装饰线来自主题样式（与导出相同）。
 
+use crate::i18n::tr;
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Stroke, StrokeKind, Vec2};
 use egui::text::{LayoutJob, TextFormat};
 use mm_layout::{Placed, SheetLayout};
@@ -384,7 +385,7 @@ pub(crate) fn paint_legend(
         painter.text(
             title + Vec2::new(dx, 0.0),
             Align2::LEFT_BOTTOM,
-            "图例",
+            tr("图例"),
             FontId::proportional(14.0 * zoom),
             ink,
         );

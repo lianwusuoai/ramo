@@ -13,6 +13,7 @@
 //! - 标签拖动：标签条 UI 目前只有点按切换；`move_sheet_from_drag` 提供拖动落点换算，
 //!   等标签条支持拖动手势后直接调用（引擎命令 `sheet.move` 已完整实现并可撤销）。
 
+use crate::i18n::tr;
 use eframe::egui::{Key, Modifiers};
 use serde_json::Value;
 use std::path::Path;
@@ -316,7 +317,7 @@ pub fn read_system_clipboard() -> ClipboardPayload {
     read_clipboard_text().map_or_else(
         || {
             ClipboardPayload::Unavailable(
-                "系统剪贴板文本读取不可用（headless 或缺少剪贴板工具）".into(),
+                tr("系统剪贴板文本读取不可用（headless 或缺少剪贴板工具）").into(),
             )
         },
         |text| {

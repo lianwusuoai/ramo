@@ -186,7 +186,6 @@ const FIELD_ONLY: &[&str] = &[
     "pitch.theme",
     "pref.autoOpenAgent",
     "pref.cjkFont",
-    "pref.language",
     "pref.lastTheme",
     "pref.quickEntryAtLogin",
     "pref.spellCheck",

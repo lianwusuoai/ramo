@@ -1,9 +1,10 @@
 use super::{Action, App, egui, json};
+use crate::i18n::tr;
 impl App {
     pub(super) fn raster_menu(&mut self, ui: &mut egui::Ui) {
-        ui.menu_button("图片导出", |ui| {
+        ui.menu_button(tr("图片导出"), |ui| {
             ui.horizontal(|ui| {
-                ui.label("缩放倍数：");
+                ui.label(tr("缩放倍数："));
                 let current = self.session.view().raster.scale;
                 for (label, val) in [("100%", 1u32), ("200%", 2), ("300%", 3)] {
                     if ui.selectable_label(current == val, label).clicked() {
@@ -13,7 +14,11 @@ impl App {
             });
             ui.horizontal_wrapped(|ui| {
                 for &key in &["auto", "1:1", "4:3", "16:9", "3:4", "9:16"] {
-                    let label = if key == "auto" { "自动比例" } else { key };
+                    let label = if key == "auto" {
+                        tr("自动比例")
+                    } else {
+                        key
+                    };
                     if ui
                         .selectable_label(self.session.view().raster.aspect == key, label)
                         .clicked()
@@ -24,10 +29,10 @@ impl App {
             });
             ui.horizontal(|ui| {
                 let options = [
-                    ("none", "无边距", 0),
-                    ("small", "小边距", 16),
-                    ("medium", "中边距", 32),
-                    ("large", "大边距", 64),
+                    ("none", tr("无边距"), 0),
+                    ("small", tr("小边距"), 16),
+                    ("medium", tr("中边距"), 32),
+                    ("large", tr("大边距"), 64),
                 ];
                 for (key, label, margin) in options {
                     let active = self.session.view().raster.margin == margin;
@@ -37,14 +42,17 @@ impl App {
                 }
             });
             ui.horizontal(|ui| {
-                ui.label("背景");
+                ui.label(tr("背景"));
                 if ui
-                    .selectable_label(self.session.view().raster.background.is_none(), "跟随画布")
+                    .selectable_label(
+                        self.session.view().raster.background.is_none(),
+                        tr("跟随画布"),
+                    )
                     .clicked()
                 {
                     self.run("export.image.background", json!({"background": "auto"}));
                 }
-                if ui.button("白色背景").clicked() {
+                if ui.button(tr("白色背景")).clicked() {
                     self.run("export.image.background", json!({"background": "#ffffff"}));
                 }
                 let mut rgb = self
@@ -60,17 +68,17 @@ impl App {
                 }
             });
             let mut enabled = self.session.view().raster.transparent;
-            if ui.checkbox(&mut enabled, "PNG 透明背景").changed() {
+            if ui.checkbox(&mut enabled, tr("PNG 透明背景")).changed() {
                 self.run("export.image.transparent", json!({"transparent": enabled}));
             }
             ui.horizontal_wrapped(|ui| {
                 let presets: [(u32, &str); 6] = [
-                    (0, "直角"),
-                    (8, "圆角 8"),
-                    (16, "圆角 16"),
-                    (32, "圆角 32"),
-                    (64, "圆角 64"),
-                    (128, "圆角 128"),
+                    (0, tr("直角")),
+                    (8, tr("圆角 8")),
+                    (16, tr("圆角 16")),
+                    (32, tr("圆角 32")),
+                    (64, tr("圆角 64")),
+                    (128, tr("圆角 128")),
                 ];
                 for &(n, label) in &presets {
                     let selected = self.session.view().raster.radius == n;
@@ -81,18 +89,18 @@ impl App {
             });
 
             let mut enabled = self.session.view().raster.shadow;
-            if ui.checkbox(&mut enabled, "投影").changed() {
+            if ui.checkbox(&mut enabled, tr("投影")).changed() {
                 self.run("export.image.shadow", json!({"shadow": enabled}));
             }
             let mut enabled = self.session.view().raster.date;
-            if ui.checkbox(&mut enabled, "添加当前日期").changed() {
+            if ui.checkbox(&mut enabled, tr("添加当前日期")).changed() {
                 self.run("export.image.date", json!({"date": enabled}));
             }
             ui.separator();
             ui.horizontal(|ui| {
                 for (label, action) in [
-                    ("保存 PNG…", Action::ExportPng),
-                    ("保存 JPEG…", Action::ExportJpeg),
+                    (tr("保存 PNG…"), Action::ExportPng),
+                    (tr("保存 JPEG…"), Action::ExportJpeg),
                 ] {
                     if ui.button(label).clicked() {
                         ui.close();

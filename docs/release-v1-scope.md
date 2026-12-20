@@ -10,18 +10,20 @@
 
 ## 命令档位
 
+下表记录当前源码。已发布的 0.15 有 353 条正式命令和 33 条只写字段命令，多语言界面属于后续开发版本。
+
 | 档位 | 桌面界面 | Agent（MCP / CLI） | 命令数 |
 |---|---|---|---:|
-| **正式** | 可以有入口 | 正常列出、正常执行 | 353 |
+| **正式** | 可以有入口 | 正常列出、正常执行 | 354 |
 | **实验** | 不放入口 | 提供实验原因及 `experimental` 标记 | 105 |
-| **只写字段** | 不放入口 | 标记 `fieldOnly`，不保证本机能呈现 | 33 |
+| **只写字段** | 不放入口 | 标记 `fieldOnly`，不保证本机能呈现 | 32 |
 | **隐藏** | 不放入口 | 不列出；调用时拒绝并说明「第一版不提供」 | 49 |
 
 合计 540 条命令。档位只影响显示与说明，不删除任何代码和测试；以后转正只需改档位表。
 
 实现方式：档位表在 `crates/session/src/tiers.rs`，会话层本身不拦截任何命令（已有行为测试照常覆盖全部命令）。`mindmap_commands` 和 `mm commands` 不列隐藏命令，非正式命令带 `tier`、`tierNote`；`mindmap_run` 和 `mm run` 对隐藏命令返回 `unavailable-in-v1`，其余非正式命令的结果带 `tier`、`tierNote`。开发者调试可设 `MINDMAP_DEV_ALL_COMMANDS=1` 让 `mm` 放行全部命令（MCP 不受此开关影响）。测试 `v1_desktop_entries_use_only_stable_commands` 守住桌面入口只引用正式命令。
 
-## 正式（353 条）
+## 正式（354 条）
 
 除下面列出的实验和隐藏命令以外的全部命令。按用户能做的事归纳：
 
@@ -29,6 +31,7 @@
 - **编辑**：主题增删改、拖动改父级、复制粘贴、撤销重做、查找替换、多选。
 - **主题上的内容**：笔记、标签、标记、超链接、图片、附件、任务与待办、编号、概要、标注、外框、关系线、专区。
 - **结构与画布**：28 种结构变体、多画布、主题与配色、文字和主题样式中已经接通的部分。
+- **界面语言** 支持简体中文、繁体中文、英语、日语、韩语、德语、法语、西班牙语、葡萄牙语、俄语、意大利语、荷兰语、泰语、越南语和印尼语。在主页或偏好设置中选择，也可以用 `pref.language` 切换。首次启动跟随系统，不支持的地区回退英语。切换不改导图内容。系统对话框使用操作系统语言，部分引擎提示、快捷键参考和模板内容仍为中文。部分译文由机器辅助生成，尚未逐语种完成母语审校。
 - **视图**：缩放、折叠、大纲、ZEN 模式、画布概览、演说（放映）。
 - **导出**：PNG、JPEG、SVG、PDF、Markdown、OPML、TextBundle，以及分支导出和专区导出。
 - **导入**：Markdown、OPML、FreeMind、TextBundle，拖入文件和文件夹。
@@ -49,14 +52,14 @@
 | 画布与附属对象样式（2026-12-20 从「只写字段」转来） | `map.*` 中 11 条（纹理、水印、线宽、渐细线、紧凑、自由分支、重叠、自由主题跟随配色、联系跟随主题色、显示外框/联系标题），`style.boundary.*` `style.summary.*` `style.callout.shape` `style.rel.*` `style.zone.*` `style.grid.*` `style.branchColored` `style.branchEndArrow`，`text.align` `text.transform` `text.colorFollowBranch` | 画布和导出都画出了效果，画法按 docs/format 实现，还没和原版画面逐项对照 |
 | 字体 | `text.fontFamily` `text.cjkFont` `map.globalFont` | 导出用指定字体（系统装有时）；桌面画布暂用默认字体 |
 
-### 实验 · 只写文件字段（33 条）
+### 实验 · 只写文件字段（32 条）
 
 这些命令会把原版认识的字段写进文件（原版打开能看到效果），但**本软件自己还不显示效果**。保留给 Agent 用，说明里写清楚。
 
 - 画布：`map.flexibleFloating`（原版对布局的影响未查明）、`map.uniformLength`（字段含义没有资料）、`map.handDrawn`（手绘描边未实现）
 - 矩阵：`style.matrix.borders`（不合并子格的排布未实现，见 docs/format/05 §9.4）
 - 演说设置：`pitch.theme` `pitch.aspectRatio` `pitch.imagePosition` `pitch.listSlide` `pitch.delivery` `pitch.layout` `pitch.branding`
-- 偏好与窗口：`pref.*` 中 10 条、`app.hide` `app.hideOthers` `app.showAll` `app.openQuickEntry` `app.quitKeepWindows` `window.tile`
+- 偏好与窗口：`pref.*` 中 9 条、`app.hide` `app.hideOthers` `app.showAll` `app.openQuickEntry` `app.quitKeepWindows` `window.tile`
 - 其他：`theme.defaultForNew` `theme.themeEditor.preview` `view.formatPanel.pitch` `view.formatPanel.skeleton` `view.stickerPanel` `view.illustrationPanel`
 
 ## 隐藏（49 条：第一版不提供）

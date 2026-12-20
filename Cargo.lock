@@ -1900,6 +1900,7 @@ dependencies = [
  "muda",
  "rfd",
  "serde_json",
+ "sys-locale",
 ]
 
 [[package]]

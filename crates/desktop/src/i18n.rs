@@ -1,0 +1,211 @@
+//! 只翻译界面资源。命令参数、文件内容、用户输入不进入词表。
+use crate::App;
+use eframe::egui;
+use std::{cell::Cell, collections::HashMap, fmt::Display, sync::LazyLock};
+
+const LANGUAGES: [(&str, &str); 15] = [
+    ("zh-CN", "简体中文"),
+    ("zh-TW", "繁體中文"),
+    ("en", "English"),
+    ("ja", "日本語"),
+    ("ko", "한국어"),
+    ("de", "Deutsch"),
+    ("fr", "Français"),
+    ("es", "Español"),
+    ("pt", "Português"),
+    ("ru", "Русский"),
+    ("it", "Italiano"),
+    ("nl", "Nederlands"),
+    ("th", "ไทย"),
+    ("vi", "Tiếng Việt"),
+    ("id", "Bahasa Indonesia"),
+];
+type Row = [&'static str; LANGUAGES.len()];
+const CATALOG: &str = include_str!("../locales/ui.tsv");
+static TEXT: LazyLock<HashMap<&'static str, Row>> = LazyLock::new(|| {
+    CATALOG
+        .lines()
+        .skip(1)
+        .filter_map(|line| {
+            let row: Row = line.split('\t').collect::<Vec<_>>().try_into().ok()?;
+            Some((row[0], row))
+        })
+        .collect()
+});
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Language(usize);
+
+fn resolve(locale: &str) -> Language {
+    let normalized = locale
+        .split(['.', '@'])
+        .next()
+        .unwrap_or_default()
+        .replace('_', "-")
+        .to_ascii_lowercase();
+    let mut tags = normalized.split('-');
+    let base = tags.next().unwrap_or_default();
+    if base == "zh" {
+        for tag in tags {
+            match tag {
+                "hant" | "tw" | "hk" | "mo" => return Language(1),
+                "hans" | "cn" | "sg" => return Language(0),
+                _ => (),
+            }
+        }
+        return Language(0);
+    }
+    Language(
+        LANGUAGES
+            .iter()
+            .position(|(id, _)| *id == base)
+            .unwrap_or(2),
+    )
+}
+
+static SYSTEM: LazyLock<Language> =
+    LazyLock::new(|| resolve(&sys_locale::get_locale().unwrap_or_default()));
+
+// 每个窗口、命令和测试单独划定作用域。嵌套调用和提前返回时恢复原语言。
+thread_local! {static CURRENT: Cell<Language> = const {Cell::new(Language(0))};}
+
+#[must_use]
+pub struct LanguageScope(Language);
+impl Drop for LanguageScope {
+    fn drop(&mut self) {
+        CURRENT.set(self.0);
+    }
+}
+
+pub(crate) fn source_language() -> bool {
+    CURRENT.get() == Language(0)
+}
+
+pub fn tr(key: &str) -> &str {
+    let language = CURRENT.get();
+    if language.0 == 0 {
+        return key;
+    }
+    TEXT.get(key).map_or(key, |row| row[language.0])
+}
+
+/// 从模板依次取占位符。插入的文件名或标题即使包含大括号也不会被再次解释。
+pub fn message(key: &str, values: &[&dyn Display]) -> String {
+    use std::fmt::Write;
+    let mut rest = tr(key);
+    let mut output = String::with_capacity(rest.len());
+    for value in values {
+        let Some((prefix, tail)) = rest.split_once('{') else {
+            break;
+        };
+        let Some((_, suffix)) = tail.split_once('}') else {
+            break;
+        };
+        output.push_str(prefix);
+        let _ = write!(output, "{value}");
+        rest = suffix;
+    }
+    output.push_str(rest);
+    output
+}
+
+impl App {
+    /// 有窗口的桌面程序首次启动时按系统语言显示。嵌入使用的默认值仍为简体中文。
+    pub fn use_system_language(&mut self) {
+        self.default_language = "auto";
+        self.session.set_system_language(LANGUAGES[SYSTEM.0].0);
+    }
+
+    fn language_preference(&self) -> &str {
+        self.session
+            .preference_value("language")
+            .and_then(|v| v.as_str())
+            .unwrap_or(self.default_language)
+    }
+    pub(crate) fn language(&self) -> Language {
+        let code = self.language_preference();
+        if code == "auto" {
+            return *SYSTEM;
+        }
+        LANGUAGES
+            .iter()
+            .position(|(id, _)| *id == code)
+            .map_or_else(|| resolve(code), Language)
+    }
+    pub fn language_scope(&self) -> LanguageScope {
+        LanguageScope(CURRENT.replace(self.language()))
+    }
+
+    pub(crate) fn language_picker(&mut self, ui: &mut egui::Ui) {
+        let current = self.language_preference().to_owned();
+        let mut selected = None;
+        let auto = tr("跟随系统");
+        let shown = LANGUAGES
+            .iter()
+            .find(|(code, _)| *code == current)
+            .map_or(auto, |(_, name)| *name);
+        egui::ComboBox::from_label(tr("界面语言"))
+            .selected_text(shown)
+            .height(380.)
+            .width(144.)
+            .show_ui(ui, |ui| {
+                for (code, name) in std::iter::once(("auto", auto)).chain(LANGUAGES) {
+                    if ui.selectable_label(code == current, name).clicked() {
+                        selected = Some(code);
+                    }
+                }
+            });
+        if let Some(selected) = selected
+            && current != selected
+        {
+            self.run("pref.language", serde_json::json!({"language":selected}));
+            ui.ctx().request_repaint();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn locale_variants_and_fallback() {
+        for (input, expected) in [
+            ("zh_HK.UTF-8", "zh-TW"),
+            ("zh-Hant-CN", "zh-TW"),
+            ("zh-Hans-HK", "zh-CN"),
+            ("pt_BR", "pt"),
+            ("fr-CA", "fr"),
+            ("unknown", "en"),
+        ] {
+            assert_eq!(LANGUAGES[resolve(input).0].0, expected);
+        }
+    }
+    #[test]
+    fn translations_keep_all_arguments() {
+        fn fields(s: &str) -> Vec<&str> {
+            s.split('{')
+                .skip(1)
+                .map(|part| part.split_once('}').map_or(part, |(key, _)| key))
+                .collect()
+        }
+        let mut lines = CATALOG.lines();
+        assert!(
+            lines
+                .next()
+                .unwrap_or_default()
+                .split('\t')
+                .eq(LANGUAGES.map(|(code, _)| code))
+        );
+        assert_eq!(lines.count(), TEXT.len());
+        for row in TEXT.values() {
+            for cell in row {
+                assert!(!cell.trim().is_empty(), "{}", row[0]);
+                assert_eq!(fields(cell), fields(row[0]), "{cell}");
+            }
+        }
+        assert_eq!(
+            message("文件 {} · {}{}", &[&1, &"{name} 文件", &"*"]),
+            "文件 1 · {name} 文件*"
+        );
+    }
+}

@@ -9,6 +9,7 @@ const MAX_SIZE: usize = 64 * 1024;
 /// 未绑定路径时只保存在会话内。
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Preferences {
+    system_language: Option<&'static str>,
     path: Option<PathBuf>,
     data: Map<String, Value>,
 }
@@ -37,7 +38,203 @@ fn read(path: &Path) -> Result<Map<String, Value>, CommandError> {
     Ok(map)
 }
 
+/// 只用于新建内容。打开文件、切换语言和撤销时绝不重写已有标题。
+pub(crate) struct NewNames {
+    pub sheet: &'static str,
+    pub central: &'static str,
+    pub main: &'static str,
+    pub sub: &'static str,
+    pub blank: &'static str,
+    pub floating: &'static str,
+    pub callout: &'static str,
+    pub summary: &'static str,
+}
+
+impl NewNames {
+    pub fn for_language(code: &str) -> Self {
+        let [sheet, central, main, sub, blank, floating, callout, summary] = match code {
+            "zh-TW" => [
+                "畫布",
+                "中心主題",
+                "分支主題",
+                "子主題",
+                "空白心智圖",
+                "自由主題",
+                "標註",
+                "概要",
+            ],
+            "en" => [
+                "Sheet",
+                "Central Topic",
+                "Main Topic",
+                "Subtopic",
+                "Blank Map",
+                "Floating Topic",
+                "Callout",
+                "Summary",
+            ],
+            "ja" => [
+                "シート",
+                "中心トピック",
+                "メイントピック",
+                "サブトピック",
+                "空白のマップ",
+                "フローティングトピック",
+                "吹き出し",
+                "要約",
+            ],
+            "ko" => [
+                "시트",
+                "중심 주제",
+                "주요 주제",
+                "하위 주제",
+                "빈 맵",
+                "자유 주제",
+                "설명선",
+                "요약",
+            ],
+            "de" => [
+                "Blatt",
+                "Zentralthema",
+                "Hauptthema",
+                "Unterthema",
+                "Leere Map",
+                "Freies Thema",
+                "Hinweis",
+                "Zusammenfassung",
+            ],
+            "fr" => [
+                "Feuille",
+                "Sujet central",
+                "Sujet principal",
+                "Sous-sujet",
+                "Carte vierge",
+                "Sujet flottant",
+                "Bulle",
+                "Résumé",
+            ],
+            "es" => [
+                "Hoja",
+                "Tema central",
+                "Tema principal",
+                "Subtema",
+                "Mapa en blanco",
+                "Tema flotante",
+                "Llamada",
+                "Resumen",
+            ],
+            "pt" => [
+                "Folha",
+                "Tópico central",
+                "Tópico principal",
+                "Subtópico",
+                "Mapa em branco",
+                "Tópico flutuante",
+                "Chamada",
+                "Resumo",
+            ],
+            "ru" => [
+                "Лист",
+                "Центральная тема",
+                "Главная тема",
+                "Подтема",
+                "Пустая карта",
+                "Плавающая тема",
+                "Выноска",
+                "Сводка",
+            ],
+            "it" => [
+                "Foglio",
+                "Tema centrale",
+                "Tema principale",
+                "Sottoargomento",
+                "Mappa vuota",
+                "Tema libero",
+                "Richiamo",
+                "Riepilogo",
+            ],
+            "nl" => [
+                "Blad",
+                "Centraal onderwerp",
+                "Hoofdonderwerp",
+                "Subonderwerp",
+                "Lege kaart",
+                "Zwevend onderwerp",
+                "Tekstballon",
+                "Samenvatting",
+            ],
+            "th" => [
+                "แผ่นงาน",
+                "หัวข้อกลาง",
+                "หัวข้อหลัก",
+                "หัวข้อย่อย",
+                "แผนผังเปล่า",
+                "หัวข้ออิสระ",
+                "คำอธิบาย",
+                "สรุป",
+            ],
+            "vi" => [
+                "Trang",
+                "Chủ đề trung tâm",
+                "Chủ đề chính",
+                "Chủ đề con",
+                "Sơ đồ trống",
+                "Chủ đề tự do",
+                "Chú thích",
+                "Tóm tắt",
+            ],
+            "id" => [
+                "Lembar",
+                "Topik pusat",
+                "Topik utama",
+                "Subtopik",
+                "Peta kosong",
+                "Topik bebas",
+                "Keterangan",
+                "Ringkasan",
+            ],
+            _ => [
+                "画布",
+                "中心主题",
+                "分支主题",
+                "细分主题",
+                "空白导图",
+                "自由主题",
+                "标注",
+                "概要",
+            ],
+        };
+        Self {
+            sheet,
+            central,
+            main,
+            sub,
+            blank,
+            floating,
+            callout,
+            summary,
+        }
+    }
+}
+
 impl Session {
+    /// 宿主提供已解析的系统语言，不写配置文件。用户的显式选择仍由 pref.language 控制。
+    pub fn set_system_language(&mut self, code: &'static str) {
+        self.prefs.system_language = Some(code);
+    }
+
+    pub(crate) fn new_names(&self) -> NewNames {
+        let code = self
+            .preference("language")
+            .and_then(Value::as_str)
+            .unwrap_or("auto");
+        NewNames::for_language(if code == "auto" {
+            self.prefs.system_language.unwrap_or("zh-CN")
+        } else {
+            code
+        })
+    }
+
     /// 绑定桌面配置路径。读取失败时保留现有偏好，后续保存仍须先读回原文件。
     pub fn load_preferences(&mut self, path: PathBuf) -> Result<(), CommandError> {
         let data = read(&path);

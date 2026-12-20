@@ -1,4 +1,5 @@
 use super::{App, egui, json};
+use crate::i18n::{message, tr};
 
 fn pitch_key(ctx: &egui::Context) -> Option<&'static str> {
     ctx.input_mut(|i| {
@@ -54,7 +55,7 @@ impl App {
             .and_then(|pi| pitch.slides.get(pi).map(|s| s.title.clone()));
 
         let builder = egui::ViewportBuilder::default()
-            .with_title("演说")
+            .with_title(tr("演说"))
             .with_inner_size([960.0, 540.0])
             .with_min_inner_size([400.0, 260.0])
             .with_fullscreen(full_screen);
@@ -71,25 +72,25 @@ impl App {
                     .show(ui, |ui| {
                         ui.vertical_centered(|ui| {
                             ui.horizontal_wrapped(|ui| {
-                                if ui.button("下一步").clicked() {
+                                if ui.button(tr("下一步")).clicked() {
                                     action = Some("pitch.next");
                                 }
-                                if ui.button("上一步").clicked() {
+                                if ui.button(tr("上一步")).clicked() {
                                     action = Some("pitch.prev");
                                 }
-                                if ui.button("快捷键").clicked() {
+                                if ui.button(tr("快捷键")).clicked() {
                                     action = Some("pitch.showShortcuts");
                                 }
-                                if ui.button("跳过分支").clicked() {
+                                if ui.button(tr("跳过分支")).clicked() {
                                     action = Some("pitch.skipBranch");
                                 }
-                                if ui.button("返回上级").clicked() {
+                                if ui.button(tr("返回上级")).clicked() {
                                     action = Some("pitch.backParent");
                                 }
-                                if ui.selectable_label(pitch.animation, "动效").clicked() {
+                                if ui.selectable_label(pitch.animation, tr("动效")).clicked() {
                                     action = Some("pitch.toggleAnimation");
                                 }
-                                end |= ui.button("退出演说").clicked();
+                                end |= ui.button(tr("退出演说")).clicked();
                             });
                             // 页码（高对比度）
                             ui.label(
@@ -104,8 +105,12 @@ impl App {
                                     if pitch.shortcuts {
                                         for (key, desc) in mm_session::commands::pitch_keys() {
                                             ui.label(
-                                                egui::RichText::new(format!("{key}  {desc}"))
-                                                    .color(egui::Color32::WHITE),
+                                                egui::RichText::new(format!(
+                                                    "{}  {}",
+                                                    tr(key),
+                                                    tr(desc)
+                                                ))
+                                                .color(egui::Color32::WHITE),
                                             );
                                         }
                                     }
@@ -113,7 +118,7 @@ impl App {
                                     // 父主题
                                     if let Some(ref pt) = parent_title {
                                         ui.label(
-                                            egui::RichText::new(format!("父主题：{}", pt))
+                                            egui::RichText::new(message("父主题：{}", &[&pt]))
                                                 .color(egui::Color32::GRAY)
                                                 .size(14.0),
                                         );

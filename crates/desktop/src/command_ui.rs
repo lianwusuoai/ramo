@@ -10,6 +10,7 @@
 //! [`Action::Run`]: crate::Action::Run
 //! [`Action::RunWith`]: crate::Action::RunWith
 
+use crate::i18n::{message, tr};
 use crate::{App, theme};
 use eframe::egui;
 use mm_session::commands::{self, Args, ParamKind, ParamSpec};
@@ -20,10 +21,10 @@ use std::path::PathBuf;
 fn open_filter(id: &str) -> Option<(&'static str, &'static [&'static str])> {
     Some(match id {
         "insert.localImage" | "image.change" | "marker.custom" => {
-            ("图片", &["png", "jpg", "jpeg", "svg", "gif", "webp"])
+            (tr("图片"), &["png", "jpg", "jpeg", "svg", "gif", "webp"])
         }
-        "insert.audioNote" => ("音频", &["m4a", "mp3", "wav", "aac", "ogg", "webm"]),
-        "insert.attachment" | "insert.fileLink" => ("任意文件", &[]),
+        "insert.audioNote" => (tr("音频"), &["m4a", "mp3", "wav", "aac", "ogg", "webm"]),
+        "insert.attachment" | "insert.fileLink" => (tr("任意文件"), &[]),
         "import.markdown" => ("Markdown", &["md", "markdown", "txt"]),
         "import.opml" => ("OPML", &["opml", "xml"]),
         "import.freeMind" => ("FreeMind", &["mm"]),
@@ -58,14 +59,14 @@ fn save_target(id: &str, format: Option<&str>) -> Option<(String, String)> {
         _ => return None,
     };
     let stem = match id {
-        "export.branch" => "分支",
-        "export.zone" => "专区",
-        "file.saveSheetAs" => "画布",
-        "outline.exportPrint" => "大纲",
-        "export.saveEquation" => "方程",
-        "export.saveAudio" => "语音备注",
-        "file.openAttachment" => "附件",
-        _ => "导图",
+        "export.branch" => tr("分支"),
+        "export.zone" => tr("专区"),
+        "file.saveSheetAs" => tr("画布"),
+        "outline.exportPrint" => tr("大纲"),
+        "export.saveEquation" => tr("方程"),
+        "export.saveAudio" => tr("语音备注"),
+        "file.openAttachment" => tr("附件"),
+        _ => tr("导图"),
     };
     if ext.is_empty() {
         return Some((stem.to_string(), ext));
@@ -320,115 +321,121 @@ fn choices(id: &str, param: &str) -> Option<&'static [(&'static str, &'static st
 /// 参数在表单上的名字。没列出的用参数说明。
 fn field_name(param: &ParamSpec) -> &'static str {
     match param.name {
-        "url" => "网址",
-        "label" => "标签",
-        "path" => "文件",
-        "directory" => "文件夹",
-        "target" => "目标主题",
-        "backlink" => "同时添加返回链接",
-        "latex" => "LaTeX 公式",
-        "size" => "大小",
-        "sticker" => "贴纸",
-        "illustration" => "插画",
-        "width" => "宽度",
-        "height" => "高度",
-        "name" => "名称",
-        "content" => "内容",
-        "format" => "格式",
-        "zone" => "专区",
-        "text" => "文本",
-        "title" => "标题",
-        "image" => "图片",
-        "scope" => "范围",
-        "scale" => "倍数",
-        "enabled" => "启用",
-        "position" => "位置",
-        "variant" => "方向",
-        "value" => "取值",
-        "pattern" => "规则",
-        "template" => "模板",
-        "item" => "图库条目",
-        "skeleton" => "骨架",
-        "seed" => "主色",
-        "colors" => "6 个颜色",
-        "start" => "开始日期",
-        "due" => "截止日期",
-        "duration" => "时长（天）",
-        "mode" => "方式",
-        "type" => "类型",
-        "progress" => "进度 %",
-        "priority" => "优先级",
-        "assignees" => "负责人列表",
-        "add" => "添加负责人",
-        "remove" => "移除",
-        "role" => "职责",
-        "status" => "状态",
-        "filter" => "范围",
-        "clear" => "清除",
-        "taskStatus" => "任务状态",
-        "marker" => "标记",
-        "from" => "现有标记",
-        "to" => "换成",
-        "opacity" => "不透明度",
-        "borderColor" => "边框颜色",
-        "borderWidth" => "边框粗细",
-        "lockRatio" => "锁定比例",
-        "boundary" => "外框",
-        "level" => "级别",
-        "number" => "数字",
-        "count" => "数量",
-        "action" => "操作",
-        "query" => "关键词",
-        "command" => "命令",
-        "shortcut" => "快捷键",
-        "word" => "单词",
-        "fix" => "自动修正",
-        "workingDays" => "工作日",
-        "exceptions" => "例外日期",
-        "calendar" => "日历",
-        "skipNonWorkingDays" => "跳过非工作日",
-        "hideCreator" => "隐藏创建者",
-        "tapered" => "渐细",
-        "padding" => "留白",
-        "dx" => "水平偏移",
-        "dy" => "垂直偏移",
-        "copyItems" => "复制归属",
-        "autoFitContent" => "自动适配内容",
-        "folded" => "折叠",
-        "items" => "包含的主题",
-        "x" => "横坐标",
-        "y" => "纵坐标",
-        "id" => "编号",
-        "background" => "背景色",
-        "primaryColor" => "主色",
-        "apply" => "立即应用",
-        "applyId" => "风格",
-        "runs" => "分段（JSON）",
-        "ops" => "富文本（JSON）",
-        "src" => "图片地址",
-        "autoplay" => "自动播放",
-        "thumbnail" => "缩略图地址",
-        "fetch" => "抓取网页信息",
-        "durationMs" => "时长（毫秒）",
-        "trust" => "加入可信列表",
-        "clearTrusted" => "清空可信列表",
-        "confirmed" => "确认有风险仍打开",
-        "discardChanges" => "放弃未保存的修改",
-        "description" => "说明",
-        "group" => "分组",
-        "newName" => "新名字",
-        "toGroup" => "目标分组",
-        "markerId" => "标记",
-        "force" => "强制",
-        "color" => "颜色",
-        "shadowVisible" => "显示阴影",
-        "italic" => "斜体",
-        "dependency" => "依赖",
-        "kind" => "元素",
+        "url" => tr("网址"),
+        "label" => tr("标签"),
+        "path" => tr("文件"),
+        "directory" => tr("文件夹"),
+        "target" => tr("目标主题"),
+        "backlink" => tr("同时添加返回链接"),
+        "latex" => tr("LaTeX 公式"),
+        "size" => tr("大小"),
+        "sticker" => tr("贴纸"),
+        "illustration" => tr("插画"),
+        "width" => tr("宽度"),
+        "height" => tr("高度"),
+        "name" => tr("名称"),
+        "content" => tr("内容"),
+        "format" => tr("格式"),
+        "zone" => tr("专区"),
+        "text" => tr("文本"),
+        "title" => tr("标题"),
+        "image" => tr("图片"),
+        "scope" => tr("范围"),
+        "scale" => tr("倍数"),
+        "enabled" => tr("启用"),
+        "position" => tr("位置"),
+        "variant" => tr("方向"),
+        "value" => tr("取值"),
+        "pattern" => tr("规则"),
+        "template" => tr("模板"),
+        "item" => tr("图库条目"),
+        "skeleton" => tr("骨架"),
+        "seed" => tr("主色"),
+        "colors" => tr("6 个颜色"),
+        "start" => tr("开始日期"),
+        "due" => tr("截止日期"),
+        "duration" => tr("时长（天）"),
+        "mode" => tr("方式"),
+        "type" => tr("类型"),
+        "progress" => tr("进度 %"),
+        "priority" => tr("优先级"),
+        "assignees" => tr("负责人列表"),
+        "add" => tr("添加负责人"),
+        "remove" => tr("移除"),
+        "role" => tr("职责"),
+        "status" => tr("状态"),
+        "filter" => tr("范围"),
+        "clear" => tr("清除"),
+        "taskStatus" => tr("任务状态"),
+        "marker" => tr("标记"),
+        "from" => tr("现有标记"),
+        "to" => tr("换成"),
+        "opacity" => tr("不透明度"),
+        "borderColor" => tr("边框颜色"),
+        "borderWidth" => tr("边框粗细"),
+        "lockRatio" => tr("锁定比例"),
+        "boundary" => tr("外框"),
+        "level" => tr("级别"),
+        "number" => tr("数字"),
+        "count" => tr("数量"),
+        "action" => tr("操作"),
+        "query" => tr("关键词"),
+        "command" => tr("命令"),
+        "shortcut" => tr("快捷键"),
+        "word" => tr("单词"),
+        "fix" => tr("自动修正"),
+        "workingDays" => tr("工作日"),
+        "exceptions" => tr("例外日期"),
+        "calendar" => tr("日历"),
+        "skipNonWorkingDays" => tr("跳过非工作日"),
+        "hideCreator" => tr("隐藏创建者"),
+        "tapered" => tr("渐细"),
+        "padding" => tr("留白"),
+        "dx" => tr("水平偏移"),
+        "dy" => tr("垂直偏移"),
+        "copyItems" => tr("复制归属"),
+        "autoFitContent" => tr("自动适配内容"),
+        "folded" => tr("折叠"),
+        "items" => tr("包含的主题"),
+        "x" => tr("横坐标"),
+        "y" => tr("纵坐标"),
+        "id" => tr("编号"),
+        "background" => tr("背景色"),
+        "primaryColor" => tr("主色"),
+        "apply" => tr("立即应用"),
+        "applyId" => tr("风格"),
+        "runs" => tr("分段（JSON）"),
+        "ops" => tr("富文本（JSON）"),
+        "src" => tr("图片地址"),
+        "autoplay" => tr("自动播放"),
+        "thumbnail" => tr("缩略图地址"),
+        "fetch" => tr("抓取网页信息"),
+        "durationMs" => tr("时长（毫秒）"),
+        "trust" => tr("加入可信列表"),
+        "clearTrusted" => tr("清空可信列表"),
+        "confirmed" => tr("确认有风险仍打开"),
+        "discardChanges" => tr("放弃未保存的修改"),
+        "description" => tr("说明"),
+        "group" => tr("分组"),
+        "newName" => tr("新名字"),
+        "toGroup" => tr("目标分组"),
+        "markerId" => tr("标记"),
+        "force" => tr("强制"),
+        "color" => tr("颜色"),
+        "shadowVisible" => tr("显示阴影"),
+        "italic" => tr("斜体"),
+        "dependency" => tr("依赖"),
+        "kind" => tr("元素"),
         "html" => "HTML",
-        "display" => "显示方式",
-        "discardFormatting" => "丢掉格式",
-        _ => param.doc,
+        "display" => tr("显示方式"),
+        "discardFormatting" => tr("丢掉格式"),
+        _ => {
+            if crate::i18n::source_language() {
+                param.doc
+            } else {
+                param.name
+            }
+        }
     }
 }
 
@@ -542,7 +549,7 @@ impl App {
     /// 执行一个命令入口：补参数、按需选文件或弹表单，然后调用命令。
     pub(crate) fn invoke(&mut self, id: &'static str, preset: &str) {
         let Some(spec) = commands::find(id) else {
-            self.status = Some(format!("没有这条命令：{id}"));
+            self.status = Some(message("没有这条命令：{id}", &[&id]));
             return;
         };
         let mut args = match serde_json::from_str::<Value>(preset) {
@@ -555,7 +562,7 @@ impl App {
                 match self.selected_id() {
                     Some(id) => *value = json!(id),
                     None => {
-                        self.status = Some("请先选择一个主题".into());
+                        self.status = Some(tr("请先选择一个主题").into());
                         return;
                     }
                 }
@@ -565,7 +572,7 @@ impl App {
             match self.summary_args() {
                 Some(Value::Object(map)) => args.extend(map),
                 _ => {
-                    self.status = Some("请选择同一父主题下的一个或几个主题".into());
+                    self.status = Some(tr("请选择同一父主题下的一个或几个主题").into());
                     return;
                 }
             }
@@ -576,10 +583,10 @@ impl App {
                 args.insert("topic".into(), json!(ids));
             } else if let Some(from) = self.selected_id() {
                 self.link_from = Some(from);
-                self.status = Some("点选要连接的另一个主题（Esc 取消）".into());
+                self.status = Some(tr("点选要连接的另一个主题（Esc 取消）").into());
                 return;
             } else {
-                self.status = Some("请先选择联系的起点主题".into());
+                self.status = Some(tr("请先选择联系的起点主题").into());
                 return;
             }
         }
@@ -637,7 +644,7 @@ impl App {
             .iter()
             .any(|p| p.name == "topic" && p.required && !args.contains_key("topic"));
         if needs_topic {
-            self.status = Some("请先选择一个主题".into());
+            self.status = Some(tr("请先选择一个主题").into());
             return;
         }
         if !form_first(id) {
@@ -750,7 +757,7 @@ impl App {
                     self.select_one(None);
                     self.relationships = vec![rel.to_string()];
                 }
-                self.status = Some("已添加联系".into());
+                self.status = Some(tr("已添加联系").into());
             }
             "export.copyAsImage" => self.copy_result_image(&result),
             "doc.preview" => {
@@ -766,13 +773,13 @@ impl App {
                     self.switch_sheet(index as usize);
                 }
                 let topics = result.get("topics").and_then(Value::as_u64).unwrap_or(0);
-                self.status = Some(format!("已导入 {topics} 个主题"));
+                self.status = Some(message("已导入 {topics} 个主题", &[&topics]));
             }
             _ if id.starts_with("export.") => {
                 if let Some(path) = path {
-                    self.status = Some(format!("已导出到 {path}"));
+                    self.status = Some(message("已导出到 {path}", &[&path]));
                 } else if self.status.is_none() {
-                    self.status = Some("导出设置已更新".into());
+                    self.status = Some(tr("导出设置已更新").into());
                 }
             }
             _ => {}
@@ -796,9 +803,9 @@ impl App {
                     size,
                     rgba.as_raw(),
                 ));
-                self.status = Some("已拷贝为图片".into());
+                self.status = Some(tr("已拷贝为图片").into());
             }
-            None => self.status = Some("没有得到可拷贝的 PNG 图片".into()),
+            None => self.status = Some(tr("没有得到可拷贝的 PNG 图片").into()),
         }
     }
 
@@ -813,13 +820,13 @@ impl App {
                 args.insert("topic".into(), json!([from, to]));
                 self.execute("rel.add", args);
             }
-            _ => self.status = Some("已取消添加联系".into()),
+            _ => self.status = Some(tr("已取消添加联系").into()),
         }
     }
 
     pub(crate) fn cancel_link(&mut self) -> bool {
         if self.link_from.take().is_some() {
-            self.status = Some("已取消添加联系".into());
+            self.status = Some(tr("已取消添加联系").into());
             true
         } else {
             false
@@ -902,7 +909,7 @@ impl App {
                 ParamKind::Number => match text.parse::<f64>() {
                     Ok(n) => json!(n),
                     Err(_) => {
-                        form.error = Some(format!("「{}」要填数字", field_name(field.spec)));
+                        form.error = Some(message("「{}」要填数字", &[&field_name(field.spec)]));
                         self.form = Some(form);
                         return;
                     }
@@ -910,7 +917,8 @@ impl App {
                 ParamKind::Index => match text.parse::<u64>() {
                     Ok(n) => json!(n),
                     Err(_) => {
-                        form.error = Some(format!("「{}」要填非负整数", field_name(field.spec)));
+                        form.error =
+                            Some(message("「{}」要填非负整数", &[&field_name(field.spec)]));
                         self.form = Some(form);
                         return;
                     }
@@ -918,9 +926,9 @@ impl App {
                 ParamKind::Json => match serde_json::from_str::<Value>(text) {
                     Ok(v) => v,
                     Err(e) => {
-                        form.error = Some(format!(
+                        form.error = Some(message(
                             "「{}」不是合法的 JSON：{e}",
-                            field_name(field.spec)
+                            &[&field_name(field.spec), &e],
                         ));
                         self.form = Some(form);
                         return;
@@ -963,7 +971,7 @@ impl App {
             .iter()
             .find(|f| f.spec.required && !args.contains_key(f.spec.name))
         {
-            form.error = Some(format!("请填写「{}」", field_name(missing.spec)));
+            form.error = Some(message("请填写「{}」", &[&field_name(missing.spec)]));
             self.form = Some(form);
             return;
         }
@@ -1038,7 +1046,7 @@ impl App {
         let t = theme::tokens(ctx.theme() == egui::Theme::Dark);
         let mut open = true;
         let mut close = false;
-        egui::Window::new(format!("结果：{title}"))
+        egui::Window::new(message("结果：{title}", &[&title]))
             .open(&mut open)
             .collapsible(false)
             .resizable(true)
@@ -1049,7 +1057,7 @@ impl App {
                     .max_height(360.0)
                     .show(ui, |ui| {
                         if lines.is_empty() {
-                            ui.label(egui::RichText::new("没有内容").color(t.tertiary));
+                            ui.label(egui::RichText::new(tr("没有内容")).color(t.tertiary));
                         }
                         for (depth, line) in lines {
                             ui.horizontal(|ui| {
@@ -1061,7 +1069,7 @@ impl App {
                 ui.add_space(theme::GRID);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
-                        .add(egui::Button::new("关闭结果").min_size(egui::vec2(72.0, 24.0)))
+                        .add(egui::Button::new(tr("关闭结果")).min_size(egui::vec2(72.0, 24.0)))
                         .clicked()
                     {
                         close = true;
@@ -1136,7 +1144,7 @@ impl App {
                                 let title = b
                                     .get("title")
                                     .and_then(Value::as_str)
-                                    .map_or_else(|| format!("外框 {}", i + 1), String::from);
+                                    .map_or_else(|| message("外框 {}", &[&(i + 1)]), String::from);
                                 Some((id, title))
                             })
                             .collect()
@@ -1244,9 +1252,11 @@ impl App {
             .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 96.0))
             .default_width(360.0)
             .show(ctx, |ui| {
-                if let Some(spec) = commands::find(form.id) {
+                if let Some(spec) = commands::find(form.id)
+                    && crate::i18n::source_language()
+                {
                     ui.label(
-                        egui::RichText::new(spec.title)
+                        egui::RichText::new(tr(spec.title))
                             .size(theme::size::CAPTION)
                             .color(t.secondary),
                     );
@@ -1266,13 +1276,20 @@ impl App {
                                 .iter()
                                 .find(|(v, _)| *v == field.text)
                                 .map(|(v, _)| *v);
-                            if let Some(v) = theme::segmented(ui, current, options) {
+                            if let Some(v) = theme::segmented(
+                                ui,
+                                current,
+                                &options
+                                    .iter()
+                                    .map(|&(key, label)| (key, tr(label)))
+                                    .collect::<Vec<_>>(),
+                            ) {
                                 field.text = v.to_string();
                             }
                         } else if let Some((_, items)) =
                             dynamic.iter().find(|(name, _)| *name == field.spec.name)
                         {
-                            combo(ui, label.id, &mut field.text, items, "没有可选的项");
+                            combo(ui, label.id, &mut field.text, items, tr("没有可选的项"));
                         } else if id == "marker.change" && field.spec.name == "to" {
                             // 只能换成同组的其他标记。
                             let group = chosen_from.as_deref().and_then(|from| {
@@ -1288,21 +1305,33 @@ impl App {
                                         .collect()
                                 })
                                 .unwrap_or_default();
-                            combo(ui, label.id, &mut field.text, &items, "先选现有标记");
+                            combo(ui, label.id, &mut field.text, &items, tr("先选现有标记"));
                         } else if id == "marker.change" && field.spec.name == "from" {
                             let items: Vec<(String, String)> = topic_markers
                                 .iter()
                                 .map(|m| (m.clone(), m.clone()))
                                 .collect();
-                            combo(ui, label.id, &mut field.text, &items, "这个主题没有标记");
+                            combo(
+                                ui,
+                                label.id,
+                                &mut field.text,
+                                &items,
+                                tr("这个主题没有标记"),
+                            );
                         } else if field.spec.name == "zone" {
-                            combo(ui, label.id, &mut field.text, &zones, "没有专区");
+                            combo(ui, label.id, &mut field.text, &zones, tr("没有专区"));
                         } else if field.spec.name == "label" && id == "label.delete" {
                             let items: Vec<(String, String)> =
                                 labels.iter().map(|l| (l.clone(), l.clone())).collect();
-                            combo(ui, label.id, &mut field.text, &items, "这个主题没有标签");
+                            combo(
+                                ui,
+                                label.id,
+                                &mut field.text,
+                                &items,
+                                tr("这个主题没有标签"),
+                            );
                         } else if matches!(field.spec.kind, ParamKind::Topic) {
-                            combo(ui, label.id, &mut field.text, &topics, "没有主题");
+                            combo(ui, label.id, &mut field.text, &topics, tr("没有主题"));
                         } else if matches!(field.spec.kind, ParamKind::Bool) {
                             if ui
                                 .checkbox(&mut field.on, "")
@@ -1319,12 +1348,23 @@ impl App {
                             } else {
                                 egui::TextEdit::singleline(&mut field.text)
                             };
-                            ui.add(edit.hint_text(field.spec.doc).desired_width(220.0))
-                                .labelled_by(label.id);
+                            ui.add(
+                                edit.hint_text(if crate::i18n::source_language() {
+                                    field.spec.doc
+                                } else {
+                                    name
+                                })
+                                .desired_width(220.0),
+                            )
+                            .labelled_by(label.id);
                         }
                     })
                     .response
-                    .on_hover_text(field.spec.doc);
+                    .on_hover_text(if crate::i18n::source_language() {
+                        field.spec.doc
+                    } else {
+                        name
+                    });
                 };
                 for field in form.fields.iter_mut().filter(|f| shown_first(f)) {
                     if !(form.art.is_some()
@@ -1337,11 +1377,11 @@ impl App {
                     ui.horizontal(|ui| {
                         let label = ui.add_sized(
                             egui::vec2(88.0, 20.0),
-                            egui::Label::new(egui::RichText::new("搜索").color(t.secondary)),
+                            egui::Label::new(egui::RichText::new(tr("搜索")).color(t.secondary)),
                         );
                         ui.add(
                             egui::TextEdit::singleline(&mut art.query)
-                                .hint_text("名称或分类，例如：动物")
+                                .hint_text(tr("名称或分类，例如：动物"))
                                 .desired_width(220.0),
                         )
                         .labelled_by(label.id);
@@ -1358,7 +1398,7 @@ impl App {
                         .show(ui, |ui| {
                             ui.horizontal_wrapped(|ui| {
                                 if art.hits.is_empty() {
-                                    ui.label(egui::RichText::new("没有找到").color(t.tertiary));
+                                    ui.label(egui::RichText::new(tr("没有找到")).color(t.tertiary));
                                 }
                                 for (asset, name) in &art.hits {
                                     if ui
@@ -1381,7 +1421,7 @@ impl App {
                     }
                 }
                 if form.fields.iter().any(shown_later) {
-                    egui::CollapsingHeader::new("更多选项")
+                    egui::CollapsingHeader::new(tr("更多选项"))
                         .default_open(false)
                         .show(ui, |ui| {
                             for field in form.fields.iter_mut().filter(|f| shown_later(f)) {
@@ -1397,9 +1437,9 @@ impl App {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let primary =
                         if form.id.starts_with("export.") && save_target(form.id, None).is_some() {
-                            "导出…"
+                            tr("导出…")
                         } else {
-                            "确定"
+                            tr("确定")
                         };
                     let button = egui::Button::new(egui::RichText::new(primary).color(t.on_accent))
                         .fill(t.accent)
@@ -1408,7 +1448,7 @@ impl App {
                         submit = true;
                     }
                     if ui
-                        .add(egui::Button::new("取消").min_size(egui::vec2(72.0, 24.0)))
+                        .add(egui::Button::new(tr("取消")).min_size(egui::vec2(72.0, 24.0)))
                         .clicked()
                     {
                         cancel = true;
@@ -1429,40 +1469,40 @@ impl App {
 /// 结果里常见字段的中文名。没列出的照原样显示。
 fn key_name(key: &str) -> &str {
     match key {
-        "path" => "路径",
-        "sizeBytes" => "大小（字节）",
-        "created" => "创建时间",
-        "modified" => "修改时间",
-        "author" => "作者",
-        "creator" => "创建程序",
-        "sheets" => "画布数",
-        "topics" => "主题数",
-        "words" => "词数",
-        "characters" => "字数",
-        "versionCount" => "版本数",
-        "resourceCount" => "资源数",
-        "encrypted" => "已加密",
-        "dirty" => "有未保存的修改",
-        "access" => "访问",
-        "title" => "标题",
-        "depth" => "层级",
-        "children" => "子主题数",
-        "count" => "数量",
-        "slides" => "幻灯片",
-        "note" => "备注",
-        "items" => "条目",
-        "command" => "命令",
-        "shortcut" => "快捷键",
-        "customized" => "已自定义",
-        "calendars" => "日历",
-        "name" => "名称",
-        "workingDays" => "工作日",
-        "exceptions" => "例外",
-        "issues" => "问题",
-        "issueCount" => "问题数",
-        "themes" => "风格",
-        "warning" => "提示",
-        "id" => "编号",
+        "path" => tr("路径"),
+        "sizeBytes" => tr("大小（字节）"),
+        "created" => tr("创建时间"),
+        "modified" => tr("修改时间"),
+        "author" => tr("作者"),
+        "creator" => tr("创建程序"),
+        "sheets" => tr("画布数"),
+        "topics" => tr("主题数"),
+        "words" => tr("词数"),
+        "characters" => tr("字数"),
+        "versionCount" => tr("版本数"),
+        "resourceCount" => tr("资源数"),
+        "encrypted" => tr("已加密"),
+        "dirty" => tr("有未保存的修改"),
+        "access" => tr("访问"),
+        "title" => tr("标题"),
+        "depth" => tr("层级"),
+        "children" => tr("子主题数"),
+        "count" => tr("数量"),
+        "slides" => tr("幻灯片"),
+        "note" => tr("备注"),
+        "items" => tr("条目"),
+        "command" => tr("命令"),
+        "shortcut" => tr("快捷键"),
+        "customized" => tr("已自定义"),
+        "calendars" => tr("日历"),
+        "name" => tr("名称"),
+        "workingDays" => tr("工作日"),
+        "exceptions" => tr("例外"),
+        "issues" => tr("问题"),
+        "issueCount" => tr("问题数"),
+        "themes" => tr("风格"),
+        "warning" => tr("提示"),
+        "id" => tr("编号"),
         _ => key,
     }
 }
@@ -1474,7 +1514,7 @@ fn flatten(value: &Value) -> Vec<(usize, String)> {
     let mut stack: Vec<(usize, Option<String>, &Value)> = vec![(0, None, value)];
     while let Some((depth, label, value)) = stack.pop() {
         if out.len() >= LIMIT {
-            out.push((0, format!("……只显示前 {LIMIT} 行")));
+            out.push((0, message("……只显示前 {LIMIT} 行", &[&LIMIT])));
             break;
         }
         let prefix = label
@@ -1493,7 +1533,7 @@ fn flatten(value: &Value) -> Vec<(usize, String)> {
             }
             Value::Array(items) => {
                 if items.is_empty() {
-                    out.push((depth, format!("{prefix}（空）")));
+                    out.push((depth, message("{prefix}（空）", &[&prefix])));
                     continue;
                 }
                 if label.is_some() {
@@ -1504,9 +1544,10 @@ fn flatten(value: &Value) -> Vec<(usize, String)> {
                 }
             }
             Value::Null => out.push((depth, format!("{prefix}—"))),
-            Value::Bool(b) => {
-                out.push((depth, format!("{prefix}{}", if *b { "是" } else { "否" })))
-            }
+            Value::Bool(b) => out.push((
+                depth,
+                format!("{prefix}{}", if *b { tr("是") } else { tr("否") }),
+            )),
             Value::Number(n) => out.push((depth, format!("{prefix}{n}"))),
             Value::String(text) => out.push((depth, format!("{prefix}{text}"))),
         }
@@ -1549,13 +1590,13 @@ fn convert_task_fields(id: &str, args: &mut Args) -> Result<(), String> {
                 other => other.to_string(),
             };
             let millis = date_millis(&text)
-                .ok_or_else(|| format!("「{}」请按 2027-03-01 这样的格式填写", text.trim()))?;
+                .ok_or_else(|| message("「{}」请按 2027-03-01 这样的格式填写", &[&text.trim()]))?;
             args.insert(name.into(), json!(millis));
         }
     }
     if let Some(days) = args.get("duration").and_then(Value::as_f64) {
         if days < 0.0 {
-            return Err("时长不能是负数".into());
+            return Err(tr("时长不能是负数").into());
         }
         args.insert(
             "duration".into(),
@@ -1580,7 +1621,7 @@ fn combo(
     let shown = items
         .iter()
         .find(|(v, _)| v == value)
-        .map_or("请选择", |(_, name)| name.as_str())
+        .map_or(tr("请选择"), |(_, name)| name.as_str())
         .to_string();
     egui::ComboBox::from_id_salt(label)
         .selected_text(shown)

@@ -6,11 +6,13 @@
 //!
 //! [`App::ui`] 不依赖真实窗口，测试里用 `egui_kittest` 直接驱动。
 
+use crate::i18n::{message, tr};
 mod canvas;
 mod command_ui;
 pub mod drag_shortcut_hooks;
 mod highlight;
 mod home;
+pub mod i18n;
 mod icons;
 mod image_loader;
 mod measure;
@@ -339,7 +341,7 @@ pub(crate) fn menu_items(ui: &mut egui::Ui, items: &[MenuItem], chosen: &mut Opt
 /// 文件对话框。测试里换成不弹窗的实现。
 pub trait Dialogs {
     fn reveal(&mut self, _path: &std::path::Path) -> std::io::Result<()> {
-        Err(std::io::Error::other("无法显示文件位置"))
+        Err(std::io::Error::other(tr("无法显示文件位置")))
     }
     fn open(&mut self) -> Option<PathBuf>;
     fn save(&mut self, suggested: &str, extension: &str) -> Option<PathBuf>;
@@ -367,7 +369,7 @@ impl Dialogs for SystemDialogs {
             if status.success() {
                 Ok(())
             } else {
-                Err(std::io::Error::other("无法在访达中显示文件"))
+                Err(std::io::Error::other(tr("无法在访达中显示文件")))
             }
         }
         #[cfg(target_os = "windows")]
@@ -375,9 +377,9 @@ impl Dialogs for SystemDialogs {
             let root = std::env::var_os("SystemRoot")
                 .map(PathBuf::from)
                 .filter(|p| p.is_absolute())
-                .ok_or_else(|| std::io::Error::other("无法确定系统目录"))?;
+                .ok_or_else(|| std::io::Error::other(tr("无法确定系统目录")))?;
             let parent = path.parent().ok_or_else(|| {
-                std::io::Error::new(std::io::ErrorKind::InvalidInput, "路径无父目录")
+                std::io::Error::new(std::io::ErrorKind::InvalidInput, tr("路径无父目录"))
             })?;
             std::process::Command::new(root.join("explorer.exe"))
                 .arg(parent)
@@ -387,12 +389,12 @@ impl Dialogs for SystemDialogs {
         #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         {
             let _ = path;
-            Err(std::io::Error::other("当前系统不支持"))
+            Err(std::io::Error::other(tr("当前系统不支持")))
         }
     }
     fn open(&mut self) -> Option<PathBuf> {
         rfd::FileDialog::new()
-            .add_filter("导图文件", &["xmind"])
+            .add_filter(tr("导图文件"), &["xmind"])
             .pick_file()
     }
 
@@ -480,6 +482,7 @@ pub struct App {
     recent_grid: bool,
     show_recent: bool,
     show_windows: bool,
+    default_language: &'static str,
     show_preferences: bool,
     key_page: String,
     key_query: String,
@@ -582,6 +585,7 @@ impl App {
             recent_grid: false,
             show_recent: false,
             show_windows: false,
+            default_language: "zh-CN",
             show_preferences: false,
             key_page: String::new(),
             key_query: String::new(),
@@ -624,8 +628,9 @@ impl App {
 
     /// 仅由桌面入口指定偏好路径，测试和独立命令默认只改内存。
     pub fn load_preferences(&mut self, path: PathBuf) {
+        let _language = self.language_scope();
         if let Err(error) = self.session.load_preferences(path) {
-            self.status = Some(format!("读取偏好设置失败：{error}"));
+            self.status = Some(message("读取偏好设置失败：{error}", &[&error]));
         } else {
             self.view.set_zoom(self.session.zoom(), None);
         }
@@ -744,12 +749,13 @@ impl App {
 
     /// 窗口标题：文件名，有未保存的修改时前面加圆点。
     pub fn window_title(&self) -> String {
+        let _language = self.language_scope();
         let name = self
             .session
             .path()
             .and_then(|p| p.file_name())
             .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "未命名".into());
+            .unwrap_or_else(|| tr("未命名").into());
         let dirty = if self.session.is_dirty() { "● " } else { "" };
         format!("{dirty}{name}")
     }
@@ -761,6 +767,7 @@ impl App {
 
     /// 用户点了窗口的关闭按钮。返回 `true` 表示可以直接关。
     pub fn request_quit(&mut self) -> bool {
+        let _language = self.language_scope();
         self.perform(Action::Quit);
         self.quit
     }
@@ -786,7 +793,7 @@ impl App {
     /// 窗口和连接到窗口的 Agent 用同一条路径处理依赖当前画布的命令。
     fn run_window(&mut self, id: &str, args: &Args) -> Result<Value, mm_session::CommandError> {
         if self.quit || self.close_window {
-            return Err(mm_session::CommandError::BadArgs("窗口正在退出".into()));
+            return Err(mm_session::CommandError::BadArgs(tr("窗口正在退出").into()));
         }
         if matches!(id, "file.open" | "file.new" | "file.closeWindow") {
             self.remember_view();
@@ -821,7 +828,7 @@ impl App {
                 || self.pending.is_some()
             {
                 return Err(mm_session::CommandError::BadArgs(
-                    "当前有编辑、重命名、笔记草稿或待处理操作，请先完成".into(),
+                    tr("当前有编辑、重命名、笔记草稿或待处理操作，请先完成").into(),
                 ));
             }
 
@@ -830,13 +837,13 @@ impl App {
             let topic = result
                 .get("topic")
                 .and_then(|v| v.as_str())
-                .ok_or_else(|| mm_session::CommandError::BadArgs("缺少 topic 字段".into()))?
+                .ok_or_else(|| mm_session::CommandError::BadArgs(tr("缺少 topic 字段").into()))?
                 .to_owned();
 
             let action = result
                 .get("action")
                 .and_then(|v| v.as_str())
-                .ok_or_else(|| mm_session::CommandError::BadArgs("缺少 action 字段".into()))?;
+                .ok_or_else(|| mm_session::CommandError::BadArgs(tr("缺少 action 字段").into()))?;
 
             // 切换到结果 sheet 并选中主题
             if let Some(idx) = result.get("sheetIndex").and_then(|v| v.as_u64()) {
@@ -865,7 +872,7 @@ impl App {
         }
         if id == "file.closeFile" {
             if self.pending.is_some() || self.is_editing() {
-                return Err(mm_session::CommandError::BadArgs("请先结束编辑".into()));
+                return Err(mm_session::CommandError::BadArgs(tr("请先结束编辑").into()));
             }
             let old = self.session.tab_index();
             let result = self.session.run(id, args)?;
@@ -881,12 +888,15 @@ impl App {
         }
         if id == "app.closeAllWindows" {
             if self.pending.is_some() || self.is_editing() {
-                return Err(mm_session::CommandError::BadArgs("请先结束编辑".into()));
+                return Err(mm_session::CommandError::BadArgs(tr("请先结束编辑").into()));
             }
             let result = self.session.run(id, args)?;
             if result["needsConfirmation"] == true {
                 let dirty = result["dirtyTabs"].as_u64().unwrap_or(0);
-                self.status = Some(format!("有 {dirty} 个标签页还没保存，请先保存或逐个关闭"));
+                self.status = Some(message(
+                    "有 {dirty} 个标签页还没保存，请先保存或逐个关闭",
+                    &[&dirty],
+                ));
             } else {
                 self.tabs = vec![TabUi::default()];
                 self.document_replaced();
@@ -895,7 +905,7 @@ impl App {
         }
         if id == "window.tabMenu" {
             if self.is_editing() || self.pending.is_some() {
-                return Err(mm_session::CommandError::BadArgs("请先结束编辑".into()));
+                return Err(mm_session::CommandError::BadArgs(tr("请先结束编辑").into()));
             }
             let before = self.session.tab_index();
             let result = self.session.run(id, args)?;
@@ -918,11 +928,11 @@ impl App {
             && args.get("action").and_then(Value::as_str) == Some("copy"))
         {
             if id != "file.newTab" && self.is_typing() {
-                return Err(mm_session::CommandError::BadArgs("请先结束输入".into()));
+                return Err(mm_session::CommandError::BadArgs(tr("请先结束输入").into()));
             }
             if self.editing.is_some() || self.rename.is_some() || self.pending.is_some() {
                 return Err(mm_session::CommandError::BadArgs(
-                    "请先结束编辑或处理对话框".into(),
+                    tr("请先结束编辑或处理对话框").into(),
                 ));
             }
             let result = self.change_tab(id, args)?;
@@ -933,7 +943,7 @@ impl App {
         }
         if id == "view.showBranchOnly" {
             if self.editing.is_some() || self.rename.is_some() {
-                return Err(mm_session::CommandError::BadArgs("请先结束编辑".into()));
+                return Err(mm_session::CommandError::BadArgs(tr("请先结束编辑").into()));
             }
             let result = self.session.run(id, args)?;
             self.drag = None;
@@ -953,9 +963,9 @@ impl App {
         }
         if id == "home.openFolder" {
             let result = self.session.run(id, args)?;
-            let path = result["path"]
-                .as_str()
-                .ok_or_else(|| mm_session::CommandError::BadArgs("返回缺少 path 字段".into()))?;
+            let path = result["path"].as_str().ok_or_else(|| {
+                mm_session::CommandError::BadArgs(tr("返回缺少 path 字段").into())
+            })?;
             self.dialogs.reveal(std::path::Path::new(path))?;
             self.show_recent = false;
             return Ok(result);
@@ -1006,7 +1016,7 @@ impl App {
             let mut value = self.session.run(id, args)?;
             if self.editing.is_some() || self.rename.is_some() || self.pending.is_some() {
                 return Err(mm_session::CommandError::BadArgs(
-                    "请先结束编辑或处理对话框".into(),
+                    tr("请先结束编辑或处理对话框").into(),
                 ));
             }
             self.confirm_quit_from(0);
@@ -1054,12 +1064,12 @@ impl App {
         if id == "view.fitMap" {
             if self.session.view().outliner {
                 return Err(mm_session::CommandError::BadArgs(
-                    "请先切回导图视图再适应画布".into(),
+                    tr("请先切回导图视图再适应画布").into(),
                 ));
             }
             if !args.is_empty() {
                 return Err(mm_session::CommandError::BadArgs(
-                    "连接窗口时适应当前画布，无须传参".into(),
+                    tr("连接窗口时适应当前画布，无须传参").into(),
                 ));
             }
             let bounds = self
@@ -1071,7 +1081,7 @@ impl App {
                     })
                 })
                 .ok_or_else(|| {
-                    mm_session::CommandError::BadArgs("画布布局尚未更新，请稍后重试".into())
+                    mm_session::CommandError::BadArgs(tr("画布布局尚未更新，请稍后重试").into())
                 })?
                 .bounds;
             return self.fit_map(bounds, self.canvas_area);
@@ -1111,17 +1121,19 @@ impl App {
                     || !matches!(self.session.access(), Access::Editable)
                 {
                     return Err(mm_session::CommandError::BadArgs(
-                        "请打开可编辑的大纲".into(),
+                        tr("请打开可编辑的大纲").into(),
                     ));
                 }
             } else if self.editing.is_none() {
-                return Err(mm_session::CommandError::BadArgs("请先编辑指定标题".into()));
+                return Err(mm_session::CommandError::BadArgs(
+                    tr("请先编辑指定标题").into(),
+                ));
             }
             let mut args = args.clone();
             if let Some(edit) = &self.editing {
                 if args.get("topic").and_then(Value::as_str) != Some(&edit.topic) {
                     return Err(mm_session::CommandError::BadArgs(
-                        "请先结束当前标题编辑".into(),
+                        tr("请先结束当前标题编辑").into(),
                     ));
                 }
                 if id != "edit.moveCaretStart" {
@@ -1129,7 +1141,7 @@ impl App {
                 }
             } else if args.contains_key("draft") {
                 return Err(mm_session::CommandError::BadArgs(
-                    "窗口中请直接编辑标题".into(),
+                    tr("窗口中请直接编辑标题").into(),
                 ));
             }
             let result = self.session.run(id, &args)?;
@@ -1153,7 +1165,7 @@ impl App {
         {
             if args.get("topic").and_then(Value::as_str) != Some(edit.topic.as_str()) {
                 return Err(mm_session::CommandError::BadArgs(
-                    "请先结束当前标题编辑".into(),
+                    tr("请先结束当前标题编辑").into(),
                 ));
             }
             let mut args = args.clone();
@@ -1173,7 +1185,9 @@ impl App {
         }
         if id == "outline.moveToNextSameLevel" {
             if self.editing.is_some() {
-                return Err(mm_session::CommandError::BadArgs("请先结束标题编辑".into()));
+                return Err(mm_session::CommandError::BadArgs(
+                    tr("请先结束标题编辑").into(),
+                ));
             }
             let result = self.session.run(id, args)?;
             if let Some(index) = result["sheetIndex"].as_u64() {
@@ -1190,7 +1204,9 @@ impl App {
                 || self.rename.is_some()
                 || self.note_draft.is_some()
             {
-                return Err(mm_session::CommandError::BadArgs("请先结束文本编辑".into()));
+                return Err(mm_session::CommandError::BadArgs(
+                    tr("请先结束文本编辑").into(),
+                ));
             }
             let result = self.session.run(id, args)?;
             if let Some(next) = result["next"].as_str()
@@ -1208,7 +1224,9 @@ impl App {
             if self.editing.is_some()
                 || (id == "select.boxSelect" && (self.is_typing() || self.rename.is_some()))
             {
-                return Err(mm_session::CommandError::BadArgs("请先结束文本编辑".into()));
+                return Err(mm_session::CommandError::BadArgs(
+                    tr("请先结束文本编辑").into(),
+                ));
             }
             let mut args = args.clone();
             if matches!(
@@ -1331,7 +1349,9 @@ impl App {
             return self.session.run_with_layout(id, args, layout);
         }
         if self.editing.is_some() {
-            return Err(mm_session::CommandError::BadArgs("请先结束标题编辑".into()));
+            return Err(mm_session::CommandError::BadArgs(
+                tr("请先结束标题编辑").into(),
+            ));
         }
         let mut args = args.clone();
         args.entry("sheet").or_insert_with(|| json!(self.sheet));
@@ -1430,9 +1450,10 @@ impl App {
         recovery: &mut mm_session::recovery::Recovery,
         id: &str,
     ) -> Result<(), mm_session::CommandError> {
+        let _language = self.language_scope();
         if self.pending.is_some() || self.is_typing() {
             return Err(mm_session::CommandError::BadArgs(
-                "请先结束编辑或处理对话框".into(),
+                tr("请先结束编辑或处理对话框").into(),
             ));
         }
         if self.session.path().is_some() || self.session.is_dirty() {
@@ -1440,7 +1461,7 @@ impl App {
         }
         recovery.restore(&mut self.session, id)?;
         self.document_replaced();
-        self.status = Some("已恢复为独立草稿，请另存到新位置".into());
+        self.status = Some(tr("已恢复为独立草稿，请另存到新位置").into());
         Ok(())
     }
 
@@ -1515,7 +1536,7 @@ impl App {
             return;
         };
         if let Access::ReadOnly(reason) = self.session.access() {
-            self.status = Some(format!("文件只读：{reason}"));
+            self.status = Some(message("文件只读：{reason}", &[&reason]));
             return;
         }
         let current = self
@@ -1559,6 +1580,7 @@ impl App {
     }
 
     pub fn perform(&mut self, action: Action) {
+        let _language = self.language_scope();
         if self.relationship_draft.is_some() {
             return;
         }
@@ -1625,7 +1647,7 @@ impl App {
             }
             Action::SaveAttachment => self.export_resource(
                 "export.saveAttachment",
-                "附件",
+                tr("附件"),
                 mm_session::commands::attachment_entry,
             ),
             Action::PreviewImage => {
@@ -1635,14 +1657,14 @@ impl App {
             }
             Action::SaveTopicImage => self.export_resource(
                 "export.saveTopicImage",
-                "图片",
+                tr("图片"),
                 mm_session::commands::topic_image_entry,
             ),
-            Action::ExportPng => self.export("导图.png", "png", "export.png"),
-            Action::ExportJpeg => self.export("导图.jpeg", "jpeg", "export.jpeg"),
-            Action::ExportSvg => self.export("导图.svg", "svg", "file.export.svg"),
-            Action::ExportMarkdown => self.export("导图.md", "md", "export.markdown"),
-            Action::ExportOpml => self.export("导图.opml", "opml", "export.opml"),
+            Action::ExportPng => self.export(tr("导图.png"), "png", "export.png"),
+            Action::ExportJpeg => self.export(tr("导图.jpeg"), "jpeg", "export.jpeg"),
+            Action::ExportSvg => self.export(tr("导图.svg"), "svg", "file.export.svg"),
+            Action::ExportMarkdown => self.export(tr("导图.md"), "md", "export.markdown"),
+            Action::ExportOpml => self.export(tr("导图.opml"), "opml", "export.opml"),
             Action::Undo => {
                 self.run("edit.undo", json!({}));
             }
@@ -1657,9 +1679,9 @@ impl App {
             Action::ZoneTool => {
                 self.zone_tool = !self.zone_tool;
                 self.status = Some(if self.zone_tool {
-                    "专区创建：在空白处拖出矩形".to_string()
+                    tr("专区创建：在空白处拖出矩形").to_string()
                 } else {
-                    "已退出专区创建".to_string()
+                    tr("已退出专区创建").to_string()
                 });
             }
             Action::AddChild => self.add_child(),
@@ -1800,7 +1822,7 @@ impl App {
             }
             Action::CopySheet(index) => {
                 if let Some(result) = self.run("sheet.copy", json!({"sheet":index})) {
-                    self.status = Some(format!("已拷贝画布，共 {} 个主题", result["count"]));
+                    self.status = Some(message("已拷贝画布，共 {} 个主题", &[&result["count"]]));
                 }
             }
             Action::PasteSheet(index) => {
@@ -1849,9 +1871,9 @@ impl App {
             Action::ToggleAlwaysGuideline => {
                 if self.run("pref.guideline", json!({})).is_some() {
                     self.status = Some(if self.session.always_guideline() {
-                        "拖动主题时始终显示智能辅助线".into()
+                        tr("拖动主题时始终显示智能辅助线").into()
                     } else {
-                        "智能辅助线已恢复各标签页的设置".into()
+                        tr("智能辅助线已恢复各标签页的设置").into()
                     });
                 }
             }
@@ -1966,7 +1988,7 @@ impl App {
             }
             Action::FitScreen => {
                 if self.session.view().outliner {
-                    self.status = Some("请先切回导图视图再适应画布".into());
+                    self.status = Some(tr("请先切回导图视图再适应画布").into());
                 } else {
                     self.view.fit_requested = true;
                 }
@@ -2194,7 +2216,7 @@ impl App {
                 if opened.is_some() {
                     self.document_replaced();
                     if let Access::ReadOnly(reason) = self.session.access() {
-                        self.status = Some(format!("文件只读：{reason}"));
+                        self.status = Some(message("文件只读：{reason}", &[&reason]));
                     }
                 }
             }
@@ -2217,7 +2239,7 @@ impl App {
         }
         let saved = self.run("file.save", json!({})).is_some();
         if saved {
-            self.status = Some("已保存".into());
+            self.status = Some(tr("已保存").into());
         }
         saved
     }
@@ -2228,7 +2250,7 @@ impl App {
             .path()
             .and_then(|p| p.file_name())
             .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "未命名.xmind".into());
+            .unwrap_or_else(|| tr("未命名.xmind").into());
         let Some(mut path) = self.dialogs.save(&suggested, "xmind") else {
             return false;
         };
@@ -2243,7 +2265,7 @@ impl App {
             )
             .is_some();
         if saved {
-            self.status = Some(format!("已保存到 {}", path.display()));
+            self.status = Some(message("已保存到 {}", &[&path.display()]));
         }
         saved
     }
@@ -2259,7 +2281,7 @@ impl App {
         entry: fn(&mm_model::Topic) -> Option<&str>,
     ) {
         let Some(name) = self.selected_topic().and_then(entry) else {
-            self.status = Some(format!("请先选择带包内{kind}的主题"));
+            self.status = Some(message("请先选择带包内{kind}的主题", &[&kind]));
             return;
         };
         let ext = name
@@ -2280,7 +2302,7 @@ impl App {
             )
             .is_some()
         {
-            self.status = Some(format!("已另存到 {}", path.display()));
+            self.status = Some(message("已另存到 {}", &[&path.display()]));
         }
     }
 
@@ -2293,13 +2315,13 @@ impl App {
             json!({ "path": path.display().to_string(), "sheet": self.sheet, "overwrite": true }),
         );
         if let Some(result) = done {
-            let mut message = format!("已导出到 {}", path.display());
+            let mut message = message("已导出到 {}", &[&path.display()]);
             if result["skippedTopics"].as_u64().unwrap_or(0) > 0
                 || result["skippedImages"].as_u64().unwrap_or(0) > 0
                 || result["skippedRelationships"].as_u64().unwrap_or(0) > 0
                 || !result["unsupportedStructure"].is_null()
             {
-                message.push_str("（部分主题、图片、联系线或结构无法完整绘制）");
+                message.push_str(tr("（部分主题、图片、联系线或结构无法完整绘制）"));
             }
             self.status = Some(message);
         }
@@ -2377,18 +2399,19 @@ impl App {
 
     /// 执行 Agent 发来的命令。和菜单、快捷键走的是同一个引擎，能撤销。
     pub fn run_for_agent(&mut self, id: &str, args: &Args) -> Result<Value, mm_agent::Failure> {
+        let _language = self.language_scope();
         if self.pending.is_some() {
             return Err(
-                mm_session::CommandError::BadArgs("请等待用户处理未保存修改".into()).into(),
+                mm_session::CommandError::BadArgs(tr("请等待用户处理未保存修改").into()).into(),
             );
         }
         if self.relationship_draft.is_some() {
-            return Err(mm_session::CommandError::BadArgs("请先结束联系编辑".into()).into());
+            return Err(mm_session::CommandError::BadArgs(tr("请先结束联系编辑").into()).into());
         }
         if self.note_draft.is_some()
             && mm_session::commands::find(id).is_none_or(|c| c.effect != mm_session::Effect::Query)
         {
-            return Err(mm_session::CommandError::BadArgs("请先结束笔记编辑".into()).into());
+            return Err(mm_session::CommandError::BadArgs(tr("请先结束笔记编辑").into()).into());
         }
         use mm_session::Effect;
         if (self.editing.is_some() || self.rename.is_some())
@@ -2396,7 +2419,7 @@ impl App {
                 .is_some_and(|c| matches!(c.effect, Effect::Edit | Effect::History | Effect::File))
         {
             return Err(
-                mm_session::CommandError::BadArgs("请等待用户结束编辑或重命名".into()).into(),
+                mm_session::CommandError::BadArgs(tr("请等待用户结束编辑或重命名").into()).into(),
             );
         }
         self.session.set_agent_origin(true);
@@ -2412,7 +2435,7 @@ impl App {
         if matches!(id, "file.new" | "file.open") {
             self.document_replaced();
         }
-        self.status = Some(format!("AI Agent 执行了：{id}"));
+        self.status = Some(message("AI Agent 执行了：{id}", &[&id]));
         Ok(result)
     }
 
@@ -2478,6 +2501,7 @@ impl App {
         self.observe_full_screen(ui.ctx());
         self.frames += 1;
         self.serve_agent();
+        let _language = self.language_scope();
         self.apply_appearance(ui.ctx());
         self.multiple.retain(|&k| {
             self.session
@@ -2582,7 +2606,9 @@ impl App {
                     .run("file.legacyWarning", &Args::new())
                     .ok()
                     .and_then(|v| v["warning"].as_str().map(String::from))
-                    .unwrap_or_else(|| format!("只读：{reason}。可以查看和另存，不能修改。"));
+                    .unwrap_or_else(|| {
+                        message("只读：{reason}。可以查看和另存，不能修改。", &[&reason])
+                    });
                 ui.colored_label(ui.visuals().warn_fg_color, message);
             });
         }
@@ -2638,9 +2664,9 @@ impl App {
                     .show(ui, |ui| {
                         ui.horizontal_wrapped(|ui| {
                             for (name, title, cmd) in [
-                                ("topic", "主题树", "view.navPanel.topic"),
-                                ("notes", "笔记列表", "view.navPanel.notes"),
-                                ("markers", "标签与标记", "view.navPanel.markers"),
+                                ("topic", tr("主题树"), "view.navPanel.topic"),
+                                ("notes", tr("笔记列表"), "view.navPanel.notes"),
+                                ("markers", tr("标签与标记"), "view.navPanel.markers"),
                             ] {
                                 if ui.selectable_label(current == name, title).clicked() {
                                     self.run(cmd, json!({}));
@@ -2751,7 +2777,10 @@ impl App {
                     {
                         self.invoke(spec.id, "");
                     }
-                    _ => self.status = Some(format!("快捷键对应的命令不可用：{}", binding.command)),
+                    _ => {
+                        self.status =
+                            Some(message("快捷键对应的命令不可用：{}", &[&binding.command]))
+                    }
                 },
             }
             return;
@@ -2946,9 +2975,9 @@ impl App {
         self.counts = (result["enabled"] == true).then(|| {
             (
                 (self.epoch, self.sheet, self.session.doc().revision()),
-                format!(
+                message(
                     "{} 个主题 · {} 字 · {} 字符",
-                    result["topics"], result["words"], result["characters"]
+                    &[&result["topics"], &result["words"], &result["characters"]],
                 ),
             )
         });
@@ -3005,7 +3034,7 @@ impl App {
             if self.session.view().sheet_bar {
                 for (index, title) in titles.iter().enumerate() {
                     let label = if title.is_empty() {
-                        "未命名画布"
+                        tr("未命名画布")
                     } else {
                         title
                     };
@@ -3017,7 +3046,7 @@ impl App {
                         chosen = Some(Action::RenameSheet(index));
                     }
                     tab.context_menu(|ui| {
-                        if ui.button("拷贝画布").clicked() {
+                        if ui.button(tr("拷贝画布")).clicked() {
                             chosen = Some(Action::CopySheet(index));
                             ui.close();
                         }
@@ -3025,7 +3054,7 @@ impl App {
                             .add_enabled(
                                 self.session.has_copied_sheet()
                                     && matches!(self.session.access(), Access::Editable),
-                                egui::Button::new("粘贴画布"),
+                                egui::Button::new(tr("粘贴画布")),
                             )
                             .clicked()
                         {
@@ -3035,24 +3064,27 @@ impl App {
                         if ui
                             .add_enabled(
                                 matches!(self.session.access(), Access::Editable),
-                                egui::Button::new("复制画布"),
+                                egui::Button::new(tr("复制画布")),
                             )
                             .clicked()
                         {
                             chosen = Some(Action::DuplicateSheet(index));
                             ui.close();
                         }
-                        if ui.button("重命名…").clicked() {
+                        if ui.button(tr("重命名…")).clicked() {
                             chosen = Some(Action::RenameSheet(index));
                             ui.close();
                         }
-                        if ui.add_enabled(several, egui::Button::new("删除")).clicked() {
+                        if ui
+                            .add_enabled(several, egui::Button::new(tr("删除")))
+                            .clicked()
+                        {
                             chosen = Some(Action::RemoveSheet(index));
                             ui.close();
                         }
                     });
                 }
-                if ui.button("＋").on_hover_text("新画布").clicked() {
+                if ui.button("＋").on_hover_text(tr("新画布")).clicked() {
                     chosen = Some(Action::AddSheet);
                 }
             }
@@ -3062,12 +3094,12 @@ impl App {
                 }
                 let mut percent = (self.view.zoom * 100.0).round() as u32;
                 let previous = percent;
-                ui.menu_button("比例", |ui| {
-                    ui.menu_button("默认缩放", |ui| {
+                ui.menu_button(tr("比例"), |ui| {
+                    ui.menu_button(tr("默认缩放"), |ui| {
                         let current = self.session.default_zoom();
                         for pct in Session::DEFAULT_ZOOMS {
                             if ui
-                                .selectable_label(current == pct, format!("默认 {pct}%"))
+                                .selectable_label(current == pct, message("默认 {pct}%", &[&pct]))
                                 .clicked()
                             {
                                 self.run("pref.defaultZoom", json!({"percent":pct}));
@@ -3090,7 +3122,7 @@ impl App {
                         .range(10..=400)
                         .suffix("%"),
                 )
-                .on_hover_text("拖动调整，点击输入比例");
+                .on_hover_text(tr("拖动调整，点击输入比例"));
                 if previous != percent {
                     self.run("view.zoomScale", json!({"percent":percent}));
                 }
@@ -3102,9 +3134,9 @@ impl App {
                 }
                 if let Some(layout) = &self.layout {
                     if self.single_visible_floating() {
-                        ui.label("已选附属主题 1");
+                        ui.label(tr("已选附属主题 1"));
                     } else if !self.multiple.is_empty() {
-                        ui.label(format!("已选 {} 个主题", self.multiple.len()));
+                        ui.label(message("已选 {} 个主题", &[&self.multiple.len()]));
                     }
                     let label = self
                         .counts
@@ -3114,14 +3146,17 @@ impl App {
                             let visible = layout.nodes.len();
                             let hidden = self.viewport_index.hidden_topics;
                             if hidden > 0 && self.session.branch_root(self.sheet).is_none() {
-                                format!("可见 {visible} · 本画布共 {} 个主题", visible + hidden)
+                                message(
+                                    "可见 {visible} · 本画布共 {} 个主题",
+                                    &[&visible, &(visible + hidden)],
+                                )
                             } else {
-                                format!("可见 {visible} 个主题")
+                                message("可见 {visible} 个主题", &[&visible])
                             }
                         });
                     if ui
                         .button(label)
-                        .on_hover_text("切换可见主题数和整张画布的标题统计")
+                        .on_hover_text(tr("切换可见主题数和整张画布的标题统计"))
                         .clicked()
                     {
                         chosen = Some(Action::ToggleCounts);
@@ -3131,9 +3166,15 @@ impl App {
                             || name.starts_with("org.xmind.ui.treetable")
                             || name.starts_with("org.xmind.ui.grid");
                         let (message, button) = if table {
-                            ("部分表格按分支显示，布局可能与原图不同", "定位到表格")
+                            (
+                                tr("部分表格按分支显示，布局可能与原图不同"),
+                                tr("定位到表格"),
+                            )
                         } else {
-                            ("部分结构按分支显示，布局可能与原图不同", "定位到主题")
+                            (
+                                tr("部分结构按分支显示，布局可能与原图不同"),
+                                tr("定位到主题"),
+                            )
                         };
                         if ui.small_button(button).clicked() {
                             locate = layout.nodes.iter().find_map(|node| {
@@ -3142,12 +3183,12 @@ impl App {
                             });
                         }
                         ui.colored_label(ui.visuals().warn_fg_color, message)
-                            .on_hover_text(format!("暂不支持的结构 · {name}"));
+                            .on_hover_text(i18n::message("暂不支持的结构 · {name}", &[&name]));
                     }
                     if layout.skipped_aux > 0 {
                         ui.colored_label(
                             ui.visuals().warn_fg_color,
-                            format!("{} 个概要、标注或自由主题暂不显示", layout.skipped_aux),
+                            message("{} 个概要、标注或自由主题暂不显示", &[&layout.skipped_aux]),
                         );
                     }
                 }
@@ -3165,12 +3206,16 @@ impl App {
     fn tags_panel(&mut self, ui: &mut egui::Ui) {
         let rows = self.session.tag_rows();
         if rows.is_empty() {
-            ui.label("没有标签或标记");
+            ui.label(tr("没有标签或标记"));
         }
         let mut target = None;
         egui::ScrollArea::vertical().show(ui, |ui| {
             for (page, topic, kind, value) in rows {
-                let category = if kind == "labels" { "标签" } else { "标记" };
+                let category = if kind == "labels" {
+                    tr("标签")
+                } else {
+                    tr("标记")
+                };
                 let label = format!("{category} · {value}　{} · {}", page + 1, topic.title_str());
                 if ui
                     .selectable_label(self.selected.as_deref() == Some(&topic.id), label)
@@ -3197,7 +3242,7 @@ impl App {
         let Some(draft) = self.relationship_draft.as_mut() else {
             return;
         };
-        let label = ui.label("联系文字");
+        let label = ui.label(tr("联系文字"));
         ui.text_edit_singleline(draft)
             .labelled_by(label.id)
             .request_focus();
@@ -3205,7 +3250,7 @@ impl App {
             self.relationship_draft = None;
             return;
         }
-        if ui.input(|i| i.key_pressed(egui::Key::Enter)) || ui.button("确定修改联系").clicked()
+        if ui.input(|i| i.key_pressed(egui::Key::Enter)) || ui.button(tr("确定修改联系")).clicked()
         {
             let args = json!({
                 "sheet": self.sheet, "relationship": id, "title": draft
@@ -3268,13 +3313,13 @@ impl App {
         let mut reset = None;
         egui::Panel::top("rel_sel").show(ui, |panel_ui| {
             panel_ui.horizontal(|h| {
-                if h.button("取消选择").clicked() {
+                if h.button(tr("取消选择")).clicked() {
                     clear = true;
                 }
-                h.label(format!("已选联系 {}", n));
+                h.label(message("已选联系 {}", &[&n]));
                 if n == 1 && matches!(self.session.access(), Access::Editable) {
-                    edit = h.button("编辑联系标题").clicked();
-                    if h.button("重设控制点").clicked() {
+                    edit = h.button(tr("编辑联系标题")).clicked();
+                    if h.button(tr("重设控制点")).clicked() {
                         reset = self.relationships.first().cloned();
                     }
                 }
@@ -3285,11 +3330,11 @@ impl App {
                             let button = row.button(title);
                             if matches!(self.session.access(), Access::Editable) {
                                 button.context_menu(|ui| {
-                                    if ui.button("重设控制点").clicked() {
+                                    if ui.button(tr("重设控制点")).clicked() {
                                         reset = Some(id.clone());
                                         ui.close();
                                     }
-                                    if ui.button("编辑联系文字").clicked() {
+                                    if ui.button(tr("编辑联系文字")).clicked() {
                                         selected_id = Some(id.clone());
                                         edit = true;
                                         ui.close();
@@ -3343,8 +3388,8 @@ impl App {
         let mut clear = false;
         egui::Panel::top("aux_selected").show(ui, |ui| {
             ui.horizontal(|ui| {
-                clear = ui.button("取消选择").clicked();
-                ui.label(format!("已选附属主题 {}", objects.len()));
+                clear = ui.button(tr("取消选择")).clicked();
+                ui.label(message("已选附属主题 {}", &[&objects.len()]));
                 egui::ScrollArea::horizontal().show(ui, |ui| {
                     for topic in objects {
                         let title = topic.title_str();
@@ -3363,10 +3408,10 @@ impl App {
         }
     }
     fn notes_panel(&mut self, ui: &mut egui::Ui) {
-        ui.heading("笔记");
+        ui.heading(tr("笔记"));
         let mut filter = self.session.view().note_filter.clone();
         if ui
-            .add(egui::TextEdit::singleline(&mut filter).hint_text("搜索所有画布的笔记"))
+            .add(egui::TextEdit::singleline(&mut filter).hint_text(tr("搜索所有画布的笔记")))
             .changed()
         {
             self.run("view.navPanel.notes", json!({"enabled":true,"text":filter}));
@@ -3374,9 +3419,9 @@ impl App {
         let rows = self.session.note_rows();
         if rows.is_empty() {
             ui.label(if filter.is_empty() {
-                "没有笔记"
+                tr("没有笔记")
             } else {
-                "没有匹配的笔记"
+                tr("没有匹配的笔记")
             });
         }
         let mut target = None;
@@ -3386,7 +3431,7 @@ impl App {
                     "{} · {}\n{}",
                     r.sheet + 1,
                     r.topic.title_str(),
-                    r.content.unwrap_or("该笔记没有纯文本预览")
+                    r.content.unwrap_or(tr("该笔记没有纯文本预览"))
                 );
                 if ui
                     .selectable_label(self.selected.as_deref() == Some(&r.topic.id), label)
@@ -3411,7 +3456,7 @@ impl App {
         let selected = self.selected_key();
         let row_height = ui.text_style_height(&egui::TextStyle::Body) + 4.0;
         let mut clicked = None;
-        ui.heading("大纲");
+        ui.heading(tr("大纲"));
         // 标题太长就截断，不把侧栏撑宽。
         ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
         egui::ScrollArea::vertical().auto_shrink(false).show_rows(
@@ -3427,7 +3472,7 @@ impl App {
                         ui.add_space(node.depth.min(24) as f32 * 14.0);
                         let mut title = topic.title_str().replace('\n', " ");
                         if title.is_empty() {
-                            title = "（空）".into();
+                            title = tr("（空）").into();
                         }
                         if node.depth == 0
                             && let Some(sheet) = doc
@@ -3468,7 +3513,7 @@ impl App {
             .and_then(Value::as_str)
             .and_then(|url| url.split_once(";base64,"))
             .and_then(|(_, data)| command_ui::base64_decode(data))
-            .ok_or_else(|| mm_session::CommandError::BadArgs("缺少可解码的图片预览".into()))?;
+            .ok_or_else(|| mm_session::CommandError::BadArgs(tr("缺少可解码的图片预览").into()))?;
 
         let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
             .with_guessed_format()
@@ -3507,7 +3552,7 @@ impl App {
                 .clamp(0.0, 1.0);
             let size = tex_size * scale;
             ui.image((texture.id(), size));
-            if ui.button("关闭预览").clicked() {
+            if ui.button(tr("关闭预览")).clicked() {
                 should_close = true;
             }
         });
@@ -3531,13 +3576,13 @@ impl App {
         let mut selected: Option<String> = None;
         let mut should_close = false;
         let response = egui::Modal::new(egui::Id::unique("recent")).show(ctx, |ui| {
-            ui.heading("最近文件");
+            ui.heading(tr("最近文件"));
             ui.horizontal(|ui| {
                 ui.add(
                     egui::TextEdit::singleline(&mut self.recent_query)
-                        .hint_text("搜索导图与文件夹"),
+                        .hint_text(tr("搜索导图与文件夹")),
                 );
-                if !self.recent_query.is_empty() && ui.button("清除搜索").clicked() {
+                if !self.recent_query.is_empty() && ui.button(tr("清除搜索")).clicked() {
                     self.recent_query.clear();
                 }
             });
@@ -3551,7 +3596,7 @@ impl App {
             let result = match search {
                 Ok(v) => v,
                 Err(e) => {
-                    ui.label(format!("搜索失败，{e}"));
+                    ui.label(message("搜索失败，{e}", &[&e]));
                     return;
                 }
             };
@@ -3577,10 +3622,10 @@ impl App {
                 })
                 .unwrap_or_default();
             ui.horizontal(|ui| {
-                if ui.selectable_label(!self.recent_grid, "列表").clicked() {
+                if ui.selectable_label(!self.recent_grid, tr("列表")).clicked() {
                     self.run("home.recent", json!({"grid": false}));
                 }
-                if ui.selectable_label(self.recent_grid, "栅格").clicked() {
+                if ui.selectable_label(self.recent_grid, tr("栅格")).clicked() {
                     self.run("home.recent", json!({"grid": true}));
                 }
             });
@@ -3590,13 +3635,13 @@ impl App {
                 .max_height(350.0)
                 .show(ui, |ui| {
                     for folder in &folders {
-                        ui.label(format!("文件夹　{folder}"));
+                        ui.label(message("文件夹　{folder}", &[&folder]));
                     }
                     if paths.is_empty() {
                         ui.label(if self.recent_query.trim().is_empty() {
-                            "暂无最近文件"
+                            tr("暂无最近文件")
                         } else {
-                            "未找到匹配项"
+                            tr("未找到匹配项")
                         });
                     } else if self.recent_grid {
                         egui::Grid::new("recent_grid").show(ui, |ui| {
@@ -3617,7 +3662,7 @@ impl App {
                                         {
                                             selected = Some(path.clone());
                                         }
-                                        if ui.button("显示位置").clicked() {
+                                        if ui.button(tr("显示位置")).clicked() {
                                             self.run("home.openFolder", json!({"path":path}));
                                         }
                                     });
@@ -3640,7 +3685,7 @@ impl App {
                                 {
                                     selected = Some(path.clone());
                                 }
-                                if ui.button("显示位置").clicked() {
+                                if ui.button(tr("显示位置")).clicked() {
                                     self.run("home.openFolder", json!({"path": path}));
                                 }
                             });
@@ -3649,11 +3694,11 @@ impl App {
                 });
             if self.recent_query.trim().is_empty()
                 && !paths.is_empty()
-                && ui.button("清空最近打开").clicked()
+                && ui.button(tr("清空最近打开")).clicked()
             {
                 self.perform(Action::ClearRecent);
             }
-            if ui.button("关闭列表").clicked() {
+            if ui.button(tr("关闭列表")).clicked() {
                 should_close = true;
             }
         });
@@ -3684,7 +3729,7 @@ impl App {
                 .max_height(350.0)
                 .show(ui, |ui| {
                     for (i, f) in files.iter().enumerate() {
-                        let title = f["title"].as_str().unwrap_or("未命名");
+                        let title = f["title"].as_str().unwrap_or(tr("未命名"));
                         let dirty = if f["dirty"].as_bool().unwrap_or(false) {
                             " ●"
                         } else {
@@ -3693,7 +3738,7 @@ impl App {
                         if ui
                             .selectable_label(
                                 i == active,
-                                format!("文件 {} · {}{}", i + 1, title, dirty),
+                                message("文件 {} · {}{}", &[&(i + 1), &title, &dirty]),
                             )
                             .clicked()
                         {
@@ -3701,7 +3746,7 @@ impl App {
                         }
                     }
                 });
-            ui.button("关闭列表").clicked()
+            ui.button(tr("关闭列表")).clicked()
         });
         if let Some(i) = selected {
             self.show_windows = false;
@@ -3717,12 +3762,18 @@ impl App {
         }
 
         let response = egui::Modal::new(egui::Id::unique("prefs")).show(ctx, |ui| {
-            ui.heading("偏好设置");
+            ui.heading(tr("偏好设置"));
             ui.add_space(8.0);
-            ui.label("外观模式");
+
+            self.language_picker(ui);
+            ui.add_space(4.);
+            ui.label(tr("外观模式"));
             ui.horizontal_wrapped(|ui| {
-                for (mode, label) in [("auto", "跟随系统"), ("default", "浅色"), ("dark", "深色")]
-                {
+                for (mode, label) in [
+                    ("auto", tr("跟随系统")),
+                    ("default", tr("浅色")),
+                    ("dark", tr("深色")),
+                ] {
                     if ui
                         .selectable_label(self.session.appearance() == mode, label)
                         .clicked()
@@ -3732,12 +3783,12 @@ impl App {
                 }
             });
             ui.add_space(4.0);
-            ui.label("浮动工具栏");
+            ui.label(tr("浮动工具栏"));
             ui.horizontal_wrapped(|ui| {
                 for (mode, label) in [
-                    ("always", "始终"),
-                    ("reclick", "再次点击"),
-                    ("never", "从不"),
+                    ("always", tr("始终")),
+                    ("reclick", tr("再次点击")),
+                    ("never", tr("从不")),
                 ] {
                     if ui
                         .selectable_label(self.session.floating_toolbar_mode() == mode, label)
@@ -3748,7 +3799,7 @@ impl App {
                 }
             });
             ui.add_space(4.0);
-            ui.label("默认缩放");
+            ui.label(tr("默认缩放"));
             ui.horizontal_wrapped(|ui| {
                 for z in Session::DEFAULT_ZOOMS {
                     let pct = format!("{}%", z);
@@ -3763,16 +3814,19 @@ impl App {
             ui.add_space(4.0);
             // 设置对话框中两组复选框
             let mut guide = self.session.always_guideline();
-            if ui.checkbox(&mut guide, "始终显示智能辅助线").changed() {
+            if ui.checkbox(&mut guide, tr("始终显示智能辅助线")).changed() {
                 self.run("pref.guideline", json!({"enabled": guide}));
             }
 
             let mut add_topic = self.session.add_topic_button();
-            if ui.checkbox(&mut add_topic, "显示添加主题按钮").changed() {
+            if ui
+                .checkbox(&mut add_topic, tr("显示添加主题按钮"))
+                .changed()
+            {
                 self.run("pref.addTopicButton", json!({"enabled": add_topic}));
             }
             ui.add_space(8.0);
-            ui.button("完成设置").clicked()
+            ui.button(tr("完成设置")).clicked()
         });
         if response.inner || response.should_close() {
             self.show_preferences = false;
@@ -3784,23 +3838,29 @@ impl App {
         }
 
         let response = egui::Modal::new(egui::Id::unique("keys")).show(ctx, |ui| {
-            ui.heading("快捷键助手");
+            ui.heading(tr("快捷键助手"));
             ui.horizontal(|ui| {
                 for p in ["导图", "大纲", "演说"] {
-                    if ui.selectable_label(self.key_page == p, p).clicked() {
+                    if ui.selectable_label(self.key_page == p, tr(p)).clicked() {
                         self.key_page = p.to_string();
                     }
                 }
             });
             ui.add(
-                egui::TextEdit::singleline(&mut self.key_query).hint_text("搜索名称、命令或快捷键"),
+                egui::TextEdit::singleline(&mut self.key_query)
+                    .hint_text(tr("搜索名称、命令或快捷键")),
             );
-            ui.label("优先显示本机菜单快捷键，其余为 Mac 默认键位参考。");
+            ui.label(tr("优先显示本机菜单快捷键，其余为 Mac 默认键位参考。"));
             let mut args = Args::new();
             args.insert("page".into(), json!(self.key_page));
-            args.insert("query".into(), json!(self.key_query));
-            let shortcuts: std::collections::HashMap<_, _> = self
-                .menus()
+            let query = self.key_query.trim().to_lowercase();
+            let menus = self.menus();
+            let labels: std::collections::HashMap<_, _> = menus
+                .iter()
+                .flat_map(|m| m.entries())
+                .filter_map(|e| Some((e.action.command()?, e.label)))
+                .collect();
+            let shortcuts: std::collections::HashMap<_, _> = menus
                 .iter()
                 .flat_map(|m| m.entries())
                 .filter_map(|e| {
@@ -3817,13 +3877,33 @@ impl App {
                         let Some(items) = result["items"].as_array() else {
                             return;
                         };
-                        if items.is_empty() {
-                            ui.label("无匹配结果");
-                        }
+                        let mut found = false;
                         for it in items {
+                            let id = it["id"].as_str().unwrap_or_default();
+                            let title = it["title"].as_str().unwrap_or_default();
+                            let label = if i18n::source_language() {
+                                title
+                            } else {
+                                labels.get(id).copied().unwrap_or_else(|| tr(title))
+                            };
+                            let actual = shortcuts.get(id);
+                            if !query.is_empty()
+                                && ![
+                                    id,
+                                    title,
+                                    label,
+                                    it["english"].as_str().unwrap_or_default(),
+                                    it["shortcut"].as_str().unwrap_or_default(),
+                                    actual.map_or("", String::as_str),
+                                ]
+                                .iter()
+                                .any(|s| s.to_lowercase().contains(&query))
+                            {
+                                continue;
+                            }
+                            found = true;
                             ui.horizontal(|ui| {
-                                ui.label(it["title"].as_str().unwrap_or(""));
-                                let actual = it["id"].as_str().and_then(|id| shortcuts.get(id));
+                                ui.label(label);
                                 // Mac 默认键位参考里的 ⌘⇧⌫ 等符号，Windows 的系统字体大多没有，
                                 // 会画成方块：不在 Mac 上时改写成文字。
                                 let reference = it["shortcut"].as_str().map(|s| {
@@ -3835,13 +3915,16 @@ impl App {
                                 });
                                 ui.label(actual.cloned().or(reference).unwrap_or_default());
                                 if it["connected"].as_bool() != Some(true) {
-                                    ui.colored_label(egui::Color32::GRAY, "未接通");
+                                    ui.colored_label(egui::Color32::GRAY, tr("未接通"));
                                 }
                             });
                         }
+                        if !found {
+                            ui.label(tr("无匹配结果"));
+                        }
                     });
             }
-            ui.button("关闭助手").clicked()
+            ui.button(tr("关闭助手")).clicked()
         });
         if response.inner || response.should_close() {
             self.show_keys = false;
@@ -3853,14 +3936,18 @@ impl App {
             return;
         };
         let response = egui::Modal::new(egui::Id::unique("about")).show(ctx, |ui| {
-            ui.heading("关于千枝 · Ramo");
+            ui.heading(tr("关于千枝 · Ramo"));
 
-            for (k, label) in [("displayVersion", "版本"), ("os", "系统"), ("arch", "架构")] {
+            for (k, label) in [
+                ("displayVersion", tr("版本")),
+                ("os", tr("系统")),
+                ("arch", tr("架构")),
+            ] {
                 if let Some(s) = v.get(k).and_then(|x| x.as_str()) {
                     ui.label(format!("{label}  {s}"));
                 }
             }
-            ui.button("关闭关于").clicked()
+            ui.button(tr("关闭关于")).clicked()
         });
         if response.inner || response.should_close() {
             self.about = None;
@@ -3874,7 +3961,7 @@ impl App {
         let mut cancel = false;
 
         egui::Modal::new(egui::Id::unique("note_draft")).show(ctx, |ui| {
-            let heading_resp = ui.heading("主题笔记");
+            let heading_resp = ui.heading(tr("主题笔记"));
             if let Some(msg) = &self.status {
                 ui.label(msg);
             }
@@ -3889,12 +3976,12 @@ impl App {
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 if ui
-                    .add_enabled(!new_text.is_empty(), egui::Button::new("保存笔记"))
+                    .add_enabled(!new_text.is_empty(), egui::Button::new(tr("保存笔记")))
                     .clicked()
                 {
                     save = true;
                 }
-                if ui.button("取消笔记").clicked() {
+                if ui.button(tr("取消笔记")).clicked() {
                     cancel = true;
                 }
             });
@@ -3921,20 +4008,20 @@ impl App {
         };
         let mut choice = None;
         egui::Modal::new(egui::Id::unique("unsaved")).show(ctx, |ui| {
-            ui.heading("有未保存的修改");
-            ui.label(format!(
+            ui.heading(tr("有未保存的修改"));
+            ui.label(message(
                 "「{}」的修改还没有保存。",
-                self.window_title().trim_start_matches("● ")
+                &[&(self.window_title().trim_start_matches("● "))],
             ));
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                if ui.button("保存").clicked() {
+                if ui.button(tr("保存")).clicked() {
                     choice = Some(0);
                 }
-                if ui.button("不保存").clicked() {
+                if ui.button(tr("不保存")).clicked() {
                     choice = Some(1);
                 }
-                if ui.button("取消").clicked() {
+                if ui.button(tr("取消")).clicked() {
                     choice = Some(2);
                 }
             });
@@ -3962,7 +4049,7 @@ impl App {
         };
         let mut done = None;
         egui::Modal::new(egui::Id::unique("rename-sheet")).show(ctx, |ui| {
-            ui.heading("重命名画布");
+            ui.heading(tr("重命名画布"));
             let field = ui.text_edit_singleline(&mut rename.text);
             if rename.focus {
                 field.request_focus();
@@ -3970,10 +4057,11 @@ impl App {
             }
             let entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             ui.horizontal(|ui| {
-                if ui.button("确定").clicked() || entered {
+                if ui.button(tr("确定")).clicked() || entered {
                     done = Some(true);
                 }
-                if ui.button("取消").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                if ui.button(tr("取消")).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape))
+                {
                     done = Some(false);
                 }
             });
@@ -4052,19 +4140,19 @@ impl App {
     fn beginner_bar(&mut self, ui: &mut egui::Ui) {
         egui::Panel::top("quick_start").show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.strong("快速入门");
+                ui.strong(tr("快速入门"));
                 if matches!(self.session.access(), Access::ReadOnly(_)) {
-                    ui.label("只读模式，可通过主题导航浏览内容");
+                    ui.label(tr("只读模式，可通过主题导航浏览内容"));
                 } else if self.is_editing() {
-                    ui.label("Enter 确认，Esc 取消编辑");
+                    ui.label(tr("Enter 确认，Esc 取消编辑"));
                 } else if self.selected().is_none() {
-                    ui.label("单击选中主题，双击修改标题");
+                    ui.label(tr("单击选中主题，双击修改标题"));
                 } else {
-                    ui.label(
+                    ui.label(tr(
                         "按空格改标题，按 Tab 添加子主题。用「视图」中的「适应窗口」查看全图。",
-                    );
+                    ));
                 }
-                if ui.button("关闭提示").clicked() {
+                if ui.button(tr("关闭提示")).clicked() {
                     self.perform(Action::ToggleBeginner);
                 }
             });
@@ -4085,7 +4173,7 @@ impl App {
                         .path()
                         .and_then(|p| p.file_name())
                         .map(|f| f.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| "未命名".to_owned());
+                        .unwrap_or_else(|| tr("未命名").to_owned());
                     (format!("{} · {title}", i + 1), s.is_dirty())
                 })
                 .collect();
@@ -4189,9 +4277,9 @@ impl App {
     }
     fn close_current(&mut self, args: &Args) -> Result<Value, mm_session::CommandError> {
         if self.pending.is_some() || self.rename.is_some() || self.editing.is_some() {
-            return Err(mm_session::CommandError::BadArgs(String::from(
+            return Err(mm_session::CommandError::BadArgs(String::from(tr(
                 "存在待确认操作、重命名或编辑状态",
-            )));
+            ))));
         }
         let old = self.session.tab_index();
         let mut result = self.session.run("file.closeWindow", args)?;
@@ -4239,13 +4327,13 @@ impl App {
             ui.horizontal(|ui| {
                 ui.add(
                     egui::Slider::new(&mut cur_start, 0..=cur_end)
-                        .text("概要起点")
+                        .text(tr("概要起点"))
                         .show_value(false),
                 );
                 ui.label(format!("{}", cur_start + 1));
                 ui.add(
                     egui::Slider::new(&mut cur_end, cur_start..=(len - 1))
-                        .text("概要终点")
+                        .text(tr("概要终点"))
                         .show_value(false),
                 );
                 ui.label(format!("{}", cur_end + 1));

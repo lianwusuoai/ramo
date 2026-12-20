@@ -278,7 +278,7 @@ pub(crate) fn segmented<T: PartialEq + Copy>(
         .inner_margin(egui::Margin::same(2))
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 for &(value, label) in options {
                     let selected = current == Some(value);
                     let text = egui::RichText::new(label).size(12.0).color(if selected {

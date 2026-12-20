@@ -3,6 +3,7 @@
 //! 预览用 `preview`，保留用 `accept`，撤回用 `revert`（带上当前文档版本，
 //! 版本对不上时引擎会拒绝，不会误撤人工改动），评价用 `feedback`。
 
+use crate::i18n::{message, tr};
 use crate::{App, theme};
 use eframe::egui;
 use serde_json::{Value, json};
@@ -43,15 +44,15 @@ impl App {
     fn review_action(&mut self, args: Value) {
         if let Some(result) = self.run("ai.agent.review", args) {
             self.status = Some(match result.get("decision").and_then(Value::as_str) {
-                Some("reverted") => format!(
+                Some("reverted") => message(
                     "已撤回 Agent 的改动：{}",
-                    result
+                    &[&(result
                         .get("revertedCommand")
                         .and_then(Value::as_str)
-                        .unwrap_or("")
+                        .unwrap_or(""))],
                 ),
-                Some("accepted") => "已保留 Agent 的改动".to_string(),
-                _ => "已记录评价".to_string(),
+                Some("accepted") => tr("已保留 Agent 的改动").to_string(),
+                _ => tr("已记录评价").to_string(),
             });
         }
         self.review = None;
@@ -72,7 +73,7 @@ impl App {
             .unwrap_or_default();
         let mut open = true;
         let mut action: Option<Value> = None;
-        egui::Window::new("审阅 Agent 改动")
+        egui::Window::new(tr("审阅 Agent 改动"))
             .open(&mut open)
             .collapsible(false)
             .default_width(420.0)
@@ -80,7 +81,7 @@ impl App {
             .show(ctx, |ui| {
                 ui.label(
                     egui::RichText::new(
-                        "AI Agent 通过 mm mcp --attach 对这份导图做的修改会列在这里。每条显示前 12 个操作中可预览的内容。不同主题的简单改名可单独撤回，存在冲突时会保留人工修改。",
+                        tr("AI Agent 通过 mm mcp --attach 对这份导图做的修改会列在这里。每条显示前 12 个操作中可预览的内容。不同主题的简单改名可单独撤回，存在冲突时会保留人工修改。"),
                     )
                     .size(theme::size::CAPTION)
                     .color(t.secondary),
@@ -89,7 +90,7 @@ impl App {
                 if transactions.is_empty() {
                     ui.vertical_centered(|ui| {
                         ui.add_space(theme::GRID * 2.0);
-                        theme::empty_state(ui, "还没有 Agent 改动", "Agent 通过 mm mcp --attach 修改后，会在这里逐条列出");
+                        theme::empty_state(ui, tr("还没有 Agent 改动"), tr("Agent 通过 mm mcp --attach 修改后，会在这里逐条列出"));
                         ui.add_space(theme::GRID * 2.0);
                     });
                     return;
@@ -107,15 +108,15 @@ impl App {
                         let reason = txn
                             .get("conflictReason")
                             .and_then(Value::as_str)
-                            .unwrap_or("这次改动之后有别的修改，不能单独撤回");
+                            .unwrap_or(tr("这次改动之后有别的修改，不能单独撤回"));
                         theme::group(ui, |ui| {
                             ui.horizontal(|ui| {
                                 ui.label(egui::RichText::new(label).strong());
                                 ui.label(
                                     egui::RichText::new(match status {
-                                        "pending" => "待审阅",
-                                        "accepted" => "已保留",
-                                        "reverted" => "已撤回",
+                                        "pending" => tr("待审阅"),
+                                        "accepted" => tr("已保留"),
+                                        "reverted" => tr("已撤回"),
                                         other => other,
                                     })
                                     .size(theme::size::CAPTION)
@@ -123,10 +124,7 @@ impl App {
                                 );
                             });
                             ui.label(
-                                egui::RichText::new(format!(
-                                    "{id} · {} 个操作",
-                                    txn.get("opCount").and_then(Value::as_u64).unwrap_or(0)
-                                ))
+                                egui::RichText::new(message("{id} · {} 个操作",&[&id, &txn.get("opCount").and_then(Value::as_u64).unwrap_or(0)]))
                                 .size(theme::size::CAPTION)
                                 .color(t.tertiary),
                             );
@@ -137,7 +135,7 @@ impl App {
                             if status == "pending" {
                                 ui.horizontal(|ui| {
                                     let revert = ui
-                                        .add_enabled(safe || independent, egui::Button::new(format!("撤回 {id}")))
+                                        .add_enabled(safe || independent, egui::Button::new(message("撤回 {id}",&[&id])))
                                         .on_disabled_hover_text(reason);
                                     if revert.clicked() {
                                         action = Some(json!({
@@ -146,7 +144,7 @@ impl App {
                                             "expectedState": current,
                                         }));
                                     }
-                                    if ui.button(format!("保留 {id}")).clicked() {
+                                    if ui.button(message("保留 {id}",&[&id])).clicked() {
                                         action = Some(json!({"action": "accept", "txnId": id, "expectedState":current}));
                                     }
                                 });
@@ -157,11 +155,11 @@ impl App {
                 });
                 ui.add_space(theme::GRID / 2.0);
                 ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("评价这次 Agent 的表现").color(t.secondary));
-                    if ui.button("有帮助").clicked() {
+                    ui.label(egui::RichText::new(tr("评价这次 Agent 的表现")).color(t.secondary));
+                    if ui.button(tr("有帮助")).clicked() {
                         action = Some(json!({"action": "feedback", "rating": "up"}));
                     }
-                    if ui.button("没帮助").clicked() {
+                    if ui.button(tr("没帮助")).clicked() {
                         action = Some(json!({"action": "feedback", "rating": "down"}));
                     }
                 });

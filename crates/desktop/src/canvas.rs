@@ -1,5 +1,6 @@
 //! 画布：把布局结果画出来，处理选中、拖动、缩放和就地编辑。
 
+use crate::i18n::{message, tr};
 use crate::{Action, App, MenuItem};
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 use mm_format_xmind::Access;
@@ -778,7 +779,7 @@ impl App {
                 pick(&[&[Action::EditRelationship], &[Action::SelectRelationships]])
             } else if has {
                 let mut items: Vec<MenuItem> = gather(
-                    "插入",
+                    tr("插入"),
                     &[
                         Action::RunWith(
                             "topic.floatingToolbar",
@@ -799,7 +800,7 @@ impl App {
                 )
                 .into_iter()
                 .collect();
-                items.extend(submenu("标记"));
+                items.extend(submenu(tr("标记")));
                 items.push(MenuItem::Separator);
                 items.extend(pick(&[
                     &[
@@ -817,10 +818,10 @@ impl App {
                     ],
                 ]));
                 items.push(MenuItem::Separator);
-                items.extend(submenu("编号"));
-                items.extend(submenu("快速样式"));
-                items.extend(submenu("结构"));
-                items.extend(submenu("排列"));
+                items.extend(submenu(tr("编号")));
+                items.extend(submenu(tr("快速样式")));
+                items.extend(submenu(tr("结构")));
+                items.extend(submenu(tr("排列")));
                 items.push(MenuItem::Separator);
                 items.extend(pick(&[
                     &[
@@ -841,8 +842,8 @@ impl App {
                         ),
                     ],
                 ]));
-                items.extend(submenu("移除"));
-                items.extend(submenu("待办状态"));
+                items.extend(submenu(tr("移除")));
+                items.extend(submenu(tr("待办状态")));
                 items.push(MenuItem::Separator);
                 items.extend(pick(&[&[Action::Delete]]));
                 items
@@ -856,7 +857,7 @@ impl App {
                         Action::FitScreen,
                     ],
                 ]);
-                items.extend(submenu("选择"));
+                items.extend(submenu(tr("选择")));
                 items.push(MenuItem::Separator);
                 items.extend(pick(&[
                     &[Action::MapPanel, Action::ColorThemePanel],
@@ -868,7 +869,7 @@ impl App {
                 ]));
                 items
             };
-            if !has && editable && ui.button("插入自由主题").clicked() {
+            if !has && editable && ui.button(tr("插入自由主题")).clicked() {
                 insert_at = egui::Popup::position_of_id(
                     ui.ctx(),
                     egui::Popup::context_menu(&response).get_id(),
@@ -882,8 +883,8 @@ impl App {
                     .is_some()
             {
                 for (label, action) in [
-                    ("另存附件…", Action::SaveAttachment),
-                    ("移除附件", Action::RemoveAttachment),
+                    (tr("另存附件…"), Action::SaveAttachment),
+                    (tr("移除附件"), Action::RemoveAttachment),
                 ] {
                     if ui.button(label).clicked() {
                         chosen = Some(action);
@@ -895,7 +896,7 @@ impl App {
                 .selected_topic()
                 .and_then(mm_session::commands::topic_image_entry)
                 .is_some()
-                && ui.button("预览图片").clicked()
+                && ui.button(tr("预览图片")).clicked()
             {
                 chosen = Some(Action::PreviewImage);
                 ui.close();
@@ -905,7 +906,7 @@ impl App {
                     .selected_topic()
                     .and_then(mm_session::commands::topic_image_entry)
                     .is_some()
-                && ui.button("另存主题图片…").clicked()
+                && ui.button(tr("另存主题图片…")).clicked()
             {
                 chosen = Some(Action::SaveTopicImage);
                 ui.close();
@@ -998,7 +999,7 @@ impl App {
             painter.text(
                 pos + egui::vec2(0.0, -20.0),
                 egui::Align2::CENTER_BOTTOM,
-                format!("右侧 {count} 个主分支"),
+                message("右侧 {count} 个主分支", &[&count]),
                 egui::FontId::proportional(14.0),
                 SELECTION,
             );
@@ -1058,7 +1059,7 @@ impl App {
         let value = self.session.run("view.fitMap", &args)?;
         let zoom = value["zoom"]
             .as_f64()
-            .ok_or_else(|| mm_session::CommandError::Internal("适应画布未返回比例".into()))?
+            .ok_or_else(|| mm_session::CommandError::Internal(tr("适应画布未返回比例").into()))?
             as f32;
         self.view.zoom = zoom;
         self.view.pan = -Vec2::new(bounds.x + bounds.w / 2.0, bounds.y + bounds.h / 2.0) * zoom;
@@ -1187,9 +1188,9 @@ impl App {
         );
 
         let buttons: [(&str, &str); 3] = [
-            ("快捷样式", "style"),
-            ("快捷图标", "marker"),
-            ("快捷笔记", "note"),
+            (tr("快捷样式"), "style"),
+            (tr("快捷图标"), "marker"),
+            (tr("快捷笔记"), "note"),
         ];
 
         child.spacing_mut().item_spacing.x = 3.;
@@ -1265,7 +1266,7 @@ impl App {
                 ui.scope_id().with(("topic_add_button", parent_key)),
                 Sense::click_and_drag(),
             )
-            .on_hover_text("追加子主题");
+            .on_hover_text(tr("追加子主题"));
         painter.circle_filled(center, 10.0, SELECTION);
         for delta in [Vec2::X * 5., Vec2::Y * 5.] {
             painter.line_segment(
@@ -1851,7 +1852,7 @@ impl App {
         let response = ui.put(place, editor);
         // 给读屏软件一个名称。
         ui.ctx()
-            .accesskit_node_builder(response.id, |node| node.set_label("主题标题"));
+            .accesskit_node_builder(response.id, |node| node.set_label(tr("主题标题")));
         if edit.focus {
             response.request_focus();
             edit.focus = false;

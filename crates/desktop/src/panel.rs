@@ -4,6 +4,7 @@
 //! 每个控件都只调用一条已登记的命令，一次点击就是一步撤销，不直接改文档。
 //! 颜色用一排预设色块，不用连续取色器：取色器拖动时每帧都会变，会产生几十步撤销。
 
+use crate::i18n::{message, tr};
 use crate::{App, theme};
 use eframe::egui;
 use mm_format_xmind::Access;
@@ -165,17 +166,25 @@ fn color_row(
                 egui::Button::new(egui::RichText::new(text).size(theme::size::CAPTION))
                     .min_size(egui::vec2(0.0, 18.0))
             };
-            let default = ui.add(small(DEFAULT));
+            let default = ui.add(small(tr(DEFAULT)));
             default.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{name}：{DEFAULT}"))
+                egui::WidgetInfo::labeled(
+                    egui::Role::Button,
+                    true,
+                    format!("{name}：{}", tr(DEFAULT)),
+                )
             });
             if default.clicked() {
                 picked = Some(None);
             }
             if allow_none {
-                let none = ui.add(small("无"));
+                let none = ui.add(small(tr("无")));
                 none.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{name}：无"))
+                    egui::WidgetInfo::labeled(
+                        egui::Role::Button,
+                        true,
+                        message("{name}：无", &[&name]),
+                    )
                 });
                 if none.clicked() {
                     picked = Some(Some("none".to_string()));
@@ -205,11 +214,11 @@ fn choice(
     default_label: &str,
 ) -> Option<Option<String>> {
     let shown = match current {
-        None => default_label.to_string(),
+        None => tr(default_label).to_string(),
         Some(value) => options
             .iter()
             .find(|(_, v)| *v == value)
-            .map_or_else(|| value.to_string(), |(name, _)| (*name).to_string()),
+            .map_or_else(|| value.to_string(), |(name, _)| tr(name).to_string()),
     };
     let mut picked = None;
     egui::ComboBox::from_label(label)
@@ -218,14 +227,14 @@ fn choice(
         .height(320.0)
         .show_ui(ui, |ui| {
             if ui
-                .selectable_label(current.is_none(), default_label)
+                .selectable_label(current.is_none(), tr(default_label))
                 .clicked()
             {
                 picked = Some(None);
             }
             for (name, value) in options {
                 if ui
-                    .selectable_label(current == Some(*value), *name)
+                    .selectable_label(current == Some(*value), tr(name))
                     .clicked()
                 {
                     picked = Some(Some((*value).to_string()));
@@ -266,7 +275,11 @@ impl App {
     pub(crate) fn format_panel(&mut self, ui: &mut egui::Ui) {
         if !self.panel_open() {
             ui.vertical_centered(|ui| {
-                if ui.button("◀").on_hover_text("展开格式面板（⌘]）").clicked() {
+                if ui
+                    .button("◀")
+                    .on_hover_text(tr("展开格式面板（⌘]）"))
+                    .clicked()
+                {
                     self.run("view.formatPanel.style", json!({"enabled":true}));
                 }
             });
@@ -275,12 +288,12 @@ impl App {
         let editable = matches!(self.session.access(), Access::Editable);
         let mut pick: Pick = None;
         ui.add_space(theme::GRID);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let tabs = [
-                ("style", "样式"),
-                ("map", "画布格式"),
-                ("colorTheme", "配色"),
-                ("marker", "标记"),
+                ("style", tr("样式")),
+                ("map", tr("画布格式")),
+                ("colorTheme", tr("配色")),
+                ("marker", tr("标记")),
             ];
             if let Some(name) = theme::segmented(ui, self.session.view().format_panel, &tabs) {
                 let command = match name {
@@ -300,7 +313,7 @@ impl App {
                 .frame(false);
                 if ui
                     .add(collapse)
-                    .on_hover_text("收起格式面板（⌘]）")
+                    .on_hover_text(tr("收起格式面板（⌘]）"))
                     .clicked()
                 {
                     self.set_panel_open(false);
@@ -338,15 +351,15 @@ impl App {
 
     fn palette_controls(&self, ui: &mut egui::Ui) -> Pick {
         let mut result = None;
-        theme::section_title(ui, "画布配色");
+        theme::section_title(ui, tr("画布配色"));
         for palette in mm_session::commands::PALETTES {
             ui.horizontal(|ui| {
-                let mut chosen = ui.button(palette.name).clicked();
+                let mut chosen = ui.button(tr(palette.name)).clicked();
                 for hex in [palette.paper, palette.ink, palette.main]
                     .into_iter()
                     .chain(palette.lines.split_whitespace())
                 {
-                    chosen |= swatch(ui, palette.name, hex, false);
+                    chosen |= swatch(ui, tr(palette.name), hex, false);
                 }
                 if chosen {
                     result = Some((
@@ -356,13 +369,17 @@ impl App {
                 }
             });
         }
-        ui.label("手动设置的背景和主题颜色优先。");
+        ui.label(tr("手动设置的背景和主题颜色优先。"));
         result
     }
 
     fn marker_controls(&self, ui: &mut egui::Ui) -> Pick {
         if self.selection_count() != 1 {
-            theme::empty_state(ui, "请单选一个主题", "选中后可在这里添加、替换或移除标记");
+            theme::empty_state(
+                ui,
+                tr("请单选一个主题"),
+                tr("选中后可在这里添加、替换或移除标记"),
+            );
             return None;
         }
         let key = self.selected_key()?;
@@ -384,26 +401,26 @@ impl App {
                 .iter()
                 .any(|(_, ids)| ids.iter().any(|i| i.as_str() == *m));
             if !in_group {
-                if ui.button(format!("移除 · {m}")).clicked() {
+                if ui.button(message("移除 · {m}", &[&m])).clicked() {
                     return Some(("edit.removeMarker", json!({"topic": id, "marker": m})));
                 }
                 continue;
             }
             let chosen = ui
                 .horizontal_wrapped(|ui| {
-                    if ui.button(format!("移除 · {m}")).clicked() {
+                    if ui.button(message("移除 · {m}", &[&m])).clicked() {
                         return Some((
                             "marker.copyCut",
                             json!({"topic": id,"action":"delete", "marker": m}),
                         ));
                     }
-                    if ui.button(format!("拷贝 · {m}")).clicked() {
+                    if ui.button(message("拷贝 · {m}", &[&m])).clicked() {
                         return Some((
                             "marker.copyCut",
                             json!({"topic": id, "action": "copy", "marker": m}),
                         ));
                     }
-                    if ui.button(format!("剪切 · {m}")).clicked() {
+                    if ui.button(message("剪切 · {m}", &[&m])).clicked() {
                         return Some((
                             "marker.copyCut",
                             json!({"topic": id, "action": "cut", "marker": m}),
@@ -416,27 +433,27 @@ impl App {
                 return chosen;
             }
         }
-        if self.session.has_marker_clipboard() && ui.button("粘贴标记").clicked() {
+        if self.session.has_marker_clipboard() && ui.button(tr("粘贴标记")).clicked() {
             return Some(("marker.copyCut", json!({"topic": id, "action": "paste"})));
         }
 
         let mut pick: Pick = None;
         for (group, items) in mm_session::commands::marker_groups() {
             let label = match *group {
-                "priority" => "优先级",
-                "tag" => "标签",
-                "smiley" => "表情",
-                "task" => "任务",
-                "flag" => "旗标",
-                "star" => "星标",
-                "people" => "人物",
-                "arrow" => "箭头",
-                "academic" => "学术",
-                "social" => "社交",
-                "symbol" => "符号",
-                "week" => "周",
-                "halfStar" => "半星",
-                _ => "其他",
+                "priority" => tr("优先级"),
+                "tag" => tr("标签"),
+                "smiley" => tr("表情"),
+                "task" => tr("任务"),
+                "flag" => tr("旗标"),
+                "star" => tr("星标"),
+                "people" => tr("人物"),
+                "arrow" => tr("箭头"),
+                "academic" => tr("学术"),
+                "social" => tr("社交"),
+                "symbol" => tr("符号"),
+                "week" => tr("周"),
+                "halfStar" => tr("半星"),
+                _ => tr("其他"),
             };
             // 和原版一样各组都展开，图标排成网格；悬停显示标记 ID。
             theme::section_title(ui, label);
@@ -463,7 +480,7 @@ impl App {
             .map(|node| node.style.clone());
         let mut pick: Pick = None;
 
-        theme::section_title(ui, "主题");
+        theme::section_title(ui, tr("主题"));
         theme::group(ui, |ui| {
             let structure = topic
                 .structure
@@ -471,7 +488,7 @@ impl App {
                 .map(|s| s.strip_prefix("org.xmind.ui.").unwrap_or(s));
             let is_root = self.is_root(key);
             let default_label = if is_root { DEFAULT } else { FOLLOW_PARENT };
-            if let Some(value) = choice(ui, "结构", structure, STRUCTURES, default_label) {
+            if let Some(value) = choice(ui, tr("结构"), structure, STRUCTURES, default_label) {
                 match value {
                     Some(value) => pick = Some(structure_pick(&id, &value)),
                     None if !is_root => set_value(&mut pick, &id, "structure.followParent", None),
@@ -481,20 +498,20 @@ impl App {
             let shape = self
                 .own_style(key, "shape-class")
                 .map(|s| s.trim_start_matches("org.xmind.topicShape.").to_string());
-            if let Some(value) = choice(ui, "形状", shape.as_deref(), SHAPES, DEFAULT) {
+            if let Some(value) = choice(ui, tr("形状"), shape.as_deref(), SHAPES, DEFAULT) {
                 set_value(&mut pick, &id, "style.shape", value);
             }
             let fill = style.as_ref().and_then(|s| s.fill).map(color32);
-            if let Some(value) = color_row(ui, "填充颜色", fill, true) {
+            if let Some(value) = color_row(ui, tr("填充颜色"), fill, true) {
                 set_value(&mut pick, &id, "style.fillColor", value);
             }
             let border = style.as_ref().and_then(|s| s.border_color).map(color32);
-            if let Some(value) = color_row(ui, "边框颜色", border, true) {
+            if let Some(value) = color_row(ui, tr("边框颜色"), border, true) {
                 set_value(&mut pick, &id, "style.borderColor", value);
             }
         });
 
-        theme::section_title(ui, "文字");
+        theme::section_title(ui, tr("文字"));
         theme::group(ui, |ui| {
             let size = self
                 .own_style(key, "fo:font-size")
@@ -507,7 +524,7 @@ impl App {
                 .iter()
                 .map(|(a, b)| (a.as_str(), b.as_str()))
                 .collect();
-            if let Some(value) = choice(ui, "字号", size.as_deref(), &sizes, DEFAULT) {
+            if let Some(value) = choice(ui, tr("字号"), size.as_deref(), &sizes, DEFAULT) {
                 set_value(
                     &mut pick,
                     &id,
@@ -522,7 +539,7 @@ impl App {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 if ui
                     .add(
-                        egui::Button::selectable(bold, egui::RichText::new("粗体").strong())
+                        egui::Button::selectable(bold, egui::RichText::new(tr("粗体")).strong())
                             .min_size(egui::vec2(56.0, 24.0)),
                     )
                     .clicked()
@@ -531,7 +548,7 @@ impl App {
                 }
                 if ui
                     .add(
-                        egui::Button::selectable(italic, egui::RichText::new("斜体").italics())
+                        egui::Button::selectable(italic, egui::RichText::new(tr("斜体")).italics())
                             .min_size(egui::vec2(56.0, 24.0)),
                     )
                     .clicked()
@@ -541,34 +558,40 @@ impl App {
             });
             ui.add_space(theme::GRID / 2.0);
             let text = style.as_ref().map(|s| color32(s.text_color));
-            if let Some(value) = color_row(ui, "文字颜色", text, false) {
+            if let Some(value) = color_row(ui, tr("文字颜色"), text, false) {
                 set_value(&mut pick, &id, "text.color", value);
             }
         });
 
-        theme::section_title(ui, "分支线");
+        theme::section_title(ui, tr("分支线"));
         theme::group(ui, |ui| {
             let line_class = self.own_style(key, "line-class").map(|s| {
                 s.trim_start_matches("org.xmind.branchConnection.")
                     .to_string()
             });
-            if let Some(value) = choice(ui, "线形", line_class.as_deref(), BRANCH_SHAPES, DEFAULT)
-            {
+            if let Some(value) = choice(
+                ui,
+                tr("线形"),
+                line_class.as_deref(),
+                BRANCH_SHAPES,
+                DEFAULT,
+            ) {
                 set_value(&mut pick, &id, "style.branchShape", value);
             }
             let pattern = self.own_style(key, "line-pattern");
-            if let Some(value) = choice(ui, "线样式", pattern.as_deref(), LINE_PATTERNS, DEFAULT)
+            if let Some(value) =
+                choice(ui, tr("线样式"), pattern.as_deref(), LINE_PATTERNS, DEFAULT)
             {
                 set_value(&mut pick, &id, "style.branchPattern", value);
             }
         });
         if self.selection_count() == 1 {
-            theme::section_title(ui, "应用到其他主题");
+            theme::section_title(ui, tr("应用到其他主题"));
             theme::group(ui, |ui| {
                 for (label, command) in [
-                    ("更新样式至所有同级主题", "style.updateSameLevel"),
-                    ("更新样式至所有同类主题", "style.updateSameType"),
-                    ("更新样式至所有细分主题", "style.updateSubtopics"),
+                    (tr("更新样式至所有同级主题"), "style.updateSameLevel"),
+                    (tr("更新样式至所有同类主题"), "style.updateSameType"),
+                    (tr("更新样式至所有细分主题"), "style.updateSubtopics"),
                 ] {
                     if ui
                         .add_sized(
@@ -603,17 +626,16 @@ impl App {
                 ui.set_min_width(ui.available_width());
                 ui.add(
                     egui::Label::new(
-                        egui::RichText::new(format!("导图 · {title}"))
+                        egui::RichText::new(message("导图 · {title}", &[&title]))
                             .size(15.)
                             .strong(),
                     )
                     .truncate(),
                 );
                 ui.label(
-                    egui::RichText::new(format!(
+                    egui::RichText::new(message(
                         "{} 个可见主题   ·   {} 张画布",
-                        layout.nodes.len(),
-                        self.session.doc().sheets().len()
+                        &[&layout.nodes.len(), &self.session.doc().sheets().len()],
                     ))
                     .size(12.)
                     .color(t.secondary),
@@ -630,8 +652,11 @@ impl App {
             && mm_session::commands::auto_balance(root).is_some()
         {
             let response = ui
-                .add_sized([ui.available_width(), 30.], egui::Button::new("一键美化"))
-                .on_hover_text("按分支高度平衡左右布局，应用海湾配色。可一步撤销。");
+                .add_sized(
+                    [ui.available_width(), 30.],
+                    egui::Button::new(tr("一键美化")),
+                )
+                .on_hover_text(tr("按分支高度平衡左右布局，应用海湾配色。可一步撤销。"));
             if response.clicked() {
                 pick = Some((
                     "map.balance",
@@ -640,9 +665,9 @@ impl App {
             }
             ui.add_space(theme::GRID);
         }
-        theme::section_title(ui, "画布");
+        theme::section_title(ui, tr("画布"));
         let background = self.layout.as_ref().map(|l| color32(l.background));
-        if let Some(value) = color_row(ui, "背景颜色", background, false) {
+        if let Some(value) = color_row(ui, tr("背景颜色"), background, false) {
             let mut args = json!({ "sheet": sheet });
             if let (Some(value), Some(map)) = (value, args.as_object_mut()) {
                 map.insert("value".into(), Value::String(value));
@@ -651,7 +676,7 @@ impl App {
         }
         theme::hairline(ui);
         ui.add_space(theme::GRID);
-        theme::section_title(ui, "彩虹分支");
+        theme::section_title(ui, tr("彩虹分支"));
         let page = self.session.doc().sheets().get(sheet)?;
         if page
             .extra
@@ -659,7 +684,7 @@ impl App {
             .and_then(|v| v.pointer("/properties/multi-line-colors"))
             .is_some()
         {
-            ui.label("画布已有手动分支配色，暂不支持覆盖。");
+            ui.label(tr("画布已有手动分支配色，暂不支持覆盖。"));
         } else {
             let current = page
                 .extra
@@ -669,7 +694,7 @@ impl App {
             for palette in mm_session::commands::PALETTES {
                 ui.horizontal(|ui| {
                     let active = current == Some(palette.lines);
-                    let label = format!("分支·{}", palette.name);
+                    let label = message("分支·{}", &[&tr(palette.name)]);
                     let mut clicked = ui.selectable_label(active, &label).clicked();
                     for hex in palette.lines.split_whitespace() {
                         clicked |= swatch(ui, &label, hex, active);
@@ -683,7 +708,7 @@ impl App {
                 });
             }
             if ui
-                .selectable_label(current == Some("none"), "关闭彩虹分支")
+                .selectable_label(current == Some("none"), tr("关闭彩虹分支"))
                 .clicked()
             {
                 pick = Some(("map.coloredBranch", json!({"sheet":sheet,"value":"none"})));
@@ -702,11 +727,11 @@ impl App {
             .map(|s| s.strip_prefix("org.xmind.ui.").unwrap_or(s));
         if let Some(mut enabled) =
             mm_session::commands::auto_balance(self.session.doc().topic(root)?)
-            && ui.checkbox(&mut enabled, "自动左右平衡").on_hover_text("把主分支拖到中心主题另一侧的空白处，可手动调整右侧数量，外框和概要内的分支会一起移动。").changed()
+            && ui.checkbox(&mut enabled, tr("自动左右平衡")).on_hover_text(tr("把主分支拖到中心主题另一侧的空白处，可手动调整右侧数量，外框和概要内的分支会一起移动。")).changed()
         {
             pick = Some(("map.balance", json!({"sheet": sheet, "enabled": enabled})));
         }
-        if let Some(Some(value)) = choice(ui, "画布结构", structure, STRUCTURES, DEFAULT) {
+        if let Some(Some(value)) = choice(ui, tr("画布结构"), structure, STRUCTURES, DEFAULT) {
             pick = Some(structure_pick(&root_id, &value));
         }
         pick
@@ -753,8 +778,8 @@ fn set_value(pick: &mut Pick, id: &str, command: &'static str, value: Option<Str
 impl App {
     pub(super) fn zen_popover(&mut self, ctx: &egui::Context) {
         let (title, cmd, marker) = match self.session.view().zen_popup {
-            Some("marker") => ("专注标记", "zen.markerPopover", true),
-            Some("style") => ("专注样式", "zen.stylePopover", false),
+            Some("marker") => (tr("专注标记"), "zen.markerPopover", true),
+            Some("style") => (tr("专注样式"), "zen.stylePopover", false),
             _ => return,
         };
 
@@ -779,7 +804,7 @@ impl App {
                                 {
                                     pick = self.topic_controls(ui, key);
                                 } else {
-                                    ui.label("请单选一个主题");
+                                    ui.label(tr("请单选一个主题"));
                                 }
                             },
                         );

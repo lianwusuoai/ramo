@@ -5436,3 +5436,121 @@ fn wide_right_logic_map_opens_with_room_for_its_children() {
     h.run();
     assert_eq!(h.state().view().pan.x, 0.);
 }
+
+#[test]
+fn language_preference_reaches_the_ui_without_translating_documents() {
+    let mut h = harness();
+    let original = h.state().session().doc().clone();
+    h.state_mut().perform(Action::Preferences);
+    h.run();
+    h.get_by_label("界面语言");
+    h.state_mut()
+        .run_for_agent(
+            "pref.language",
+            &serde_json::from_value(serde_json::json!({"language":"en"})).unwrap(),
+        )
+        .unwrap();
+    h.run();
+    h.get_by_label("Preferences");
+    h.get_by_label("Done").click();
+    h.run();
+    assert!(h.state().menus().iter().any(|m| m.title == "File"));
+    h.state_mut().perform(Action::OpenHome);
+    h.run();
+    h.get_by_label("New Map");
+    assert_eq!(
+        h.state().session().doc().live_count(),
+        original.live_count()
+    );
+    assert!(!h.state().session().is_dirty());
+}
+
+#[test]
+fn language_picker_on_home_persists_and_reopens() {
+    let path = std::env::temp_dir().join(format!(
+        "ramo-i18n-{}-{}.json",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let mut h = harness();
+    h.state_mut().load_preferences(path.clone());
+    h.state_mut().perform(Action::OpenHome);
+    h.run();
+    h.get_by_label("界面语言").click();
+    h.run();
+    h.get_by_label("English").click();
+    h.run();
+    h.get_by_label("New Map");
+    let mut other = harness();
+    other.state_mut().load_preferences(path);
+    other.state_mut().perform(Action::OpenHome);
+    other.run();
+    other.get_by_label("New Map");
+    other.get_by_label("Interface Language").click();
+    other.run();
+    other.get_by_label("日本語").click();
+    other.run();
+    other.get_by_label("新規マップ");
+    h.run();
+    h.get_by_label("New Map");
+}
+
+#[test]
+fn language_switch_keeps_menu_actions_shortcuts_and_document() {
+    let mut h = harness();
+    build_small_tree(&mut h);
+    let original = titles(&h);
+    let revision = doc(&h).revision();
+    let actions = |app: &App| {
+        app.menus()
+            .iter()
+            .flat_map(|m| m.entries())
+            .map(|e| (e.action.clone(), e.shortcut))
+            .collect::<Vec<_>>()
+    };
+    let before = actions(h.state());
+    for (code, file, new_map) in [
+        ("zh-CN", "文件", "新建导图"),
+        ("zh-TW", "檔案", "新增心智圖"),
+        ("en", "File", "New Map"),
+        ("ja", "ファイル", "新規マップ"),
+        ("ko", "파일", "새 맵"),
+        ("de", "Datei", "Neue Map"),
+        ("fr", "Fichier", "Nouvelle carte"),
+        ("es", "Archivo", "Nuevo mapa"),
+        ("pt", "Arquivo", "Novo mapa"),
+        ("ru", "Файл", "Новая карта"),
+        ("it", "File", "Nuova mappa"),
+        ("nl", "Bestand", "Nieuwe kaart"),
+        ("th", "ไฟล์", "แผนผังใหม่"),
+        ("vi", "Tệp", "Sơ đồ mới"),
+        ("id", "Berkas", "Peta baru"),
+    ] {
+        h.state_mut()
+            .run_for_agent(
+                "pref.language",
+                &serde_json::from_value(serde_json::json!({"language":code})).unwrap(),
+            )
+            .unwrap();
+        h.state_mut().perform(Action::OpenHome);
+        h.run();
+        h.get_by_label(new_map);
+        h.set_size(egui::vec2(480., 320.));
+        h.run();
+        let rect = h.get_by_label(new_map).rect();
+        assert!(
+            rect.right() <= 480. && rect.bottom() <= 320.,
+            "{code} {rect:?}"
+        );
+        h.set_size(egui::vec2(1000., 700.));
+        h.run();
+        assert_eq!(h.state().menus()[0].title, file, "{code}");
+        assert_eq!(actions(h.state()), before);
+        assert_eq!(titles(&h), original);
+        assert_eq!(doc(&h).revision(), revision);
+        assert!(h.state().session().is_dirty());
+    }
+}

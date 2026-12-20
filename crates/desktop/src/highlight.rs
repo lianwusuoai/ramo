@@ -1,5 +1,6 @@
 //! 高亮来自查询结果，不改文档。切换画布时清除，编辑后按相同条件重新查询。
 use crate::App;
+use crate::i18n::{message, tr};
 use eframe::egui;
 use mm_model::TopicKey;
 use mm_session::Args;
@@ -55,9 +56,9 @@ impl App {
         }
         let command = active.command;
         let (param, kind) = if command == "marker.highlight" {
-            ("marker", "标记")
+            ("marker", tr("标记"))
         } else {
-            ("label", "标签")
+            ("label", tr("标签"))
         };
         if doc.revision() != active.revision {
             let mut args = Args::new();
@@ -74,8 +75,8 @@ impl App {
         let mut clear = false;
         egui::Panel::top("highlight").show(ui, |ui| {
             ui.horizontal(|ui| {
-                clear = ui.button("取消高亮").clicked();
-                ui.label(format!("匹配 {} 个主题", active.keys.len()));
+                clear = ui.button(tr("取消高亮")).clicked();
+                ui.label(message("匹配 {} 个主题", &[&active.keys.len()]));
                 ui.add(egui::Label::new(format!("{kind}  {}", active.value)).truncate());
             });
         });
@@ -94,7 +95,10 @@ impl App {
         let mut picked = None;
         if let Some(labels) = node.extra.get("labels").and_then(Value::as_array) {
             for label in labels.iter().filter_map(Value::as_str) {
-                if ui.button(format!("高亮标签 · {label}")).clicked() {
+                if ui
+                    .button(message("高亮标签 · {label}", &[&label]))
+                    .clicked()
+                {
                     picked = Some(("label.highlight", json!({"label":label})));
                 }
             }
@@ -104,7 +108,10 @@ impl App {
                 .iter()
                 .filter_map(|item| item.get("markerId")?.as_str())
             {
-                if ui.button(format!("高亮标记 · {marker}")).clicked() {
+                if ui
+                    .button(message("高亮标记 · {marker}", &[&marker]))
+                    .clicked()
+                {
                     picked = Some(("marker.highlight", json!({"marker":marker})));
                 }
             }

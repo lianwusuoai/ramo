@@ -472,7 +472,7 @@ pub(super) fn app_close_all_windows(
     }
     let total_before = session.tabs().count();
     while session.confirm_close_tab() {}
-    session.replace_with(Session::blank());
+    session.replace_with(session.new_blank());
     Ok(json!({
         "closed": true,
         "closedCount": total_before,

@@ -101,6 +101,7 @@ pub const LAYERS: &[Layer] = &[
             "muda",
             "serde_json",
             "egui_kittest",
+            "sys-locale",
             "egui_system_font_provider",
             "image",
         ],

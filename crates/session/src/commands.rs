@@ -825,7 +825,7 @@ static REGISTRY: &[CommandSpec] = &[
                     }
                 }
                 let connected = find(mm_catalog::command_for(item.id)).is_some();
-                items.push(json!({"id": item.id, "title": item.title, "shortcut": item.shortcut, "connected": connected}));
+                items.push(json!({"id": item.id, "title": item.title, "english": item.english, "shortcut": item.shortcut, "connected": connected}));
             }
             Ok(json!({"page": page, "query": query, "items": items}))
         },
@@ -1987,7 +1987,7 @@ static REGISTRY: &[CommandSpec] = &[
             opt(
                 "title",
                 ParamKind::Text,
-                "标题。不给时用默认标题：中心主题下是「分支主题 N」，其余是「细分主题 N」；给空字符串则留空",
+                "标题。不给时用默认标题：随界面语言生成，简体中文下为「分支主题 N」或「细分主题 N」；给空字符串则留空",
             ),
             opt("index", ParamKind::Index, "插入位置，默认排在最后"),
         ],
@@ -2002,7 +2002,7 @@ static REGISTRY: &[CommandSpec] = &[
             opt(
                 "title",
                 ParamKind::Text,
-                "标题。不给时用默认标题：中心主题下是「分支主题 N」，其余是「细分主题 N」；给空字符串则留空",
+                "标题。不给时用默认标题：随界面语言生成，简体中文下为「分支主题 N」或「细分主题 N」；给空字符串则留空",
             ),
             opt("before", ParamKind::Bool, "插在前面，默认插在后面"),
         ],
@@ -7366,7 +7366,7 @@ fn file_new(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
     if session.is_dirty() && flag(args, "discardChanges") != Some(true) {
         return Err(CommandError::Unsaved);
     }
-    session.replace_with(Session::blank());
+    session.replace_with(session.new_blank());
     doc_stats(session, &Args::new())
 }
 
@@ -7809,9 +7809,9 @@ fn title_or_default(session: &Session, parent: TopicKey, given: Option<&str>) ->
     let node = session.doc().topic(parent);
     let number = node.map_or(0, |t| t.children().len()) + 1;
     if node.is_some_and(|t| t.parent().is_none()) {
-        format!("分支主题 {number}")
+        format!("{} {number}", session.new_names().main)
     } else {
-        format!("细分主题 {number}")
+        format!("{} {number}", session.new_names().sub)
     }
 }
 
@@ -8127,7 +8127,7 @@ fn sheet_add(session: &mut Session, args: &Args) -> Result<Value, CommandError> 
     let count = session.doc().sheets().len();
     let title = match text(args, "title") {
         Some(title) => title.to_string(),
-        None => format!("画布 {}", count + 1),
+        None => format!("{} {}", session.new_names().sheet, count + 1),
     };
     let sheet = session.new_sheet(title)?;
     let (id, root) = (sheet.id.clone(), id_of(session, sheet.root));

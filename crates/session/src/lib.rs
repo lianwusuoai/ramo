@@ -190,18 +190,33 @@ pub struct Session {
 impl Session {
     /// 新建一个只有中心主题的文档。
     pub fn blank() -> Self {
-        Self::blank_with(IdSource::from_clock())
+        Self::blank_with(
+            IdSource::from_clock(),
+            preferences::NewNames::for_language("zh-CN"),
+        )
     }
 
     /// 同 [`Session::blank`]，但生成的 ID 由种子决定，供测试使用。
     pub fn blank_seeded(seed: u64) -> Self {
-        Self::blank_with(IdSource::seeded(seed))
+        Self::blank_with(
+            IdSource::seeded(seed),
+            preferences::NewNames::for_language("zh-CN"),
+        )
     }
 
-    fn blank_with(mut ids: IdSource) -> Self {
+    pub(crate) fn new_blank(&self) -> Self {
+        Self::blank_with(IdSource::from_clock(), self.new_names())
+    }
+
+    fn blank_with(mut ids: IdSource, names: preferences::NewNames) -> Self {
         let mut doc = Document::new();
         // 空文档里不可能有 ID 冲突；万一失败，得到的是没有画布的文档，命令会如实报错。
-        if let Ok(sheet) = new_sheet(&mut doc, &mut ids, "画布 1".into()) {
+        if let Ok(sheet) = new_sheet(
+            &mut doc,
+            &mut ids,
+            format!("{} 1", names.sheet),
+            names.central,
+        ) {
             let _ = doc.push_sheet(sheet);
         }
         Self {
@@ -799,7 +814,8 @@ impl Session {
     }
 
     pub(crate) fn new_sheet(&mut self, title: String) -> Result<Sheet, CommandError> {
-        Ok(new_sheet(&mut self.doc, &mut self.ids, title)?)
+        let central = self.new_names().central;
+        Ok(new_sheet(&mut self.doc, &mut self.ids, title, central)?)
     }
 
     pub(crate) fn undo(&mut self) -> Result<&'static str, CommandError> {
@@ -1142,7 +1158,7 @@ impl Session {
     }
 
     pub(crate) fn add_tab(&mut self) {
-        let tabs = self.take_tabs(Session::blank());
+        let tabs = self.take_tabs(self.new_blank());
         self.active = tabs.len();
         self.inactive = tabs;
         self.apply_default_zoom();
@@ -1558,8 +1574,9 @@ fn new_sheet(
     doc: &mut Document,
     ids: &mut IdSource,
     title: String,
+    central: &str,
 ) -> Result<Sheet, mm_model::ModelError> {
-    let mut root = Topic::new(ids.next(doc), Some("中心主题".into()));
+    let mut root = Topic::new(ids.next(doc), Some(central.into()));
     root.structure = Some(DEFAULT_STRUCTURE.into());
     root.extra = root_topic_extra();
     let root = doc.create(root)?;

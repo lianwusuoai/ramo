@@ -1,6 +1,7 @@
 //! 查找栏只保留当前预览。查找顺序、匹配条件和实际替换都由引擎负责。
 
 use crate::App;
+use crate::i18n::{message, tr};
 use eframe::egui;
 use mm_format_xmind::Access;
 use serde_json::{Value, json};
@@ -26,7 +27,7 @@ struct Hit {
 
 fn skipped_notes(result: &Value) -> String {
     match result["skippedNotes"].as_u64() {
-        Some(n) if n > 0 => format!("  已跳过 {n} 条没有纯文本的笔记"),
+        Some(n) if n > 0 => message("  已跳过 {n} 条没有纯文本的笔记", &[&n]),
         _ => String::new(),
     }
 }
@@ -51,7 +52,7 @@ impl Search {
         let count = result["count"].as_u64().unwrap_or_default() as usize;
         let skipped = skipped_notes(&result);
         if count == 0 {
-            app.status = Some(format!("没有找到「{}」{skipped}", self.text));
+            app.status = Some(message("没有找到「{}」{skipped}", &[&self.text, &skipped]));
             return;
         }
         // 替换掉最后一处后，回到开头。
@@ -81,9 +82,9 @@ impl Search {
         app.reveal = Some(id.into());
         app.select_one(Some(id.into()));
         let kind = if row["field"] == "note" {
-            "笔记"
+            tr("笔记")
         } else {
-            "标题"
+            tr("标题")
         };
         let part = |name: &str| row[name].as_str().unwrap_or_default();
         self.hit = Some(Hit {
@@ -118,7 +119,10 @@ impl Search {
         if let Some(next) = result["nextOccurrence"].as_u64() {
             self.find(app, next as usize);
         }
-        app.status = Some(format!("已替换 {replaced} 处{}", skipped_notes(&result)));
+        app.status = Some(message(
+            "已替换 {replaced} 处{}",
+            &[&replaced, &skipped_notes(&result)],
+        ));
     }
 }
 
@@ -137,12 +141,12 @@ impl App {
         let mut close = false;
         let mut next = false;
         ui.horizontal_wrapped(|ui| {
-            let label = ui.label("查找");
+            let label = ui.label(tr("查找"));
             let input = ui
                 .add(
                     egui::TextEdit::singleline(&mut search.text)
                         .desired_width(220.0)
-                        .hint_text("在所有画布中查找"),
+                        .hint_text(tr("在所有画布中查找")),
                 )
                 .labelled_by(label.id);
             if search.focus {
@@ -150,21 +154,22 @@ impl App {
                 search.focus = false;
             }
             let enter = input.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            next = ui.button("下一个").clicked() || enter;
+            next = ui.button(tr("下一个")).clicked() || enter;
             if next {
                 input.request_focus();
             }
-            let case = ui.checkbox(&mut search.case_sensitive, "区分大小写");
+            let case = ui.checkbox(&mut search.case_sensitive, tr("区分大小写"));
             let exact = ui
-                .checkbox(&mut search.exact, "精确匹配")
-                .on_hover_text("只匹配整个标题或整条笔记");
+                .checkbox(&mut search.exact, tr("精确匹配"))
+                .on_hover_text(tr("只匹配整个标题或整条笔记"));
             let notes = ui
-                .checkbox(&mut search.notes, "包含笔记")
-                .on_hover_text("仅搜索笔记的纯文本内容");
+                .checkbox(&mut search.notes, tr("包含笔记"))
+                .on_hover_text(tr("仅搜索笔记的纯文本内容"));
             if input.changed() || case.changed() || exact.changed() || notes.changed() {
                 search.hit = None;
             }
-            close = ui.button("关闭").clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape));
+            close =
+                ui.button(tr("关闭")).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape));
         });
         if close {
             return;
@@ -175,16 +180,18 @@ impl App {
         }
         let editable = matches!(self.session.access(), Access::Editable);
         ui.horizontal_wrapped(|ui| {
-            let label = ui.label("换成");
+            let label = ui.label(tr("换成"));
             let input = ui
                 .add(
                     egui::TextEdit::singleline(&mut search.replacement)
                         .desired_width(220.0)
-                        .hint_text("留空即删除匹配文字"),
+                        .hint_text(tr("留空即删除匹配文字")),
                 )
                 .labelled_by(label.id);
             let single = editable && search.hit.as_ref().is_some_and(|h| !h.protected);
-            if ui.add_enabled(single, egui::Button::new("替换")).clicked()
+            if ui
+                .add_enabled(single, egui::Button::new(tr("替换")))
+                .clicked()
                 || (single && input.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
             {
                 search.replace(self, false);
@@ -192,9 +199,9 @@ impl App {
             if ui
                 .add_enabled(
                     editable && !search.text.is_empty(),
-                    egui::Button::new("全部替换"),
+                    egui::Button::new(tr("全部替换")),
                 )
-                .on_hover_text("替换所有画布中的匹配，一次撤销")
+                .on_hover_text(tr("替换所有画布中的匹配，一次撤销"))
                 .clicked()
             {
                 search.replace(self, true);
@@ -202,7 +209,7 @@ impl App {
             if let Some(hit) = &search.hit {
                 ui.label(format!("{} / {}", hit.index + 1, hit.count));
                 if hit.protected {
-                    ui.label("富文本只可查找");
+                    ui.label(tr("富文本只可查找"));
                 }
                 ui.add(egui::Label::new(&hit.preview).truncate());
             }

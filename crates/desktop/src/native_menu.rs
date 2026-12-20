@@ -9,6 +9,7 @@
 //! 由窗口自己处理。光标在输入框里时，撤销、删除这类菜单项暂时变灰，
 //! 对应的键就会落到输入框里。
 
+use crate::i18n::tr;
 use crate::{Action, App, MenuItem as Item, Shortcut};
 use eframe::egui;
 use muda::accelerator::{Accelerator, Code, Modifiers};
@@ -19,6 +20,7 @@ use std::sync::{Arc, Mutex};
 /// 挂在系统上的菜单。必须在主线程上创建和使用。
 pub struct NativeMenu {
     /// 菜单对象要一直活着，否则系统菜单会被释放。
+    language: crate::i18n::Language,
     _menu: Menu,
     /// 和 [`App::menus`] 里的条目一一对应，顺序相同。
     entries: Vec<Slot>,
@@ -137,7 +139,7 @@ fn plain_hint(key: egui::Key, shift: bool) -> String {
     let name = match key {
         egui::Key::Tab => "Tab",
         egui::Key::Enter => "↩",
-        egui::Key::Space => "空格",
+        egui::Key::Space => tr("空格"),
         egui::Key::Backspace => "⌫",
         other => other.name(),
     };
@@ -186,28 +188,30 @@ impl NativeMenu {
             wake();
         })));
         Ok(Self {
+            language: app.language(),
             _menu: menu,
             entries,
             events,
         })
     }
     fn build(app: &App) -> muda::Result<(Menu, Vec<Slot>)> {
+        let _language = app.language_scope();
         let menu = Menu::new();
 
         // 第一个子菜单在 macOS 上就是以应用名命名的那一个。
         let app_menu = Submenu::new("Ramo", true);
         app_menu.append_items(&[
             &PredefinedMenuItem::separator(),
-            &PredefinedMenuItem::services(Some("服务")),
+            &PredefinedMenuItem::services(Some(tr("服务"))),
             &PredefinedMenuItem::separator(),
-            &PredefinedMenuItem::hide(Some("隐藏千枝 · Ramo")),
-            &PredefinedMenuItem::hide_others(Some("隐藏其他")),
-            &PredefinedMenuItem::show_all(Some("全部显示")),
+            &PredefinedMenuItem::hide(Some(tr("隐藏千枝 · Ramo"))),
+            &PredefinedMenuItem::hide_others(Some(tr("隐藏其他"))),
+            &PredefinedMenuItem::show_all(Some(tr("全部显示"))),
             &PredefinedMenuItem::separator(),
         ])?;
         menu.append(&app_menu)?;
 
-        let window = Submenu::new("窗口", true);
+        let window = Submenu::new(tr("窗口"), true);
         let mut entries = Vec::new();
         for (m, group) in app.menus().iter().enumerate() {
             let submenu = Submenu::new(group.title, true);
@@ -247,7 +251,7 @@ impl NativeMenu {
             menu.append(&submenu)?;
         }
 
-        window.append(&PredefinedMenuItem::maximize(Some("缩放")))?;
+        window.append(&PredefinedMenuItem::maximize(Some(tr("缩放"))))?;
         menu.append(&window)?;
         window.set_as_windows_menu_for_nsapp();
 
@@ -272,15 +276,17 @@ impl NativeMenu {
         let typing = app.is_typing();
         let menus = app.menus();
         let entries = menus.iter().flat_map(|menu| menu.entries()).cloned();
-        // macOS 上设为 None 不会清空已经安装的系统快捷键。只在键位变化时
+        // macOS 上设为 None 不会清空已经安装的系统快捷键。只在语言或键位变化时
         // 重建菜单，保留原来的事件通道和窗口唤醒回调。
-        if self
-            .entries
-            .iter()
-            .zip(menus.iter().flat_map(|menu| menu.entries()))
-            .any(|(slot, e)| slot.shortcut != e.shortcut)
+        if (self.language != app.language()
+            || self
+                .entries
+                .iter()
+                .zip(menus.iter().flat_map(|menu| menu.entries()))
+                .any(|(slot, e)| slot.shortcut != e.shortcut))
             && let Ok((menu, slots)) = Self::build(app)
         {
+            self.language = app.language();
             self._menu = menu;
             self.entries = slots;
         }

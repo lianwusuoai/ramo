@@ -137,7 +137,7 @@ pub(super) fn add_callout(session: &mut Session, args: &Args) -> Result<Value, C
     let mut ids = Vec::with_capacity(parents.len());
     for (parent, group) in parents {
         // docs/observed/01 §1.2、03 §4。样本只存 id 和标题，默认标题标志来自实测记录。
-        let mut callout = Topic::new("", Some("标注".into()));
+        let mut callout = Topic::new("", Some(session.new_names().callout.into()));
         callout
             .extra
             .insert("titleUnedited".into(), Value::Bool(true));
@@ -474,7 +474,7 @@ pub(super) fn add_summary(session: &mut Session, args: &Args) -> Result<Value, C
     }
     let (title, default_title) = match text(args, "title") {
         Some(title) => (title.to_string(), false),
-        None => ("概要".to_string(), true),
+        None => (session.new_names().summary.to_string(), true),
     };
     let mut node = Topic::new("", Some(title));
     if default_title {
@@ -741,7 +741,9 @@ pub(super) fn add_floating(session: &mut Session, args: &Args) -> Result<Value, 
         }
     }
     // corpus/real 的三个样本均将锚点写入 position，保留原数字精度。
-    let title = text(args, "title").unwrap_or("自由主题").to_owned();
+    let title = text(args, "title")
+        .unwrap_or(session.new_names().floating)
+        .to_owned();
     let mut node = Topic::new("", Some(title));
     node.extra
         .insert("position".into(), json!({"x":args["x"],"y":args["y"]}));

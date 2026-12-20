@@ -5,6 +5,7 @@
 //! 每个按钮都是一个 [`Action`]，和菜单、快捷键走同一条路；可用与否取自菜单里
 //! 同一个动作的状态，所以按钮和菜单永远一致。按钮的无障碍名称是「工具栏·<名称>」。
 
+use crate::i18n::{message, tr};
 use crate::icons::{self, Icon};
 use crate::{Action, App, MenuItem, theme};
 use eframe::egui::{self, vec2};
@@ -64,7 +65,11 @@ fn tool_button(
     };
     let (rect, response) = ui.allocate_exact_size(size, sense);
     response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::Role::Button, look.enabled, format!("工具栏·{label}"))
+        egui::WidgetInfo::labeled(
+            egui::Role::Button,
+            look.enabled,
+            message("工具栏·{label}", &[&label]),
+        )
     });
     let painter = ui.painter();
     let icon_box = egui::Rect::from_center_size(
@@ -126,12 +131,12 @@ fn divider(ui: &mut egui::Ui) {
 
 impl App {
     fn floating_toolbar_menu(&mut self, ui: &mut egui::Ui) {
-        ui.menu_button("浮动工具栏", |ui| {
+        ui.menu_button(tr("浮动工具栏"), |ui| {
             let current = self.session.floating_toolbar_mode();
             for &(mode, label) in &[
-                ("always", "始终"),
-                ("reclick", "再次点击"),
-                ("never", "从不"),
+                ("always", tr("始终")),
+                ("reclick", tr("再次点击")),
+                ("never", tr("从不")),
             ] {
                 let selected = current == mode;
                 if ui.selectable_label(selected, label).clicked() {
@@ -143,9 +148,12 @@ impl App {
         });
     }
     fn appearance_menu(&mut self, ui: &mut egui::Ui) {
-        ui.menu_button("外观", |ui| {
-            let modes: [(&str, &str); 3] =
-                [("auto", "跟随系统"), ("default", "浅色"), ("dark", "深色")];
+        ui.menu_button(tr("外观"), |ui| {
+            let modes: [(&str, &str); 3] = [
+                ("auto", tr("跟随系统")),
+                ("default", tr("浅色")),
+                ("dark", tr("深色")),
+            ];
             for (mode, label) in modes {
                 let clicked = ui
                     .selectable_label(self.session.appearance() == mode, label)
@@ -171,7 +179,18 @@ impl App {
     ) {
         let mut chosen = None;
         let size = if look.show_text {
-            vec2(44.0, 44.0)
+            let color = theme::of(ui).label;
+            let width = ui.fonts_mut(|fonts| {
+                fonts
+                    .layout_no_wrap(
+                        label.to_owned(),
+                        egui::FontId::proportional(theme::size::CAPTION),
+                        color,
+                    )
+                    .size()
+                    .x
+            });
+            vec2((width + 12.).max(44.), 44.)
         } else {
             vec2(icons::BOX + 4.0, icons::BOX)
         };
@@ -180,7 +199,11 @@ impl App {
             crate::menu_items(ui, &items, &mut chosen);
         });
         response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::Role::Button, look.enabled, format!("工具栏·{label}"))
+            egui::WidgetInfo::labeled(
+                egui::Role::Button,
+                look.enabled,
+                message("工具栏·{label}", &[&label]),
+            )
         });
         let t = theme::of(ui);
         let icon_box = egui::Rect::from_center_size(
@@ -237,33 +260,37 @@ impl App {
         let reviews = self.pending_reviews();
         let insert_items = menus
             .iter()
-            .find(|m| m.title == "插入")
+            .find(|m| m.title == tr("插入"))
             .map(|m| m.items.clone())
             .unwrap_or_default();
         let export_items = menus
             .iter()
             .flat_map(|m| m.items.iter())
             .find_map(|item| match item {
-                MenuItem::Submenu("导出", items) => Some(items.clone()),
+                MenuItem::Submenu(name, items) if *name == tr("导出") => Some(items.clone()),
                 _ => None,
             })
             .unwrap_or_default();
 
         let groups: [&[Tool]; 3] = [
             &[
-                tool(Icon::Undo, "撤销", Action::Undo),
-                tool(Icon::Redo, "重做", Action::Redo),
+                tool(Icon::Undo, tr("撤销"), Action::Undo),
+                tool(Icon::Redo, tr("重做"), Action::Redo),
             ],
             &[
-                tool(Icon::Topic, "主题", Action::AddSibling { before: false }),
-                tool(Icon::Subtopic, "子主题", Action::AddChild),
+                tool(
+                    Icon::Topic,
+                    tr("主题"),
+                    Action::AddSibling { before: false },
+                ),
+                tool(Icon::Subtopic, tr("子主题"), Action::AddChild),
             ],
             &[
-                tool(Icon::Relationship, "联系", Action::Run("rel.add")),
-                tool(Icon::Summary, "概要", Action::Run("topic.addSummary")),
-                tool(Icon::Boundary, "外框", Action::Run("boundary.add")),
-                tool(Icon::Callout, "标注", Action::Run("topic.addCallout")),
-                tool(Icon::Marker, "标记", Action::MarkerPanel),
+                tool(Icon::Relationship, tr("联系"), Action::Run("rel.add")),
+                tool(Icon::Summary, tr("概要"), Action::Run("topic.addSummary")),
+                tool(Icon::Boundary, tr("外框"), Action::Run("boundary.add")),
+                tool(Icon::Callout, tr("标注"), Action::Run("topic.addCallout")),
+                tool(Icon::Marker, tr("标记"), Action::MarkerPanel),
             ],
         ];
         let gap = if ui.available_width() > 1100. { 7. } else { 3. };
@@ -293,14 +320,14 @@ impl App {
                 active: false,
                 show_text,
             };
-            self.tool_menu(ui, Icon::Insert, "插入", insert_items, look);
+            self.tool_menu(ui, Icon::Insert, tr("插入"), insert_items, look);
 
             ui.add_space(theme::GRID / 2.0);
             divider(ui);
             ui.add_space(theme::GRID / 2.0);
             for (icon, label, action, active) in [
-                (Icon::Map, "导图", Action::MindMap, !outliner),
-                (Icon::Outline, "大纲", Action::Outliner, outliner),
+                (Icon::Map, tr("导图"), Action::MindMap, !outliner),
+                (Icon::Outline, tr("大纲"), Action::Outliner, outliner),
             ] {
                 let look = Look {
                     enabled: !busy,
@@ -312,9 +339,9 @@ impl App {
                 }
             }
             for (icon, label, action) in [
-                (Icon::ZoomOut, "缩小", Action::ZoomOut),
-                (Icon::Fit, "适应窗口", Action::FitScreen),
-                (Icon::ZoomIn, "放大", Action::ZoomIn),
+                (Icon::ZoomOut, tr("缩小"), Action::ZoomOut),
+                (Icon::Fit, tr("适应窗口"), Action::FitScreen),
+                (Icon::ZoomIn, tr("放大"), Action::ZoomIn),
             ] {
                 let look = Look {
                     enabled: enabled_of(&action),
@@ -329,17 +356,23 @@ impl App {
             ui.add_space(theme::GRID / 2.0);
             divider(ui);
             ui.add_space(theme::GRID / 2.0);
-            self.tool_menu(ui, Icon::Export, "导出", export_items, look);
+            self.tool_menu(ui, Icon::Export, tr("导出"), export_items, look);
             for (icon, label, action, badge, active) in [
-                (Icon::Pitch, "演说", Action::PitchWindowed, 0, false),
+                (Icon::Pitch, tr("演说"), Action::PitchWindowed, 0, false),
                 (
                     Icon::Review,
-                    "审阅",
+                    tr("审阅"),
                     Action::AgentReview,
                     reviews,
                     self.show_review,
                 ),
-                (Icon::Inspector, "格式面板", Action::TogglePanel, 0, panel),
+                (
+                    Icon::Inspector,
+                    tr("格式面板"),
+                    Action::TogglePanel,
+                    0,
+                    panel,
+                ),
             ] {
                 let look = Look {
                     enabled: enabled_of(&action),

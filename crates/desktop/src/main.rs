@@ -5,6 +5,7 @@
 
 use eframe::egui;
 use mm_agent::bridge::{Bridge, endpoint_file};
+use mm_desktop::i18n::{message, tr};
 use mm_desktop::{Action, App};
 use std::cell::OnceCell;
 use std::path::PathBuf;
@@ -31,6 +32,7 @@ struct Shell {
 
 impl eframe::App for Shell {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let _language = self.app.language_scope();
         let ctx = ui.ctx().clone();
         // 一个窗口同一时间只开一份文档：连着来了几份时打开最后一份。
         // 走和「文件 → 打开」相同的 OpenPath，有未保存的修改会先问。
@@ -62,38 +64,39 @@ impl eframe::App for Shell {
                     Ok(Some(delay)) => ctx.request_repaint_after(delay),
                     Ok(None) => {}
                     Err(e) => {
-                        self.draft_error = Some(format!("自动恢复副本写入失败，请及时保存。{e}"));
+                        self.draft_error =
+                            Some(message("自动恢复副本写入失败，请及时保存。{e}", &[&e]));
                         ctx.request_repaint_after(std::time::Duration::from_secs(10));
                     }
                 }
             }
             if self.show_drafts && !drafts.available().is_empty() {
                 let mut selected = None;
-                egui::Window::new("恢复未保存的导图")
+                egui::Window::new(tr("恢复未保存的导图"))
                     .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                     .resizable(false)
                     .collapsible(false)
                     .show(&ctx, |ui| {
-                        ui.label("上次退出时有未保存的内容。恢复后会打开独立副本。");
+                        ui.label(tr("上次退出时有未保存的内容。恢复后会打开独立副本。"));
                         egui::ScrollArea::vertical()
                             .max_height(220.)
                             .show(ui, |ui| {
                                 for id in drafts.available() {
                                     ui.horizontal(|ui| {
-                                        if ui.button("恢复草稿").clicked() {
+                                        if ui.button(tr("恢复草稿")).clicked() {
                                             selected = Some(id.clone());
                                         }
                                         ui.weak(id.trim_start_matches("cache-"));
                                     });
                                 }
                             });
-                        if ui.button("下次启动再提醒").clicked() {
+                        if ui.button(tr("下次启动再提醒")).clicked() {
                             self.show_drafts = false;
                         }
                     });
                 if let Some(id) = selected {
                     if let Err(e) = self.app.restore_draft(drafts, &id) {
-                        self.draft_error = Some(format!("无法打开草稿。{e}"));
+                        self.draft_error = Some(message("无法打开草稿。{e}", &[&e]));
                     }
                     ctx.request_repaint();
                 }
@@ -101,7 +104,7 @@ impl eframe::App for Shell {
         }
         if let Some(msg) = &self.draft_error {
             let mut open = true;
-            egui::Window::new("草稿恢复提示")
+            egui::Window::new(tr("草稿恢复提示"))
                 .open(&mut open)
                 .show(&ctx, |ui| {
                     ui.label(msg);
@@ -118,7 +121,7 @@ impl eframe::App for Shell {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
         // 窗口标题：文档名 + 产品名（任务栏、窗口切换器里能认出是哪个软件）。
-        let title = format!("{} — {PRODUCT_NAME}", self.app.window_title());
+        let title = format!("{} — {}", self.app.window_title(), tr(PRODUCT_NAME));
         if title != self.title {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.title = title;
@@ -128,6 +131,7 @@ impl eframe::App for Shell {
 
 fn main() -> eframe::Result {
     let mut app = App::default();
+    app.use_system_language();
     if let Some(path) = endpoint_file().filter(|path| path.is_absolute()) {
         app.load_preferences(path.with_file_name("preferences.json"));
     }
@@ -151,6 +155,8 @@ fn main() -> eframe::Result {
     if let Some(path) = mm_desktop::file_from_args(std::env::args_os()) {
         app.perform(Action::OpenPath(path));
     } else {
+        // 偏好已加载，新空白页的画布和中心主题采用启动语言。
+        app.perform(Action::New);
         // 和原版一样：不带文件启动时先显示主页，可以直接选模板。
         app.perform(Action::OpenHome);
     }
@@ -178,6 +184,7 @@ fn main() -> eframe::Result {
         options,
         Box::new(move |cc| {
             let mut app = app;
+            let _language = app.language_scope();
             cc.egui_ctx
                 .options_mut(|o| o.fallback_theme = egui::Theme::Light);
             let _ = waker.set(cc.egui_ctx.clone());
@@ -207,7 +214,7 @@ fn main() -> eframe::Result {
                 _ => (
                     None,
                     Some(
-                        "未能启用自动恢复，可能有另一个窗口正在使用恢复目录。请及时保存。"
+                        tr("未能启用自动恢复，可能有另一个窗口正在使用恢复目录。请及时保存。")
                             .to_string(),
                     ),
                 ),

@@ -1,27 +1,28 @@
 use super::{Action, App, egui};
+use crate::i18n::{message, tr};
 use serde_json::json;
 impl App {
     pub(super) fn zen_bar(&mut self, ui: &mut egui::Ui) {
         if self.session.view().zen.is_some() {
             ui.horizontal_wrapped(|ui| {
-                if ui.button("退出专注").clicked() {
+                if ui.button(tr("退出专注")).clicked() {
                     self.perform(Action::ToggleZen);
                 }
                 self.zen_appearance(ui);
                 self.zen_timer(ui);
                 if ui
-                    .selectable_label(self.session.view().zen_popup == Some("marker"), "标记")
+                    .selectable_label(self.session.view().zen_popup == Some("marker"), tr("标记"))
                     .clicked()
                 {
                     self.run("zen.markerPopover", json!({}));
                 }
                 if ui
-                    .selectable_label(self.session.view().zen_popup == Some("style"), "样式")
+                    .selectable_label(self.session.view().zen_popup == Some("style"), tr("样式"))
                     .clicked()
                 {
                     self.run("zen.stylePopover", json!({}));
                 }
-                if ui.button("快捷键").clicked() {
+                if ui.button(tr("快捷键")).clicked() {
                     self.run("zen.shortcuts", json!({}));
                 }
                 if let Some(message) = &self.status {
@@ -68,13 +69,13 @@ fn colors(style: &str) -> Option<[egui::Color32; 4]> {
 
 impl App {
     fn zen_appearance(&mut self, ui: &mut egui::Ui) {
-        ui.menu_button("外观", |ui| {
+        ui.menu_button(tr("外观"), |ui| {
             let styles: &[(&str, &str)] = &[
-                ("original", "原始"),
-                ("light", "浅色"),
-                ("dark", "深色"),
-                ("white", "极简白"),
-                ("black", "极简黑"),
+                ("original", tr("原始")),
+                ("light", tr("浅色")),
+                ("dark", tr("深色")),
+                ("white", tr("极简白")),
+                ("black", tr("极简黑")),
             ];
             for &(key, label) in styles {
                 let selected = self.session.view().zen_style == key;
@@ -97,18 +98,18 @@ impl App {
             return;
         }
         let mut open = true;
-        egui::Window::new("专注快捷键")
+        egui::Window::new(tr("专注快捷键"))
             .collapsible(false)
             .resizable(false)
             .open(&mut open)
             .show(ctx, |ui| {
                 for (name, key) in mm_session::commands::zen_keys() {
                     ui.horizontal(|ui| {
-                        ui.label(name);
+                        ui.label(tr(name));
                         ui.label(key);
                     });
                 }
-                if ui.button("收起提示").clicked() {
+                if ui.button(tr("收起提示")).clicked() {
                     self.run("zen.shortcuts", json!({"enabled": false}));
                 }
             });
@@ -125,15 +126,22 @@ impl App {
             let h = secs / 3600;
             let m = (secs % 3600) / 60;
             let s = secs % 60;
-            ui.label(format!("今日专注 {:02}:{:02}:{:02}", h, m, s));
+            ui.label(message(
+                "今日专注 {:02}:{:02}:{:02}",
+                &[
+                    &format!("{:02}", h),
+                    &format!("{:02}", m),
+                    &format!("{:02}", s),
+                ],
+            ));
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_secs(1));
         }
         if ui
             .button(if self.session.view().zen_timer {
-                "隐藏计时"
+                tr("隐藏计时")
             } else {
-                "显示计时"
+                tr("显示计时")
             })
             .clicked()
         {
