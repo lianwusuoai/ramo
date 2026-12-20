@@ -3970,7 +3970,15 @@ static REGISTRY: &[CommandSpec] = &[
         id: "map.balance",
         title: "思维导图自动左右平衡（关闭时恢复原手动分侧，首次关闭固定当前分侧）",
         effect: Effect::Edit,
-        params: &[SHEET, ENABLED],
+        params: &[
+            SHEET,
+            ENABLED,
+            opt(
+                "palette",
+                ParamKind::Text,
+                "可选，同时应用指定配色并开启自动平衡，可一步撤销",
+            ),
+        ],
         run: structure::balance,
     },
     CommandSpec {
@@ -4662,6 +4670,24 @@ static REGISTRY: &[CommandSpec] = &[
             DISCARD,
         ],
         run: file_ops::open_encrypted,
+    },
+    CommandSpec {
+        id: "file.localHistory",
+        title: "查看本机保存历史、比较主题差异或恢复到新的未保存标签页",
+        effect: Effect::File,
+        params: &[
+            opt(
+                "action",
+                ParamKind::Text,
+                "list（默认）列出版本，compare 比较当前内容，copy 恢复为副本",
+            ),
+            opt(
+                "version",
+                ParamKind::Text,
+                "compare 和 copy 需要 list 返回的版本 id",
+            ),
+        ],
+        run: crate::local_history::run,
     },
     CommandSpec {
         id: "file.versionHistory",

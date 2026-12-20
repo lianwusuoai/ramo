@@ -12,6 +12,7 @@ mod error;
 mod focus;
 mod history;
 mod ids;
+mod local_history;
 mod preferences;
 pub mod recovery;
 mod store;
@@ -1206,6 +1207,9 @@ impl Session {
             {
                 return Err(CommandError::VerifyFailed);
             }
+            if let Some(old) = original.as_deref() {
+                tab.archive_before_save(&path, old)?;
+            }
             let staged = store::stage(&path, &bytes)?;
             prepared.push(PreparedTab {
                 index,
@@ -1321,6 +1325,9 @@ impl Session {
         // 写包和重绘预览可能耗时，原子提交前再核对外部变化。新文件使用无覆盖创建。
         let commit = |bytes: &[u8]| -> Result<(), CommandError> {
             if let Ok(expected) = &initial {
+                if same_file {
+                    self.archive_before_save(path, expected)?;
+                }
                 let staged = store::stage(path, bytes)?;
                 if std::fs::read(path).ok().as_ref() != Some(expected) {
                     return Err(CommandError::Conflict(path.display().to_string()));

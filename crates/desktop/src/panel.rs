@@ -617,6 +617,25 @@ impl App {
             });
         }
         ui.add_space(theme::GRID);
+        if let Some(root) = self
+            .session
+            .doc()
+            .sheets()
+            .get(sheet)
+            .and_then(|p| self.session.doc().topic(p.root))
+            && mm_session::commands::auto_balance(root).is_some()
+        {
+            let response = ui
+                .add_sized([ui.available_width(), 30.], egui::Button::new("一键美化"))
+                .on_hover_text("按分支高度平衡左右布局，应用海湾配色。可一步撤销。");
+            if response.clicked() {
+                pick = Some((
+                    "map.balance",
+                    json!({"sheet":sheet,"enabled":true,"palette":"bay"}),
+                ));
+            }
+            ui.add_space(theme::GRID);
+        }
         theme::section_title(ui, "画布");
         let background = self.layout.as_ref().map(|l| color32(l.background));
         if let Some(value) = color_row(ui, "背景颜色", background, false) {

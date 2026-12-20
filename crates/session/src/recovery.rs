@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 impl Session {
-    fn protected(&self) -> bool {
+    pub(crate) fn protected(&self) -> bool {
         self.package.is_encrypted()
             || self.encryption_password.is_some()
             || self.doc.sheets().iter().any(|s| {

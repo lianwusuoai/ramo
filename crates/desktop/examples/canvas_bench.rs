@@ -39,6 +39,9 @@ fn measure(
 }
 fn main() -> Result<(), String> {
     let path = PathBuf::from(std::env::args_os().nth(1).ok_or("缺少压力文件")?);
+    let expected = std::env::args_os().nth(2).map_or(Ok(10111usize), |n| {
+        n.to_string_lossy().parse().map_err(|_| "无效主题数")
+    })?;
     let mut app = App::default();
     let ctx = egui::Context::default();
     ctx.add_font_provider(std::sync::Arc::new(
@@ -47,7 +50,7 @@ fn main() -> Result<(), String> {
     let start = Instant::now();
     app.perform(Action::OpenPath(path));
     let loaded = start.elapsed();
-    if app.session().doc().live_count() != 10111 {
+    if app.session().doc().live_count() != expected {
         return Err("应使用 tools/stress_map.py 生成的测试图".into());
     }
     frame(&ctx, &mut app, vec![]);
@@ -59,7 +62,7 @@ fn main() -> Result<(), String> {
     for _ in 0..10 {
         frame(&ctx, &mut app, vec![]);
     }
-    if app.layout().is_none_or(|l| l.nodes.len() != 10111) {
+    if app.layout().is_none_or(|l| l.nodes.len() != expected) {
         return Err("可见节点数量不符".into());
     }
     app.perform(Action::ZoomReset);

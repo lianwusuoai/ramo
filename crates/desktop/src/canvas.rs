@@ -239,7 +239,8 @@ impl App {
             self.textures.clear();
             self.textures_epoch = self.epoch;
         }
-        for node in &layout.nodes {
+        for &i in &self.viewport_index.images {
+            let node = &layout.nodes[i];
             let Some(entry) = node.image.as_ref().and_then(|picture| picture.entry()) else {
                 continue;
             };
@@ -272,7 +273,7 @@ impl App {
         let rz_rels =
             crate::relzone_canvas::sheet_relationships(self.session.doc(), self.sheet, &layout);
         let rz_zones = crate::relzone_canvas::sheet_zones(self.session.doc(), self.sheet);
-        let rz_boundaries = crate::relzone_canvas::sheet_boundaries(self.session.doc(), &layout);
+        let rz_boundaries = self.viewport_index.boundaries.clone();
         self.load_textures(ui.ctx(), &layout);
         let center = area.center();
 
@@ -288,7 +289,18 @@ impl App {
         let pointer = ui
             .input(|i| i.pointer.interact_pos())
             .filter(|pos| area.contains(*pos));
-        let hit = pointer.and_then(|pos| hit_node(&layout, view, center, pos));
+        let hit = pointer.and_then(|pos| {
+            let world = ((pos - center - view.pan) / view.zoom).to_pos2();
+            self.viewport_index
+                .nodes(Rect::from_min_max(world, world), layout.nodes.len())
+                .rfind(|&i| {
+                    let r = layout.nodes[i].rect;
+                    world.x >= r.x
+                        && world.x <= r.right()
+                        && world.y >= r.y
+                        && world.y <= r.bottom()
+                })
+        });
         let on_badge = pointer.and_then(|pos| self.hit_badge(&layout, view, center, pos));
         let summary_hit = if editable {
             pointer.and_then(|pos| self.summary_handle_at(&layout, view, center, pos))
@@ -936,6 +948,7 @@ impl App {
                     point,
                     self.view.zoom,
                     &crate::relzone_canvas::OverlayState {
+                        boundaries: &rz_boundaries,
                         zone_selection: self.zone_selected.as_deref(),
                         rels: &rz_rels,
                         live_rel,
@@ -1270,12 +1283,18 @@ impl App {
         pos: Pos2,
     ) -> Option<usize> {
         let world = (pos - center - view.pan) / view.zoom;
-        layout.nodes.iter().position(|node| {
-            let (x, y) = node.badge_center(BADGE_GAP);
-            (world.x - x).abs() <= BADGE_RADIUS + 2.0
-                && (world.y - y).abs() <= BADGE_RADIUS + 2.0
-                && self.has_children(node)
-        })
+        self.viewport_index
+            .nodes(
+                Rect::from_min_max(world.to_pos2(), world.to_pos2()),
+                layout.nodes.len(),
+            )
+            .find(|&i| {
+                let node = &layout.nodes[i];
+                let (x, y) = node.badge_center(BADGE_GAP);
+                (world.x - x).abs() <= BADGE_RADIUS + 2.0
+                    && (world.y - y).abs() <= BADGE_RADIUS + 2.0
+                    && self.has_children(node)
+            })
     }
 
     fn side_drop(
@@ -1358,7 +1377,7 @@ impl App {
                 painter,
                 self.session.doc(),
                 self.sheet,
-                layout,
+                &self.viewport_index.boundaries,
                 point,
                 view.zoom,
             );
@@ -1370,7 +1389,10 @@ impl App {
         });
 
         // 标注引线和概要均由布局层提供，避免重复画到父主题中心。
-        for link in &layout.links {
+        let world = |p| Pos2::ZERO + (p - center - view.pan) / view.zoom;
+        let viewport = Rect::from_two_pos(world(area.min), world(area.max)).expand(8.0 / view.zoom);
+        for idx in self.viewport_index.links(viewport, layout.links.len()) {
+            let link = &layout.links[idx];
             let stroke = Stroke::new(
                 (link.width * view.zoom).clamp(0.6, 12.0),
                 zen.map_or(color32(link.color), |p| p[3]),
@@ -1387,7 +1409,7 @@ impl App {
                 mm_layout::Connector::Curve(points) => {
                     let points = points.map(to_pos);
                     // 两端都在画面外同一侧的连线不用画。
-                    if !area.intersects(Rect::from_two_pos(points[0], points[3]).expand(2.0)) {
+                    if !area.intersects(Rect::from_points(&points).expand(8.0)) {
                         continue;
                     }
                     painter.add(egui::epaint::CubicBezierShape::from_points_stroke(
@@ -1434,9 +1456,13 @@ impl App {
 
         let mut faded = painter.clone();
         faded.multiply_opacity(0.28);
-        for node in &layout.nodes {
+        for idx in self.viewport_index.nodes(viewport, layout.nodes.len()) {
+            let node = &layout.nodes[idx];
             let rect = view.to_screen(center, node.rect);
-            if !area.intersects(rect.expand(24.0 * view.zoom)) {
+            if !area.intersects(
+                view.to_screen(center, node.occupied())
+                    .expand(24.0 * view.zoom),
+            ) {
                 continue;
             }
             let painter = if self.is_dimmed(node.topic) {

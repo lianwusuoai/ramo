@@ -211,6 +211,7 @@ impl Action {
             Action::Quit => "app.quit",
             Action::Run(id) | Action::RunWith(id, _) => id,
             Action::AgentReview => "ai.agent.review",
+            Action::LocalHistory => "file.localHistory",
             Action::SwitchSheet(_) => {
                 return None;
             }
@@ -451,6 +452,13 @@ impl App {
                         true,
                     ),
                     run("当前画布另存为…", "file.saveSheetAs", true),
+                    entry(
+                        "本机保存历史…",
+                        Action::LocalHistory,
+                        None,
+                        self.session.path().is_some(),
+                        true,
+                    ),
                     run("文件属性…", "file.properties", true),
                     run("关闭文件", "file.closeFile", true),
                     entry(

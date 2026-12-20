@@ -27,6 +27,8 @@ mod search;
 mod theme;
 mod toolbar;
 mod topic_text;
+mod versions;
+mod viewport_index;
 mod zen;
 use search::Search;
 
@@ -178,6 +180,7 @@ pub enum Action {
     RunWith(&'static str, &'static str),
     /// 打开「审阅 Agent 改动」窗口（`ai.agent.review`）。
     AgentReview,
+    LocalHistory,
 }
 
 /// 正在画布上编辑标题。
@@ -437,6 +440,7 @@ pub struct App {
     note_draft: Option<(String, String, bool)>,
     layout: Option<SheetLayout>,
     /// 布局是按哪一版文档算的；`None` 表示要重算。
+    viewport_index: viewport_index::ViewportIndex,
     layout_stamp: Option<(u64, usize, u64)>,
     /// 每次换文档加一，因为不同文档的版本号可能相同。
     epoch: u64,
@@ -498,6 +502,8 @@ pub struct App {
     /// 添加联系：已选起点，等用户点终点。
     link_from: Option<String>,
     /// 「审阅 Agent 改动」窗口是否打开。
+    local_versions: Option<(u64, Option<std::path::PathBuf>, Value)>,
+    version_diff: Option<(Value, u64, Value)>,
     show_review: bool,
     /// 审阅数据，按（文档序号，版本）缓存。
     review: Option<((u64, u64), Value)>,
@@ -537,6 +543,7 @@ impl App {
             toolbar_reclicked: false,
             note_draft: None,
             layout: None,
+            viewport_index: Default::default(),
             layout_stamp: None,
             epoch: 0,
             frames: 0,
@@ -582,6 +589,8 @@ impl App {
             textures_epoch: 0,
             form: None,
             link_from: None,
+            local_versions: None,
+            version_diff: None,
             show_review: false,
             review: None,
             copy_image: None,
@@ -871,7 +880,9 @@ impl App {
         if matches!(
             id,
             "file.newTab" | "window.nextTab" | "window.prevTab" | "window.list" | "window.switch"
-        ) {
+        ) || (id == "file.localHistory"
+            && args.get("action").and_then(Value::as_str) == Some("copy"))
+        {
             if id != "file.newTab" && self.is_typing() {
                 return Err(mm_session::CommandError::BadArgs("请先结束输入".into()));
             }
@@ -1909,6 +1920,13 @@ impl App {
             Action::Run(id) => self.invoke(id, ""),
             Action::RunWith(id, preset) => self.invoke(id, preset),
             Action::AgentReview => self.open_review(),
+            Action::LocalHistory => {
+                self.commit_edit();
+                self.version_diff = None;
+                self.local_versions = self
+                    .run("file.localHistory", json!({}))
+                    .map(|list| (self.epoch, self.session.path().map(|p| p.to_owned()), list));
+            }
         }
     }
 
@@ -2208,7 +2226,12 @@ impl App {
 
     fn refresh_layout(&mut self, ctx: &egui::Context) {
         // 系统字体是按需在后台加载的，头几帧量出来的宽度可能还不准，所以多算几次。
-        let warmup = self.frames.min(8);
+        let warmup = if self.session.doc().live_count() >= 20000 {
+            // 大图初始化时只在字体预热结束后额外复排一次。
+            u64::from(self.frames >= 8)
+        } else {
+            self.frames.min(8)
+        };
         let stamp = (
             self.session.doc().revision(),
             self.sheet,
@@ -2225,6 +2248,11 @@ impl App {
             &measurer,
             &Metrics::default(),
         );
+        self.viewport_index = self
+            .layout
+            .as_ref()
+            .map(|l| viewport_index::ViewportIndex::build(self.session.doc(), l))
+            .unwrap_or_default();
         self.layout_stamp = Some(stamp);
     }
 
@@ -2401,6 +2429,7 @@ impl App {
         self.command_form(&ctx);
         self.result_window(&ctx);
         self.review_window(&ctx);
+        self.versions_window(&ctx);
         if let Some(image) = self.copy_image.take() {
             ctx.copy_image(image);
         }

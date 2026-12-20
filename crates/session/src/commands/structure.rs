@@ -179,7 +179,20 @@ pub(crate) fn balance_in(
 
     let (current, manual) = balance_state(topic)?;
 
-    let target = flag(args, "enabled").unwrap_or(!current);
+    let palette = text(args, "palette");
+    let target = flag(args, "enabled").unwrap_or(palette.is_some() || !current);
+    if let Some(name) = palette {
+        if !target {
+            return Err(CommandError::BadArgs("同时应用配色需要开启平衡".into()));
+        }
+        if !current {
+            apply(s, root, Some("org.xmind.ui.map.clockwise".into()))?;
+        }
+        return super::palette::apply(s, page, name).map(|mut value| {
+            value["enabled"] = json!(true);
+            value
+        });
+    }
 
     if target == current {
         return Ok(json!({

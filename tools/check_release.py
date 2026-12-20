@@ -69,11 +69,14 @@ def check(mm, out):
         require(damaged.read_bytes() == data and not destination.exists(), "损坏输入发生写入")
     print("通过拒绝隐式覆盖、截断包和无效文件")
     commands = json.loads(subprocess.check_output([mm, "commands", "--json"]))
-    tiers = Counter(d.get("tier", "stable") for d in commands)
+    additions = [d for d in commands if d["id"] == "file.localHistory"]
+    require(len(additions) == 1 and additions[0].get("tier", "stable") == "stable", additions)
+    tiers = Counter(d.get("tier", "stable") for d in commands if d not in additions)
     require(tiers == {"stable": 350, "experimental": 69, "fieldOnly": 69}, tiers)
     for name in ("edit.dictation", "edit.spellCheck", "edit.writingTools", "app.checkForUpdates"):
         require(all(d["id"] != name for d in commands), name)
         require("unavailable-in-v1" in rejected(mm, "run", "-c", name), name)
+    tiers["stable"] += len(additions)
     print("通过发布档位检查", dict(tiers))
 
 

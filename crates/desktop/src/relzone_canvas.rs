@@ -828,7 +828,7 @@ pub fn paint_underlay(
     painter: &egui::Painter,
     doc: &Document,
     sheet: usize,
-    layout: &SheetLayout,
+    boundaries: &[BoundaryGeo],
     point: impl Fn(f32, f32) -> Pos2,
     zoom: f32,
 ) {
@@ -837,7 +837,7 @@ pub fn paint_underlay(
         paint_zone(painter, &z, &point, zoom, false);
     }
     // 外框体：按样式描边/填充（与 SVG 导出同规则），在专区之上、节点之下。
-    for b in sheet_boundaries(doc, layout) {
+    for b in boundaries {
         let rect = egui::Rect::from_min_max(
             point(b.body.x, b.body.y),
             point(b.body.right(), b.body.bottom()),
@@ -949,6 +949,7 @@ fn paint_dashed_round_rect(painter: &egui::Painter, rect: egui::Rect, radius: f3
 
 /// 上层绘制里随交互变化的部分：当前选中的专区、要画的关系线、正在拖的控制点和预览框。
 pub struct OverlayState<'a> {
+    pub boundaries: &'a [BoundaryGeo],
     /// 选中的专区 id，画缩放手柄。
     pub zone_selection: Option<&'a str>,
     /// 要画的关系线（id 与几何）。
@@ -973,6 +974,7 @@ pub fn paint_overlay(
     state: &OverlayState<'_>,
 ) {
     let OverlayState {
+        boundaries,
         zone_selection,
         rels,
         live_rel,
@@ -1061,7 +1063,7 @@ pub fn paint_overlay(
         }
     }
     // 外框范围手柄。
-    for b in sheet_boundaries(doc, layout) {
+    for b in boundaries {
         let Some((start, end)) = b.handles else {
             continue;
         };

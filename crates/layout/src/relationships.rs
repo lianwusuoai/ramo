@@ -65,8 +65,25 @@ fn around(p: Point, w: f32, h: f32) -> Rect {
     }
 }
 
-// 比较直连、同侧外弯及相邻两侧的路线。优先避开文字，再选较短的曲线。
-fn route(a: Rect, b: Rect, obstacles: &[Rect], title_width: f32, related: bool) -> [Point; 4] {
+// 只计真正相交的线段。共享端点、相切或共线不重复计分。
+fn crosses(a: Point, b: Point, c: Point, d: Point) -> bool {
+    fn side(a: Point, b: Point, p: Point) -> f32 {
+        let (x, y) = diff(b, a);
+        let (u, v) = diff(p, a);
+        x * v - y * u
+    }
+    side(a, b, c) * side(a, b, d) < 0. && side(c, d, a) * side(c, d, b) < 0.
+}
+
+// 先避开文字，再减少与已排联系的交叉，最后考虑长度。
+fn route(
+    a: Rect,
+    b: Rect,
+    obstacles: &[Rect],
+    title_width: f32,
+    related: bool,
+    placed: &[Relationship],
+) -> [Point; 4] {
     let delta = diff(center(b), center(a));
     let p = edge(a, delta);
     let q = edge(b, (-delta.0, -delta.1));
@@ -86,6 +103,18 @@ fn route(a: Rect, b: Rect, obstacles: &[Rect], title_width: f32, related: bool) 
         .filter(|r| r.intersects(&search))
         .collect();
     let obstacles = local.as_slice();
+    let segments: Vec<_> = placed
+        .iter()
+        .filter(|r| r.bounds.intersects(&search))
+        .flat_map(|r| {
+            (0..15).map(move |i| {
+                (
+                    cubic_point(r.points, i as f32 / 15.),
+                    cubic_point(r.points, (i + 1) as f32 / 15.),
+                )
+            })
+        })
+        .collect();
     let cost = |points: [Point; 4]| {
         let mut result = 0.;
         let mut prev = points[0];
@@ -113,6 +142,9 @@ fn route(a: Rect, b: Rect, obstacles: &[Rect], title_width: f32, related: bool) 
                     .any(|r| r.intersects(&around(pt, title_width + 12., 26.)))
             {
                 result += 20000.;
+            }
+            if segments.iter().any(|&(c, d)| crosses(prev, pt, c, d)) {
+                result += span.clamp(100., 600.) * 1.5;
             }
             prev = pt;
         }
@@ -229,7 +261,7 @@ pub(crate) fn layout(
             (pair.0.is_finite() && pair.1.is_finite()).then(|| offset(centers[idx], pair, 1.))
         };
         let points = match (ctrl(0), ctrl(1)) {
-            (None, None) => route(a, b, &obstacles, tw, related),
+            (None, None) => route(a, b, &obstacles, tw, related, &result),
             (c1, c2) => {
                 let first = c1.unwrap_or_else(|| offset(centers[0], delta, 1. / 3.));
                 let last = c2.unwrap_or_else(|| offset(centers[1], delta, -1. / 3.));
@@ -252,7 +284,7 @@ pub(crate) fn layout(
                             .any(|r| x > r.x && x < r.right() && y > r.y && y < r.bottom())
                     })
                 {
-                    route(a, b, &obstacles, tw, related)
+                    route(a, b, &obstacles, tw, related, &result)
                 } else {
                     explicit
                 }
@@ -309,4 +341,17 @@ pub(crate) fn layout(
         });
     }
     result
+}
+
+#[cfg(test)]
+mod route_tests {
+    use super::*;
+    #[test]
+    fn crossing_excludes_shared_endpoints_and_collinear_edges() {
+        let a = (0., 0.);
+        let b = (10., 10.);
+        assert!(crosses(a, b, (0., 10.), (10., 0.)));
+        assert!(!crosses(a, b, b, (10., 0.)));
+        assert!(!crosses(a, b, (2., 2.), (12., 12.)));
+    }
 }

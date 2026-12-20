@@ -4,7 +4,7 @@
 //! 一行是一个用户能单独触发的操作或能单独调整的属性。本模块只负责读它，
 //! 并补上两样它没有的东西：
 //! - [`VIA`]：清单项和引擎命令的对应关系（名字不同，或一条命令实现多个清单项）；
-//! - [`ENGINE_ONLY`]：原版没有、但脚本和 Agent 需要的查询命令。
+//! - [`ENGINE_ONLY`]：清单之外的本机扩展和脚本命令。
 //!
 //! 加功能时不改这里的清单内容；清单项的名称、套餐档位有误时改 tsv。
 
@@ -114,8 +114,13 @@ pub const VIA: &[(&str, &str)] = &[
 
 const SCRIPTING: &str = "脚本与 Agent";
 
-/// 原版没有对应项、专供脚本和 Agent 使用的命令。
+/// 额外实现的本机和脚本功能，不作为原版功能对等的依据。
 const ENGINE_ONLY: &[(&str, &str, &str)] = &[
+    (
+        "file.localHistory",
+        "本机自动保存历史、差异和副本恢复",
+        "Local save history",
+    ),
     ("doc.stats", "文档概况", "Document stats"),
     ("doc.outline", "读取大纲", "Read outline"),
     ("doc.search", "按文字查找主题", "Search topics"),
@@ -172,12 +177,20 @@ pub fn items() -> &'static [Item] {
             })
             .collect();
         items.extend(ENGINE_ONLY.iter().map(|(id, title, english)| Item {
-            group: SCRIPTING,
+            group: if *id == "file.localHistory" {
+                "Ramo 本机扩展"
+            } else {
+                SCRIPTING
+            },
             id,
             title,
             english,
             tier: Tier::NotApplicable,
-            tier_note: "原版没有",
+            tier_note: if *id == "file.localHistory" {
+                "本机扩展"
+            } else {
+                "原版没有"
+            },
             shortcut: "",
             reach: Reach::Command,
         }));

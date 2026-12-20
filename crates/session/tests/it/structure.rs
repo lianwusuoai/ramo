@@ -465,3 +465,30 @@ fn right_count_preserves_other_extensions_and_symmetric_structure() {
     assert_eq!(s.doc().topic(root).unwrap(), &expected);
     assert_eq!(right(&s), 1);
 }
+
+#[test]
+fn balance_and_palette_form_one_undoable_edit() {
+    let mut s = launch_plan();
+    ok(&mut s, "map.balance", json!({"enabled":false}));
+    let before = s.doc().clone();
+    ok(
+        &mut s,
+        "map.balance",
+        json!({"enabled":true,"palette":"bay"}),
+    );
+    assert_eq!(
+        s.doc().sheets()[0].extra["theme"]["map"]["properties"]["svg:fill"],
+        "#f0f5fa"
+    );
+    ok(&mut s, "edit.undo", json!({}));
+    assert!(s.doc().content_eq(&before));
+    assert!(
+        run(
+            &mut s,
+            "map.balance",
+            json!({"enabled":true,"palette":"unknown"})
+        )
+        .is_err()
+    );
+    assert!(s.doc().content_eq(&before));
+}

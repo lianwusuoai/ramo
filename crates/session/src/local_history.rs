@@ -1,0 +1,209 @@
+//! 覆盖前存一份上次成功读回的完整包。只在已绑定本机偏好的普通文档上启用。
+use crate::{Args, CommandError, Session, canonical_target_key, store};
+use mm_format_xmind::sha256_hex;
+use mm_model::Document;
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::Read,
+    path::{Path, PathBuf},
+    time::UNIX_EPOCH,
+};
+
+const SLOTS: usize = 10;
+const LIMIT: usize = 32 * 1024 * 1024;
+const MAGIC: &[u8] = b"Ramo-v1\n";
+const HEADER: usize = MAGIC.len() + 64;
+
+struct Version {
+    slot: usize,
+    id: String,
+    size: u64,
+    at: u128,
+}
+fn directory(prefs: &Path, path: &Path, create: bool) -> Result<PathBuf, CommandError> {
+    let mut dir = prefs.join("Versions");
+    let key = sha256_hex(canonical_target_key(path).as_os_str().as_encoded_bytes());
+    for name in ["", &key] {
+        if !name.is_empty() {
+            dir.push(name);
+        }
+        if create {
+            let mut builder = fs::DirBuilder::new();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::DirBuilderExt;
+                builder.mode(0o700);
+            }
+            builder.recursive(true).create(&dir)?;
+        }
+        match dir.symlink_metadata() {
+            Ok(m) if m.is_dir() => {}
+            Err(e) if !create && e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+            _ => return Err(CommandError::VerifyFailed),
+        }
+    }
+    Ok(dir)
+}
+fn slots(dir: &Path) -> Result<Vec<Version>, CommandError> {
+    let mut versions = Vec::new();
+    for slot in 0..SLOTS {
+        let path = dir.join(format!("{slot}.version"));
+        let m = match path.symlink_metadata() {
+            Ok(m)
+                if m.is_file() && (HEADER as u64..=(HEADER + LIMIT) as u64).contains(&m.len()) =>
+            {
+                m
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e.into()),
+            _ => return Err(CommandError::VerifyFailed),
+        };
+        let mut header = [0u8; HEADER];
+        fs::File::open(path)?.read_exact(&mut header)?;
+        let Some(hash) = header
+            .strip_prefix(MAGIC)
+            .filter(|s| s.iter().all(u8::is_ascii_hexdigit))
+        else {
+            return Err(CommandError::VerifyFailed);
+        };
+        versions.push(Version {
+            slot,
+            id: format!("{slot}-{}", String::from_utf8_lossy(hash)),
+            size: m.len() - HEADER as u64,
+            at: m
+                .modified()?
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos(),
+        });
+    }
+    versions.sort_by_key(|v| std::cmp::Reverse(v.at));
+    Ok(versions)
+}
+
+impl Session {
+    pub(crate) fn archive_before_save(
+        &self,
+        path: &Path,
+        bytes: &[u8],
+    ) -> Result<(), CommandError> {
+        let Some(prefs) = self.prefs_dir() else {
+            return Ok(());
+        };
+        if self.protected() || !self.is_readable() || bytes.len() > LIMIT {
+            return Ok(());
+        }
+        let dir = directory(&prefs, path, true)?;
+        let versions = slots(&dir)?;
+        let free = (0..SLOTS).find(|&s| versions.iter().all(|v| v.slot != s));
+        let slot = free
+            .or_else(|| versions.last().map(|v| v.slot))
+            .ok_or(CommandError::VerifyFailed)?;
+        let hash = sha256_hex(bytes);
+        let payload = [MAGIC, hash.as_bytes(), bytes].concat();
+        store::write_file(
+            &dir.join(format!("{slot}.version")),
+            &payload,
+            free.is_none(),
+        )?;
+        Ok(())
+    }
+}
+
+fn topics(doc: &Document) -> impl Iterator<Item = &mm_model::Topic> {
+    doc.sheets()
+        .iter()
+        .flat_map(|sheet| doc.walk(sheet.root))
+        .filter_map(|k| doc.topic(k))
+}
+fn compare(old: &Document, new: &Document) -> Value {
+    let mut added = 0;
+    let mut removed = 0;
+    let mut changed = 0;
+    let mut details = Vec::new();
+    let mut detail = |kind: &str, before: &str, after: &str| {
+        if details.len() < 100 {
+            details.push(json!({"kind":kind,"before":before.chars().take(160).collect::<String>(),"after":after.chars().take(160).collect::<String>()}));
+        }
+    };
+    for t in topics(new) {
+        let Some(p) = old.find(&t.id).and_then(|k| old.topic(k)) else {
+            added += 1;
+            detail("新增", "", t.title_str());
+            continue;
+        };
+        let from = p.parent().and_then(|k| old.topic(k)).map(|p| &p.id);
+        let to = t.parent().and_then(|k| new.topic(k)).map(|p| &p.id);
+        let kind = if t.title != p.title {
+            "改名"
+        } else if from != to || t.slot() != p.slot() {
+            "移动"
+        } else if t.extra != p.extra || t.structure != p.structure || t.folded != p.folded {
+            "属性"
+        } else {
+            continue;
+        };
+        changed += 1;
+        detail(kind, p.title_str(), t.title_str());
+    }
+    for t in topics(old) {
+        if new.find(&t.id).is_none() {
+            removed += 1;
+            detail("移除", t.title_str(), "");
+        }
+    }
+    json!({"added":added,"removed":removed,"changed":changed,"details":details})
+}
+
+pub(crate) fn run(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
+    let (Some(prefs), Some(path)) = (session.prefs_dir(), session.path()) else {
+        return Err(CommandError::BadArgs("请先在桌面端保存文档".into()));
+    };
+    if session.protected() || !session.is_readable() {
+        return Err(CommandError::BadArgs(
+            "受保护或不可读文档无法启用本地历史".into(),
+        ));
+    }
+    let dir = directory(&prefs, path, false)?;
+    let versions = slots(&dir)?;
+    let action = args.get("action").and_then(Value::as_str).unwrap_or("list");
+    if action == "list" {
+        let list: Vec<_> = versions
+            .iter()
+            .map(|v| json!({"id":v.id,"bytes":v.size,"time":v.at/1_000_000_000}))
+            .collect();
+        return Ok(json!({"count":list.len(),"versions":list}));
+    }
+    let v = versions
+        .iter()
+        .find(|v| args.get("version").and_then(Value::as_str) == Some(&v.id))
+        .ok_or_else(|| CommandError::BadArgs("版本不存在或已轮换，请重新查看历史".into()))?;
+    let mut bytes = Vec::new();
+    fs::File::open(dir.join(format!("{}.version", v.slot)))?
+        .take((HEADER + LIMIT + 1) as u64)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() != HEADER + v.size as usize
+        || !bytes.starts_with(MAGIC)
+        || format!("{}-{}", v.slot, sha256_hex(&bytes[HEADER..])) != v.id
+    {
+        return Err(CommandError::VerifyFailed);
+    }
+    let mut older = Session::from_bytes(bytes.split_off(HEADER))?;
+    if !older.is_readable() || older.protected() {
+        return Err(CommandError::VerifyFailed);
+    }
+    match action {
+        "compare" => Ok(compare(older.doc(), session.doc())),
+        "copy" => {
+            older.saved_state = u64::MAX;
+            session.add_tab();
+            session.replace_with(older);
+            Ok(json!({"restored":true,"tab":session.tab_index()}))
+        }
+        _ => Err(CommandError::BadArgs(
+            "action 只能是 list、compare 或 copy".into(),
+        )),
+    }
+}

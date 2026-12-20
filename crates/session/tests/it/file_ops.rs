@@ -814,3 +814,98 @@ fn beta_recovery_restart_is_unsaved_and_preserves_original() {
     assert_eq!(original, std::fs::read(path).unwrap());
     assert!(!PathBuf::from(dir.path(&format!("drafts/{draft}.xmind"))).exists());
 }
+
+#[test]
+fn local_history_survives_restart_compares_and_restores_a_new_tab() {
+    let dir = TempDir::new("automatic-versions");
+    let path = dir.path("示例.xmind");
+    let prefs = dir.path("preferences.json");
+    let mut s = Session::blank();
+    s.load_preferences(prefs.clone().into()).unwrap();
+    ok(&mut s, "file.saveAs", json!({"path":path}));
+    let original = std::fs::read(&path).unwrap();
+    let id = root(&mut s, 0);
+    add(&mut s, &id, "已保存的分支");
+    ok(&mut s, "file.save", json!({}));
+    let mut s = Session::open(std::path::Path::new(&path)).unwrap();
+    s.load_preferences(prefs.into()).unwrap();
+    let list = ok(&mut s, "file.localHistory", json!({}));
+    assert_eq!(list["count"], 1);
+    let version = list["versions"][0]["id"].clone();
+    add(&mut s, &id, "本地修改");
+    let diff = ok(
+        &mut s,
+        "file.localHistory",
+        json!({"action":"compare","version":version}),
+    );
+    assert_eq!(diff["added"], 2);
+    assert_eq!(diff["removed"], 0);
+    assert!(
+        run(
+            &mut s,
+            "file.localHistory",
+            json!({"action":"copy","version":"../bad"})
+        )
+        .is_err()
+    );
+    ok(
+        &mut s,
+        "file.localHistory",
+        json!({"action":"copy","version":version}),
+    );
+    assert!(s.path().is_none() && s.is_dirty());
+    assert_eq!(s.doc().live_count(), 1);
+    assert_eq!(s.tabs().count(), 2);
+    assert_eq!(s.tabs().next().unwrap().doc().live_count(), 3);
+    assert!(s.tabs().next().unwrap().is_dirty());
+    assert_ne!(std::fs::read(&path).unwrap(), original);
+    assert_eq!(
+        Session::open(std::path::Path::new(&path))
+            .unwrap()
+            .doc()
+            .live_count(),
+        2
+    );
+}
+
+#[test]
+fn local_history_rejects_corruption_and_never_archives_protected_content() {
+    let dir = TempDir::new("archive-security");
+    let path = dir.path("test.xmind");
+    let base = std::path::PathBuf::from(dir.path("Versions"));
+    let mut s = Session::blank();
+    s.load_preferences(dir.path("prefs.json").into()).unwrap();
+    ok(&mut s, "file.saveAs", json!({"path":path}));
+    let id = root(&mut s, 0);
+    add(&mut s, &id, "新分支");
+    ok(&mut s, "file.save", json!({}));
+    let v = ok(&mut s, "file.localHistory", json!({}))["versions"][0]["id"].clone();
+    let slot = base
+        .read_dir()
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path()
+        .join("0.version");
+    let mut bytes = std::fs::read(&slot).unwrap();
+    *bytes.last_mut().unwrap() ^= 1;
+    std::fs::write(&slot, &bytes).unwrap();
+    assert!(
+        run(
+            &mut s,
+            "file.localHistory",
+            json!({"action":"copy","version":v})
+        )
+        .is_err()
+    );
+    assert_eq!(s.tabs().count(), 1);
+    ok(
+        &mut s,
+        "file.setPassword",
+        json!({"password":"test-local-only"}),
+    );
+    ok(&mut s, "file.save", json!({}));
+    assert_eq!(slot.parent().unwrap().read_dir().unwrap().count(), 1);
+    assert!(run(&mut s, "file.localHistory", json!({})).is_err());
+}
