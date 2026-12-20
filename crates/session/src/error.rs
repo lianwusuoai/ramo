@@ -24,6 +24,12 @@ pub enum CommandError {
     Import(String),
     /// 程序缺陷。
     Internal(String),
+    /// `edit.batch` 里的第 `index` 条（从 0 起）命令失败；代号沿用原错误。
+    Step {
+        index: usize,
+        command: String,
+        source: Box<CommandError>,
+    },
 }
 
 impl CommandError {
@@ -43,6 +49,7 @@ impl CommandError {
             Self::VerifyFailed => "verify-failed",
             Self::Import(_) => "import-failed",
             Self::Internal(_) => "internal",
+            Self::Step { source, .. } => source.code(),
         }
     }
 }
@@ -69,6 +76,11 @@ impl fmt::Display for CommandError {
             Self::VerifyFailed => write!(f, "写出的内容读回后与当前文档不一致，已放弃保存"),
             Self::Import(e) => write!(f, "无法导入：{e}"),
             Self::Internal(e) => write!(f, "内部错误：{e}"),
+            Self::Step {
+                index,
+                command,
+                source,
+            } => write!(f, "第 {index} 条命令 {command} 失败，整组已回滚：{source}"),
         }
     }
 }

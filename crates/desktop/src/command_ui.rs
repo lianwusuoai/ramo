@@ -139,6 +139,7 @@ fn shows_result(id: &str) -> bool {
         "file.properties"
             | "doc.outline"
             | "topic.get"
+            | "edit.batch"
             | "pitch.preview"
             | "pitch.presenterView"
             | "pref.shortcuts"
@@ -752,6 +753,14 @@ impl App {
                 self.status = Some("已添加联系".into());
             }
             "export.copyAsImage" => self.copy_result_image(&result),
+            "doc.preview" => {
+                // 预览返回裸 base64，补上前缀后与「拷贝为图片」走同一条路。
+                let url = result
+                    .get("data")
+                    .and_then(Value::as_str)
+                    .map(|data| format!("data:image/png;base64,{data}"));
+                self.copy_result_image(&json!({ "dataUrl": url }));
+            }
             _ if id.starts_with("import.") => {
                 if let Some(index) = result.get("sheetIndex").and_then(Value::as_u64) {
                     self.switch_sheet(index as usize);

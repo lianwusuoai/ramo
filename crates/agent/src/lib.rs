@@ -12,6 +12,7 @@
 
 pub mod bridge;
 pub mod mcp;
+pub mod setup;
 
 use mm_session::{Args, CommandError, Session};
 use serde_json::Value;

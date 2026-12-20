@@ -5,6 +5,7 @@
 //! 生成 `docs/parity-checklist.md`。
 
 mod advanced_style;
+mod agent_ops;
 pub(super) mod alignment;
 mod app_ext;
 mod art_assets;
@@ -6441,6 +6442,36 @@ static REGISTRY: &[CommandSpec] = &[
         effect: Effect::Query,
         params: &[],
         run: doc_stats,
+    },
+    CommandSpec {
+        id: "doc.preview",
+        title: "预览画面：把当前画布或一个分支渲染成 PNG 缩略图，返回 base64（data）、宽高和 mimeType。只读，不写磁盘。给看不到窗口的 Agent 检查排版、重叠和配色用",
+        effect: Effect::Query,
+        params: &[
+            SHEET,
+            opt(
+                "topic",
+                ParamKind::Topic,
+                "只预览这个主题及其子树；不填预览整张画布",
+            ),
+            opt(
+                "maxSide",
+                ParamKind::Index,
+                "图片最长边的像素数，64–4096，默认 1600。大图会按比例缩小",
+            ),
+        ],
+        run: agent_ops::preview,
+    },
+    CommandSpec {
+        id: "edit.batch",
+        title: "整组执行：在一个事务里依次执行多条修改或查询命令。全部成功才记入历史，撤销一次整组还原；任何一条失败整组回滚，文档不留半次修改。后面的命令可用 {\"$ref\": \"0.id\"} 引用第 0 条结果里的 id 字段（序号从 0 起，可写多级如 \"2.ids.0\"）。不接受打开、保存、导出、撤销和 ai.* 命令",
+        effect: Effect::Edit,
+        params: &[req(
+            "commands",
+            ParamKind::Json,
+            "命令数组，每项形如 {\"id\": \"topic.addChild\", \"args\": {…}}，最多 2000 条",
+        )],
+        run: agent_ops::batch,
     },
     CommandSpec {
         id: "doc.outline",

@@ -126,6 +126,12 @@ const ENGINE_ONLY: &[(&str, &str, &str)] = &[
     ("doc.search", "按文字查找主题", "Search topics"),
     ("topic.get", "读取主题详情", "Get topic"),
     (
+        "doc.preview",
+        "渲染画面缩略图给 Agent 检查",
+        "Preview image",
+    ),
+    ("edit.batch", "整组原子执行多条命令", "Atomic batch"),
+    (
         "ai.provider",
         "配置开放 AI 模型提供方",
         "Configure Open AI Provider",

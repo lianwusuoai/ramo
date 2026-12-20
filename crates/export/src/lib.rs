@@ -16,8 +16,8 @@ pub use gantt::{
 };
 pub use mm_layout::{LegendDraw, LegendEntry, LegendRow, legend_entries};
 pub use raster::{
-    RasterFormat, RasterOptions, rasterize, rasterize_full, rasterize_zone, svg_preview_png,
-    svg_to_raster, thumbnail_png,
+    RasterFormat, RasterOptions, preview_png, rasterize, rasterize_full, rasterize_zone,
+    svg_preview_png, svg_to_raster, thumbnail_png,
 };
 pub use video::{PitchSlide, render_pitch_mp4};
 mod markdown;

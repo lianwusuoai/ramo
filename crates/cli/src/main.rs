@@ -32,8 +32,16 @@ mm：无界面的导图工具
       开发者调试全部命令：设置环境变量 MINDMAP_DEV_ALL_COMMANDS=1。
 
   mm mcp [<文件>]                   MCP 服务，给 AI Agent 用（标准输入输出）
-      --attach             命令在正在运行的窗口里执行，改动立刻显示
+      --attach             命令在正在运行的窗口里执行，改动立刻显示。
+                           软件没打开时照常启动，用到时再连，窗口重开后自动接上
       接入方法见 docs/agents.md。
+
+  mm agent clients                  列出能一键接入的 Agent 客户端
+  mm agent setup <客户端> [--attach] [--write]
+      打印这个客户端的 MCP 配置；加 --write 合并写进它的用户配置文件
+      （只增改 mindmap 一项，原文件先备份；带注释或格式不认识的文件不写）
+  mm agent instructions             打印给只会跑命令行的 Agent 看的说明（可放进 AGENTS.md）
+  mm agent doctor                   检查窗口通道能不能连上、命令能不能执行
 
 示例：
   mm run 计划.xmind --out 新计划.xmind \\
@@ -50,6 +58,7 @@ fn main() -> ExitCode {
         Some("commands") => list_commands(&args[1..]),
         Some("run") => run(&args[1..]),
         Some("mcp") => mcp(&args[1..]),
+        Some("agent") => agent(&args[1..]),
         Some("help" | "--help" | "-h") | None => {
             print!("{USAGE}");
             Ok(true)
@@ -494,7 +503,7 @@ fn mcp(args: &[String]) -> Result<bool, String> {
         if !positional.is_empty() {
             return Err("mm mcp --attach 控制的是窗口里打开的文件，不能再指定文件".into());
         }
-        let host = mm_agent::bridge::RemoteHost::connect_running()?;
+        let host = mm_agent::bridge::LazyRemote::new(mm_agent::bridge::endpoint_file());
         mm_agent::mcp::Server::attached(host).serve(input, output)
     } else {
         let session = match positional.as_slice() {
@@ -510,6 +519,102 @@ fn mcp(args: &[String]) -> Result<bool, String> {
     };
     served.map_err(|e| format!("MCP 服务中断：{e}"))?;
     Ok(true)
+}
+
+/// 接入各家 Agent：打印或写入配置、打印说明、自检。
+fn agent(args: &[String]) -> Result<bool, String> {
+    use mm_agent::setup::{self, Client, Env};
+    let (positional, options) = split_args(args, &[])?;
+    let mm = std::env::current_exe().map_err(|e| format!("找不到 mm 自己的路径：{e}"))?;
+    let mm = mm.canonicalize().unwrap_or(mm);
+    match positional.first().map(String::as_str) {
+        Some("clients") => {
+            for client in Client::ALL {
+                let target = match client.config_path(&Env::current()) {
+                    Some(path) => path.display().to_string(),
+                    None => "打印配置，手动添加".into(),
+                };
+                println!("{:<15} {}　{}", client.id(), client.name(), target);
+            }
+            Ok(true)
+        }
+        Some("setup") => {
+            let name = positional.get(1).ok_or(
+                "用法：mm agent setup <客户端> [--attach] [--write]，客户端见 mm agent clients",
+            )?;
+            let client = Client::parse(name)
+                .ok_or_else(|| format!("不认识 {name}，可选：{}", client_ids()))?;
+            let attach = has(&options, "--attach");
+            if has(&options, "--write") {
+                let written = setup::write(client, &Env::current(), &mm, attach)?;
+                println!("已写入 {}", written.path.display());
+                if let Some(backup) = written.backup {
+                    println!("原文件备份在 {}", backup.display());
+                }
+                println!("重启 {} 后生效。", client.name());
+            } else {
+                println!("{}", setup::snippet(client, &mm, attach));
+                if let Some(path) = client.config_path(&Env::current()) {
+                    eprintln!(
+                        "\n把上面的内容加进 {}，或加 --write 自动合并（会先备份）。",
+                        path.display()
+                    );
+                }
+            }
+            Ok(true)
+        }
+        Some("instructions") => {
+            print!("{}", setup::instructions(&mm));
+            Ok(true)
+        }
+        Some("doctor") => agent_doctor(),
+        _ => Err(format!(
+            "用法：mm agent clients | setup <客户端> [--attach] [--write] | instructions | doctor\n客户端：{}",
+            client_ids()
+        )),
+    }
+}
+
+fn client_ids() -> String {
+    mm_agent::setup::Client::ALL
+        .iter()
+        .map(|c| c.id())
+        .collect::<Vec<_>>()
+        .join("、")
+}
+
+fn agent_doctor() -> Result<bool, String> {
+    use mm_agent::Host;
+    let Some(path) = mm_agent::bridge::endpoint_file() else {
+        println!("✗ 找不到用户目录");
+        return Ok(false);
+    };
+    println!("连接文件：{}", path.display());
+    let endpoint = match mm_agent::bridge::Endpoint::read(&path) {
+        Ok(endpoint) => endpoint,
+        Err(message) => {
+            println!("✗ {message}");
+            println!("  不连窗口的 `mm mcp` 不受影响，可以照常读写文件。");
+            return Ok(false);
+        }
+    };
+    let mut host = match mm_agent::bridge::RemoteHost::connect(&endpoint) {
+        Ok(host) => host,
+        Err(message) => {
+            println!("✗ {message}");
+            return Ok(false);
+        }
+    };
+    match host.run("doc.stats", &mm_session::Args::new()) {
+        Ok(stats) => {
+            println!("✓ 已连上窗口（端口 {}），当前文档：{stats}", endpoint.port);
+            Ok(true)
+        }
+        Err(error) => {
+            println!("✗ 窗口拒绝了查询：{}（{}）", error.message, error.code);
+            Ok(false)
+        }
+    }
 }
 
 fn line_id(line: &str) -> &str {

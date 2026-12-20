@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 mod account_help_ext;
 mod advanced_style;
+mod agent_ops;
 mod ai_account_ext;
 mod ai_ops_ext;
 mod alignment;

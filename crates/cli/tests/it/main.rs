@@ -259,17 +259,18 @@ fn p1_mm_mcp_stdio_end_to_end_real_process() {
             .contains("mindmap_run")
     );
 
-    // 2. tools/list：恰好两个工具，schema 真实完整
+    // 2. tools/list：恰好三个工具（查命令、执行、看画面），schema 真实完整
     send(
         &mut stdin,
         json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
     );
     let tools = recv(&mut lines);
     let list = tools["result"]["tools"].as_array().unwrap();
-    assert_eq!(list.len(), 2);
+    assert_eq!(list.len(), 3);
     let names: Vec<&str> = list.iter().map(|t| t["name"].as_str().unwrap()).collect();
     assert!(names.contains(&"mindmap_commands"));
     assert!(names.contains(&"mindmap_run"));
+    assert!(names.contains(&"mindmap_view"));
 
     // 3. 经 mindmap_commands 发现真实命令注册表
     send(

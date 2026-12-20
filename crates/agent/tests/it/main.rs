@@ -73,7 +73,7 @@ fn handshake_announces_tools_and_keeps_the_clients_protocol_version() {
         .iter()
         .map(|t| t["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["mindmap_commands", "mindmap_run"]);
+    assert_eq!(names, ["mindmap_commands", "mindmap_run", "mindmap_view"]);
     for tool in reply["result"]["tools"].as_array().unwrap() {
         assert_eq!(tool["inputSchema"]["type"], "object");
     }
@@ -165,7 +165,7 @@ fn protocol_errors_use_json_rpc_error_codes() {
     assert_eq!(reply["error"]["code"], -32700);
     let reply = ask(
         &mut server,
-        json!({"jsonrpc": "2.0", "id": 1, "method": "resources/list"}),
+        json!({"jsonrpc": "2.0", "id": 1, "method": "completion/complete"}),
     );
     assert_eq!(reply["error"]["code"], -32601);
     let reply = ask(
@@ -373,4 +373,184 @@ fn v1_tiers_hide_unavailable_commands_and_annotate_experimental_ones() {
     assert!(!failed, "{noted}");
     assert!(noted["results"][0].get("tier").is_none());
     assert_eq!(noted["results"][1]["tier"], "fieldOnly");
+}
+
+fn outline_len<H: Host>(server: &mut Server<H>) -> usize {
+    let (report, _) = call(
+        server,
+        "mindmap_run",
+        json!({"commands": [{"id": "doc.outline"}]}),
+    );
+    report["results"][0]["result"].as_array().unwrap().len()
+}
+
+fn root_id<H: Host>(server: &mut Server<H>) -> String {
+    let (report, _) = call(
+        server,
+        "mindmap_run",
+        json!({"commands": [{"id": "doc.outline"}]}),
+    );
+    report["results"][0]["result"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+#[test]
+fn atomic_runs_roll_back_on_failure_and_undo_as_one_step() {
+    let mut server = Server::new(Session::blank_seeded(3));
+    let root = root_id(&mut server);
+    let (report, failed) = call(
+        &mut server,
+        "mindmap_run",
+        json!({"atomic": true, "commands": [
+            {"id": "topic.addChild", "args": {"parent": root, "title": "甲"}},
+            {"id": "topic.addChild", "args": {"parent": {"$ref": "0.id"}, "title": "甲一"}},
+            {"id": "topic.setTitle", "args": {"topic": "不存在", "title": "x"}},
+        ]}),
+    );
+    assert!(failed, "{report}");
+    assert_eq!(report["rolledBack"], true);
+    assert!(
+        report["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("第 2 条")
+    );
+    assert_eq!(outline_len(&mut server), 1, "失败时前两条也回滚");
+
+    let (report, failed) = call(
+        &mut server,
+        "mindmap_run",
+        json!({"atomic": true, "commands": [
+            {"id": "topic.addChild", "args": {"parent": root, "title": "甲"}},
+            {"id": "topic.addChild", "args": {"parent": {"$ref": "0.id"}, "title": "甲一"}},
+        ]}),
+    );
+    assert!(!failed, "{report}");
+    assert_eq!(outline_len(&mut server), 3);
+    let (_, failed) = call(
+        &mut server,
+        "mindmap_run",
+        json!({"commands": [{"id": "edit.undo"}]}),
+    );
+    assert!(!failed);
+    assert_eq!(outline_len(&mut server), 1, "一次撤销整组还原");
+}
+
+#[test]
+fn atomic_runs_and_views_work_through_the_window_bridge() {
+    let (endpoint, handle, _, _dir) = window();
+    let mut server = Server::attached(RemoteHost::connect(&endpoint).unwrap());
+    let root = root_id(&mut server);
+    let (report, failed) = call(
+        &mut server,
+        "mindmap_run",
+        json!({"atomic": true, "commands": [
+            {"id": "topic.addChild", "args": {"parent": root, "title": "乙"}},
+            {"id": "file.save"},
+        ]}),
+    );
+    assert!(failed, "{report}");
+    assert_eq!(outline_len(&mut server), 1, "窗口里的整组同样回滚");
+
+    let reply = ask(
+        &mut server,
+        json!({"jsonrpc": "2.0", "id": 9, "method": "tools/call",
+               "params": {"name": "mindmap_view", "arguments": {"maxSide": 200}}}),
+    );
+    let content = reply["result"]["content"].as_array().unwrap();
+    assert_eq!(content[0]["type"], "image");
+    assert_eq!(content[0]["mimeType"], "image/png");
+    assert!(
+        content[0]["data"]
+            .as_str()
+            .unwrap()
+            .starts_with("iVBORw0KGgo")
+    );
+    let meta: Value = serde_json::from_str(content[1]["text"].as_str().unwrap()).unwrap();
+    assert!(meta["width"].as_u64().unwrap() <= 200);
+    assert!(meta.get("data").is_none(), "图片数据不重复放进文字");
+
+    let mut host = RemoteHost::connect(&endpoint).unwrap();
+    host.run("test.quit", &Args::new()).unwrap();
+    handle.join().unwrap();
+}
+
+#[test]
+fn resources_expose_the_outline_and_the_guide() {
+    let mut server = Server::new(Session::blank_seeded(4));
+    let reply = ask(
+        &mut server,
+        json!({"jsonrpc": "2.0", "id": 1, "method": "resources/list"}),
+    );
+    let uris: Vec<&str> = reply["result"]["resources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["uri"].as_str().unwrap())
+        .collect();
+    assert!(uris.contains(&"mindmap://current/outline"));
+    let reply = ask(
+        &mut server,
+        json!({"jsonrpc": "2.0", "id": 2, "method": "resources/read",
+               "params": {"uri": "mindmap://current/outline"}}),
+    );
+    let text = reply["result"]["contents"][0]["text"].as_str().unwrap();
+    let outline: Value = serde_json::from_str(text).unwrap();
+    assert_eq!(outline[0]["depth"], 0);
+    let reply = ask(
+        &mut server,
+        json!({"jsonrpc": "2.0", "id": 3, "method": "resources/read", "params": {"uri": "mindmap://nope"}}),
+    );
+    assert_eq!(reply["error"]["code"], -32602);
+}
+
+#[test]
+fn object_results_are_also_returned_as_structured_content() {
+    let mut server = Server::new(Session::blank_seeded(5));
+    let reply = ask(
+        &mut server,
+        json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+               "params": {"name": "mindmap_run", "arguments": {"commands": [{"id": "doc.stats"}]}}}),
+    );
+    let structured = &reply["result"]["structuredContent"];
+    let text: Value =
+        serde_json::from_str(reply["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(structured, &text);
+}
+
+#[test]
+fn attach_mode_starts_without_a_window_and_connects_once_it_opens() {
+    use mm_agent::bridge::LazyRemote;
+    let dir = tempdir::Dir::new();
+    let file = dir.path.join("agent.json");
+    let mut server = Server::attached(LazyRemote::new(Some(file.clone())));
+    // 客户端先启动：握手和列工具不需要窗口。
+    let reply = ask(
+        &mut server,
+        json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
+    );
+    assert!(reply["result"]["tools"].is_array());
+    let (report, failed) = call(
+        &mut server,
+        "mindmap_run",
+        json!({"commands": [{"id": "doc.stats"}]}),
+    );
+    assert!(failed);
+    assert_eq!(report["results"][0]["error"]["code"], "no-window");
+
+    // 用户打开软件后，同一个服务直接接上。
+    let (endpoint, handle, _, window_dir) = window();
+    std::fs::copy(window_dir.path.join("agent.json"), &file).unwrap();
+    let (report, failed) = call(
+        &mut server,
+        "mindmap_run",
+        json!({"commands": [{"id": "doc.stats"}]}),
+    );
+    assert!(!failed, "{report}");
+
+    let mut host = RemoteHost::connect(&endpoint).unwrap();
+    host.run("test.quit", &Args::new()).unwrap();
+    handle.join().unwrap();
 }

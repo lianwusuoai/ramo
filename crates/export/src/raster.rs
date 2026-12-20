@@ -192,6 +192,21 @@ pub fn thumbnail_png(scene: &crate::SceneInput) -> Result<Vec<u8>, String> {
     .map(|(bytes, ..)| bytes)
 }
 
+/// 给 Agent 看的预览：最长边不超过 `max_side`，大图直接按目标像素栅格化。
+pub fn preview_png(
+    scene: &crate::SceneInput,
+    max_side: u32,
+) -> Result<(Vec<u8>, u32, u32), String> {
+    render(
+        &RasterOptions::default(),
+        None,
+        RasterFormat::Png,
+        scene,
+        Some(max_side),
+    )
+    .map(|(bytes, width, height, _)| (bytes, width, height))
+}
+
 fn render(
     options: &RasterOptions,
     date: Option<&str>,

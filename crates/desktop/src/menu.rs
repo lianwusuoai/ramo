@@ -1555,6 +1555,8 @@ impl App {
                     ),
                     run("画布大纲文本", "doc.outline", true),
                     run("主题详情", "topic.get", selected),
+                    run("拷贝画面缩略图", "doc.preview", true),
+                    run("执行命令组（JSON）…", "edit.batch", editable),
                     MenuItem::Separator,
                     entry(
                         "删除当前画布",

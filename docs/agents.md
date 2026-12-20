@@ -11,8 +11,14 @@
 
 两种方式给 Agent 的工具完全一样：
 
-- `mindmap_commands`：列出命令（ID、名称、参数），可以用 `filter` 缩小范围。
-- `mindmap_run`：按顺序执行一组命令。一条失败就停下，返回每条的结果。
+- `mindmap_commands`：列出命令（ID、名称、参数），可以用 `filter` 缩小范围。只读。
+- `mindmap_run`：按顺序执行一组命令。默认一条失败就停下，返回每条的结果。
+  传 `atomic: true` 时整组交给 `edit.batch` 在一个事务里执行：任何一条失败全部回滚，成功后在窗口里撤销一次就整组还原。后面的命令可用 `{"$ref": "0.id"}` 引用前面结果里的字段，例如先建主题再给它加子主题。整组只接受修改和查询命令，打开、保存、导出、撤销、`ai.*` 要单独执行。
+- `mindmap_view`：把当前画布或一个分支渲染成 PNG（MCP 图片内容），能看图的 Agent 可以检查排版和配色。只读，背后是 `doc.preview` 命令，按导出用的估算字宽排版。
+
+另外提供两份资源：`mindmap://current/outline`（当前画布大纲）和 `mindmap://guide`（用法说明）。结果为对象时同时放进 `structuredContent`，工具带 `readOnlyHint` 等注解，客户端可以据此决定要不要先请用户确认。
+
+`--attach` 模式下软件没打开也能启动服务：握手和列工具照常，执行命令时返回 `no-window` 并提示先打开软件；窗口打开或重开后自动接上，不用重启 Agent。
 
 典型流程：`file.open` → `doc.outline`（取主题 ID）→ 若干修改 → `file.save`。
 
@@ -25,6 +31,34 @@
 - `mm commands`、`mm run` 遵守同样的规则；开发者调试时可设环境变量 `MINDMAP_DEV_ALL_COMMANDS=1` 放行全部命令。
 
 ## 接入
+
+### 一条命令接好
+
+`mm agent` 按各家客户端的格式生成配置，路径自动用 `mm` 自己的绝对路径：
+
+```bash
+mm agent clients                          # 支持哪些客户端、配置文件在哪
+mm agent setup cursor --attach            # 打印 Cursor 的配置
+mm agent setup cursor --attach --write    # 合并写进 ~/.cursor/mcp.json
+mm agent doctor                           # 检查能不能连上正在打开的窗口
+mm agent instructions >> AGENTS.md        # 给只会跑命令行的 Agent 的说明
+```
+
+| 客户端 | `setup` 的 ID | 写到哪里 |
+|---|---|---|
+| Claude Code | `claude-code` | 打印 `claude mcp add --scope user …` 命令，由 Claude Code 自己登记 |
+| Claude 桌面版 | `claude-desktop` | macOS `~/Library/Application Support/Claude/claude_desktop_config.json`，Windows `%APPDATA%\Claude\…` |
+| Codex CLI | `codex` | `~/.codex/config.toml` 的 `[mcp_servers.mindmap]` |
+| Cursor | `cursor` | `~/.cursor/mcp.json` |
+| Gemini CLI | `gemini` | `~/.gemini/settings.json` |
+| VS Code（Copilot 智能体） | `vscode` | 用户目录 `Code/User/mcp.json` 的 `servers` |
+| Windsurf | `windsurf` | `~/.codeium/windsurf/mcp_config.json` |
+| Zed | `zed` | 打印 `context_servers` 片段（Zed 配置允许注释，不自动写） |
+| 其他 | `generic` | 打印标准 `mcpServers` JSON |
+
+`--write` 只增改 `mindmap` 这一项，其余设置和其他服务原样保留，原文件先备份为 `*.ramo-backup`；内容没变就不写。文件带注释或不是标准 JSON 时拒绝写入，只打印片段。各家配置格式按各自公开文档整理，未在每个客户端上逐一实测，见下文「现状」。
+
+### 手动配置
 
 先构建：`cargo build --release -p mm-cli`，得到 `target/release/mm`。下面的路径换成它的绝对路径。
 
@@ -74,7 +108,8 @@ mm run 计划.xmind -c 'edit.findReplace {"text":"周一","includeNotes":true,"r
 
 ## 现状
 
-- 自动测试覆盖：协议握手、列命令、执行、出错、口令不对被拒、Agent 改动出现在窗口里并能撤销。
-- 还没有做：设置里的开关（现在窗口一启动就开通道）、Agent 改动的确认/撤回界面、让 Agent 看到画面截图。
+- 自动测试覆盖：协议握手、列命令、执行、出错、口令不对被拒、Agent 改动出现在窗口里并能撤销；整组执行的引用、回滚和一步撤销（本地与窗口两条路径）；画面预览；资源读取；窗口后开时自动接上；各客户端配置的生成、合并、幂等和备份。
+- 各家客户端的配置格式未逐一在真实客户端里实测；本机实测过的是标准输入输出握手和工具调用。
+- 还没有做：设置里的开关（现在窗口一启动就开通道）。画面截图按导出排版生成，不是窗口像素。
 - 只在 macOS 上跑过；Windows 没有运行过。
 - 窗口里的格式面板和菜单（macOS 顶部菜单栏、Windows 窗口内菜单栏）调用的也是这些命令，例如面板改文字颜色就是 `text.color`、改画布结构就是对中心主题执行 `structure.set`。所以 Agent 改样式和用户点面板效果相同，都能在窗口里撤销。面板「收起」和缩放一样是纯窗口动作，不是命令。

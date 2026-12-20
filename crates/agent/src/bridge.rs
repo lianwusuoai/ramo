@@ -290,8 +290,9 @@ impl Host for RemoteHost {
     fn run(&mut self, id: &str, args: &Args) -> Result<Value, Failure> {
         let closed = || Failure::new("closed", "和窗口的连接断了");
         let request = json!({ "token": self.token, "id": id, "args": args });
-        writeln!(self.writer, "{request}").map_err(|_| closed())?;
-        self.writer.flush().map_err(|_| closed())?;
+        let not_sent = || Failure::new("closed", NOT_SENT);
+        writeln!(self.writer, "{request}").map_err(|_| not_sent())?;
+        self.writer.flush().map_err(|_| not_sent())?;
         let mut line = String::new();
         let read = self.reader.read_line(&mut line).map_err(|_| closed())?;
         if read == 0 {
@@ -315,3 +316,56 @@ impl Host for RemoteHost {
         })
     }
 }
+
+/// 用到时才连窗口，断了下次再连。
+///
+/// Agent 客户端通常在启动时就拉起 MCP 服务，那时用户未必已经打开导图软件。
+/// 连不上时每条命令都返回 `no-window`，并提示先打开软件；窗口重开后自动接上。
+pub struct LazyRemote {
+    endpoint_file: Option<PathBuf>,
+    current: Option<RemoteHost>,
+}
+
+impl LazyRemote {
+    pub fn new(endpoint_file: Option<PathBuf>) -> Self {
+        Self {
+            endpoint_file,
+            current: None,
+        }
+    }
+
+    fn connect(&mut self) -> Result<&mut RemoteHost, Failure> {
+        if self.current.is_none() {
+            let path = self
+                .endpoint_file
+                .as_ref()
+                .ok_or_else(|| Failure::new("no-window", "找不到用户目录"))?;
+            let endpoint = Endpoint::read(path).map_err(|m| Failure::new("no-window", m))?;
+            let host = RemoteHost::connect(&endpoint).map_err(|m| Failure::new("no-window", m))?;
+            self.current = Some(host);
+        }
+        self.current
+            .as_mut()
+            .ok_or_else(|| Failure::new("no-window", "连不上窗口"))
+    }
+}
+
+impl Host for LazyRemote {
+    fn run(&mut self, id: &str, args: &Args) -> Result<Value, Failure> {
+        let result = self.connect()?.run(id, args);
+        if matches!(&result, Err(f) if f.code == "closed") {
+            // 窗口可能刚重开：丢掉旧连接，重连一次。命令在旧连接上没有送达才重试，
+            // 送达后断开的情况无法区分，所以只在写请求失败时重试，见 RemoteHost::run。
+            self.current = None;
+            if let Err(f) = &result
+                && f.message == NOT_SENT
+            {
+                return self.connect()?.run(id, args);
+            }
+        }
+        result
+    }
+}
+
+/// 请求没有送出去（对面已关），可以安全地在新连接上重试。
+const NOT_SENT: &str = "和窗口的连接断了（请求未送达）";

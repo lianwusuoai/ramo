@@ -3,8 +3,10 @@
 //! 走标准输入输出：每行一条 JSON-RPC 消息。这里只做协议里和工具有关的部分：
 //! `initialize`、`ping`、`tools/list`、`tools/call`。
 //!
-//! 工具只有两个，而不是每条命令一个：命令有一百多条，全部摊开会占满 Agent 的
-//! 上下文。Agent 先用 `mindmap_commands` 查有哪些命令，再用 `mindmap_run` 执行。
+//! 工具只有三个，而不是每条命令一个：命令有几百条，全部摊开会占满 Agent 的
+//! 上下文。Agent 先用 `mindmap_commands` 查有哪些命令，再用 `mindmap_run` 执行，
+//! `mindmap_view` 把画面渲染成图片给能看图的 Agent 检查效果。
+//! 另外提供两份只读资源（大纲、使用说明），给按资源取上下文的客户端用。
 
 use crate::Host;
 use mm_session::tiers::{self, Tier};
@@ -23,7 +25,11 @@ const INSTRUCTIONS: &str = "\
 2. mindmap_run 按顺序执行一组命令。常用的开头：file.open 打开文件或 file.new 新建，\n\
    doc.outline 取得每个主题的 ID 和层级。修改主题的命令都用主题 ID 指明对象。\n\
 3. 改完用 file.save 或 file.saveAs 保存。edit.undo 可以撤销。\n\
+4. mindmap_view 返回画面截图（PNG），改完排版后看一眼有没有重叠、太挤或颜色不对。\n\
 一组命令里有一条失败就停下，后面的不执行；已经执行的不会自动撤销。\n\
+需要「要么全做、要么全不做」时给 mindmap_run 传 atomic: true：整组在一个事务里执行，\n\
+失败时全部回滚，成功时用户撤销一次就整组还原；后面的命令可用 {\"$ref\": \"0.id\"}\n\
+引用第 0 条结果里的 id（例如先新增主题，再给它加子主题）。atomic 只接受修改和查询命令。\n\
 命令拒绝执行时会说明原因（例如文件只读、会破坏还不能维护的数据），不要绕过。\n\
 带 tier 字段的命令还不是正式功能：experimental 表示可以用但没验证到位，\n\
 fieldOnly 表示只把字段写进文件、本软件暂不显示效果，原因见 tierNote。\n\
@@ -89,6 +95,13 @@ impl<H: Host> Server<H> {
             Some("initialize") => success(id, self.initialize(&params)),
             Some("ping") => success(id, json!({})),
             Some("tools/list") => success(id, json!({ "tools": tools() })),
+            Some("resources/list") => success(id, json!({ "resources": resources() })),
+            Some("resources/templates/list") => success(id, json!({ "resourceTemplates": [] })),
+            Some("prompts/list") => success(id, json!({ "prompts": [] })),
+            Some("resources/read") => match self.read_resource(&params) {
+                Ok(result) => success(id, result),
+                Err(message) => failure(id, -32602, &message),
+            },
             Some("tools/call") => match self.call(&params) {
                 Ok(result) => success(id, result),
                 Err(message) => failure(id, -32602, &message),
@@ -114,7 +127,7 @@ impl<H: Host> Server<H> {
         }
         json!({
             "protocolVersion": version,
-            "capabilities": { "tools": {} },
+            "capabilities": { "tools": {}, "resources": {}, "prompts": {} },
             "serverInfo": { "name": "mindmap", "version": env!("CARGO_PKG_VERSION") },
             "instructions": instructions,
         })
@@ -134,9 +147,15 @@ impl<H: Host> Server<H> {
                     .get("commands")
                     .and_then(Value::as_array)
                     .ok_or("mindmap_run 需要 commands 数组")?;
-                let (report, failed) = self.run_all(calls);
+                let atomic = arguments.get("atomic").and_then(Value::as_bool) == Some(true);
+                let (report, failed) = if atomic {
+                    self.run_atomic(calls)
+                } else {
+                    self.run_all(calls)
+                };
                 Ok(text_result(&report, failed))
             }
+            "mindmap_view" => Ok(self.view(arguments)),
             other => Err(format!("没有这个工具：{other}")),
         }
     }
@@ -182,6 +201,119 @@ impl<H: Host> Server<H> {
     }
 }
 
+impl<H: Host> Server<H> {
+    /// 整组交给 `edit.batch`：同一个事务，失败全部回滚。窗口和本地文件走同一条命令。
+    fn run_atomic(&mut self, calls: &[Value]) -> (Value, bool) {
+        for call in calls {
+            let id = call.get("id").and_then(Value::as_str).unwrap_or_default();
+            if tiers::classify(id).0 == Tier::Hidden {
+                let (_, note) = tiers::classify(id);
+                return (
+                    json!({ "ok": false, "atomic": true, "rolledBack": true,
+                            "error": { "code": "unavailable-in-v1", "message": format!("{id}：{note}") } }),
+                    true,
+                );
+            }
+        }
+        let mut args = Args::new();
+        args.insert("commands".into(), Value::Array(calls.to_vec()));
+        match self.host.run("edit.batch", &args) {
+            Ok(result) => {
+                let notes: Vec<Value> = calls
+                    .iter()
+                    .filter_map(|c| c.get("id").and_then(Value::as_str))
+                    .filter_map(|id| match tiers::classify(id) {
+                        (Tier::Stable, _) => None,
+                        (tier, note) => {
+                            Some(json!({ "command": id, "tier": tier.as_str(), "tierNote": note }))
+                        }
+                    })
+                    .collect();
+                let mut report = json!({ "ok": true, "atomic": true, "result": result });
+                if !notes.is_empty() {
+                    report["tierNotes"] = Value::Array(notes);
+                }
+                (report, false)
+            }
+            Err(error) => (
+                json!({ "ok": false, "atomic": true, "rolledBack": true,
+                        "error": { "code": error.code, "message": error.message } }),
+                true,
+            ),
+        }
+    }
+
+    /// 画面截图：图片本身放在 image 内容里，尺寸等说明放在文字里。
+    fn view(&mut self, arguments: &Value) -> Value {
+        let mut args = Args::new();
+        for key in ["sheet", "topic", "maxSide"] {
+            if let Some(value) = arguments.get(key) {
+                args.insert(key.into(), value.clone());
+            }
+        }
+        match self.host.run("doc.preview", &args) {
+            Ok(mut result) => {
+                let data = result
+                    .as_object_mut()
+                    .and_then(|m| m.remove("data"))
+                    .unwrap_or(Value::Null);
+                json!({
+                    "content": [
+                        { "type": "image", "data": data, "mimeType": "image/png" },
+                        { "type": "text", "text": result.to_string() },
+                    ],
+                    "isError": false,
+                })
+            }
+            Err(error) => text_result(
+                &json!({ "ok": false, "error": { "code": error.code, "message": error.message } }),
+                true,
+            ),
+        }
+    }
+
+    fn read_resource(&mut self, params: &Value) -> Result<Value, String> {
+        let uri = params
+            .get("uri")
+            .and_then(Value::as_str)
+            .ok_or("缺少 uri")?;
+        let text = match uri {
+            OUTLINE_URI => match self.host.run("doc.outline", &Args::new()) {
+                Ok(value) => value.to_string(),
+                Err(error) => return Err(format!("{}：{}", error.code, error.message)),
+            },
+            GUIDE_URI => INSTRUCTIONS.to_string(),
+            other => return Err(format!("没有这个资源：{other}")),
+        };
+        let mime = if uri == GUIDE_URI {
+            "text/plain"
+        } else {
+            "application/json"
+        };
+        Ok(json!({ "contents": [{ "uri": uri, "mimeType": mime, "text": text }] }))
+    }
+}
+
+const OUTLINE_URI: &str = "mindmap://current/outline";
+const GUIDE_URI: &str = "mindmap://guide";
+
+fn resources() -> Value {
+    json!([
+        {
+            "uri": OUTLINE_URI,
+            "name": "当前画布大纲",
+            "description": "当前画布每个主题的 ID、标题、层级和子主题数，同 doc.outline",
+            "mimeType": "application/json"
+        },
+        {
+            "uri": GUIDE_URI,
+            "name": "使用说明",
+            "description": "这个导图控制接口的用法和注意事项",
+            "mimeType": "text/plain"
+        }
+    ])
+}
+
 fn list(arguments: &Value) -> Value {
     let filter = arguments
         .get("filter")
@@ -206,6 +338,8 @@ fn tools() -> Value {
     json!([
         {
             "name": "mindmap_commands",
+            "title": "查看导图命令",
+            "annotations": { "readOnlyHint": true, "openWorldHint": false },
             "description": "列出思维导图软件的命令：ID、中文名称、类别（query 只读 / edit 修改文档 / history 撤销重做 / file 读写文件）和参数。不是正式功能的命令带 tier（experimental 实验 / fieldOnly 只写文件字段）和 tierNote 说明限制。命令 ID 按功能分组，前缀如 file.、topic.、edit.、insert.、style.、text.、sheet.、structure.、export.、import.、doc.。",
             "inputSchema": {
                 "type": "object",
@@ -219,7 +353,9 @@ fn tools() -> Value {
         },
         {
             "name": "mindmap_run",
-            "description": "按顺序执行一组命令，返回每条的结果。有一条失败就停下，后面的不执行（数量在 skipped 里），已执行的不会自动撤销。典型流程：file.open → doc.outline（取主题 ID）→ 若干修改 → file.save。",
+            "title": "执行导图命令",
+            "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false },
+            "description": "按顺序执行一组命令，返回每条的结果。默认有一条失败就停下，后面的不执行（数量在 skipped 里），已执行的不会自动撤销。传 atomic: true 时整组在一个事务里执行：任何一条失败全部回滚，成功后用户撤销一次就整组还原，后面的命令可用 {\"$ref\": \"0.id\"} 引用前面结果里的字段；atomic 只接受修改和查询命令。典型流程：file.open → doc.outline（取主题 ID）→ 若干修改 → file.save。",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -234,19 +370,42 @@ fn tools() -> Value {
                             },
                             "required": ["id"]
                         }
+                    },
+                    "atomic": {
+                        "type": "boolean",
+                        "description": "true 时整组要么全部生效、要么全部回滚，并记成一步撤销。默认 false"
                     }
                 },
                 "required": ["commands"]
+            }
+        },
+        {
+            "name": "mindmap_view",
+            "title": "查看导图画面",
+            "annotations": { "readOnlyHint": true, "openWorldHint": false },
+            "description": "把当前画布（或一个分支）渲染成 PNG 图片返回，用来检查排版、重叠、配色是否合适。只读，不改文档也不写磁盘。按导出用的估算字宽排版，和窗口里的字形可能有细微差别。",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "sheet": { "description": "画布 ID 或从 0 开始的序号，不填为当前画布" },
+                    "topic": { "type": "string", "description": "只看这个主题及其子树" },
+                    "maxSide": { "type": "integer", "minimum": 64, "maximum": 4096, "description": "图片最长边像素，默认 1600" }
+                }
             }
         }
     ])
 }
 
+/// 文字内容给所有客户端；对象另放进 structuredContent，新版协议的客户端可以直接取字段。
 fn text_result(value: &Value, is_error: bool) -> Value {
-    json!({
+    let mut result = json!({
         "content": [{ "type": "text", "text": value.to_string() }],
         "isError": is_error,
-    })
+    });
+    if value.is_object() {
+        result["structuredContent"] = value.clone();
+    }
+    result
 }
 
 fn success(id: Value, result: Value) -> Value {
