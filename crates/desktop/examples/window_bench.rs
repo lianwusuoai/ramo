@@ -18,6 +18,7 @@ struct Replay {
     start: Instant,
     previous: Instant,
     deltas: Vec<f64>,
+    ui_times: Vec<f64>,
     changes: usize,
     completed: Rc<Cell<bool>>,
 }
@@ -47,6 +48,7 @@ impl eframe::App for Replay {
     }
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let before = self.app.view();
+        let begin = Instant::now();
         self.app.ui(ui);
         if ui.ctx().will_discard() {
             return;
@@ -56,6 +58,7 @@ impl eframe::App for Replay {
             let i = self.tick - WARM;
             if i.is_multiple_of(STEPS) {
                 self.deltas.clear();
+                self.ui_times.clear();
                 self.changes = 0;
                 self.start = self.previous;
             }
@@ -65,6 +68,7 @@ impl eframe::App for Replay {
             } else {
                 before.zoom != after.zoom
             });
+            self.ui_times.push((now - begin).as_secs_f64() * 1000.);
             self.deltas
                 .push((now - self.previous).as_secs_f64() * 1000.);
             if self.deltas.len() == STEPS {
@@ -79,6 +83,15 @@ impl eframe::App for Replay {
                     self.deltas[STEPS * 95 / 100 - 1],
                     self.deltas[(STEPS * 99).div_ceil(100) - 1],
                     self.deltas[STEPS - 1]
+                );
+                self.ui_times.sort_by(f64::total_cmp);
+                // App::ui 包含当帧交互和绘制指令，不含后续网格化、GPU 和窗口等待。
+                println!(
+                    "{name} · 窗口内 App::ui 中位数 {:.2} ms，P95 {:.2} ms，P99 {:.2} ms，帧间隔超过 33.33 ms 的有 {} 帧",
+                    self.ui_times[STEPS / 2],
+                    self.ui_times[STEPS * 95 / 100 - 1],
+                    self.ui_times[(STEPS * 99).div_ceil(100) - 1],
+                    self.deltas.iter().filter(|&&v| v > 1000. / 30.).count()
                 );
                 if self.changes < STEPS * 95 / 100 {
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
@@ -150,6 +163,7 @@ fn main() -> Result<(), String> {
                 start: now,
                 previous: now,
                 deltas: Vec::with_capacity(STEPS),
+                ui_times: Vec::with_capacity(STEPS),
                 changes: 0,
                 completed,
             }))
