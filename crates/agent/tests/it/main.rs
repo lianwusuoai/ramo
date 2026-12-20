@@ -368,7 +368,7 @@ fn v1_tiers_hide_unavailable_commands_and_annotate_experimental_ones() {
     let (noted, failed) = call(
         &mut server,
         "mindmap_run",
-        json!({"commands": [{"id": "doc.outline"}, {"id": "map.texture", "args": {"style": "grid"}}]}),
+        json!({"commands": [{"id": "doc.outline"}, {"id": "map.handDrawn", "args": {"enabled": true}}]}),
     );
     assert!(!failed, "{noted}");
     assert!(noted["results"][0].get("tier").is_none());

@@ -11,11 +11,13 @@
 //! 缩略图上核对过（`cargo xtask compare`），其余尚未逐项核对。
 
 mod color;
+mod element;
 mod fallback;
 mod theme;
 pub use theme::builtin as builtin_theme;
 
 pub use color::Color;
+pub use element::ElementStyle;
 
 use mm_model::{Document, Slot, TopicKey};
 use serde_json::Value;
@@ -127,6 +129,50 @@ pub enum Align {
 }
 
 /// 主题在样式上的类别，决定它默认取 theme 里的哪一组属性。
+/// 文字大小写变换（fo:text-transform）。只改显示，不改标题本身。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum TextCase {
+    #[default]
+    Manual,
+    Upper,
+    Lower,
+    /// 每个单词首字母大写。
+    Capitalize,
+}
+
+impl TextCase {
+    pub fn parse(value: &str) -> TextCase {
+        match value {
+            "uppercase" => TextCase::Upper,
+            "lowercase" => TextCase::Lower,
+            "capitalize" => TextCase::Capitalize,
+            _ => TextCase::Manual,
+        }
+    }
+
+    /// 按变换给出要显示的文字。
+    pub fn apply<'t>(self, text: &'t str) -> std::borrow::Cow<'t, str> {
+        match self {
+            TextCase::Manual => text.into(),
+            TextCase::Upper => text.to_uppercase().into(),
+            TextCase::Lower => text.to_lowercase().into(),
+            TextCase::Capitalize => {
+                let mut out = String::with_capacity(text.len());
+                let mut start = true;
+                for c in text.chars() {
+                    if start && c.is_alphabetic() {
+                        out.extend(c.to_uppercase());
+                    } else {
+                        out.push(c);
+                    }
+                    start = c.is_whitespace();
+                }
+                out.into()
+            }
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Central,
@@ -175,6 +221,19 @@ pub struct TopicStyle {
     pub line_pattern: LinePattern,
     /// 本主题连向子主题的线怎么走。
     pub line_class: LineClass,
+    /// 字体（fo:font-family，主题自己、画布样式或画布主题里写的）；`None` 用默认字体。
+    pub font_family: Option<String>,
+    /// 中日韩文字的字体（画布 cjk-font-family）。
+    pub cjk_font: Option<String>,
+    pub text_case: TextCase,
+    /// 从父主题连到本主题的分支线末端画箭头（arrow-end-class，非 none）。
+    pub end_arrow: bool,
+    /// 本主题发出的分支线画成渐细（docs/format/05 §1.7：只有中心主题，且画布
+    /// line-tapered 为 tapered）。
+    pub tapered: bool,
+    /// 画布处于紧凑模式（compactLayoutModeLevel 为 "Second"，docs/format/05 §1.3），
+    /// 间距和内边距查紧凑表。
+    pub compact: bool,
 }
 
 /// 一张画布上全部主题的外观。
@@ -233,6 +292,7 @@ struct Cascade<'a> {
     has_color_theme: bool,
     /// 自动挑文字颜色时的候选色（没有多分支配色时用）。
     text_candidates: Vec<Color>,
+    compact: bool,
 }
 
 /// theme 里没写时直接当作「跟随」的键（`docs/format/03` §5.5.1）。
@@ -246,6 +306,10 @@ const INHERIT_WHEN_MISSING: &[&str] = &[
     "svg:fill",
     "fo:color",
 ];
+
+/// 写在画布 style 上、对全部主题生效的键（map.branchLineWidth、map.handDrawn、
+/// map.globalFont 写这几项）。
+const SHEET_WIDE_KEYS: &[&str] = &["line-width", "line-pattern", "fo:font-family"];
 
 impl<'a> Cascade<'a> {
     /// 画布属性：画布自己的 style 优先，其次 theme.map。
@@ -275,6 +339,15 @@ impl<'a> Cascade<'a> {
     ) -> Option<String> {
         own.and_then(|p| p.get(key))
             .and_then(text)
+            .or_else(|| {
+                // 画布自己的 style 排在 theme.global 之前（docs/format/03 §5.5 的优先级
+                // sheet.style > theme.global）。画布级的背景、配色等键不落到主题上，
+                // 只取 map.* 命令写进画布样式、对全部主题生效的这几项。
+                SHEET_WIDE_KEYS
+                    .contains(&key)
+                    .then(|| self.sheet_style.and_then(|p| p.get(key)).and_then(text))
+                    .flatten()
+            })
             .or_else(|| self.class_value("global", key))
             .or_else(|| user_classes.iter().find_map(|c| self.class_value(c, key)))
             .or(preset)
@@ -319,6 +392,8 @@ struct Pending {
     /// 所在的主分支在中心主题下的序号，用来取多分支配色。
     branch: Option<usize>,
     parent: Option<TopicKey>,
+    /// 父主题自己写了 multi-line-colors（style.branchColored）时，本主题按序号分到的线色。
+    palette: Option<Color>,
 }
 
 /// 算出一张画布上全部主题的外观。画布序号无效时返回 `None`。
@@ -350,6 +425,11 @@ pub fn resolve_branch(
         multi_colors: Vec::new(),
         has_color_theme: theme.get("colorThemeId").is_some_and(|id| !id.is_null()),
         text_candidates: Vec::new(),
+        compact: entry
+            .extra
+            .get("compactLayoutModeLevel")
+            .and_then(Value::as_str)
+            == Some("Second"),
     };
     let colors = |key: &str| -> Vec<Color> {
         cascade
@@ -377,6 +457,7 @@ pub fn resolve_branch(
         depth: 0,
         branch: None,
         parent: None,
+        palette: None,
     }];
     while let Some(item) = stack.pop() {
         let Some(topic) = doc.topic(item.key) else {
@@ -388,6 +469,7 @@ pub fn resolve_branch(
             // 主分支配色、用户类和显式样式仍走完整解析。
             let resolve = || compute(&cascade, topic, &item, parent, background);
             if item.kind == Kind::Sub
+                && item.palette.is_none()
                 && !topic.extra.contains_key("style")
                 && !topic.extra.contains_key("class")
                 && let Some(p) = parent
@@ -409,6 +491,13 @@ pub fn resolve_branch(
         topics.insert(item.key, style);
 
         let next = path.pop();
+        // 「该分支彩虹色」：主题自己的 multi-line-colors 按序号分给它的子分支，
+        // 与画布级多分支配色分给主分支同一规则（主题上的写法未经原版确认）。
+        let own_palette: Vec<Color> = properties(topic.extra.get("style"))
+            .and_then(|p| p.get("multi-line-colors"))
+            .and_then(Value::as_str)
+            .map(|list| list.split_whitespace().filter_map(Color::parse).collect())
+            .unwrap_or_default();
         for (index, child) in topic.children().iter().enumerate() {
             if next.is_some_and(|key| key != *child) {
                 continue;
@@ -423,6 +512,7 @@ pub fn resolve_branch(
                 depth: item.depth + 1,
                 branch: item.branch.or((item.depth == 0).then_some(index)),
                 parent: Some(item.key),
+                palette: (!own_palette.is_empty()).then(|| own_palette[index % own_palette.len()]),
             });
         }
         for group in topic.aux() {
@@ -432,7 +522,16 @@ pub fn resolve_branch(
                 "callout" => Kind::Callout,
                 _ => Kind::Sub,
             };
-            for child in &group.items {
+            // 画布 floatingTopicAutoColor 为 follow-color-theme 时，自由主题按序号取
+            // 多分支配色，和主分支同一规则（字段见 docs/format/02，跟随规则未经原版确认）。
+            let follow = kind == Kind::Floating
+                && !cascade.multi_colors.is_empty()
+                && entry
+                    .extra
+                    .get("floatingTopicAutoColor")
+                    .and_then(Value::as_str)
+                    == Some("follow-color-theme");
+            for (index, child) in group.items.iter().enumerate() {
                 if next.is_some_and(|key| key != *child) {
                     continue;
                 }
@@ -442,6 +541,8 @@ pub fn resolve_branch(
                     depth: item.depth + 1,
                     branch: item.branch,
                     parent: Some(item.key),
+                    palette: follow
+                        .then(|| cascade.multi_colors[index % cascade.multi_colors.len()]),
                 });
             }
         }
@@ -484,13 +585,15 @@ fn compute(
     let inherited = |value: &Option<String>| value.as_deref() == Some("inherited");
 
     // 分支线：主分支可以取多分支配色，其余默认沿用父主题的。
-    let multi = (item.kind == Kind::Main)
-        .then(|| {
-            item.branch
-                .filter(|_| !cascade.multi_colors.is_empty())
-                .map(|i| cascade.multi_colors[i % cascade.multi_colors.len()])
-        })
-        .flatten();
+    let multi = item.palette.or_else(|| {
+        (item.kind == Kind::Main)
+            .then(|| {
+                item.branch
+                    .filter(|_| !cascade.multi_colors.is_empty())
+                    .map(|i| cascade.multi_colors[i % cascade.multi_colors.len()])
+            })
+            .flatten()
+    });
     let line_color_raw = cascade.lookup(
         own,
         &user_classes,
@@ -523,7 +626,27 @@ fn compute(
         .map(|id| LineClass::parse(&id))
         .unwrap_or(LineClass::RoundedElbow);
 
-    let shape_id = get("shape-class").unwrap_or_else(|| "org.xmind.topicShape.roundedRect".into());
+    // 标注主题的形状写在 callout-shape-class 里，读取时换回主题形状（docs/format/02 §8）。
+    let callout_shape = (item.kind == Kind::Callout)
+        .then(|| {
+            own.and_then(|p| p.get("callout-shape-class"))
+                .and_then(text)
+        })
+        .flatten()
+        .and_then(|id| {
+            Some(
+                match id.strip_prefix("org.xmind.calloutTopicShape.balloon.")? {
+                    "ellipse" => "org.xmind.topicShape.ellipse",
+                    "roundedRect" => "org.xmind.topicShape.roundedRect",
+                    "rectangle" => "org.xmind.topicShape.rect",
+                    _ => return None,
+                }
+                .to_string(),
+            )
+        });
+    let shape_id = callout_shape
+        .or_else(|| get("shape-class"))
+        .unwrap_or_else(|| "org.xmind.topicShape.roundedRect".into());
     let shape = Shape::parse(&shape_id);
 
     let fill_raw = get("svg:fill");
@@ -541,6 +664,18 @@ fn compute(
         None => Some(Color::WHITE),
     }
     .filter(|_| get("fill-pattern").as_deref() != Some("none") && shape != Shape::Underline);
+    // 自由主题跟随配色（floatingTopicAutoColor）时，没自己写填充的用分到的配色填充
+    // （未经原版确认）。
+    let fill = match item.palette {
+        Some(color)
+            if item.kind == Kind::Floating
+                && own.and_then(|p| p.get("svg:fill")).is_none()
+                && fill.is_some() =>
+        {
+            Some(color)
+        }
+        _ => fill,
+    };
 
     let border_raw = get("border-line-color");
     let border_color = match border_raw.as_deref() {
@@ -607,5 +742,24 @@ fn compute(
         line_width,
         line_pattern,
         line_class,
+        font_family: get("fo:font-family").filter(|f| !f.is_empty() && f != "inherited"),
+        cjk_font: cascade
+            .map_value("cjk-font-family")
+            .filter(|f| !f.is_empty() && f != "inherited"),
+        text_case: get("fo:text-transform")
+            .map(|v| TextCase::parse(&v))
+            .unwrap_or_default(),
+        end_arrow: match get("arrow-end-class").as_deref() {
+            Some("inherited") | None => parent.is_some_and(|p| p.end_arrow),
+            Some(v) => !v.ends_with("none"),
+        },
+        tapered: item.kind == Kind::Central
+            && own
+                .and_then(|p| p.get("line-tapered"))
+                .and_then(text)
+                .or_else(|| cascade.map_value("line-tapered"))
+                .as_deref()
+                == Some("tapered"),
+        compact: cascade.compact,
     }
 }

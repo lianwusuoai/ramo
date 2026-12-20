@@ -66,8 +66,27 @@ fn job(runs: &[Run], decor: Decor, bold_pass: bool) -> LayoutJob {
 
 /// 把若干段文字按 `anchor` 放到 `at`，粗体段错开再画一遍。
 fn paint_runs(painter: &egui::Painter, at: Pos2, anchor: Align2, runs: &[Run], decor: Decor) {
-    let galley = painter.layout_job(job(runs, decor, false));
-    let origin = anchor.anchor_size(at, galley.size()).min;
+    paint_runs_aligned(painter, at, anchor, runs, decor, egui::Align::LEFT);
+}
+
+/// 同 `paint_runs`，多行文字按 `halign` 对齐（主题的 fo:text-align）。
+fn paint_runs_aligned(
+    painter: &egui::Painter,
+    at: Pos2,
+    anchor: Align2,
+    runs: &[Run],
+    decor: Decor,
+    halign: egui::Align,
+) {
+    let aligned = |bold_pass: bool| {
+        let mut j = job(runs, decor, bold_pass);
+        j.halign = halign;
+        painter.layout_job(j)
+    };
+    let galley = aligned(false);
+    // 居中、靠右对齐时排版框的左上角不在原点，先挪回来再按 anchor 摆放。
+    let shift = galley.rect.min.to_vec2();
+    let origin = anchor.anchor_size(at, galley.size()).min - shift;
     painter.galley(origin, galley, Color32::BLACK);
     if let Some(size) = runs
         .iter()
@@ -75,7 +94,7 @@ fn paint_runs(painter: &egui::Painter, at: Pos2, anchor: Align2, runs: &[Run], d
         .map(|r| r.size)
         .reduce(f32::max)
     {
-        let bold = painter.layout_job(job(runs, decor, true));
+        let bold = aligned(true);
         painter.galley(
             origin + Vec2::new(bold_offset(size), 0.0),
             bold,
@@ -140,7 +159,19 @@ pub(crate) fn paint_title(painter: &egui::Painter, node: &Placed, title: &str, p
                 color: text_color,
                 bold: style.bold,
             }];
-            paint_runs(painter, slot.center(), Align2::CENTER_CENTER, &runs, decor);
+            let halign = match style.align {
+                mm_layout::Align::Left => egui::Align::LEFT,
+                mm_layout::Align::Center => egui::Align::Center,
+                mm_layout::Align::Right => egui::Align::RIGHT,
+            };
+            paint_runs_aligned(
+                painter,
+                slot.center(),
+                Align2::CENTER_CENTER,
+                &runs,
+                decor,
+                halign,
+            );
         }
     }
 
@@ -275,7 +306,28 @@ pub(crate) fn paint_table_cells(
     let size = root.font_size * zoom;
     for cell in &layout.table_cells {
         let rect = to_screen(cell.rect);
-        painter.rect_stroke(rect, 0.0, stroke, StrokeKind::Inside);
+        match &cell.style {
+            None => {
+                painter.rect_stroke(rect, 0.0, stroke, StrokeKind::Inside);
+            }
+            // 网格格子：自己的填充与边框（与导出同规则）。虚线边框按实线画。
+            Some(look) => {
+                let c32 = |c: mm_layout::Color, a: f32| {
+                    Color32::from_rgba_unmultiplied(c.r, c.g, c.b, (c.a as f32 * a) as u8)
+                };
+                if let Some((c, a)) = look.fill {
+                    painter.rect_filled(rect, 0.0, c32(c, a));
+                }
+                if let Some(c) = look.stroke {
+                    painter.rect_stroke(
+                        rect,
+                        0.0,
+                        Stroke::new((look.stroke_width * zoom).max(0.5), c32(c, 1.0)),
+                        StrokeKind::Inside,
+                    );
+                }
+            }
+        }
         if cell.node.is_none()
             && size >= 3.0
             && let Some(label) = cell.text.as_deref().filter(|t| !t.is_empty())

@@ -2223,12 +2223,12 @@ static REGISTRY: &[CommandSpec] = &[
             opt(
                 "dx",
                 ParamKind::Number,
-                "画布直属自由主题水平位移，文档坐标，向右为正",
+                "画布直属自由主题（或自由定位画布上的主分支）水平位移，文档坐标，向右为正",
             ),
             opt(
                 "dy",
                 ParamKind::Number,
-                "画布直属自由主题垂直位移，文档坐标，向下为正",
+                "画布直属自由主题（或自由定位画布上的主分支）垂直位移，文档坐标，向下为正",
             ),
             opt("before", ParamKind::Topic, "放在这个同级主题之前"),
             opt("after", ParamKind::Topic, "放在这个同级主题之后"),

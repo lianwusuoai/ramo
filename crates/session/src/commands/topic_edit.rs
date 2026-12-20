@@ -767,14 +767,46 @@ pub(super) fn move_floating(session: &mut Session, args: &Args) -> Result<Value,
         .doc()
         .topic(key)
         .ok_or_else(|| CommandError::BadArgs("找不到主题".into()))?;
-    if topic.parent() != Some(root) || !matches!(topic.slot(), Slot::Aux(k) if k == "detached") {
-        return Err(CommandError::BadArgs("只能移动画布直属的自由主题".into()));
+    let floating = matches!(topic.slot(), Slot::Aux(k) if k == "detached");
+    // 画布开了主分支自由定位（topicPositioning 为 free，map.freeBranch）时，
+    // 中心主题下的主分支也能按 dx/dy 移动：position 是相对中心锚点的偏移
+    // （docs/format/05 §1.3）。还没有 position 时从当前排布算出起点。
+    let free_main = !floating
+        && matches!(topic.slot(), Slot::Attached)
+        && session.doc().sheets()[page]
+            .extra
+            .get("topicPositioning")
+            .and_then(Value::as_str)
+            == Some("free");
+    if topic.parent() != Some(root) || !(floating || free_main) {
+        return Err(CommandError::BadArgs(
+            "只能移动画布直属的自由主题；主分支需要先打开自由定位（map.freeBranch）".into(),
+        ));
     }
-    let mut pos = topic
-        .extra
-        .get("position")
-        .cloned()
-        .ok_or_else(|| CommandError::BadArgs("自由主题缺少坐标".into()))?;
+    let mut pos = match topic.extra.get("position").cloned() {
+        Some(pos) => pos,
+        None if free_main => {
+            let layout = mm_layout::layout_sheet(
+                session.doc(),
+                page,
+                &mm_layout::EstimateMeasurer,
+                &mm_layout::Metrics::default(),
+            )
+            .ok_or_else(|| CommandError::BadArgs("无法排布画布".into()))?;
+            let center = |k: TopicKey| {
+                layout
+                    .nodes
+                    .iter()
+                    .find(|n| n.topic == k)
+                    .map(|n| (n.rect.x + n.rect.w / 2.0, n.rect.center_y()))
+            };
+            let (Some(me), Some(origin)) = (center(key), center(root)) else {
+                return Err(CommandError::BadArgs("主分支没有排布位置".into()));
+            };
+            json!({"x": f64::from(me.0 - origin.0), "y": f64::from(me.1 - origin.1)})
+        }
+        None => return Err(CommandError::BadArgs("自由主题缺少坐标".into())),
+    };
     for (axis, delta) in [("x", "dx"), ("y", "dy")] {
         let d = args
             .get(delta)

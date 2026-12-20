@@ -15,7 +15,7 @@ mod marker_set;
 mod numbering;
 mod table;
 pub(crate) use engine::spacing;
-pub use table::{CellKind, TableCell};
+pub use table::{CellKind, CellStyle, TableCell};
 mod relationships;
 mod tidy;
 pub use relationships::{Relationship, cubic_point};
@@ -23,7 +23,10 @@ pub use relationships::{Relationship, cubic_point};
 pub use draw::{Connector, Outline, Seg, outline};
 pub use marker::{MarkerArt, Prim, marker_art};
 use mm_model::{Document, TopicKey};
-pub use mm_style::{Align, Color, Kind, LineClass, LinePattern, Shape, TopicStyle, builtin_theme};
+pub use mm_style::{
+    Align, Color, ElementStyle, Kind, LineClass, LinePattern, Shape, TextCase, TopicStyle,
+    builtin_theme,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub struct Size {
@@ -299,6 +302,71 @@ pub struct Link {
     pub shape: Connector,
 }
 
+impl Link {
+    /// 普通分支线（不是概要括号、标注引线、脊线）。
+    fn is_branch<'n>(&self, nodes: &'n [Placed]) -> Option<(&'n Placed, &'n Placed)> {
+        let child = nodes.get(self.node)?;
+        let parent = nodes.get(child.parent?)?;
+        child.aux.is_none().then_some((parent, child))
+    }
+
+    /// 渐细分支线的填充轮廓（docs/format/05 §1.7）。中心主题打开渐细、线型为实线时
+    /// 给出：粗端在中心主题一侧，半宽 k·w（k 按连线类型），细端总宽 w，中间线性过渡。
+    /// 曲线控制点处的 0.8w 细节简化成线性过渡（未经原版确认）。
+    pub fn taper_outline(&self, nodes: &[Placed]) -> Option<Vec<(f32, f32)>> {
+        let (parent, _) = self.is_branch(nodes)?;
+        if !parent.style.tapered || self.pattern != LinePattern::Solid {
+            return None;
+        }
+        let k = match parent.style.line_class {
+            LineClass::Straight => 1.5,
+            LineClass::Elbow | LineClass::RoundedElbow => 1.2,
+            LineClass::Curve | LineClass::Other => 1.8,
+        };
+        let path = self.shape.flatten().into_iter().next()?;
+        if path.len() < 2 {
+            return None;
+        }
+        let w = self.width.max(0.5);
+        let mut lengths = vec![0.0f32];
+        for pair in path.windows(2) {
+            let d = (pair[1].0 - pair[0].0).hypot(pair[1].1 - pair[0].1);
+            lengths.push(lengths[lengths.len() - 1] + d);
+        }
+        let total = lengths[lengths.len() - 1].max(0.01);
+        let mut left = Vec::with_capacity(path.len());
+        let mut right = Vec::with_capacity(path.len());
+        for (i, p) in path.iter().enumerate() {
+            let (a, b) = (path[i.saturating_sub(1)], path[(i + 1).min(path.len() - 1)]);
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            let len = dx.hypot(dy).max(0.0001);
+            let (nx, ny) = (-dy / len, dx / len);
+            let t = lengths[i] / total;
+            let half = k * w + (w / 2.0 - k * w) * t;
+            left.push((p.0 + nx * half, p.1 + ny * half));
+            right.push((p.0 - nx * half, p.1 - ny * half));
+        }
+        right.reverse();
+        left.extend(right);
+        Some(left)
+    }
+
+    /// 分支线末端箭头（子主题的 arrow-end-class）：尖端在线的终点。
+    pub fn end_arrow(&self, nodes: &[Placed]) -> Option<[(f32, f32); 3]> {
+        let (_, child) = self.is_branch(nodes)?;
+        if !child.style.end_arrow || self.pattern == LinePattern::None {
+            return None;
+        }
+        let path = self.shape.flatten().into_iter().last()?;
+        let tip = *path.last()?;
+        let back = path
+            .iter()
+            .rev()
+            .find(|p| (p.0 - tip.0).hypot(p.1 - tip.1) > 1.0)?;
+        Some(relationships::arrow(tip, *back, self.width))
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Placed {
     pub topic: TopicKey,
@@ -422,6 +490,8 @@ pub struct PlacedTask {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct SheetLayout {
+    /// 画布背景纹理（org.xmind.ui.background-texture），没有时为 `None`。
+    pub texture: Option<Texture>,
     horizontal: Vec<engine::Gap>,
     pub structure: Structure,
     /// 文件要求的结构还没实现时，这里是它的名称。
@@ -507,6 +577,7 @@ pub fn layout_reusing(
         );
     }
     Some(SheetLayout {
+        texture: Texture::of(doc, sheet),
         horizontal: arranged.horizontal,
         structure: arranged.structure,
         unsupported_structure: arranged.unsupported,
@@ -520,6 +591,64 @@ pub fn layout_reusing(
         zone_hidden: tree.zone_hidden,
         table_cells: arranged.table_cells,
     })
+}
+
+/// 画布背景纹理（docs/format/02 §13：`{style:"grid"/"dots", color, opacity, density}`；
+/// 间距 grid 稀疏 24 / 普通 16 / 密集 10，dots 30 / 22 / 9）。
+/// 没写颜色、不透明度时用灰色、0.35，是本软件的取值，未经原版确认。
+#[derive(Clone, Debug, PartialEq)]
+pub struct Texture {
+    /// 点阵；否则为方格线。
+    pub dots: bool,
+    pub color: Color,
+    pub opacity: f32,
+    /// 相邻格线或点的间距（布局坐标）。
+    pub spacing: f32,
+}
+
+impl Texture {
+    pub fn of(doc: &Document, sheet: usize) -> Option<Texture> {
+        let content = doc
+            .sheets()
+            .get(sheet)?
+            .extra
+            .get("extensions")?
+            .as_array()?
+            .iter()
+            .find(|e| {
+                e.get("provider").and_then(|p| p.as_str())
+                    == Some("org.xmind.ui.background-texture")
+            })?
+            .get("content")?;
+        let dots = match content.get("style").and_then(|v| v.as_str()) {
+            Some("dots") => true,
+            Some("grid") => false,
+            _ => return None,
+        };
+        let density = content.get("density").and_then(|v| v.as_str());
+        let spacing = match (dots, density) {
+            (false, Some("sparse")) => 24.0,
+            (false, Some("dense")) => 10.0,
+            (false, _) => 16.0,
+            (true, Some("sparse")) => 30.0,
+            (true, Some("dense")) => 9.0,
+            (true, _) => 22.0,
+        };
+        Some(Texture {
+            dots,
+            color: content
+                .get("color")
+                .and_then(|v| v.as_str())
+                .and_then(Color::parse)
+                .unwrap_or(Color::rgb(0x9a, 0xa0, 0xa6)),
+            opacity: content
+                .get("opacity")
+                .and_then(|v| v.as_f64())
+                .filter(|v| v.is_finite())
+                .map_or(0.35, |v| v.clamp(0.0, 1.0) as f32),
+            spacing,
+        })
+    }
 }
 
 enum Resize {
@@ -767,6 +896,16 @@ impl Placed {
 /// 文字到边框的距离。文件带主题配色时用原版各类主题的内边距，
 /// 否则用本软件默认外观的间距。数值来自 docs/format/05，未经原版样本核对。
 pub(crate) fn padding(style: &TopicStyle, builtin_theme: bool, metrics: &Metrics) -> (f32, f32) {
+    // 紧凑模式查紧凑表（docs/format/05 §1.1），本软件自带外观也一样。
+    if style.compact {
+        return match style.kind {
+            Kind::Central => (22.0, 12.0),
+            Kind::Main => (12.0, 6.0),
+            Kind::Sub | Kind::Callout => (4.0, 4.0),
+            Kind::Floating => (9.0, 9.0),
+            Kind::Summary => (8.0, 4.0),
+        };
+    }
     if builtin_theme {
         return (metrics.pad_x, metrics.pad_y);
     }

@@ -3713,6 +3713,7 @@ fn svg_export_reports_skipped_relationships() {
 }
 
 // P1 攻坚并行批次测试模块（占位，各批次在其中追加真实行为测试）。
+mod field_render;
 mod p1_ai;
 mod p1_edit;
 mod p1_elements;

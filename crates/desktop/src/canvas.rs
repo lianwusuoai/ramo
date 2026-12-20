@@ -509,6 +509,15 @@ impl App {
         let mut drop = None;
         let mut preview = None;
         let mut marquee = None;
+        // 画布开了主分支自由定位（map.freeBranch）时，主分支拖到空白处按位移移动。
+        let free_canvas = self
+            .session
+            .doc()
+            .sheets()
+            .get(self.sheet)
+            .and_then(|s| s.extra.get("topicPositioning"))
+            .and_then(|v| v.as_str())
+            == Some("free");
         match &mut self.drag {
             Some(Drag::BoxSelect { origin }) => {
                 marquee = response
@@ -526,7 +535,11 @@ impl App {
                     if !floating {
                         drop = drop_target(&layout, self.view, center, pos, *node);
                     }
-                    preview = Some((*node, delta, floating));
+                    let free_main = free_canvas
+                        && source.parent == Some(0)
+                        && source.aux.is_none()
+                        && drop.is_none();
+                    preview = Some((*node, delta, floating || free_main));
                 }
             }
             // W8：拖动过程中的实时状态更新（预览在绘制阶段按状态画出）。
@@ -1373,6 +1386,53 @@ impl App {
 
         let zen = self.zen_colors();
         painter.rect_filled(area, 0.0, zen.map_or(color32(layout.background), |p| p[0]));
+        // 背景纹理（与导出同一份几何：布局原点对齐）。格子太密时不画。
+        if let Some(t) = layout.texture.as_ref().filter(|_| zen.is_none()) {
+            let step = t.spacing * view.zoom;
+            if step >= 5.0 {
+                let ink = Color32::from_rgba_unmultiplied(
+                    t.color.r,
+                    t.color.g,
+                    t.color.b,
+                    (t.opacity * 255.0) as u8,
+                );
+                let origin = point(0.0, 0.0);
+                let first = |lo: f32, o: f32| o - ((o - lo) / step).floor() * step;
+                let (x0, y0) = (first(area.left(), origin.x), first(area.top(), origin.y));
+                let cols = ((area.width() / step) as usize + 2).min(800);
+                let rows = ((area.height() / step) as usize + 2).min(800);
+                if t.dots {
+                    // 点阵过密（超过四万个点）时不画，免得拖慢每一帧。
+                    let (cols, rows) = if cols * rows > 40_000 {
+                        (0, 0)
+                    } else {
+                        (cols, rows)
+                    };
+                    for i in 0..cols {
+                        for j in 0..rows {
+                            let at = Pos2::new(x0 + i as f32 * step, y0 + j as f32 * step);
+                            painter.circle_filled(at, (1.2 * view.zoom).clamp(0.6, 2.5), ink);
+                        }
+                    }
+                } else {
+                    let stroke = Stroke::new(0.6, ink);
+                    for i in 0..cols {
+                        let x = x0 + i as f32 * step;
+                        painter.line_segment(
+                            [Pos2::new(x, area.top()), Pos2::new(x, area.bottom())],
+                            stroke,
+                        );
+                    }
+                    for j in 0..rows {
+                        let y = y0 + j as f32 * step;
+                        painter.line_segment(
+                            [Pos2::new(area.left(), y), Pos2::new(area.right(), y)],
+                            stroke,
+                        );
+                    }
+                }
+            }
+        }
         let to_pos = |p: (f32, f32)| point(p.0, p.1);
         // W8：专区（按层序）与外框体画在最底层，主题节点之前（与 SVG 导出同序）。
         if zen.is_none() {
@@ -1400,6 +1460,33 @@ impl App {
                 (link.width * view.zoom).clamp(0.6, 12.0),
                 zen.map_or(color32(link.color), |p| p[3]),
             );
+            if let Some(arrow) = link.end_arrow(&layout.nodes) {
+                painter.add(egui::Shape::convex_polygon(
+                    arrow.map(to_pos).to_vec(),
+                    stroke.color,
+                    Stroke::NONE,
+                ));
+            }
+            // 渐细分支线（与导出同一轮廓）。轮廓不一定是凸的，按相邻两点切成小四边形填。
+            if let Some(outline) = link.taper_outline(&layout.nodes) {
+                let n = outline.len() / 2;
+                let points: Vec<Pos2> = outline.into_iter().map(to_pos).collect();
+                if area.intersects(Rect::from_points(&points).expand(2.0)) {
+                    for i in 0..n.saturating_sub(1) {
+                        painter.add(egui::Shape::convex_polygon(
+                            vec![
+                                points[i],
+                                points[i + 1],
+                                points[2 * n - 2 - i],
+                                points[2 * n - 1 - i],
+                            ],
+                            stroke.color,
+                            Stroke::NONE,
+                        ));
+                    }
+                }
+                continue;
+            }
             match link.pattern {
                 mm_layout::LinePattern::None => continue,
                 mm_layout::LinePattern::Solid => {}

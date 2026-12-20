@@ -578,6 +578,9 @@ pub struct BoundaryGeo {
     pub fill: Option<(Color, f32)>,
     /// 标题文本与左下角（体上边外侧），None 表示无标题。
     pub title: Option<(f32, f32, String)>,
+    pub title_color: Color,
+    pub title_size: f32,
+    pub radius: f32,
 }
 
 /// 解析外框范围字符串 `(s,e)`。
@@ -636,6 +639,15 @@ pub fn sheet_boundaries(doc: &Document, layout: &SheetLayout) -> Vec<BoundaryGeo
         .map(|n| vec![n.topic])
         .unwrap_or_default();
     let mut done = std::collections::HashSet::new();
+    // 画布「显示外框标题」关掉时不画标题（与导出一致）。
+    let show_titles = layout.nodes.first().is_none_or(|root| {
+        doc.sheets()
+            .iter()
+            .find(|s| s.root == root.topic)
+            .and_then(|s| s.extra.get("showBoundaryTitle"))
+            .and_then(Value::as_bool)
+            != Some(false)
+    });
     while let Some(key) = stack.pop() {
         let Some(topic) = doc.topic(key) else {
             continue;
@@ -687,37 +699,13 @@ pub fn sheet_boundaries(doc: &Document, layout: &SheetLayout) -> Vec<BoundaryGeo
                 None
             };
             let Some(inner) = inner else { continue };
-            // 样式与体外扩（与 mm_export::adorn 一致：默认线宽 2、外扩 9 + 线宽，
-            // docs/observed/03 §282 字段名 lineWidth/lineColor/linePattern/fillColor/fillOpacity）。
-            let props = item.get("style").and_then(|s| s.get("properties"));
-            let prop_str = |keys: &[&str]| -> Option<&str> {
-                keys.iter()
-                    .find_map(|k| props.and_then(|p| p.get(*k)).and_then(Value::as_str))
-            };
-            let line_width = ["lineWidth", "svg:stroke-width"]
-                .iter()
-                .find_map(|k| props.and_then(|p| p.get(*k)).and_then(Value::as_str))
-                .and_then(|s| s.trim_end_matches("pt").parse::<f32>().ok())
-                .filter(|v| v.is_finite() && *v >= 0.0)
-                .unwrap_or(2.0)
-                .min(40.0);
-            let line_color = prop_str(&["lineColor", "svg:stroke"])
-                .and_then(Color::parse)
-                .unwrap_or(Color::rgb(0x76, 0x7c, 0x88));
-            let dashed = matches!(
-                prop_str(&["linePattern"]),
-                Some("dash") | Some("dot") | Some("dashdot")
-            );
-            let fill = prop_str(&["fillColor", "svg:fill"])
-                .and_then(Color::parse)
-                .map(|c| {
-                    let opacity = prop_str(&["fillOpacity"])
-                        .and_then(|s| s.parse::<f32>().ok())
-                        .filter(|v| v.is_finite())
-                        .unwrap_or(1.0)
-                        .clamp(0.0, 1.0);
-                    (c, opacity)
-                });
+            // 样式与体外扩：与 mm_export::adorn 共用 mm_style::ElementStyle，
+            // 默认线宽 2、外扩 9 + 线宽。
+            let style = mm_layout::ElementStyle::of(item);
+            let line_width = style.line_width.unwrap_or(2.0);
+            let line_color = style.line_color.unwrap_or(Color::rgb(0x76, 0x7c, 0x88));
+            let dashed = style.dashed();
+            let fill = style.fill.map(|c| (c, style.fill_opacity.unwrap_or(1.0)));
             let pad = 9.0 + line_width;
             let body = Rect {
                 x: inner.x - pad,
@@ -735,7 +723,7 @@ pub fn sheet_boundaries(doc: &Document, layout: &SheetLayout) -> Vec<BoundaryGeo
             let title = item
                 .get("title")
                 .and_then(Value::as_str)
-                .filter(|t| !t.is_empty())
+                .filter(|t| !t.is_empty() && show_titles)
                 .map(|t| (body.x + 15.0 + line_width, body.y - 4.0, t.to_string()));
             out.push(BoundaryGeo {
                 file_id,
@@ -748,6 +736,9 @@ pub fn sheet_boundaries(doc: &Document, layout: &SheetLayout) -> Vec<BoundaryGeo
                 dashed,
                 fill,
                 title,
+                title_color: style.text_color.unwrap_or(Color::rgb(0x33, 0x33, 0x33)),
+                title_size: style.font_size.unwrap_or(14.0),
+                radius: style.boundary_radius(line_width, body.w, body.h),
             });
         }
     }
@@ -842,24 +833,25 @@ pub fn paint_underlay(
             point(b.body.x, b.body.y),
             point(b.body.right(), b.body.bottom()),
         );
+        let radius = b.radius * zoom;
         if let Some((color, opacity)) = b.fill {
-            painter.rect_filled(rect, 8.0 * zoom, with_alpha(c32(color), opacity));
+            painter.rect_filled(rect, radius, with_alpha(c32(color), opacity));
         }
         let stroke = Stroke::new((b.stroke_width * zoom).clamp(0.6, 8.0), c32(b.stroke));
         if b.dashed {
-            paint_dashed_round_rect(painter, rect, 8.0 * zoom, stroke);
+            paint_dashed_round_rect(painter, rect, radius, stroke);
         } else {
-            painter.rect_stroke(rect, 8.0 * zoom, stroke, egui::StrokeKind::Inside);
+            painter.rect_stroke(rect, radius, stroke, egui::StrokeKind::Inside);
         }
         if let Some((tx, ty, text)) = &b.title {
-            let font = 14.0 * zoom;
+            let font = b.title_size * zoom;
             if font >= 4.0 {
                 painter.text(
                     point(*tx, *ty),
                     egui::Align2::LEFT_BOTTOM,
                     text,
                     egui::FontId::proportional(font),
-                    Color32::from_rgb(0x33, 0x33, 0x33),
+                    c32(b.title_color),
                 );
             }
         }
@@ -1037,8 +1029,8 @@ pub fn paint_overlay(
                 at,
                 egui::Align2::CENTER_CENTER,
                 title,
-                egui::FontId::proportional(13. * zoom),
-                Color32::from_rgb(60, 64, 67),
+                egui::FontId::proportional(route.title_size * zoom),
+                c32(route.title_color),
             );
         }
         let hovering = painter.ctx().pointer_hover_pos().is_some_and(|p| {

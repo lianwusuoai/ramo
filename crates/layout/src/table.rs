@@ -33,6 +33,114 @@ pub struct TableCell {
     pub kind: CellKind,
     /// 格内没有主题时应显示的文字（矩阵的次表头、引导表头）。
     pub text: Option<String>,
+    /// 网格格子自己的边框与填充（docs/format/05 §11.1）；`None` 时渲染层用
+    /// 表格默认画法（根的线色、1 像素格线、不填充）。
+    pub style: Option<CellStyle>,
+}
+
+/// 网格格子的外观。`stroke` 为 `None` 时不画边框（标题格）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct CellStyle {
+    pub fill: Option<(crate::Color, f32)>,
+    pub stroke: Option<crate::Color>,
+    pub stroke_width: f32,
+    pub dashed: bool,
+}
+
+/// 主题扩展 org.xmind.ui.extended-style 里的一个数值键（docs/format/02 §13：主题级
+/// 直接是属性），数字和数字字符串都认。
+fn extended_number(doc: &Document, topic: TopicKey, name: &str) -> Option<f64> {
+    doc.topic(topic)?
+        .extra
+        .get("extensions")?
+        .as_array()?
+        .iter()
+        .filter(|e| {
+            e.get("provider").and_then(|p| p.as_str()) == Some("org.xmind.ui.extended-style")
+        })
+        .find_map(|e| {
+            let v = e.get("content")?.get(name)?;
+            v.as_f64().or_else(|| {
+                v.as_str()
+                    .and_then(|s| s.trim().trim_end_matches("pt").parse().ok())
+            })
+        })
+}
+
+/// 同上，文字键。
+fn extended_text<'d>(doc: &'d Document, topic: TopicKey, name: &str) -> Option<&'d str> {
+    doc.topic(topic)?
+        .extra
+        .get("extensions")?
+        .as_array()?
+        .iter()
+        .filter(|e| {
+            e.get("provider").and_then(|p| p.as_str()) == Some("org.xmind.ui.extended-style")
+        })
+        .find_map(|e| e.get("content")?.get(name)?.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+}
+
+/// 网格的格子外观与子主题在格内的对齐（docs/format/05 §11.1）。
+struct GridLook {
+    border_width: f32,
+    stroke: crate::Color,
+    dashed: bool,
+    fill: Option<(crate::Color, f32)>,
+    /// 水平、竖直对齐：-1 靠左/上，0 居中，1 靠右/下。
+    align: (i8, i8),
+}
+
+fn grid_look(doc: &Document, tree: &Tree) -> GridLook {
+    let root = &tree.nodes[0];
+    let key = root.topic;
+    let border_width = if tree.children[0].is_empty() {
+        0.0
+    } else {
+        extended_number(doc, key, "grid-cell-border-line-width")
+            .map(|w| w as f32)
+            .filter(|w| w.is_finite() && *w >= 0.0)
+            .map_or(2.0, |w| w.min(40.0))
+    };
+    // 边框色默认为根的填充色，根不填充时用根的文字色。
+    let stroke = extended_text(doc, key, "grid-cell-border-line-color")
+        .and_then(crate::Color::parse)
+        .or(root.style.fill)
+        .unwrap_or(root.style.text_color);
+    let dashed = extended_text(doc, key, "grid-cell-border-line-pattern")
+        .is_some_and(|p| crate::LinePattern::parse(p) != crate::LinePattern::Solid);
+    // 填充：默认不填（fill-pattern 默认 none）。写了填充色时按该色画；只写了
+    // 填充方式时用子主题填充色、不透明度 0.2。
+    let color = extended_text(doc, key, "grid-cell-fill-color").and_then(crate::Color::parse);
+    let pattern = extended_text(doc, key, "grid-cell-fill-pattern");
+    let fill = match (color, pattern) {
+        (_, Some("none")) => None,
+        (Some(c), _) => Some((c, 1.0)),
+        (None, Some(_)) => tree.children[0]
+            .first()
+            .and_then(|&c| tree.nodes[c].style.fill)
+            .map(|c| (c, 0.2)),
+        (None, None) => None,
+    };
+    let align = match extended_text(doc, key, "grid-cell-content-align").unwrap_or("top-left") {
+        "top" | "top-center" => (0, -1),
+        "left" | "center-left" => (-1, 0),
+        "right" | "center-right" => (1, 0),
+        "center" => (0, 0),
+        "bottom" | "bottom-center" => (0, 1),
+        "top-right" => (1, -1),
+        "bottom-left" => (-1, 1),
+        "bottom-right" => (1, 1),
+        _ => (-1, -1),
+    };
+    GridLook {
+        border_width,
+        stroke,
+        dashed,
+        fill,
+        align,
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -250,13 +358,18 @@ fn measure_header(text: &str) -> (f32, f32) {
     (w, font * 1.4)
 }
 
-/// 网格列数：根主题扩展 org.xmind.ui.grid 的 grid-number-of-columns，默认 2，范围 1–999。
+/// 网格列数：根主题 extended-style 的 grid-number-of-columns（docs/format/05 §11.1），
+/// 默认 2，范围 1–999。旧写法 org.xmind.ui.grid 的 name/content 条目仍兼容读取
+/// （那种写法未经原版确认）。
 fn grid_columns(doc: &Document, root: TopicKey) -> usize {
-    let mut value = None;
+    let mut value = extended_number(doc, root, "grid-number-of-columns")
+        .filter(|n| n.is_finite() && *n >= 0.0)
+        .map(|n| n as u64);
     if let Some(extensions) = doc
         .topic(root)
         .and_then(|t| t.extra.get("extensions"))
         .and_then(|v| v.as_array())
+        .filter(|_| value.is_none())
     {
         'found: for ext in extensions {
             if ext.get("provider").and_then(|p| p.as_str()) != Some("org.xmind.ui.grid") {
@@ -301,14 +414,9 @@ pub(crate) fn plan(
     let mut cells: Vec<Cell> = Vec::new();
     let mut stacked: std::collections::BTreeMap<(usize, usize), Vec<usize>> =
         std::collections::BTreeMap::new();
+    let grid = (structure == Structure::Grid).then(|| grid_look(doc, tree));
     let lw = match structure {
-        Structure::Grid => {
-            if tree.children[0].is_empty() {
-                0.0
-            } else {
-                2.0
-            }
-        }
+        Structure::Grid => grid.as_ref().map_or(2.0, |g| g.border_width),
         Structure::GridBrainstorming => 0.0,
         _ => tree.nodes[0].style.border_width.max(1.0),
     };
@@ -393,6 +501,14 @@ pub(crate) fn plan(
             row_span: c.cell.row_span,
             kind: c.cell.kind,
             text: c.cell.text.clone(),
+            // 标题行不画格线（§11.1）。
+            style: grid.as_ref().map(|g| CellStyle {
+                fill: (c.cell.kind != CellKind::Title).then_some(g.fill).flatten(),
+                stroke: (c.cell.kind != CellKind::Title && g.border_width > 0.0)
+                    .then_some(g.stroke),
+                stroke_width: g.border_width,
+                dashed: g.dashed,
+            }),
         });
         // 格内主题定位：多主题内容格竖直（或横向）堆叠，其余居中。
         if let Some(node) = c.cell.node {
@@ -401,7 +517,7 @@ pub(crate) fn plan(
             let horizontal = structure == Structure::MatrixColumn;
             if let Some(members) = members.filter(|m| m.len() > 1) {
                 let (pad, padv) = pad_of(central, CellKind::Content);
-                let (_, minor) = crate::spacing(tree.nodes[0].style.kind);
+                let (_, minor) = crate::spacing(&tree.nodes[0].style);
                 let mut cursor = if horizontal {
                     rect.x + pad
                 } else {
@@ -436,11 +552,22 @@ pub(crate) fn plan(
                 }
             } else {
                 let size = (tree.nodes[node].rect.w, tree.nodes[node].rect.h);
+                // 网格子格按 grid-cell-content-align 对齐，离格边 22（左右）、16（上下），
+                // 默认左上（§11.1）；其余表格居中。
+                let (ax, ay) = match &grid {
+                    Some(g) if c.cell.kind == CellKind::Content => g.align,
+                    _ => (0, 0),
+                };
+                let place = |start: f32, span: f32, len: f32, pad: f32, a: i8| match a {
+                    -1 => start + pad.min((span - len).max(0.0) / 2.0),
+                    1 => start + span - len - pad.min((span - len).max(0.0) / 2.0),
+                    _ => start + (span - len) / 2.0,
+                };
                 rects.push((
                     node,
                     Rect {
-                        x: rect.x + (c.w - size.0) / 2.0,
-                        y: rect.y + (c.h - size.1) / 2.0,
+                        x: place(rect.x, c.w, size.0, 22.0, ax),
+                        y: place(rect.y, c.h, size.1, 16.0, ay),
                         w: size.0,
                         h: size.1,
                     },

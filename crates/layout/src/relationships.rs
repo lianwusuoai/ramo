@@ -14,6 +14,9 @@ pub struct Relationship {
     pub dashed: bool,
     pub arrows: Vec<[Point; 3]>,
     pub title: Option<(String, Rect)>,
+    /// 标题字号与颜色（联系样式 fo:font-size、fo:color；默认 13 与 #3c4043）。
+    pub title_size: f32,
+    pub title_color: Color,
     pub bounds: Rect,
 }
 
@@ -44,7 +47,7 @@ pub fn cubic_point([a, b, c, d]: [Point; 4], t: f32) -> Point {
     (axis(a.0, b.0, c.0, d.0), axis(a.1, b.1, c.1, d.1))
 }
 
-fn arrow(tip: Point, ctrl: Point, width: f32) -> [Point; 3] {
+pub(crate) fn arrow(tip: Point, ctrl: Point, width: f32) -> [Point; 3] {
     let d = diff(ctrl, tip);
     let scale = (width * 2. + 6.) / distance(ctrl, tip).max(0.01);
     let base = offset(tip, d, scale);
@@ -253,16 +256,29 @@ pub(crate) fn layout(
             });
         let show = !name.is_empty()
             && extra.get("showRelationshipTitle").and_then(|v| v.as_bool()) != Some(false);
+        let look = crate::ElementStyle::of(rel);
+        let title_size = look.font_size.unwrap_or(13.);
+        let title_color = look.text_color.unwrap_or(Color::rgb(60, 64, 67));
+        let title_h = title_size + 9.;
         let tw = if show {
-            measure.measure(&name, 13.).w + 14.
+            measure.measure(&name, title_size).w + 14.
         } else {
             0.
         };
         let props = rel.get("style").and_then(|s| s.get("properties"));
         let prop = |name: &str| props?.get(name)?.as_str();
+        // 画布 relationshipAutoColor 为 follow-target-topic 时，没写线色的联系取
+        // 终点主题的分支线色（字段见 docs/format/02，跟随的具体规则未经原版确认）。
+        let follow = (extra.get("relationshipAutoColor").and_then(|v| v.as_str())
+            == Some("follow-target-topic"))
+        .then(|| key("end2Id"))
+        .flatten()
+        .and_then(|k| nodes.iter().find(|n| n.topic == k))
+        .map(|n| n.style.line_color);
         let stroke = prop("line-color")
             .or_else(|| prop("svg:stroke"))
             .and_then(Color::parse)
+            .or(follow)
             .unwrap_or(Color::rgb(0, 137, 123));
         let width = prop("line-width")
             .or_else(|| prop("svg:stroke-width"))
@@ -316,6 +332,15 @@ pub(crate) fn layout(
                 }
             }
         };
+        // 直线形联系（shape-class 末段 straight）：两个控制点落在端点连线的三分点上，
+        // 曲线退化为直线。折线等其他形状暂按曲线画，尚未实现。
+        let points = if look.shape_name() == Some("straight") {
+            let [p, _, _, q] = points;
+            let d = diff(q, p);
+            [p, offset(p, d, 1. / 3.), offset(p, d, 2. / 3.), q]
+        } else {
+            points
+        };
         let [p, u, v, q] = points;
         let mut arrows = Vec::new();
         if prop("arrow-begin-class").is_some_and(|s| !s.ends_with("none")) {
@@ -332,9 +357,9 @@ pub(crate) fn layout(
             bounds = bounds.union(&around(vertex, width, width));
         }
         let title = show.then(|| {
-            let mut rect = around(cubic_point(points, 0.5), tw, 22.);
+            let mut rect = around(cubic_point(points, 0.5), tw, title_h);
             for t in [0.5, 0.4, 0.6, 0.3, 0.7] {
-                let trial = around(cubic_point(points, t), tw, 22.);
+                let trial = around(cubic_point(points, t), tw, title_h);
                 if !obstacles.iter().any(|r| trial.intersects(r)) {
                     rect = trial;
                     break;
@@ -363,6 +388,8 @@ pub(crate) fn layout(
             dashed: prop("line-pattern").is_none_or(|s| s.contains("dash")),
             arrows,
             title,
+            title_size,
+            title_color,
             bounds,
         });
     }
@@ -385,6 +412,8 @@ mod route_tests {
             dashed: false,
             arrows: vec![],
             title: None,
+            title_size: 13.,
+            title_color: Color::rgb(60, 64, 67),
             bounds: around((0., 0.), 1., 60.),
         };
         let points = route(a, b, &[], 0., false, &[vertical]);

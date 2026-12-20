@@ -240,6 +240,30 @@ fn render_svg(scene: &SceneInput, spec: &SvgFrame) -> String {
     );
     if let Some(color) = background {
         let _ = write!(out, r#"<rect width="100%" height="100%" fill="{color}"/>"#);
+        // 背景纹理铺在底色上、内容下面；图案原点对齐布局原点，和画布上一致。
+        if let Some(t) = &layout.texture {
+            let sp = t.spacing;
+            let mark = if t.dots {
+                format!(
+                    r#"<circle cx="{:.1}" cy="{:.1}" r="1.2" fill="{}"/>"#,
+                    sp / 2.0,
+                    sp / 2.0,
+                    t.color.to_hex()
+                )
+            } else {
+                format!(
+                    r#"<path d="M{sp:.1} 0 L0 0 0 {sp:.1}" fill="none" stroke="{}" stroke-width="0.6"/>"#,
+                    t.color.to_hex()
+                )
+            };
+            let _ = write!(
+                out,
+                r#"<defs><pattern id="mm-texture" width="{sp:.1}" height="{sp:.1}" patternUnits="userSpaceOnUse" x="{:.1}" y="{:.1}">{mark}</pattern></defs><rect class="texture" width="100%" height="100%" fill="url(#mm-texture)" opacity="{:.2}"/>"#,
+                dx.rem_euclid(sp),
+                dy.rem_euclid(sp),
+                t.opacity
+            );
+        }
     }
     let _ = write!(out, r#"<g transform="translate({dx:.1} {dy:.1})">"#);
 
@@ -308,7 +332,8 @@ fn render_svg(scene: &SceneInput, spec: &SvgFrame) -> String {
             if let Some((x, y, text, color)) = &boundary.title {
                 let _ = write!(
                     out,
-                    r#"<text x="{x:.1}" y="{y:.1}" font-size="14" fill="{}">{}</text>"#,
+                    r#"<text x="{x:.1}" y="{y:.1}" font-size="{:.1}" fill="{}">{}</text>"#,
+                    boundary.title_size,
                     color.to_hex(),
                     escape(text)
                 );
@@ -373,6 +398,26 @@ fn render_svg(scene: &SceneInput, spec: &SvgFrame) -> String {
                 }
             }
         }
+        // 渐细：中心主题发出的实线画成填充多边形（docs/format/05 §1.7）。
+        if let Some(outline) = link.taper_outline(&layout.nodes) {
+            let mut poly = String::new();
+            for (i, (x, y)) in outline.iter().enumerate() {
+                let _ = write!(poly, "{}{x:.1} {y:.1}", if i == 0 { "M" } else { " L" });
+            }
+            let _ = write!(
+                out,
+                r#"<path class="tapered" d="{poly} Z" fill="{}" stroke="none"/>"#,
+                link.color.to_hex()
+            );
+            continue;
+        }
+        if let Some([(x, y), (a, b), (u, v)]) = link.end_arrow(&layout.nodes) {
+            let _ = write!(
+                out,
+                r#"<polygon class="branch-arrow" points="{x:.1},{y:.1} {a:.1},{b:.1} {u:.1},{v:.1}" fill="{}"/>"#,
+                link.color.to_hex()
+            );
+        }
         let dashes = link.pattern.dashes(link.width);
         let dash = match dashes.is_empty() {
             true => String::new(),
@@ -431,7 +476,9 @@ fn render_svg(scene: &SceneInput, spec: &SvgFrame) -> String {
                 }
                 let _ = write!(
                     out,
-                    r##"<text x="{x:.1}" y="{y:.1}" text-anchor="middle" font-size="13" fill="#3c4043">{}</text>"##,
+                    r##"<text x="{x:.1}" y="{y:.1}" text-anchor="middle" font-size="{:.1}" fill="{}">{}</text>"##,
+                    rel.title_size,
+                    rel.title_color.to_hex(),
                     escape(text)
                 );
             }
@@ -503,9 +550,37 @@ fn draw_table_cells(out: &mut String, layout: &SheetLayout) {
         });
     for cell in &layout.table_cells {
         let r = cell.rect;
+        let Some(look) = &cell.style else {
+            let _ = write!(
+                out,
+                r#"<rect class="table-cell" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" fill="none" stroke="{stroke}" stroke-width="1.0"/>"#,
+                r.x, r.y, r.w, r.h
+            );
+            continue;
+        };
+        // 网格格子：自己的填充与边框（docs/format/05 §11.1）。
+        let fill = look.fill.map_or_else(
+            || r#"fill="none""#.to_string(),
+            |(c, a)| format!(r#"fill="{}" fill-opacity="{a:.2}""#, c.to_hex()),
+        );
+        let border = look.stroke.map_or_else(
+            || r#"stroke="none""#.to_string(),
+            |c| {
+                let dash = if look.dashed {
+                    r#" stroke-dasharray="6 4""#
+                } else {
+                    ""
+                };
+                format!(
+                    r#"stroke="{}" stroke-width="{:.1}"{dash}"#,
+                    c.to_hex(),
+                    look.stroke_width
+                )
+            },
+        );
         let _ = write!(
             out,
-            r#"<rect class="table-cell" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" fill="none" stroke="{stroke}" stroke-width="1.0"/>"#,
+            r#"<rect class="table-cell" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" {fill} {border}/>"#,
             r.x, r.y, r.w, r.h
         );
     }
@@ -614,6 +689,20 @@ fn draw_node(
     if style.italic {
         attrs.push_str(r#" font-style="italic""#);
     }
+    // 主题字体（fo:font-family）和画布中日韩字体（cjk-font-family）排在默认字体前面，
+    // 系统没有这些字体时按默认字体显示。
+    if style.font_family.is_some() || style.cjk_font.is_some() {
+        let mut families: Vec<String> = Vec::new();
+        for family in [&style.font_family, &style.cjk_font].into_iter().flatten() {
+            let family = family.replace(['"', '\'', '<', '>', '&'], "");
+            if !family.trim().is_empty() {
+                families.push(format!("'{}'", family.trim()));
+            }
+        }
+        if !families.is_empty() {
+            let _ = write!(attrs, r#" font-family="{}, {FONT}""#, families.join(", "));
+        }
+    }
     // 编号沿用标题的字重/斜体，不带下划线/删除线（装饰只属于标题文字）。
     let font_attrs = attrs.clone();
     let decoration = match (style.underline, style.strike) {
@@ -665,17 +754,22 @@ fn draw_node(
             }
         }
         None => {
+            // 多行标题按 fo:text-align 对齐（兜底主题：中心主题居中，其余靠左）。
+            let (anchor, x) = match style.align {
+                mm_layout::Align::Left => ("start", text.x),
+                mm_layout::Align::Center => ("middle", text.x + text.w / 2.0),
+                mm_layout::Align::Right => ("end", text.right()),
+            };
             let _ = write!(
                 out,
-                r#"<text text-anchor="middle" font-size="{:.0}" fill="{}"{attrs}>"#,
+                r#"<text text-anchor="{anchor}" font-size="{:.0}" fill="{}"{attrs}>"#,
                 node.font_size,
                 style.text_color.to_hex()
             );
             for (i, line) in lines.iter().enumerate() {
                 let _ = write!(
                     out,
-                    r#"<tspan x="{:.1}" y="{:.1}">{}</tspan>"#,
-                    text.x + text.w / 2.0,
+                    r#"<tspan x="{x:.1}" y="{:.1}">{}</tspan>"#,
                     first + line_height * i as f32,
                     escape(line)
                 );

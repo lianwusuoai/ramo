@@ -351,12 +351,16 @@ fn turned(dir: Side, flip: bool, flop: bool) -> Side {
     }
 }
 
-/// 父子间距和兄弟间距，按正在排子主题的那个主题的类别取。
-pub(crate) fn spacing(kind: Kind) -> (f32, f32) {
-    match kind {
-        Kind::Central => (50.0, 35.0),
-        Kind::Main => (26.0, 6.0),
-        Kind::Sub | Kind::Floating | Kind::Summary | Kind::Callout => (26.0, 8.0),
+/// 父子间距和兄弟间距，按正在排子主题的那个主题的类别取（docs/format/05 §1.1，
+/// 紧凑模式查紧凑表）。
+pub(crate) fn spacing(style: &crate::TopicStyle) -> (f32, f32) {
+    match (style.kind, style.compact) {
+        (Kind::Central, false) => (50.0, 35.0),
+        (Kind::Main, false) => (26.0, 6.0),
+        (Kind::Sub | Kind::Floating | Kind::Summary | Kind::Callout, false) => (26.0, 8.0),
+        (Kind::Central, true) => (28.0, 10.0),
+        (Kind::Floating, true) => (24.0, 5.0),
+        (Kind::Main | Kind::Sub | Kind::Summary | Kind::Callout, true) => (22.0, 5.0),
     }
 }
 
@@ -637,6 +641,66 @@ pub(crate) struct Arranged {
 /// 父主题正上方、间隔 5。原版缩略图里 (0,0) 的标注都画在父主题上方
 /// （样本 7b64fac480…，Xmind 生成的缩略图）；被自己的子主题挡住时才到下方，
 /// 后一种情况这里仍按向上避让处理，未经原版确认。
+/// 概要括号（向右时 tip_x > brace_x，向左时镜像）。形状按概要条目的
+/// shape-class 末段（docs/format/03 §3.5）：
+/// - `square`：方括号，两端水平短臂 + 竖线 + 中点尖端；
+/// - `straight`：一条竖线 + 中点尖端；
+/// - `angle`：两条直线从两端汇到尖端；
+/// - `curly`：花括号，二次曲线；
+/// - 其余（含未写、`round`）：圆角折线括号。
+///
+/// 具体比例是本软件的画法，未经原版确认。
+fn summary_brace(
+    shape: Option<&str>,
+    brace_x: f32,
+    tip_x: f32,
+    top: f32,
+    bottom: f32,
+    ref_y: f32,
+) -> Connector {
+    let mid_x = (brace_x + tip_x) / 2.;
+    match shape {
+        Some("square") => Connector::Path(vec![
+            Seg::Move((brace_x, top)),
+            Seg::Line((mid_x, top)),
+            Seg::Line((mid_x, bottom)),
+            Seg::Line((brace_x, bottom)),
+            Seg::Move((mid_x, ref_y)),
+            Seg::Line((tip_x, ref_y)),
+        ]),
+        Some("straight") => Connector::Path(vec![
+            Seg::Move((mid_x, top)),
+            Seg::Line((mid_x, bottom)),
+            Seg::Move((mid_x, ref_y)),
+            Seg::Line((tip_x, ref_y)),
+        ]),
+        Some("angle") => Connector::Polyline {
+            points: vec![(brace_x, top), (tip_x, ref_y), (brace_x, bottom)],
+            rounded: false,
+        },
+        Some("curly") => Connector::Path(vec![
+            Seg::Move((brace_x, top)),
+            Seg::Quad((mid_x, top), (mid_x, (top + ref_y) / 2.)),
+            Seg::Quad((mid_x, ref_y), (tip_x, ref_y)),
+            Seg::Quad((mid_x, ref_y), (mid_x, (ref_y + bottom) / 2.)),
+            Seg::Quad((mid_x, bottom), (brace_x, bottom)),
+        ]),
+        _ => {
+            let bend = ((bottom - top) * 0.2).min(10.);
+            Connector::Polyline {
+                points: vec![
+                    (brace_x, top),
+                    (brace_x, ref_y - bend),
+                    (tip_x, ref_y),
+                    (brace_x, ref_y + bend),
+                    (brace_x, bottom),
+                ],
+                rounded: true,
+            }
+        }
+    }
+}
+
 fn callout_offset(doc: &Document, topic: mm_model::TopicKey) -> Option<(f32, f32)> {
     doc.topic(topic)
         .and_then(crate::tidy::floating_position)
@@ -809,7 +873,7 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree, mut links: Vec<Link>) -> 
             .copied()
             .filter(|&k| tree.nodes[k].aux.is_none())
             .collect();
-        let (table_major, minor) = spacing(node.style.kind);
+        let (table_major, minor) = spacing(&node.style);
         let class = node.style.line_class;
         let major = if doubles_major(class) {
             table_major * 2.0
@@ -1240,12 +1304,13 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree, mut links: Vec<Link>) -> 
         node.rect.y = anchor[index].1 - node.rect.h / 2.0;
     }
 
+    free_main_branches(doc, tree, &family, &mut anchor);
     separate_floating_branches(doc, tree, &mut anchor);
 
     // 概要与标注的后处理（docs/format/06 §3.3、§3.4）：
     // 位置依赖普通主题的排布结果，所以在第三遍后统一改写。
     // 附属主题的子树随它一起平移。
-    let mut aux_links: Vec<(usize, Connector, crate::Color, f32)> = Vec::new();
+    let mut aux_links: Vec<(usize, Connector, crate::Color, f32, LinePattern)> = Vec::new();
     for index in 0..n {
         let Some(kind) = tree.nodes[index].aux.clone() else {
             continue;
@@ -1260,19 +1325,29 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree, mut links: Vec<Link>) -> 
                 .take_while(|n| n.depth > tree.nodes[index].depth)
                 .count();
         let visible = &tree.children[parent];
+        // 概要条目自己的样式（style.summary.shape / style.summary.line 写在
+        // summaries[] 条目上，不在概要主题上）。
+        let summary_entry = (kind == "summary")
+            .then(|| {
+                let topic_id = doc.topic(tree.nodes[index].topic)?.id.clone();
+                doc.topic(tree.nodes[parent].topic)?
+                    .extra
+                    .get("summaries")?
+                    .as_array()?
+                    .iter()
+                    .find(|e| e.get("topicId").and_then(|v| v.as_str()) == Some(&*topic_id))
+                    .cloned()
+            })
+            .flatten();
+        let summary_look = summary_entry
+            .as_ref()
+            .map(crate::ElementStyle::of)
+            .unwrap_or_default();
         let range = if kind == "summary" {
             // 范围 = summaries 条目里 range "(start,end)" 按父主题子主题序数。
-            doc.topic(tree.nodes[parent].topic)
-                .and_then(|t| t.extra.get("summaries"))
-                .and_then(|v| v.as_array())
-                .and_then(|arr| {
-                    let topic_id = doc.topic(tree.nodes[index].topic)?.id.clone();
-                    arr.iter().find_map(|e| {
-                        (e.get("topicId").and_then(|v| v.as_str()) == Some(&*topic_id))
-                            .then(|| e.get("range").and_then(|v| v.as_str()).map(str::to_string))
-                            .flatten()
-                    })
-                })
+            summary_entry
+                .as_ref()
+                .and_then(|e| e.get("range").and_then(|v| v.as_str()).map(str::to_string))
                 .and_then(|range| {
                     let inner = range.trim_matches(|c| c == '(' || c == ')');
                     let (a, b) = inner.split_once(',')?;
@@ -1329,7 +1404,10 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree, mut links: Vec<Link>) -> 
                     }
                 }
                 // 括号与参考位置（规范坐标向右生长，向左时镜像；lw 取概要线宽，最小 1）。
-                let lw = tree.nodes[index].style.line_width.max(1.0);
+                let lw = summary_look
+                    .line_width
+                    .unwrap_or(tree.nodes[index].style.line_width)
+                    .max(1.0);
                 let ref_y = (top - 2.0 - lw / 2.0 + bottom + 2.0 + lw / 2.0) / 2.0;
                 let rect = tree.nodes[index].rect;
                 // 概要主题分支盒靠范围一侧的边 = 参考 x：用节点盒近似（简化，见文件头注释）。
@@ -1379,17 +1457,14 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree, mut links: Vec<Link>) -> 
                         area.x += dx;
                     }
                 }
-                let bend = ((bottom - top) * 0.2).min(10.);
-                let connector = Connector::Polyline {
-                    points: vec![
-                        (brace_x, top - 2. - lw / 2.),
-                        (brace_x, ref_y - bend),
-                        (tip_x, ref_y),
-                        (brace_x, ref_y + bend),
-                        (brace_x, bottom + 2. + lw / 2.),
-                    ],
-                    rounded: true,
-                };
+                let connector = summary_brace(
+                    summary_look.shape_name(),
+                    brace_x,
+                    tip_x,
+                    top - 2. - lw / 2.,
+                    bottom + 2. + lw / 2.,
+                    ref_y,
+                );
                 (target.0 - rect.x, target.1 - rect.y, Some(connector))
             }
             None => {
@@ -1548,7 +1623,13 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree, mut links: Vec<Link>) -> 
         }
         if let Some(shape) = connector {
             let style = &tree.nodes[index].style;
-            aux_links.push((index, shape, style.line_color, style.line_width.max(1.0)));
+            aux_links.push((
+                index,
+                shape,
+                summary_look.line_color.unwrap_or(style.line_color),
+                summary_look.line_width.unwrap_or(style.line_width).max(1.0),
+                summary_look.line_pattern.unwrap_or(LinePattern::Solid),
+            ));
         }
     }
 
@@ -1614,13 +1695,13 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree, mut links: Vec<Link>) -> 
         });
     }
 
-    for (node, shape, color, width) in aux_links {
-        // 概要、标注这类附属连线不跟随分支线样式，保持实线。
+    for (node, shape, color, width, pattern) in aux_links {
+        // 概要、标注这类附属连线不跟随分支线样式；概要条目自己写了线型时按它画。
         links.push(Link {
             node,
             color,
             width,
-            pattern: LinePattern::Solid,
+            pattern,
             shape,
         });
     }
@@ -1654,6 +1735,46 @@ pub(crate) fn reflow_width(nodes: &mut [Placed], links: &mut [Link], gaps: &[Gap
 /// 各版本的量字与分支间距不同，导入的自由分支可能压住主树。
 /// 只有它的可见主题确实碰撞才整体挪到最近一侧。画布明确开启层叠时保留手工堆叠。
 /// 调整只影响本次布局，不写回文件中的 position。
+/// 主分支自由定位（docs/format/05 §1.3）：画布 topicPositioning 为 "free" 时，
+/// 导图族中心主题下带 position 的主分支用 position 作为相对中心锚点的偏移，
+/// 整个分支跟着平移；不开时 position 被忽略。拖到中心另一侧时子树不镜像（简化）。
+fn free_main_branches(
+    doc: &Document,
+    tree: &mut Tree,
+    family: &[Family],
+    anchor: &mut [(f32, f32)],
+) {
+    let free = doc
+        .sheet_of(tree.nodes[0].topic)
+        .and_then(|i| doc.sheets()[i].extra.get("topicPositioning"))
+        .and_then(|v| v.as_str())
+        == Some("free");
+    if !free || !matches!(family.first(), Some(Family::Map { .. })) {
+        return;
+    }
+    let root = anchor[0];
+    for &child in &tree.children[0].clone() {
+        if tree.nodes[child].aux.is_some() {
+            continue;
+        }
+        let Some((px, py)) = doc
+            .topic(tree.nodes[child].topic)
+            .and_then(crate::tidy::floating_position)
+        else {
+            continue;
+        };
+        let (dx, dy) = (root.0 + px - anchor[child].0, root.1 + py - anchor[child].1);
+        let mut stack = vec![child];
+        while let Some(m) = stack.pop() {
+            anchor[m].0 += dx;
+            anchor[m].1 += dy;
+            tree.nodes[m].rect.x += dx;
+            tree.nodes[m].rect.y += dy;
+            stack.extend_from_slice(&tree.children[m]);
+        }
+    }
+}
+
 fn separate_floating_branches(doc: &Document, tree: &mut Tree, anchor: &mut [(f32, f32)]) {
     if tree.nodes.iter().skip(1).all(|n| n.parent.is_some()) {
         return;

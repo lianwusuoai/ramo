@@ -262,7 +262,12 @@ pub(crate) fn measure(
         }
         let mut wrapped_title = None;
         let text = if spans_in.is_empty() {
-            let title = topic.title_str();
+            // 大小写变换只改显示：变换后的文字作为显示文字参与量宽和绘制。
+            let cased = style.text_case.apply(topic.title_str());
+            if let std::borrow::Cow::Owned(display) = &cased {
+                wrapped_title = Some(display.clone());
+            }
+            let title: &str = &cased;
             if let Some(width) = custom_width {
                 let prefix = prefix_width(ids.len(), font_size, numbering_size).0;
                 let max_w = (width - pad_x * 2.0 - prefix).max(10.);

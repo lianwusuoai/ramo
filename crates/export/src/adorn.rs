@@ -29,6 +29,8 @@ pub struct RelDraw {
     pub width: f32,
     /// 标题文字与中点坐标（曲线 t=0.5 处）。
     pub title: Option<(f32, f32, String)>,
+    pub title_size: f32,
+    pub title_color: Color,
     /// 参与画布尺寸计算的包围盒（含控制点）。
     pub bounds: Rect,
     /// 起点端/终点端锚点（主题中心，布局坐标）。W8 追加：拖动控制点换算需要。
@@ -55,6 +57,8 @@ pub struct BoundaryDraw {
     pub dashed: bool,
     /// 标题文字、左下角坐标与颜色。
     pub title: Option<(f32, f32, String, Color)>,
+    /// 标题字号；文件没写时为 14。
+    pub title_size: f32,
 }
 
 /// 一个概要：括号 + 概要主题节点。
@@ -239,6 +243,18 @@ pub fn adorn_sheet(
         summaries_for(&cx, key, topic, pi, &mut out);
         callouts_for(&cx, key, pi, &mut out);
     }
+    // 画布「显示外框标题」关掉时不画外框标题（showBoundaryTitle，与联系标题的
+    // showRelationshipTitle 同一处理）。
+    if sheet_obj
+        .extra
+        .get("showBoundaryTitle")
+        .and_then(Value::as_bool)
+        == Some(false)
+    {
+        for boundary in &mut out.boundaries {
+            boundary.title = None;
+        }
+    }
     // 图例属于整张画布：分支导出（布局根不是画布中心主题）时 legend_layout 不给结果。
     out.legend = mm_layout::legend_layout(doc, sheet, layout, measurer);
     out
@@ -407,10 +423,15 @@ fn compute_relationships(sheet: &mm_model::Sheet, layout: &SheetLayout, out: &mu
             dashed: r.dashed,
             arrows: r.arrows.clone(),
             caption: r.title.as_ref().map(|(_, rect)| *rect),
-            title: r
-                .title
-                .as_ref()
-                .map(|(s, rect)| (rect.x + rect.w / 2., rect.center_y() + 4., s.clone())),
+            title: r.title.as_ref().map(|(s, rect)| {
+                (
+                    rect.x + rect.w / 2.,
+                    rect.center_y() + r.title_size * 0.3,
+                    s.clone(),
+                )
+            }),
+            title_size: r.title_size,
+            title_color: r.title_color,
         });
     }
 }
@@ -515,31 +536,13 @@ fn boundaries_for(
             out.skipped_boundaries += 1;
             continue;
         };
-        // 外框样式（docs/observed/03 §282：lineWidth/lineColor/linePattern/
-        // fillColor/fillOpacity，以及 textColor/textBackgroundColor）。
-        let props = item.get("style").and_then(|s| s.get("properties"));
-        let prop_str = |keys: &[&str]| -> Option<&str> {
-            keys.iter()
-                .find_map(|k| props.and_then(|p| p.get(*k)).and_then(Value::as_str))
-        };
-        let number = |keys: &[&str], default: f32| -> f32 {
-            prop_str(keys)
-                .and_then(|s| s.trim_end_matches("pt").parse::<f32>().ok())
-                .filter(|v| v.is_finite() && *v >= 0.0)
-                .unwrap_or(default)
-        };
-        let line_width = number(&["lineWidth", "svg:stroke-width"], 2.0).min(40.0);
-        let line_color = prop_str(&["lineColor", "svg:stroke"])
-            .and_then(Color::parse)
-            .unwrap_or(Color::rgb(0x76, 0x7c, 0x88));
-        let dashed = matches!(
-            prop_str(&["linePattern"]),
-            Some("dash") | Some("dot") | Some("dashdot")
-        );
-        let fill_color = prop_str(&["fillColor", "svg:fill"]).and_then(Color::parse);
-        let fill_opacity = number(&["fillOpacity"], 1.0).clamp(0.0, 1.0);
+        // 外框样式：键名与原版文件一致，见 mm_style::ElementStyle。
+        let style = mm_layout::ElementStyle::of(item);
+        let line_width = style.line_width.unwrap_or(2.0);
+        let line_color = style.line_color.unwrap_or(Color::rgb(0x76, 0x7c, 0x88));
+        let dashed = style.dashed();
         // 兜底主题：外框默认填充接近透明的灰（推断，未经原版确认）。
-        let fill = fill_color.map(|c| (c, fill_opacity));
+        let fill = style.fill.map(|c| (c, style.fill_opacity.unwrap_or(1.0)));
         // 体外扩 9 + 线宽（docs/format/06 §3.2）。
         let pad = 9.0 + line_width;
         let body = Rect {
@@ -548,15 +551,14 @@ fn boundaries_for(
             w: inner.w + pad * 2.0,
             h: inner.h + pad * 2.0,
         };
-        let radius = (6.0 + line_width).min(body.h / 2.0).min(body.w / 2.0);
+        let radius = style.boundary_radius(line_width, body.w, body.h);
+        let title_size = style.font_size.unwrap_or(14.0);
         let title = item
             .get("title")
             .and_then(Value::as_str)
             .filter(|t| !t.is_empty())
             .map(|t| {
-                let text_color = prop_str(&["textColor"])
-                    .and_then(Color::parse)
-                    .unwrap_or(Color::rgb(0x33, 0x33, 0x33));
+                let text_color = style.text_color.unwrap_or(Color::rgb(0x33, 0x33, 0x33));
                 // 标题坐在体上边外侧：左下角 = (体左 + 15 + lw, 体上)。
                 (
                     body.x + 15.0 + line_width,
@@ -581,6 +583,7 @@ fn boundaries_for(
             stroke_width: line_width.max(0.5),
             dashed,
             title,
+            title_size,
         });
     }
 }
@@ -698,6 +701,12 @@ fn aux_placed(
         line_width: 1.0,
         line_pattern: mm_layout::LinePattern::Solid,
         line_class: mm_layout::LineClass::RoundedElbow,
+        font_family: None,
+        cjk_font: None,
+        text_case: mm_layout::TextCase::Manual,
+        end_arrow: false,
+        tapered: false,
+        compact: false,
     });
     let font_size = if style.font_size.is_finite() && style.font_size > 0.0 {
         style.font_size
