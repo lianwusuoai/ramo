@@ -5348,3 +5348,25 @@ fn embedded_svg_is_visible_on_canvas_and_in_preview() {
     assert!((64..=1024).contains(&w));
     assert!(!h.state().session().is_dirty());
 }
+
+#[test]
+fn folded_sheet_shows_total_and_can_locate_an_embedded_table() {
+    let mut h = harness();
+    build_small_tree(&mut h);
+    let a = id_by_title(&h, "A");
+    let args = serde_json::json!({"topic":a,"structure":"spreadsheet"});
+    h.state_mut()
+        .run_for_agent("structure.set", args.as_object().unwrap())
+        .unwrap();
+    h.state_mut().select(Some(&a));
+    h.state_mut().perform(Action::ToggleFold);
+    h.state_mut().select(None);
+    h.run();
+    h.get_by_label("可见 3 · 本画布共 4 个主题");
+    h.get_by_label("定位到表格").click();
+    h.run();
+    assert_eq!(h.state().selected(), Some(a.as_str()));
+    h.state_mut().perform(Action::ToggleFold);
+    h.run();
+    h.get_by_label("可见 4 个主题");
+}

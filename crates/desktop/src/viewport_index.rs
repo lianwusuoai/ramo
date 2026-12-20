@@ -13,6 +13,7 @@ pub(crate) struct ViewportIndex {
     links: Vec<Rect>,
     pub boundaries: Arc<[BoundaryGeo]>,
     pub images: Vec<usize>,
+    pub hidden_topics: usize,
 }
 
 fn extent(shape: &Connector) -> Rect {
@@ -40,6 +41,7 @@ impl ViewportIndex {
     pub fn build(doc: &Document, layout: &SheetLayout) -> Self {
         let mut has_boundaries = false;
         let mut images = Vec::new();
+        let mut hidden_topics = layout.skipped_aux + layout.zone_hidden;
         let nodes = layout
             .nodes
             .chunks(BLOCK)
@@ -47,6 +49,7 @@ impl ViewportIndex {
             .map(|(chunk, items)| {
                 let mut bounds = Rect::NOTHING;
                 for (i, node) in items.iter().enumerate() {
+                    hidden_topics += node.hidden;
                     if node.image.is_some() {
                         images.push(chunk * BLOCK + i);
                     }
@@ -79,6 +82,7 @@ impl ViewportIndex {
             links,
             boundaries,
             images,
+            hidden_topics,
         }
     }
 

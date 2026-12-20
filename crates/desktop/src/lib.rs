@@ -2287,11 +2287,16 @@ impl App {
             );
         }
         let l = t.elapsed();
+        let previous_hidden = self.viewport_index.hidden_topics;
         self.viewport_index = self
             .layout
             .as_ref()
             .map(|l| viewport_index::ViewportIndex::build(self.session.doc(), l))
             .unwrap_or_default();
+        // 状态栏先于本帧排版绘制，折叠变化后刷新它的可见数和总数。
+        if self.viewport_index.hidden_topics != previous_hidden {
+            ctx.request_repaint();
+        }
         if std::env::var_os("RAMO_PROFILE").is_some() {
             eprintln!(
                 "布局替换 {:?} 索引 {:?} 字形缓存 {}",
@@ -2926,6 +2931,7 @@ impl App {
             }
         }
         let mut chosen = None;
+        let mut locate = None;
         let titles: Vec<String> = self
             .session
             .doc()
@@ -3043,7 +3049,15 @@ impl App {
                         .counts
                         .as_ref()
                         .map(|(_, label)| label.clone())
-                        .unwrap_or_else(|| format!("可见 {} 个主题", layout.nodes.len()));
+                        .unwrap_or_else(|| {
+                            let visible = layout.nodes.len();
+                            let hidden = self.viewport_index.hidden_topics;
+                            if hidden > 0 && self.session.branch_root(self.sheet).is_none() {
+                                format!("可见 {visible} · 本画布共 {} 个主题", visible + hidden)
+                            } else {
+                                format!("可见 {visible} 个主题")
+                            }
+                        });
                     if ui
                         .button(label)
                         .on_hover_text("切换可见主题数和整张画布的标题统计")
@@ -3052,10 +3066,22 @@ impl App {
                         chosen = Some(Action::ToggleCounts);
                     }
                     if let Some(name) = &layout.unsupported_structure {
-                        ui.colored_label(
-                            ui.visuals().warn_fg_color,
-                            format!("结构 {name} 还没实现，暂按思维导图显示"),
-                        );
+                        let table = name.starts_with("org.xmind.ui.spreadsheet")
+                            || name.starts_with("org.xmind.ui.treetable")
+                            || name.starts_with("org.xmind.ui.grid");
+                        let (message, button) = if table {
+                            ("部分表格按分支显示，布局可能与原图不同", "定位到表格")
+                        } else {
+                            ("部分结构按分支显示，布局可能与原图不同", "定位到主题")
+                        };
+                        if ui.small_button(button).clicked() {
+                            locate = layout.nodes.iter().find_map(|node| {
+                                let topic = self.session.doc().topic(node.topic)?;
+                                (topic.structure.as_ref() == Some(name)).then(|| topic.id.clone())
+                            });
+                        }
+                        ui.colored_label(ui.visuals().warn_fg_color, message)
+                            .on_hover_text(format!("暂不支持的结构 · {name}"));
                     }
                     if layout.skipped_aux > 0 {
                         ui.colored_label(
@@ -3066,6 +3092,10 @@ impl App {
                 }
             });
         });
+        if let Some(id) = locate {
+            self.select_one(Some(id.clone()));
+            self.reveal = Some(id);
+        }
         if let Some(action) = chosen {
             self.perform(action);
         }
