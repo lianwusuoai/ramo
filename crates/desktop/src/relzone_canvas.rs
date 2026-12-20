@@ -130,67 +130,30 @@ pub fn relationship_geometry(
     }
 }
 
-/// 画布上全部关系线的几何列表（端点不在布局里的如实跳过，与导出一致）。
+/// 命中与拖动沿用布局里的实际端点。
 pub fn sheet_relationships(
-    doc: &Document,
-    sheet: usize,
+    _doc: &Document,
+    _sheet: usize,
     layout: &SheetLayout,
 ) -> Vec<(String, RelGeo)> {
-    let Some(sheet_obj) = doc.sheets().get(sheet) else {
-        return Vec::new();
-    };
-    let Some(rels) = sheet_obj
-        .extra
-        .get("relationships")
-        .and_then(Value::as_array)
-    else {
-        return Vec::new();
-    };
-    let mut at: HashMap<TopicKey, usize> = HashMap::with_capacity(layout.nodes.len());
-    for (i, node) in layout.nodes.iter().enumerate() {
-        at.insert(node.topic, i);
-    }
-    let center_of = |id: &str| -> Option<(f32, f32)> {
-        let key = doc.find(id)?;
-        let &idx = at.get(&key)?;
-        let r = layout.nodes[idx].rect;
-        Some((r.x + r.w / 2.0, r.center_y()))
-    };
-    let mut out = Vec::new();
-    for rel in rels {
-        let (Some(e1), Some(e2)) = (
-            rel.get("end1Id").and_then(Value::as_str),
-            rel.get("end2Id").and_then(Value::as_str),
-        ) else {
-            continue;
-        };
-        let (Some(end1), Some(end2)) = (center_of(e1), center_of(e2)) else {
-            continue;
-        };
-        let style_props = rel.get("style").and_then(|s| s.get("properties"));
-        let stroke = ["line-color", "svg:stroke"]
-            .iter()
-            .find_map(|k| {
-                style_props
-                    .and_then(|p| p.get(*k))
-                    .and_then(Value::as_str)
-                    .and_then(Color::parse)
-            })
-            .unwrap_or(Color::rgb(0x8a, 0x92, 0xa6));
-        let width = style_props
-            .and_then(|p| p.get("line-width").or_else(|| p.get("svg:stroke-width")))
-            .and_then(Value::as_str)
-            .and_then(|s| s.trim_end_matches("pt").parse::<f32>().ok())
-            .filter(|w| w.is_finite() && *w > 0.0 && *w <= 40.0)
-            .unwrap_or(2.0);
-        let id = rel
-            .get("id")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string();
-        out.push((id, relationship_geometry(rel, end1, end2, stroke, width)));
-    }
-    out
+    layout
+        .relationships
+        .iter()
+        .map(|r| {
+            let [end1, ctrl1, ctrl2, end2] = r.points;
+            (
+                r.id.clone(),
+                RelGeo {
+                    end1,
+                    ctrl1,
+                    ctrl2,
+                    end2,
+                    stroke: r.stroke,
+                    width: r.width,
+                },
+            )
+        })
+        .collect()
 }
 
 /// 一个专区的画布几何（与 mm_export::adorn::ZoneDraw 同规则）。
@@ -1017,7 +980,7 @@ pub fn paint_overlay(
         resize_preview,
     } = *state;
     // 关系线：三次贝塞尔，颜色宽度来自样式（默认与 SVG 一致）。
-    for (id, geo) in rels {
+    for ((id, geo), route) in rels.iter().zip(&layout.relationships) {
         let mut g = *geo;
         if let Some((live_id, point_key, pointer)) = live_rel
             && live_id == id
@@ -1033,13 +996,56 @@ pub fn paint_overlay(
         let p2 = point(g.ctrl2.0, g.ctrl2.1);
         let p3 = point(g.end2.0, g.end2.1);
         let stroke = Stroke::new((g.width * zoom).clamp(0.6, 8.0), c32(g.stroke));
-        painter.add(egui::epaint::CubicBezierShape::from_points_stroke(
-            [p0, p1, p2, p3],
-            false,
-            Color32::TRANSPARENT,
-            stroke,
-        ));
-        // 控制点手柄：小圆点 + 到端点的细引线（实测 02 §6：控制柄线存在）。
+        if route.dashed {
+            let points: Vec<_> = (0..=48)
+                .map(|i| {
+                    let (x, y) = g.point_at(i as f32 / 48.);
+                    point(x, y)
+                })
+                .collect();
+            painter.extend(egui::Shape::dashed_line(
+                &points,
+                stroke,
+                (7. * zoom).max(2.),
+                (4. * zoom).max(1.),
+            ));
+        } else {
+            painter.add(egui::epaint::CubicBezierShape::from_points_stroke(
+                [p0, p1, p2, p3],
+                false,
+                Color32::TRANSPARENT,
+                stroke,
+            ));
+        }
+        for triangle in &route.arrows {
+            painter.add(egui::Shape::convex_polygon(
+                triangle.map(|(x, y)| point(x, y)).to_vec(),
+                c32(g.stroke),
+                Stroke::NONE,
+            ));
+        }
+        if let Some((title, rect)) = &route.title {
+            let at = point(rect.x + rect.w / 2., rect.center_y());
+            painter.rect_filled(
+                egui::Rect::from_center_size(at, egui::vec2(rect.w, rect.h) * zoom),
+                5. * zoom,
+                Color32::WHITE,
+            );
+            painter.text(
+                at,
+                egui::Align2::CENTER_CENTER,
+                title,
+                egui::FontId::proportional(13. * zoom),
+                Color32::from_rgb(60, 64, 67),
+            );
+        }
+        let hovering = painter.ctx().pointer_hover_pos().is_some_and(|p| {
+            let delta = (p - point(0., 0.)) / zoom;
+            g.hit((delta.x, delta.y), 7. / zoom) || p.distance(p1) < 12. || p.distance(p2) < 12.
+        });
+        if !hovering && !live_rel.is_some_and(|(key, _, _)| key == id) {
+            continue;
+        }
         for ctrl in [g.ctrl1, g.ctrl2] {
             let c = point(ctrl.0, ctrl.1);
             painter.line_segment(

@@ -215,3 +215,77 @@ fn v1_every_stable_command_has_a_desktop_entry() {
         "这些正式命令在桌面上没有入口：{missing:#?}"
     );
 }
+
+fn sports() -> Session {
+    Session::open(
+        &PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../corpus/real/xmind-converter-example-v8-relationships.xmind"),
+    )
+    .unwrap()
+}
+
+#[test]
+fn review_note_and_marker_must_leave_room_for_title() {
+    let s = sports();
+    for node in layout0(&s).nodes {
+        for m in node.markers {
+            assert!(m.x + m.size <= node.text.x, "{} 越过标题左边缘", m.id);
+        }
+    }
+}
+
+#[test]
+fn review_labels_and_arrows_survive_export() {
+    let mut s = sports();
+    let dir = TempDir::new("sports-export");
+    let out = svg(&mut s, &dir, "sports.svg");
+    assert!(out.contains("Healthy Living") && out.contains("Full-body"));
+    assert_eq!(out.matches("class=\"rel-arrow\"").count(), 2);
+    assert!(out.contains("Team Sport"));
+}
+
+#[test]
+fn review_wrap_and_note_bounds() {
+    let s = from_root(
+        r#"{"id":"r","title":"第一行第二行第三行第四行","customWidth":100,"notes":{"plain":{"content":"宽笔记测试内容不会被裁剪"}},"notesDisplay":"block"}"#,
+    );
+    let l = layout0(&s);
+    let n = &l.nodes[0];
+    let note = n.absolute(n.note.as_ref().unwrap().rect);
+    assert!(l.bounds.bottom() >= note.bottom() && l.bounds.right() >= note.right());
+    let out = mm_export::svg(s.doc(), &l);
+    assert!(out.matches("<tspan ").count() > 1);
+}
+
+#[test]
+fn review_empty_layer_order_keeps_floating_topics() {
+    let s = from_content(
+        r#"[{"id":"s","arrangeableLayerOrder":[],"rootTopic":{"id":"r","title":"根","children":{"detached":[{"id":"f","title":"浮动","position":{"x":300,"y":200}}]}}}]"#,
+    );
+    assert_eq!(layout0(&s).nodes.len(), 2);
+}
+
+#[test]
+fn review_relationships_keep_clear_of_nodes_and_parent_links() {
+    let s = sports();
+    let l = layout0(&s);
+    assert_eq!(l.relationships.len(), 2);
+    for r in &l.relationships {
+        let (name, rect) = r.title.as_ref().unwrap();
+        for n in &l.nodes {
+            assert!(!n.occupied().intersects(rect));
+            for i in 1..64 {
+                let (x, y) = mm_layout::cubic_point(r.points, i as f32 / 64.);
+                assert!(
+                    !(x > n.rect.x && x < n.rect.right() && y > n.rect.y && y < n.rect.bottom())
+                );
+            }
+        }
+        if name == "Team Sport" {
+            assert!(
+                rect.y > l.nodes[0].rect.bottom(),
+                "回到根主题的联系应绕过主分支"
+            );
+        }
+    }
+}

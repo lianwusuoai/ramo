@@ -384,8 +384,8 @@ impl App {
                     .then(|| crate::relzone_canvas::rel_control_handle_at(&rz_rels, wp.0, wp.1))
                     .flatten()
                     .and_then(|(rel, point)| {
-                        let (_, geo) = rz_rels.iter().find(|(id, _)| *id == rel)?;
-                        let anchor = if point == "0" { geo.end1 } else { geo.end2 };
+                        let route = layout.relationships.iter().find(|r| r.id == rel)?;
+                        let anchor = route.centers[usize::from(point == "1")];
                         Some(Drag::RelControl {
                             rel,
                             point,
@@ -1368,40 +1368,7 @@ impl App {
             view.to_screen(center, r)
         });
 
-        // 标注的引线：从标注朝向所属主题那一边的中点，指向所属主题的中心（与导出同一画法）。
-        for node in layout
-            .nodes
-            .iter()
-            .filter(|n| n.aux.as_deref() == Some("callout"))
-        {
-            let parent = self
-                .session
-                .doc()
-                .topic(node.topic)
-                .and_then(|t| t.parent())
-                .and_then(|p| layout.nodes.iter().find(|n| n.topic == p));
-            let Some(parent) = parent else {
-                continue;
-            };
-            let target = (
-                parent.rect.x + parent.rect.w / 2.0,
-                parent.rect.y + parent.rect.h / 2.0,
-            );
-            let cx = node.rect.x + node.rect.w / 2.0;
-            let from = if node.rect.y + node.rect.h / 2.0 < target.1 {
-                (cx, node.rect.y + node.rect.h)
-            } else {
-                (cx, node.rect.y)
-            };
-            painter.line_segment(
-                [to_pos(from), to_pos(target)],
-                Stroke::new(
-                    (1.0 * view.zoom).clamp(0.6, 3.0),
-                    zen.map_or(Color32::from_rgb(0x9a, 0xa0, 0xa6), |p| p[3]),
-                ),
-            );
-        }
-
+        // 标注引线和概要均由布局层提供，避免重复画到父主题中心。
         for link in &layout.links {
             let stroke = Stroke::new(
                 (link.width * view.zoom).clamp(0.6, 12.0),

@@ -125,14 +125,14 @@ fn progress(eighths: u8) -> Vec<Prim> {
         fill: Some(WHITE),
         stroke: Some((ink, 0.07)),
     }];
-    // 扇形拆成小三角，每个都是凸的。
+    // 同一凸扇区一次填充，避免相邻三角形各自抗锯齿产生放射状白缝。
     let slices = u16::from(eighths) * 4;
-    for i in 0..slices {
-        let (a, b) = (f32::from(i) / 32.0, f32::from(i + 1) / 32.0);
-        prims.push(Prim::Polygon {
-            points: vec![CENTER, on_circle(a, R), on_circle(b, R)],
-            fill: ink,
-        });
+    for start in (0..slices).step_by(16) {
+        let end = (start + 16).min(slices);
+        let points = std::iter::once(CENTER)
+            .chain((start..=end).map(|i| on_circle(f32::from(i) / 32., R)))
+            .collect();
+        prims.push(Prim::Polygon { points, fill: ink });
     }
     prims
 }

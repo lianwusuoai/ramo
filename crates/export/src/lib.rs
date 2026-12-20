@@ -313,15 +313,26 @@ fn render_svg(scene: &SceneInput, spec: &SvgFrame) -> String {
                 );
             }
         }
-        // 关系线压在分支线之上、主题节点之下（推断的原版层序）。
         for rel in &ads.relationships {
+            let dash = if rel.dashed {
+                r#" stroke-dasharray="7 4""#
+            } else {
+                ""
+            };
             let _ = write!(
                 out,
-                r#"<path d="{}" fill="none" stroke="{}" stroke-width="{:.1}"/>"#,
+                r#"<path d="{}" fill="none" stroke="{}" stroke-width="{:.1}"{dash}/>"#,
                 rel.d,
                 rel.stroke.to_hex(),
                 rel.width
             );
+            for [(x, y), (a, b), (u, v)] in &rel.arrows {
+                let _ = write!(
+                    out,
+                    r#"<polygon class="rel-arrow" points="{x:.1},{y:.1} {a:.1},{b:.1} {u:.1},{v:.1}" fill="{}"/>"#,
+                    rel.stroke.to_hex()
+                );
+            }
         }
     } else {
         draw_table_cells(&mut out, layout);
@@ -410,6 +421,13 @@ fn render_svg(scene: &SceneInput, spec: &SvgFrame) -> String {
         // 关系线标题最后画，保证压在曲线上方。
         for rel in &ads.relationships {
             if let Some((x, y, text)) = &rel.title {
+                if let Some(r) = rel.caption {
+                    let _ = write!(
+                        out,
+                        r##"<rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="5" fill="#ffffff"/>"##,
+                        r.x, r.y, r.w, r.h
+                    );
+                }
                 let _ = write!(
                     out,
                     r##"<text x="{x:.1}" y="{y:.1}" text-anchor="middle" font-size="13" fill="#3c4043">{}</text>"##,
@@ -577,7 +595,12 @@ fn draw_node(
     }
 
     let title = doc.topic(node.topic).map(|t| t.title_str()).unwrap_or("");
-    let lines: Vec<&str> = title.split('\n').collect();
+    let lines: Vec<&str> = node
+        .wrapped_title
+        .as_deref()
+        .unwrap_or(title)
+        .split('\n')
+        .collect();
     let line_height = node.font_size * 1.4;
     let text = node.absolute(node.text);
     // 基线大约在字高中线下方 0.35 个字号处。
@@ -668,8 +691,8 @@ fn draw_node(
             out,
             r#"<text class="numbering" x="{:.1}" y="{:.1}" font-size="{:.0}" fill="{}"{font_attrs}>{}</text>"#,
             at.x,
-            at.center_y() + node.font_size * 0.35,
-            node.font_size,
+            at.center_y() + number.font_size * 0.35,
+            number.font_size,
             style.text_color.to_hex(),
             escape(&number.text)
         );
@@ -785,6 +808,20 @@ fn draw_node(
     }
 
     // 「块」模式笔记卡片：矩形卡片 + 折行文本（真实几何来自布局层）。
+    for (label, slot) in &node.labels {
+        let at = node.absolute(*slot);
+        let _ = write!(
+            out,
+            r##"<rect class="topic-label" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="6" fill="#eff3f9"/><text x="{:.1}" y="{:.1}" text-anchor="middle" font-size="12" fill="#40526a">{}</text>"##,
+            at.x,
+            at.y,
+            at.w,
+            at.h,
+            at.x + at.w / 2.,
+            at.center_y() + 4.,
+            escape(label)
+        );
+    }
     if let Some(note) = &node.note {
         let at = node.absolute(note.rect);
         let _ = write!(

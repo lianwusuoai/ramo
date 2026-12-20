@@ -135,7 +135,7 @@ pub(crate) fn paint_title(painter: &egui::Painter, node: &Placed, title: &str, p
         }
         None => {
             let runs = [Run {
-                text: title,
+                text: node.wrapped_title.as_deref().unwrap_or(title),
                 size: font,
                 color: text_color,
                 bold: style.bold,
@@ -149,7 +149,7 @@ pub(crate) fn paint_title(painter: &egui::Painter, node: &Placed, title: &str, p
         let at = box_min + Vec2::new(number.rect.x, number.rect.center_y()) * zoom;
         let runs = [Run {
             text: &number.text,
-            size: font,
+            size: number.font_size * zoom,
             color: text_color,
             bold: style.bold,
         }];
@@ -169,6 +169,22 @@ pub(crate) fn paint_note_and_task(
     box_min: Pos2,
     zoom: f32,
 ) {
+    for (label, slot) in &node.labels {
+        let rect = Rect::from_min_size(
+            box_min + Vec2::new(slot.x, slot.y) * zoom,
+            Vec2::new(slot.w, slot.h) * zoom,
+        );
+        painter.rect_filled(rect, 6. * zoom, Color32::from_rgb(239, 243, 249));
+        if zoom >= 0.25 {
+            painter.text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                label,
+                FontId::proportional(12. * zoom),
+                Color32::from_rgb(64, 82, 106),
+            );
+        }
+    }
     if let Some(note) = &node.note {
         let card = Rect::from_min_size(
             box_min + Vec2::new(note.rect.x, note.rect.y) * zoom,

@@ -1,0 +1,295 @@
+//! 联系的曲线、箭头和标题只排一次。显式控制点优先，自动绕行是本地算法。
+use crate::{Color, Placed, Rect, TextMeasurer};
+use mm_model::Document;
+use std::collections::HashMap;
+type Point = (f32, f32);
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Relationship {
+    pub id: String,
+    pub points: [Point; 4],
+    pub centers: [Point; 2],
+    pub stroke: Color,
+    pub width: f32,
+    pub dashed: bool,
+    pub arrows: Vec<[Point; 3]>,
+    pub title: Option<(String, Rect)>,
+    pub bounds: Rect,
+}
+
+fn center(r: Rect) -> Point {
+    (r.x + r.w / 2., r.center_y())
+}
+fn offset(p: Point, d: Point, k: f32) -> Point {
+    (p.0 + d.0 * k, p.1 + d.1 * k)
+}
+fn diff(p: Point, q: Point) -> Point {
+    (p.0 - q.0, p.1 - q.1)
+}
+fn distance(p: Point, q: Point) -> f32 {
+    (p.0 - q.0).hypot(p.1 - q.1)
+}
+fn edge(r: Rect, d: Point) -> Point {
+    let k = (d.0.abs() / r.w.max(1.))
+        .max(d.1.abs() / r.h.max(1.))
+        .max(1e-6);
+    offset(center(r), d, 0.5 / k)
+}
+
+pub fn cubic_point([a, b, c, d]: [Point; 4], t: f32) -> Point {
+    let u = 1. - t;
+    let axis = |p: f32, q: f32, r: f32, s: f32| {
+        u * u * u * p + 3. * t * u * u * q + 3. * t * t * u * r + t * t * t * s
+    };
+    (axis(a.0, b.0, c.0, d.0), axis(a.1, b.1, c.1, d.1))
+}
+
+fn arrow(tip: Point, ctrl: Point, width: f32) -> [Point; 3] {
+    let d = diff(ctrl, tip);
+    let scale = (width * 2. + 6.) / distance(ctrl, tip).max(0.01);
+    let base = offset(tip, d, scale);
+    let perp = (-d.1, d.0);
+    [
+        tip,
+        offset(base, perp, scale * 0.43),
+        offset(base, perp, -scale * 0.43),
+    ]
+}
+
+fn around(p: Point, w: f32, h: f32) -> Rect {
+    Rect {
+        x: p.0 - w / 2.,
+        y: p.1 - h / 2.,
+        w,
+        h,
+    }
+}
+
+// 比较直连、同侧外弯及相邻两侧的路线。优先避开文字，再选较短的曲线。
+fn route(a: Rect, b: Rect, obstacles: &[Rect], title_width: f32, related: bool) -> [Point; 4] {
+    let delta = diff(center(b), center(a));
+    let p = edge(a, delta);
+    let q = edge(b, (-delta.0, -delta.1));
+    let mut best = [
+        p,
+        offset(p, diff(q, p), 1. / 3.),
+        offset(q, diff(p, q), 1. / 3.),
+        q,
+    ];
+    let span = distance(center(a), center(b));
+    let margin = span + title_width + 155.;
+    let area = a.union(&b);
+    let search = around(center(area), area.w + margin * 2., area.h + margin * 2.);
+    let local: Vec<_> = obstacles
+        .iter()
+        .copied()
+        .filter(|r| r.intersects(&search))
+        .collect();
+    let obstacles = local.as_slice();
+    let cost = |points: [Point; 4]| {
+        let mut result = 0.;
+        let mut prev = points[0];
+        for i in 1..=32 {
+            let pt = cubic_point(points, i as f32 / 32.);
+            result += distance(prev, pt);
+            let seg = around(prev, 1., 1.).union(&around(pt, 1., 1.));
+            if obstacles
+                .iter()
+                .any(|r| seg.intersects(r) && *r != a && *r != b)
+            {
+                result += 10000.;
+            }
+            if i < 32
+                && [a, b]
+                    .iter()
+                    .any(|r| pt.0 > r.x && pt.0 < r.right() && pt.1 > r.y && pt.1 < r.bottom())
+            {
+                result += 10000.;
+            }
+            if i == 16
+                && title_width > 0.
+                && obstacles
+                    .iter()
+                    .any(|r| r.intersects(&around(pt, title_width + 12., 26.)))
+            {
+                result += 20000.;
+            }
+            prev = pt;
+        }
+        result
+    };
+    let mut score = cost(best) + if related { 2000. } else { 0. };
+    let dirs = [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)];
+
+    if span < 0.01 {
+        return best;
+    }
+    for dir in dirs {
+        for other in dirs {
+            if dir.0 * other.0 + dir.1 * other.1 < 0. {
+                continue;
+            }
+            for length in [
+                (span * 0.4).clamp(38., 130.),
+                span * 0.8 + 60.,
+                span + title_width + 105.,
+            ] {
+                let start = edge(a, dir);
+                let end = edge(b, other);
+                let candidate = [
+                    start,
+                    offset(start, dir, length),
+                    offset(end, other, length),
+                    end,
+                ];
+                // 父子间已有一条分支线，联系从同一外侧进出。
+                let c = cost(candidate) + if related && dir != other { 1500. } else { 0. };
+                if c < score {
+                    best = candidate;
+                    score = c;
+                }
+            }
+        }
+    }
+    best
+}
+
+pub(crate) fn layout(
+    doc: &Document,
+    sheet: usize,
+    nodes: &[Placed],
+    measure: &dyn TextMeasurer,
+) -> Vec<Relationship> {
+    let extra = &doc.sheets()[sheet].extra;
+    let Some(rels) = extra
+        .get("relationships")
+        .and_then(|v| v.as_array())
+        .filter(|v| !v.is_empty())
+    else {
+        return vec![];
+    };
+    let rects: HashMap<_, _> = nodes.iter().map(|n| (n.topic, n.rect)).collect();
+    let mut obstacles: Vec<_> = nodes.iter().map(Placed::occupied).collect();
+    let mut result = Vec::new();
+    for rel in rels {
+        let key = |name: &str| doc.find(rel.get(name)?.as_str()?);
+        let rect = |name: &str| rects.get(&key(name)?).copied();
+        let parent = |name: &str| doc.topic(key(name)?)?.parent();
+        let related = parent("end1Id") == key("end2Id") || parent("end2Id") == key("end1Id");
+        let (Some(a), Some(b)) = (rect("end1Id"), rect("end2Id")) else {
+            continue;
+        };
+        let centers = [center(a), center(b)];
+        let name = rel
+            .get("title")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| {
+                rel.get("attributedTitle")
+                    .and_then(|v| v.as_array())
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|s| s.get("text")?.as_str())
+                    .collect()
+            });
+        let show = !name.is_empty()
+            && extra.get("showRelationshipTitle").and_then(|v| v.as_bool()) != Some(false);
+        let tw = if show {
+            measure.measure(&name, 13.).w + 14.
+        } else {
+            0.
+        };
+        let props = rel.get("style").and_then(|s| s.get("properties"));
+        let prop = |name: &str| props?.get(name)?.as_str();
+        let stroke = prop("line-color")
+            .or_else(|| prop("svg:stroke"))
+            .and_then(Color::parse)
+            .unwrap_or(Color::rgb(0, 137, 123));
+        let width = prop("line-width")
+            .or_else(|| prop("svg:stroke-width"))
+            .and_then(|s| s.trim_end_matches("pt").parse::<f32>().ok())
+            .filter(|w| *w > 0. && *w <= 40.)
+            .unwrap_or(2.);
+        let delta = diff(centers[1], centers[0]);
+        let ctrl = |idx: usize| {
+            let cp = rel
+                .get("controlPoints")?
+                .get(if idx == 0 { "0" } else { "1" })?;
+            let pair = if let (Some(x), Some(y)) = (
+                cp.get("x").and_then(|v| v.as_f64()),
+                cp.get("y").and_then(|v| v.as_f64()),
+            ) {
+                (x as f32, y as f32)
+            } else {
+                let angle = delta.1.atan2(delta.0) + cp.get("angle")?.as_f64()? as f32;
+                let amount = cp.get("amount")?.as_f64()? as f32 * delta.0.hypot(delta.1);
+                (amount * angle.cos(), amount * angle.sin())
+            };
+            (pair.0.is_finite() && pair.1.is_finite()).then(|| offset(centers[idx], pair, 1.))
+        };
+        let points = match (ctrl(0), ctrl(1)) {
+            (None, None) => route(a, b, &obstacles, tw, related),
+            (c1, c2) => {
+                let first = c1.unwrap_or_else(|| offset(centers[0], delta, 1. / 3.));
+                let last = c2.unwrap_or_else(|| offset(centers[1], delta, -1. / 3.));
+                [
+                    edge(a, diff(first, centers[0])),
+                    first,
+                    last,
+                    edge(b, diff(last, centers[1])),
+                ]
+            }
+        };
+        let [p, u, v, q] = points;
+        let mut arrows = Vec::new();
+        if prop("arrow-begin-class").is_some_and(|s| !s.ends_with("none")) {
+            arrows.push(arrow(p, u, width));
+        }
+        if !prop("arrow-end-class").is_some_and(|s| s.ends_with("none")) {
+            arrows.push(arrow(q, v, width));
+        }
+        let mut bounds = around(p, 24., 24.);
+        for i in 1..=32 {
+            bounds = bounds.union(&around(cubic_point(points, i as f32 / 32.), 24., 24.));
+        }
+        for &vertex in arrows.iter().flatten() {
+            bounds = bounds.union(&around(vertex, width, width));
+        }
+        let title = show.then(|| {
+            let mut rect = around(cubic_point(points, 0.5), tw, 22.);
+            for t in [0.5, 0.4, 0.6, 0.3, 0.7] {
+                let trial = around(cubic_point(points, t), tw, 22.);
+                if !obstacles.iter().any(|r| trial.intersects(r)) {
+                    rect = trial;
+                    break;
+                }
+            }
+            for _ in 0..=obstacles.len() {
+                let Some(hit) = obstacles.iter().find(|r| rect.intersects(r)) else {
+                    break;
+                };
+                rect.y = hit.y - rect.h - 4.;
+            }
+            obstacles.push(rect);
+            bounds = bounds.union(&rect);
+            (name, rect)
+        });
+        result.push(Relationship {
+            id: rel
+                .get("id")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .into(),
+            points,
+            centers,
+            stroke,
+            width,
+            dashed: prop("line-pattern").is_none_or(|s| s.contains("dash")),
+            arrows,
+            title,
+            bounds,
+        });
+    }
+    result
+}

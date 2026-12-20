@@ -16,7 +16,9 @@ mod numbering;
 mod table;
 pub(crate) use engine::spacing;
 pub use table::{CellKind, TableCell};
+mod relationships;
 mod tidy;
+pub use relationships::{Relationship, cubic_point};
 
 pub use draw::{Connector, Outline, Seg, outline};
 pub use marker::{MarkerArt, Prim, marker_art};
@@ -322,6 +324,10 @@ pub struct Placed {
     pub text: Rect,
     /// 标记，按文件里的顺序。排在前面的画在上层。
     pub markers: Vec<PlacedMarker>,
+    /// 仅当折行时存储换行后的标题，不改动文档。
+    pub wrapped_title: Option<String>,
+    /// 标签的实际排版框，相对主题左上角。
+    pub labels: Vec<(String, Rect)>,
     pub image: Option<PlacedImage>,
     /// 编号文本和它在盒子里的位置（相对主题盒子左上角）。没有编号时为 `None`。
     pub numbering: Option<PlacedNumbering>,
@@ -353,6 +359,7 @@ pub struct PlacedSpan {
 /// 主题的编号。位置相对主题盒子的左上角，宽上限 300（docs/format/06 §1.1）。
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlacedNumbering {
+    pub font_size: f32,
     /// 编号全文，含 tiered 拼接的父级前缀。
     pub text: String,
     pub rect: Rect,
@@ -422,6 +429,7 @@ pub struct SheetLayout {
     pub nodes: Vec<Placed>,
     /// 分支线。括号图里一个括号算两条，中间的子主题没有线。
     pub links: Vec<Link>,
+    pub relationships: Vec<Relationship>,
     pub bounds: Rect,
     /// 画布背景色。
     pub background: Color,
@@ -464,10 +472,12 @@ pub fn layout_branch(
 
     // 画布范围包住全部主题盒与表格格子（格子带内边距，会比格内主题盒更大，
     // 不并入时导出会把表格外框裁掉）。
+    let relationships = relationships::layout(doc, sheet, &tree.nodes, measurer);
     let bounds = tree
         .nodes
         .iter()
-        .map(|n| n.rect)
+        .map(Placed::occupied)
+        .chain(relationships.iter().map(|r| r.bounds))
         .chain(arranged.table_cells.iter().map(|c| c.rect))
         .reduce(|a, b| a.union(&b))
         .unwrap_or_default();
@@ -475,6 +485,7 @@ pub fn layout_branch(
         structure: arranged.structure,
         unsupported_structure: arranged.unsupported,
         links: arranged.links,
+        relationships,
         nodes: tree.nodes,
         bounds,
         background: styles.background,
@@ -486,6 +497,12 @@ pub fn layout_branch(
 }
 
 impl Placed {
+    pub fn occupied(&self) -> Rect {
+        self.note
+            .as_ref()
+            .map_or(self.rect, |note| self.rect.union(&self.absolute(note.rect)))
+    }
+
     /// 把相对主题盒子的矩形换成画布坐标。
     pub fn absolute(&self, inner: Rect) -> Rect {
         Rect {

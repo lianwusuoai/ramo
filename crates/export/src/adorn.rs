@@ -1,6 +1,6 @@
 //! 附加物几何：关系线、外框、专区、概要、标注。编号由布局层产出（Placed.numbering），这里不再计算。
 //!
-//! 布局层（mm-layout）目前只排普通子主题，不产出这些对象的坐标。本模块在
+//! 关系线、标注和概要复用布局坐标。本模块在
 //! 已有布局结果之上，按 docs/format/06 §3 的规则把它们的显示几何算
 //! 出来，供 SVG/位图/PDF 渲染共用。所有几何都标注了依据；标注「推断」的
 //! 部分是没有用原版样本核对过的近似（括号形状等）。
@@ -22,6 +22,9 @@ pub struct RelDraw {
     pub id: String,
     /// SVG path 的 `d`，布局坐标系。
     pub d: String,
+    pub dashed: bool,
+    pub arrows: Vec<[(f32, f32); 3]>,
+    pub caption: Option<Rect>,
     pub stroke: Color,
     pub width: f32,
     /// 标题文字与中点坐标（曲线 t=0.5 处）。
@@ -210,7 +213,7 @@ pub fn adorn_sheet(
         at.insert(node.topic, i);
     }
 
-    compute_relationships(doc, sheet_obj, layout, &at, &mut out);
+    compute_relationships(sheet_obj, layout, &mut out);
     compute_zones(sheet_obj, &mut out);
     // 逐主题计算外框、概要、标注、编号。显式栈，不用递归。
     let mut stack = vec![sheet_obj.root];
@@ -365,163 +368,49 @@ fn rel_title_text(rel: &Value) -> Option<String> {
     None
 }
 
-fn compute_relationships(
-    doc: &Document,
-    sheet: &mm_model::Sheet,
-    layout: &SheetLayout,
-    at: &HashMap<TopicKey, usize>,
-    out: &mut Adornments,
-) {
+fn compute_relationships(sheet: &mm_model::Sheet, layout: &SheetLayout, out: &mut Adornments) {
     let Some(rels) = sheet.extra.get("relationships").and_then(Value::as_array) else {
         return;
     };
-    for rel in rels {
-        let titled = rel_title_text(rel);
-        let (Some(e1), Some(e2)) = (
-            rel.get("end1Id").and_then(Value::as_str),
-            rel.get("end2Id").and_then(Value::as_str),
-        ) else {
-            out.skipped_relationships += 1;
-            if titled.is_some() {
-                out.skipped_relationship_titles += 1;
-            }
-            continue;
-        };
-        // 端点可以是主题或外框。外框在此阶段还没算，先只支持主题端点；
-        // 外框端点在第二轮补（见下方 boundary_endpoints）。
-        let center_of = |id: &str| -> Option<(f32, f32, TopicKey)> {
-            let key = doc.find(id)?;
-            let &idx = at.get(&key)?;
-            let r = layout.nodes[idx].rect;
-            Some((r.x + r.w / 2.0, r.center_y(), key))
-        };
-        let (Some((x1, y1, _k1)), Some((x2, y2, k2))) = (center_of(e1), center_of(e2)) else {
-            out.skipped_relationships += 1;
-            if titled.is_some() {
-                out.skipped_relationship_titles += 1;
-            }
-            continue;
-        };
-        // 控制点（docs/format/02 §4）：键 "0"/"1" 对应两端；{x,y} 是相对端点
-        // 锚点的偏移，{angle, amount} 是极坐标（amount 为两端距离比例，angle
-        // 相对两端连线方向，属于推断）。
-        let dist = ((x2 - x1).powi(2) + (y2 - y1).powi(2)).sqrt().max(1.0);
-        let base_angle = (y2 - y1).atan2(x2 - x1);
-        let ctrl = |end: &str, bx: f32, by: f32| -> (f32, f32) {
-            let Some(point) = rel
-                .get("controlPoints")
-                .and_then(|cp| cp.get(end))
-                .filter(|p| p.is_object())
-            else {
-                // 缺省控制点：沿两端连线方向伸出 1/3 距离，得到平滑曲线。
-                return (bx, by);
-            };
-            if let (Some(x), Some(y)) = (
-                point.get("x").and_then(Value::as_f64),
-                point.get("y").and_then(Value::as_f64),
-            ) {
-                return (bx + x as f32, by + y as f32);
-            }
-            if let (Some(angle), Some(amount)) = (
-                point.get("angle").and_then(Value::as_f64),
-                point.get("amount").and_then(Value::as_f64),
-            ) {
-                let a = base_angle + angle as f32;
-                let len = amount as f32 * dist;
-                return (bx + a.cos() * len, by + a.sin() * len);
-            }
-            (bx, by)
-        };
-        // 没有控制点信息时用三次贝塞尔的默认控制点（1/3、2/3 处）。
-        let default_c1 = (x1 + (x2 - x1) / 3.0, y1 + (y2 - y1) / 3.0);
-        let default_c2 = (x1 + (x2 - x1) * 2.0 / 3.0, y1 + (y2 - y1) * 2.0 / 3.0);
-        let has_cp = rel.get("controlPoints").is_some_and(|cp| cp.is_object());
-        let (c1, c2) = if has_cp {
-            (ctrl("0", x1, y1), ctrl("1", x2, y2))
-        } else {
-            (default_c1, default_c2)
-        };
-        // 曲线中点（t=0.5 的三次贝塞尔）。
-        let mid = |t: f32| {
-            let mt = 1.0 - t;
-            let x = mt * mt * mt * x1
-                + 3.0 * mt * mt * t * c1.0
-                + 3.0 * mt * t * t * c2.0
-                + t * t * t * x2;
-            let y = mt * mt * mt * y1
-                + 3.0 * mt * mt * t * c1.1
-                + 3.0 * mt * t * t * c2.1
-                + t * t * t * y2;
-            (x, y)
-        };
-        let (mx, my) = mid(0.5);
-        // 线色：关系线自身的 style 优先（line-color / svg:stroke），否则按
-        // follow-target-topic 取终点主题的分支线色（推断，未经原版确认）。
-        let style_props = rel.get("style").and_then(|s| s.get("properties"));
-        let color_value = |keys: &[&str]| -> Option<Color> {
-            keys.iter().find_map(|k| {
-                style_props
-                    .and_then(|p| p.get(*k))
-                    .and_then(Value::as_str)
-                    .and_then(Color::parse)
-            })
-        };
-        let stroke = color_value(&["line-color", "svg:stroke"]).unwrap_or_else(|| {
-            at.get(&k2)
-                .map(|&i| layout.nodes[i].style.line_color)
-                .unwrap_or(Color::rgb(0x8a, 0x92, 0xa6))
-        });
-        let width = style_props
-            .and_then(|p| p.get("line-width").or_else(|| p.get("svg:stroke-width")))
-            .and_then(Value::as_str)
-            .and_then(|s| s.trim_end_matches("pt").parse::<f32>().ok())
-            .filter(|w| w.is_finite() && *w > 0.0 && *w <= 40.0)
-            .unwrap_or(2.0);
-        let mut d = String::with_capacity(96);
-        let _ = write!(
-            d,
-            "M{x1:.1} {y1:.1} C{c0x:.1} {c0y:.1} {c1x:.1} {c1y:.1} {x2:.1} {y2:.1}",
-            c0x = c1.0,
-            c0y = c1.1,
-            c1x = c2.0,
-            c1y = c2.1,
-        );
-        // 包围盒取四个点的凸包再外扩线宽。
-        let pad = width + 14.0;
-        let mut min_x = x1.min(x2).min(c1.0).min(c2.0) - pad;
-        let mut min_y = y1.min(y2).min(c1.1).min(c2.1) - pad;
-        let mut max_x = x1.max(x2).max(c1.0).max(c2.0) + pad;
-        let mut max_y = y1.max(y2).max(c1.1).max(c2.1) + pad;
-        if min_x > max_x {
-            std::mem::swap(&mut min_x, &mut max_x);
-        }
-        if min_y > max_y {
-            std::mem::swap(&mut min_y, &mut max_y);
-        }
-        out.rendered_relationships += 1;
-        if titled.is_some() {
-            out.rendered_relationship_titles += 1;
-        }
+    out.rendered_relationships = layout.relationships.len();
+    out.skipped_relationships = rels.len().saturating_sub(out.rendered_relationships);
+    out.rendered_relationship_titles = layout
+        .relationships
+        .iter()
+        .filter(|r| r.title.is_some())
+        .count();
+    if sheet
+        .extra
+        .get("showRelationshipTitle")
+        .and_then(Value::as_bool)
+        != Some(false)
+    {
+        out.skipped_relationship_titles = rels
+            .iter()
+            .filter(|r| rel_title_text(r).is_some())
+            .count()
+            .saturating_sub(out.rendered_relationship_titles);
+    }
+    for r in &layout.relationships {
+        let [end1, ctrl1, ctrl2, end2] = r.points;
+        let [(x, y), (a, b), (c, d), (u, v)] = r.points;
         out.relationships.push(RelDraw {
-            id: rel
-                .get("id")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_string(),
-            d,
-            stroke,
-            width,
-            title: titled.map(|t| (mx, my - 6.0, t)),
-            bounds: Rect {
-                x: min_x,
-                y: min_y,
-                w: max_x - min_x,
-                h: max_y - min_y,
-            },
-            end1: (x1, y1),
-            end2: (x2, y2),
-            ctrl1: c1,
-            ctrl2: c2,
+            id: r.id.clone(),
+            d: format!("M{x:.1} {y:.1} C{a:.1} {b:.1} {c:.1} {d:.1} {u:.1} {v:.1}"),
+            stroke: r.stroke,
+            width: r.width,
+            bounds: r.bounds,
+            end1,
+            ctrl1,
+            ctrl2,
+            end2,
+            dashed: r.dashed,
+            arrows: r.arrows.clone(),
+            caption: r.title.as_ref().map(|(_, rect)| *rect),
+            title: r
+                .title
+                .as_ref()
+                .map(|(s, rect)| (rect.x + rect.w / 2., rect.center_y() + 4., s.clone())),
         });
     }
 }
@@ -837,6 +726,8 @@ fn aux_placed(
         hidden: 0,
         text: text_rect,
         markers: Vec::new(),
+        labels: Vec::new(),
+        wrapped_title: None,
         image: None,
         note: None,
         task: None,

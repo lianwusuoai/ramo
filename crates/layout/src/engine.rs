@@ -1035,6 +1035,11 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree) -> Arranged {
             r: half.0,
             b: half.1,
         };
+        // 卡片不改变分支锚点，但相邻子树必须为它留位。
+        if let Some(note) = &node.note {
+            own.b = own.b.max(note.rect.bottom() - half.1);
+            own.r = own.r.max(note.rect.right() - half.0);
+        }
         for (c, spot, side) in placed {
             offset[c] = spot;
             placed_on[c] = side;
@@ -1190,7 +1195,7 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree) -> Arranged {
                 // 否则概要会压到被概要主题的子孙上。显式栈遍历。
                 let mut stack: Vec<usize> = members.to_vec();
                 while let Some(m) = stack.pop() {
-                    let r = tree.nodes[m].rect;
+                    let r = tree.nodes[m].occupied();
                     top = top.min(r.y);
                     bottom = bottom.max(r.bottom());
                     left = left.min(r.x);
@@ -1279,23 +1284,30 @@ pub(crate) fn arrange(doc: &Document, tree: &mut Tree) -> Arranged {
                         if tree.nodes[j].parent == Some(index) {
                             continue;
                         }
-                        if me.intersects(&other.rect) {
+                        if me.intersects(&other.occupied()) {
                             let above = ty + rect.h / 2.0 < parent_rect.y + parent_rect.h / 2.0;
                             if above || explicit.is_none() {
                                 ty = other.rect.y - rect.h - 5.0;
                             } else {
-                                ty = other.rect.bottom() + 5.0;
+                                ty = other.occupied().bottom() + 5.0;
                             }
                             continue 'outer;
                         }
                     }
                     break;
                 }
-                // 引线：标注底部中心到父节点顶部中心。
+                let above = ty + rect.h / 2. < parent_rect.center_y();
                 let connector = Connector::Polyline {
                     points: vec![
-                        (tx + rect.w / 2.0, ty + rect.h),
-                        (parent_rect.x + parent_rect.w / 2.0, parent_rect.y),
+                        (tx + rect.w / 2.0, if above { ty + rect.h } else { ty }),
+                        (
+                            parent_rect.x + parent_rect.w / 2.0,
+                            if above {
+                                parent_rect.y
+                            } else {
+                                parent_rect.bottom()
+                            },
+                        ),
                     ],
                     rounded: false,
                 };
@@ -1425,8 +1437,8 @@ fn link_shape(
 
     Some(match route {
         Route::Radial => {
-            // 起点藏在中心主题里面，离中心三分之二个半宽。
-            let x1 = parent_cx + sign * parent.rect.w / 3.0;
+            // 空心主题不能让线头穿入标题。
+            let x1 = parent_edge;
             let (y1, y2) = (parent.rect.center_y(), node.anchor_y());
             let (dx, dy) = (near_x - x1, y2 - y1);
             match class {

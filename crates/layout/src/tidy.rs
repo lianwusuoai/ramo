@@ -205,28 +205,6 @@ pub(crate) fn measure(
                     .collect()
             })
             .unwrap_or_default();
-        let text = if spans_in.is_empty() {
-            match custom_width {
-                Some(cw) => {
-                    // 内容宽减去前缀宽是标题最大宽（06 §1.6）。前缀在 content() 里
-                    // 才知道，这里先用内容宽上限折行（近似，多折一行的情况见简化说明）。
-                    let max_w = (cw - pad_x * 2.0).max(10.0);
-                    wrap_text(topic.title_str(), font_size, max_w, measurer)
-                }
-                None => measurer.measure(topic.title_str(), font_size),
-            }
-        } else {
-            // 富文本单行排开（多段折行未实现，见简化说明）：
-            // 逐段量字求和，高度取各段最大值。
-            let mut w = 0.0f32;
-            let mut h = 0.0f32;
-            for (t, size, _, _) in &spans_in {
-                let m = measurer.measure(t, *size);
-                w += m.w;
-                h = h.max(m.h);
-            }
-            crate::Size { w, h }
-        };
         // 编号：父主题的 attached 子主题按 pattern 分开计数（05 §12）。
         // 节点只有 parent 存在时才可能是 attached 子主题（自由分支 parent 为 None）。
         let numbering_text = parent.and_then(|p| {
@@ -248,23 +226,6 @@ pub(crate) fn measure(
             .as_ref()
             .map(|t| measurer.measure(t, font_size));
         let numbering_input = numbering_text.as_deref().zip(numbering_size);
-        // 外形有斜边或弧线时盒子要更大，文字居中，内边距按最终的盒子重算。
-        let content = content(topic, text, font_size, numbering_input);
-        // customWidth 是硬限制：内容折行后不足时也把盒子撑到 customWidth
-        //（06 §1.6「设了 customWidth 的盒子恰好等于 customWidth，除非内容更宽」）。
-        let width_floor = custom_width.unwrap_or(metrics.min_width);
-        let (w, h) = crate::draw::grow(
-            style.shape,
-            (content.size.w + pad_x * 2.0).max(width_floor),
-            content.size.h + pad_y * 2.0,
-        );
-        let (pad_x, pad_y) = ((w - content.size.w) / 2.0, (h - content.size.h) / 2.0);
-        let shift = |r: Rect| Rect {
-            x: r.x + pad_x,
-            y: r.y + pad_y,
-            ..r
-        };
-        // 笔记与任务几何（在盒子尺寸定案前参与高度计算）。
         let note_text = topic
             .extra
             .get("notes")
@@ -279,7 +240,94 @@ pub(crate) fn measure(
         } else {
             None
         };
+        let mut ids: Vec<String> = topic
+            .extra
+            .get("markers")
+            .and_then(|v| v.as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|m| m.get("markerId")?.as_str())
+            .map(str::to_owned)
+            .collect();
+        if tasks_in_topic && topic_task_status(topic).as_deref() == Some("cancelled") {
+            ids.push("mm-task-cancelled".into());
+        }
+        if want_note_icon {
+            ids.push("mm-note".into());
+        }
+        let mut wrapped_title = None;
+        let text = if spans_in.is_empty() {
+            let title = topic.title_str();
+            if let Some(width) = custom_width {
+                let prefix = prefix_width(ids.len(), font_size, numbering_size).0;
+                let max_w = (width - pad_x * 2.0 - prefix).max(10.);
+                if measurer.measure(title, font_size).w > max_w {
+                    wrapped_title = Some(wrap_text(title, font_size, max_w, measurer));
+                }
+            }
+            let value = wrapped_title.as_deref().unwrap_or(title);
+            measurer.measure(value, font_size)
+        } else {
+            let mut size = crate::Size::default();
+            for (t, f, _, _) in &spans_in {
+                let m = measurer.measure(t, *f);
+                size.w += m.w;
+                size.h = size.h.max(m.h);
+            }
+            size
+        };
+        let content = content(topic, text, font_size, numbering_input, ids);
+        let mut labels = Vec::new();
+        let mut label_width = 0.0f32;
+        for name in topic
+            .extra
+            .get("labels")
+            .and_then(|v| v.as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+        {
+            let size = measurer.measure(name, 12.);
+            let rect = Rect {
+                x: label_width,
+                y: 0.,
+                w: size.w + 14.,
+                h: size.h.max(15.) + 5.,
+            };
+            label_width = rect.right() + 5.;
+            labels.push((name.to_owned(), rect));
+        }
+        let task_width = task_info
+            .as_deref()
+            .map_or(0., |t| measurer.measure(t, font_size * 0.72).w + 6.);
+        let body_width = content.size.w.max(task_width).max(label_width);
+        // customWidth 是硬限制：内容折行后不足时也把盒子撑到 customWidth
+        //（06 §1.6「设了 customWidth 的盒子恰好等于 customWidth，除非内容更宽」）。
+        let width_floor = custom_width.unwrap_or(metrics.min_width);
+        let (w, h) = crate::draw::grow(
+            style.shape,
+            (body_width + pad_x * 2.0).max(width_floor),
+            content.size.h + pad_y * 2.0,
+        );
+        let (pad_x, pad_y) = ((w - content.size.w) / 2.0, (h - content.size.h) / 2.0);
+        let shift = |r: Rect| Rect {
+            x: r.x + pad_x,
+            y: r.y + pad_y,
+            ..r
+        };
         let task_h = task_info.as_ref().map_or(0.0, |_| font_size * 0.72 + 8.0);
+        let mut h = h;
+        if !labels.is_empty() {
+            let left = (w - label_width + 5.) / 2.;
+            let mut bottom = h;
+            for (_, rect) in &mut labels {
+                rect.x += left;
+                rect.y = h - pad_y * 0.5 + 3.;
+                bottom = bottom.max(rect.bottom());
+            }
+            h = bottom + pad_y * 0.5 + 3.;
+        }
         let h = h + task_h;
         let index = tree.nodes.len();
         let aux_kind =
@@ -302,6 +350,7 @@ pub(crate) fn measure(
         };
         // 自由主题按画布 arrangeableLayerOrder 排序入栈（02 §1：数组末尾最上层，
         // 后入后出所以倒序排，出栈时最上层最后排版、最后绘制）。
+        let mut layered = false;
         if key == root {
             let layer_order: Vec<String> = doc
                 .sheet_of(key)
@@ -315,6 +364,7 @@ pub(crate) fn measure(
                 })
                 .unwrap_or_default();
             if !layer_order.is_empty() {
+                layered = true;
                 // 本轮循环统一处理 detached：排序后逐个入栈，跳过下面的通用分支。
                 for group in topic.aux().iter().rev() {
                     if group.kind != "detached" {
@@ -343,12 +393,6 @@ pub(crate) fn measure(
                 }
             }
         }
-        let layered = key == root
-            && doc
-                .sheet_of(key)
-                .and_then(|page| doc.sheets().get(page))
-                .and_then(|sheet| sheet.extra.get("arrangeableLayerOrder"))
-                .is_some();
         for group in topic.aux().iter().rev() {
             for child_key in group.items.iter().rev() {
                 if layered && key == root && group.kind == "detached" {
@@ -374,7 +418,7 @@ pub(crate) fn measure(
                 }
             }
         }
-        let mut marker_list: Vec<PlacedMarker> = content
+        let marker_list: Vec<PlacedMarker> = content
             .markers
             .into_iter()
             .map(|(id, x, y, size)| PlacedMarker {
@@ -384,49 +428,6 @@ pub(crate) fn measure(
                 size,
             })
             .collect();
-        // 取消态注入 mm-task-cancelled 伪标记（灰底白叉）：独立于进度标记，
-        // 让「取消」在主题上直接可见（贯穿渲染，docs §13.1 cancelled 未经原版确认如实标注）。
-        let want_cancelled_marker =
-            tasks_in_topic && topic_task_status(topic).as_deref() == Some("cancelled");
-        if want_cancelled_marker {
-            let cell = font_size * 4.0 / 3.0;
-            let last_right = marker_list
-                .iter()
-                .map(|m| m.x + m.size)
-                .fold(0.0f32, f32::max);
-            let x = if marker_list.is_empty() {
-                0.0
-            } else {
-                last_right + 4.0
-            };
-            let y = marker_list.first().map_or(pad_y, |m| m.y);
-            marker_list.push(PlacedMarker {
-                id: "mm-task-cancelled".into(),
-                x,
-                y,
-                size: cell,
-            });
-        }
-        if want_note_icon {
-            // 笔记图标追加在标记队列末尾，不影响已有标记布局（自创 id mm-note）。
-            let cell = font_size * 4.0 / 3.0;
-            let last_right = marker_list
-                .iter()
-                .map(|m| m.x + m.size)
-                .fold(0.0f32, f32::max);
-            let x = if marker_list.is_empty() {
-                0.0
-            } else {
-                last_right + 4.0
-            };
-            let y = marker_list.first().map_or(pad_y, |m| m.y);
-            marker_list.push(PlacedMarker {
-                id: "mm-note".into(),
-                x,
-                y,
-                size: cell,
-            });
-        }
         let placed_note = if note_mode == "block" {
             note_text
                 .as_deref()
@@ -437,9 +438,9 @@ pub(crate) fn measure(
         let placed_task = task_info.map(|info| PlacedTask {
             text: info,
             rect: Rect {
-                x: pad_x,
+                x: (w - task_width) / 2.,
                 y: h - task_h + 4.0,
-                w: w - pad_x * 2.0,
+                w: task_width,
                 h: font_size * 0.72,
             },
             status: topic_task_status(topic),
@@ -472,6 +473,8 @@ pub(crate) fn measure(
             hidden,
             text: shift(content.text),
             markers: marker_list,
+            wrapped_title,
+            labels,
             image: content.image.map(|(src, rect)| PlacedImage {
                 src,
                 rect: shift(rect),
@@ -479,6 +482,7 @@ pub(crate) fn measure(
             numbering: content
                 .numbering
                 .map(|(text, rect)| crate::PlacedNumbering {
+                    font_size: font_size * numbering_size.map_or(1., |s| 300. / s.w.max(300.)),
                     text,
                     rect: shift(rect),
                 }),
@@ -526,36 +530,41 @@ pub(crate) fn measure(
 /// 用二分法做贪心折行：每行放入尽可能多的字符使宽度不超过 max_w。
 /// 这是排版近似（真实换行按词边界并依赖字体回退），docs/format/06 §2.1
 /// 只说用 foreignObject 测量，没给算法细节。
-fn wrap_text(title: &str, font_size: f32, max_w: f32, measurer: &dyn TextMeasurer) -> crate::Size {
-    let chars: Vec<char> = title.chars().collect();
-    if chars.is_empty() {
-        return measurer.measure(title, font_size);
-    }
-    let line_h = measurer.measure("行", font_size).h;
-    let mut widest = 0.0f32;
-    let mut lines = 0usize;
-    let mut i = 0usize;
-    while i < chars.len() {
-        // 二分找这一行能放下的最多字符数。
-        let (mut lo, mut hi) = (1usize, chars.len() - i);
-        while lo < hi {
-            let mid = (lo + hi).div_ceil(2);
-            let probe: String = chars[i..i + mid].iter().collect();
-            if measurer.measure(&probe, font_size).w <= max_w {
-                lo = mid;
-            } else {
-                hi = mid - 1;
-            }
+fn wrap_text(title: &str, font_size: f32, max_w: f32, measurer: &dyn TextMeasurer) -> String {
+    let mut result = Vec::new();
+    for logical in title.split('\n') {
+        if logical.is_empty() {
+            result.push(logical);
+            continue;
         }
-        let line: String = chars[i..i + lo].iter().collect();
-        widest = widest.max(measurer.measure(&line, font_size).w);
-        lines += 1;
-        i += lo;
+        let ends: Vec<_> = logical
+            .char_indices()
+            .map(|(i, _)| i)
+            .chain([logical.len()])
+            .collect();
+        let mut i = 0;
+        while i + 1 < ends.len() {
+            let mut lo = i + 1;
+            let mut hi = (i + 2).min(ends.len() - 1);
+            let fits =
+                |j: usize| measurer.measure(&logical[ends[i]..ends[j]], font_size).w <= max_w;
+            while hi + 1 < ends.len() && fits(hi) {
+                lo = hi;
+                hi = (i + 2 * (hi - i)).min(ends.len() - 1);
+            }
+            while lo < hi {
+                let mid = (lo + hi).div_ceil(2);
+                if fits(mid) {
+                    lo = mid;
+                } else {
+                    hi = mid - 1;
+                }
+            }
+            result.push(&logical[ends[i]..ends[lo]]);
+            i = lo;
+        }
     }
-    crate::Size {
-        w: widest,
-        h: line_h * lines.max(1) as f32,
-    }
+    result.join("\n")
 }
 
 /// 主题盒子里的内容怎么摆。坐标相对内容区的左上角。
@@ -576,36 +585,28 @@ const GAP_Y: f32 = 12.0;
 const IMAGE_FALLBACK: f32 = 120.0;
 const IMAGE_MAX: f32 = 4000.0;
 
-/// 标记在标题左边排成一排，互相叠住半个；图片按 `align` 放在标题的上下左右。
-/// 编号在最前（docs/format/06 §1.1：前缀 = 横排[编号(右10), 勾选, 标记组(右10), 优先级]），
-/// 宽上限 300、不换行。规则未经原版样本核对。
+/// 所有前缀在量字时就预留宽度，图标之间留出间隔。
+fn prefix_width(count: usize, font_size: f32, number: Option<crate::Size>) -> (f32, f32, f32, f32) {
+    let cell = font_size * 4. / 3.;
+    let step = cell + 3.;
+    let markers_w = if count == 0 {
+        0.
+    } else {
+        cell + step * (count - 1) as f32 + GAP_X
+    };
+    let number_w = number.map_or(0., |size| size.w.min(300.) + GAP_X);
+    (number_w + markers_w, number_w, step, cell)
+}
+
 fn content(
     topic: &mm_model::Topic,
     text: crate::Size,
     font_size: f32,
     numbering: Option<(&str, crate::Size)>,
+    ids: Vec<String>,
 ) -> Content {
-    let ids: Vec<String> = topic
-        .extra
-        .get("markers")
-        .and_then(|m| m.as_array())
-        .into_iter()
-        .flatten()
-        .filter_map(|m| m.get("markerId")?.as_str())
-        .map(str::to_string)
-        .collect();
-    let cell = font_size * 4.0 / 3.0;
-    let step = cell - font_size / 2.0;
-    let markers_w = match ids.len() {
-        0 => 0.0,
-        n => cell + step * (n - 1) as f32 + GAP_X,
-    };
-    // 编号在标记之前，宽上限 300（06 §1.1）。
-    let numbering_w = numbering
-        .map(|(_, size)| size.w.min(300.0) + GAP_X)
-        .unwrap_or(0.0);
-    let prefix = numbering_w + markers_w;
-
+    let (prefix, numbering_w, step, cell) =
+        prefix_width(ids.len(), font_size, numbering.map(|(_, size)| size));
     let picture = topic.extra.get("image").and_then(|image| {
         let src = image.get("src")?.as_str()?.to_string();
         let side = |key: &str| {
@@ -675,7 +676,14 @@ fn content(
     let markers = ids
         .into_iter()
         .enumerate()
-        .map(|(i, id)| (id, step * i as f32, title_center + lift - cell / 2.0, cell))
+        .map(|(i, id)| {
+            (
+                id,
+                numbering_w + step * i as f32,
+                title_center + lift - cell / 2.0,
+                cell,
+            )
+        })
         .collect();
     let image = picture.zip(image_at).map(|((src, w, h, _), (x, y))| {
         (
@@ -691,7 +699,7 @@ fn content(
     let bottom =
         (group.1 + lift).max(title_center + lift + if prefix > 0.0 { cell / 2.0 } else { 0.0 });
     let numbering_at = numbering.map(|(text, size)| {
-        let w = size.w.min(300.0);
+        let w = size.w.min(300.);
         (
             text.to_string(),
             Rect {
@@ -777,8 +785,11 @@ fn wrap_note_lines(raw: &str, font_size: f32) -> (Vec<String>, f32, f32) {
 
 /// 布局笔记卡片：矩形在主题盒子下方 NOTE_GAP 处。
 fn place_note(raw: &str, measurer: &dyn TextMeasurer, font_size: f32, box_h: f32) -> PlacedNote {
-    let _ = measurer; // 折行用固定字宽估算，保持与字体无关的稳定几何
     let (lines, text_w, line_h) = wrap_note_lines(raw, font_size);
+    let text_w = lines
+        .iter()
+        .map(|line| measurer.measure(line, font_size * 0.78).w)
+        .fold(text_w, f32::max);
     let w = (text_w + NOTE_PAD * 2.0).max(48.0);
     let h = lines.len() as f32 * line_h + NOTE_PAD * 2.0;
     PlacedNote {
