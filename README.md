@@ -81,4 +81,8 @@ Run `cargo xtask gate` before committing. For layout bugs, include the app versi
 
 Project documentation is primarily in Chinese. Explore the [contributor guide](AGENTS.md), [architecture](docs/architecture.md), [feature checklist](docs/parity-checklist.md), [behavior comparisons](docs/conformance.md) and [test corpus](corpus/README.md).
 
+## Community
+
+Ramo acknowledges and is shared with the [LINUX DO](https://linux.do/) community.
+
 Ramo is an independent open-source project unaffiliated with Xmind. The code is available under either the [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE) license.

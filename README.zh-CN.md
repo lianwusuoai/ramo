@@ -83,4 +83,8 @@ cargo build --release -p mm-cli
 
 [工程约定](AGENTS.md) · [架构](docs/architecture.md) · [功能清单](docs/parity-checklist.md) · [原版行为对照](docs/conformance.md) · [样本库](corpus/README.md) · [早期开发记录](https://github.com/wang5333/ramo/blob/c428d8dac163142716f0c5d86fff2b4420c25aa9/README.md)
 
+## 社区
+
+千枝（Ramo）认可并分享于 [LINUX DO](https://linux.do/) 社区，欢迎各位佬友试用与反馈。
+
 千枝是独立的开源项目，与 Xmind 无隶属关系。代码可按 [MIT](LICENSE-MIT) 或 [Apache-2.0](LICENSE-APACHE) 许可使用。
