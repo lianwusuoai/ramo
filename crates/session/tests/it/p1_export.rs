@@ -496,7 +496,6 @@ fn zip_entry_bytes(zip_bytes: &[u8], name: &str) -> Vec<u8> {
             ])
         };
         let method = le16(8);
-        assert_eq!(method, 0, "Office 包条目应为 Stored 无压缩");
         let size = le32(18) as usize;
         let name_len = le16(26) as usize;
         let extra_len = le16(28) as usize;
@@ -505,14 +504,18 @@ fn zip_entry_bytes(zip_bytes: &[u8], name: &str) -> Vec<u8> {
         let data_start = pos + 30 + name_len + extra_len;
         let data = zip_bytes[data_start..data_start + size].to_vec();
         if entry_name == name {
-            return data;
+            return match method {
+                0 => data,
+                8 => crate::p1_elements::inflate(&data),
+                other => panic!("{name} 用了没见过的压缩方式 {other}"),
+            };
         }
         pos = data_start + size;
     }
     panic!("包内缺少 {name}")
 }
 
-/// 数 zip 包里以 prefix 开头、.xml 结尾的条目数（Stored 包扫描）。
+/// 数 zip 包里以 prefix 开头、.xml 结尾的条目数（扫本地文件头）。
 fn count_zip_entries(zip_bytes: &[u8], prefix: &str) -> usize {
     let mut count = 0usize;
     let mut pos = 0usize;
