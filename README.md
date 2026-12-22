@@ -4,7 +4,7 @@
   <h3>A free mind mapping app that opens and edits your .xmind files</h3>
   <p>No account · Works offline · No watermark · Open source</p>
   <p>
-    <a href="https://github.com/wang5333/ramo/releases/download/0.16/Ramo-0.16-macos-arm64.dmg"><strong>Download for Mac</strong></a> · <a href="https://github.com/wang5333/ramo/releases/download/0.16/Ramo-0.16-windows-x64.exe"><strong>Download for Windows</strong></a>
+    <a href="https://github.com/wang5333/ramo/releases/download/0.17/Ramo-0.17-macos-universal.dmg"><strong>Download for Mac</strong></a> · <a href="https://github.com/wang5333/ramo/releases/download/0.17/Ramo-0.17-windows-x64-setup.exe"><strong>Download for Windows</strong></a> · <a href="https://github.com/wang5333/ramo/releases/download/0.17/Ramo-0.17-linux-amd64.deb"><strong>Download for Linux</strong></a>
   </p>
   <p><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></p>
 </div>
@@ -26,19 +26,22 @@
 
 | Your computer | Download | First launch |
 | --- | --- | --- |
-| Mac (Apple silicon) | [DMG](https://github.com/wang5333/ramo/releases/download/0.16/Ramo-0.16-macos-arm64.dmg) | Drag Ramo to Applications. If macOS blocks it, go to **System Settings → Privacy & Security** and choose **Open Anyway**. |
-| Windows (64-bit) | [EXE, no installation](https://github.com/wang5333/ramo/releases/download/0.16/Ramo-0.16-windows-x64.exe) | Double-click to run. If a blue warning appears, choose **More info → Run anyway**. |
+| Mac (macOS 12 or later) | [DMG](https://github.com/wang5333/ramo/releases/download/0.17/Ramo-0.17-macos-universal.dmg) | Drag Ramo to Applications. If macOS blocks it, go to **System Settings → Privacy & Security** and choose **Open Anyway**. |
+| Windows (64-bit) | [Installer](https://github.com/wang5333/ramo/releases/download/0.17/Ramo-0.17-windows-x64-setup.exe) | Run the installer. If a blue warning appears, choose **More info → Run anyway**. [Portable EXE](https://github.com/wang5333/ramo/releases/download/0.17/Ramo-0.17-windows-x64.exe) also available. |
+| Linux (64-bit) | [DEB](https://github.com/wang5333/ramo/releases/download/0.17/Ramo-0.17-linux-amd64.deb) · [tar.gz](https://github.com/wang5333/ramo/releases/download/0.17/Ramo-0.17-linux-amd64.tar.gz) | Install the DEB on Debian or Ubuntu. On other systems, unpack the archive. |
 
-You see these warnings because Ramo doesn’t have a paid developer certificate yet. Download it only from this project’s [release page](https://github.com/wang5333/ramo/releases/tag/0.16). You can check your file against the [SHA-256 list](https://github.com/wang5333/ramo/releases/download/0.16/SHA256SUMS.txt) first. Intel Macs aren’t supported yet.
+You see these warnings because Ramo doesn’t have a paid developer certificate yet. Download it only from this project’s [release page](https://github.com/wang5333/ramo/releases/tag/0.17). You can check your file against the [SHA-256 list](https://github.com/wang5333/ramo/releases/download/0.17/SHA256SUMS.txt) first. The Mac download also includes an Intel version, but we haven’t tried it on an Intel Mac.
 
-Ramo follows your system language. You can also choose from 15 languages on the home screen. Some templates and messages are still in Chinese.
+Ramo follows your system language. You can also choose from 15 languages on the home screen. Some templates and error messages appear in English when you use a language other than English or Chinese.
+
+Starting with 0.17, Ramo checks this project’s GitHub release page for a new version at most once a day. It sends none of your map content and never downloads anything by itself. Ramo works without a connection, and you can turn the check off in Preferences.
 
 ## Before you start
 
 - **Try it on a copy** and keep a backup of important files. Ramo is changing quickly.
 - **Maps won’t look identical to Xmind.** Fonts, floating topics, complex connectors and embedded tables can differ.
 - **Very old files are view-only.** This applies to maps saved by XMind 8 or earlier.
-- **Mac gets the most hands-on testing.** The Windows version relies mainly on automated tests.
+- **Mac gets the most hands-on testing.** The Windows and Linux versions rely mainly on automated tests, and so do many features new in 0.17.
 
 We edited 15 files back and forth between Xmind 27 and Ramo, and the content carried over each time. See the [test record (Chinese)](docs/interop-desktop.md).
 

@@ -4,7 +4,7 @@
   <h3>免费的思维导图软件，直接打开和编辑你的 .xmind 文件</h3>
   <p>不用登录 · 不用联网 · 导出不加水印 · 代码开源</p>
   <p>
-    <a href="https://github.com/wang5333/ramo/releases/download/0.16/Ramo-0.16-macos-arm64.dmg"><strong>下载 Mac 版</strong></a>　·　<a href="https://github.com/wang5333/ramo/releases/download/0.16/Ramo-0.16-windows-x64.exe"><strong>下载 Windows 版</strong></a>
+    <a href="https://github.com/wang5333/ramo/releases/download/0.17/Ramo-0.17-macos-universal.dmg"><strong>下载 Mac 版</strong></a>　·　<a href="https://github.com/wang5333/ramo/releases/download/0.17/Ramo-0.17-windows-x64-setup.exe"><strong>下载 Windows 版</strong></a>　·　<a href="https://github.com/wang5333/ramo/releases/download/0.17/Ramo-0.17-linux-amd64.deb"><strong>下载 Linux 版</strong></a>
   </p>
   <p><strong>简体中文</strong>　·　<a href="README.md">English</a></p>
 </div>
@@ -26,19 +26,22 @@
 
 | 你的电脑 | 下载 | 第一次打开 |
 | --- | --- | --- |
-| Mac（M 系列芯片） | [DMG 安装包](https://github.com/wang5333/ramo/releases/download/0.16/Ramo-0.16-macos-arm64.dmg) | 拖进「应用程序」。系统拦下时，到「系统设置 → 隐私与安全性」点「仍要打开」。[详细步骤](docs/install-unsigned.md) |
-| Windows（64 位） | [EXE，免安装](https://github.com/wang5333/ramo/releases/download/0.16/Ramo-0.16-windows-x64.exe) | 双击运行。出现蓝色提示时，点「更多信息 → 仍要运行」 |
+| Mac（macOS 12 及以上） | [DMG 安装包](https://github.com/wang5333/ramo/releases/download/0.17/Ramo-0.17-macos-universal.dmg) | 拖进「应用程序」。系统拦下时，到「系统设置 → 隐私与安全性」点「仍要打开」。[详细步骤](docs/install-unsigned.md) |
+| Windows（64 位） | [安装程序](https://github.com/wang5333/ramo/releases/download/0.17/Ramo-0.17-windows-x64-setup.exe) | 双击安装。出现蓝色提示时，点「更多信息 → 仍要运行」。也有[免安装版](https://github.com/wang5333/ramo/releases/download/0.17/Ramo-0.17-windows-x64.exe) |
+| Linux（64 位） | [DEB](https://github.com/wang5333/ramo/releases/download/0.17/Ramo-0.17-linux-amd64.deb) · [tar.gz](https://github.com/wang5333/ramo/releases/download/0.17/Ramo-0.17-linux-amd64.tar.gz) | Debian、Ubuntu 装 DEB，其他系统解压压缩包 |
 
-系统会提醒，是因为千枝还没有购买开发者签名证书。请只从本项目的[发布页](https://github.com/wang5333/ramo/releases/tag/0.16)下载，介意的话可以先用[校验表](https://github.com/wang5333/ramo/releases/download/0.16/SHA256SUMS.txt)核对。暂不支持 Intel 芯片的 Mac。
+系统会提醒，是因为千枝还没有购买开发者签名证书。请只从本项目的[发布页](https://github.com/wang5333/ramo/releases/tag/0.17)下载，介意的话可以先用[校验表](https://github.com/wang5333/ramo/releases/download/0.17/SHA256SUMS.txt)核对。Mac 安装包里也带了 Intel 版本，但还没有在 Intel Mac 上试过。
 
 界面会跟随系统语言，也可以在首页切换，共支持 15 种。
+
+从 0.17 起，千枝每天最多自动检查一次新版本，只访问本项目的 GitHub 发布页，不带导图内容，也不会自动下载。没有网络照样能用，可以在「偏好设置」里关掉。
 
 ## 用之前要知道
 
 - **先用副本试**，重要文件另外留一份备份。千枝还在快速更新。
 - **画面和 Xmind 不完全一样。** 字体、自由摆放的主题、复杂连线和内嵌表格可能有差异。
 - **很早的 Xmind 文件只能看，不能改**（XMind 8 及更早版本保存的）。
-- **Mac 上测得最多**，Windows 版主要靠自动测试。
+- **Mac 上测得最多**，Windows 和 Linux 版主要靠自动测试，0.17 的不少新功能也是。
 
 用 Xmind 27 和千枝来回编辑过 15 份文件，内容都能接上，见[测试记录](docs/interop-desktop.md)。
 
