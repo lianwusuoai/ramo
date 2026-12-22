@@ -367,14 +367,14 @@ fn v1_tiers_hide_unavailable_commands_and_annotate_experimental_ones() {
         .filter(|id| id.starts_with("ai."))
         .collect();
     assert_eq!(ids, ["ai.agent.review"], "内置 AI 已冻结，只留审阅撤回");
-    let (gantt, _) = call(
+    let (texture, _) = call(
         &mut server,
         "mindmap_commands",
-        json!({"filter": "gantt.columns"}),
+        json!({"filter": "map.texture"}),
     );
-    assert_eq!(gantt["commands"][0]["tier"], "experimental");
+    assert_eq!(texture["commands"][0]["tier"], "experimental");
     assert!(
-        gantt["commands"][0]["tierNote"]
+        texture["commands"][0]["tierNote"]
             .as_str()
             .unwrap()
             .contains("实验")
@@ -401,7 +401,7 @@ fn v1_tiers_hide_unavailable_commands_and_annotate_experimental_ones() {
     let (noted, failed) = call(
         &mut server,
         "mindmap_run",
-        json!({"commands": [{"id": "doc.outline"}, {"id": "map.handDrawn", "args": {"enabled": true}}]}),
+        json!({"commands": [{"id": "doc.outline"}, {"id": "map.flexibleFloating", "args": {"enabled": true}}]}),
     );
     assert!(!failed, "{noted}");
     assert!(noted["results"][0].get("tier").is_none());
