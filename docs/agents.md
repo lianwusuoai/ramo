@@ -27,7 +27,7 @@
 不是每条命令都是正式功能，档位见 [第一版范围](release-v1-scope.md)：
 
 - **冻结**（内置 AI，`ai.agent.review` 除外）：`mindmap_commands` 不列出，`mindmap_run` 调用时返回错误码 `unavailable-in-v1`。
-- 云、分享、账号、授权、更新、帮助等没有服务端的命令已经删除，调用时返回「没有这个命令」。
+- 云、分享、账号、授权等没有服务端的命令已经删除，调用时返回「没有这个命令」。
 - **实验**和**只写字段**：照常执行，列出和返回时带 `tier`（`experimental` / `fieldOnly`）和 `tierNote`。Agent 用到它们时应把 `tierNote` 里的限制告诉用户。
 - `mm commands`、`mm run` 遵守同样的规则；开发者调试时可设环境变量 `MINDMAP_DEV_ALL_COMMANDS=1` 放行全部命令。
 

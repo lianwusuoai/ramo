@@ -10,7 +10,7 @@
 
 ## 命令档位
 
-0.17 新增 `app.checkForUpdates`（用户点了才访问一次 GitHub 发布页，不带用户信息）和 `app.setDefaultApp`，并把有了窗口入口的命令转正：`file.setPassword` `file.openEncrypted` `print.map` `print.printer` `print.pageSize` `print.background` `print.monochrome` `print.branch` `print.gantt` `print.scale` `print.split` `print.watermark` `print.zone` `gantt.*` `tools.mapShot` `link.refresh`；八条 `pitch.*` 设置、`app.openQuickEntry` `pref.quickEntryAtLogin` `pref.spellCheck` `tools.quickEntry` 也已转正。转正只表示能用：加密文件仍没有和原版真机互相打开过，设置窗口里写明了这一点；直接打印在 macOS 和 Linux 上经 `lp` 提交，Windows 上先生成 PDF，再用系统的 PDF 程序打印。
+0.17 新增 `app.checkForUpdates`（默认每天最多访问一次 GitHub 发布页，不带用户信息，偏好设置里可关）和 `app.setDefaultApp`，并把有了窗口入口的命令转正：`file.setPassword` `file.openEncrypted` `print.map` `print.printer` `print.pageSize` `print.background` `print.monochrome` `print.branch` `print.gantt` `print.scale` `print.split` `print.watermark` `print.zone` `gantt.*` `tools.mapShot` `link.refresh`；八条 `pitch.*` 设置、`app.openQuickEntry` `pref.quickEntryAtLogin` `pref.spellCheck` `tools.quickEntry` 也已转正。转正只表示能用：加密文件仍没有和原版真机互相打开过，设置窗口里写明了这一点；直接打印在 macOS 和 Linux 上经 `lp` 提交，Windows 上先生成 PDF，再用系统的 PDF 程序打印。
 
 0.17 还新增了原版没有的命令：跨导图搜索、`export.webPage`、`review.*`、`numbers.*`、`rules.*`、`sync.*`、`kanban.*`、`home.quickNote`、`edit.learnWord` `edit.fixSpelling`、`pref.quickHotkey`，以及原版有、现已接上系统词典的 `edit.spellCheck`。合计、条件变色和同步主题的数据写在文件的 `ramo.*` 扩展里，原版会不会原样保留未经确认。录音、系统拼写和全局快捷键只做过静态检查，没有在 Mac 和 Windows 真机上运行过；Linux 上拼写要装 hunspell 或 aspell，录音要有 arecord、parecord 或 pw-record，不支持全局快捷键。
 
@@ -31,7 +31,7 @@
 
 除下面列出的实验和冻结命令以外的全部命令。按用户能做的事归纳：
 
-- **文件**：新建、打开、保存、另存、最近文件、文件属性、旧版只读提示、附件打开。保存走「写出—读回—比对」的安全保存。桌面端可通过 `file.localHistory` 比较主题变化，恢复为新标签副本。覆盖保存时按文件路径保留最近 10 份不超过 32 MiB 的普通原包，受保护文件不新建快照。给文件加密不会清除原有快照。
+- **文件**：新建、打开、保存、另存、最近文件、文件属性、旧版只读提示、附件打开。保存走「写出—读回—比对」的安全保存。桌面端可通过 `file.localHistory` 比较主题变化，恢复为新标签副本。覆盖保存时按文件路径保留最近 10 份不超过 32 MiB 的普通原包，受保护文件不新建快照。给文件加密时，设置密码的窗口会说明本机还有几份没加密的旧快照，可以勾选一并删除，默认不删。
 - **编辑**：主题增删改、拖动改父级、复制粘贴、撤销重做、查找替换、多选。
 - **主题上的内容**：笔记、标签、标记、超链接、图片、附件、任务与待办、编号、概要、标注、外框、关系线、专区。
 - **结构与画布**：28 种结构变体、多画布、主题与配色、文字和主题样式中已经接通的部分。
