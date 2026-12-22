@@ -1,5 +1,31 @@
 use super::*;
 
+/// 英文界面从任何模板新建，内容里都不能混进中文；繁体用繁体。
+#[test]
+fn templates_are_filled_in_the_interface_language() {
+    let cjk = |s: &str| s.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c));
+    let mut s = Session::blank();
+    for (command, list, param) in [
+        ("file.newFromTemplate", "templates", "template"),
+        ("file.newFromLibrary", "items", "item"),
+    ] {
+        let all = ok(&mut s, command, json!({ "list": true }));
+        for entry in all[list].as_array().unwrap() {
+            for language in ["en", "de"] {
+                s.set_system_language(language);
+                let args = json!({ param: entry["id"], "discardChanges": true });
+                ok(&mut s, command, args);
+                let text = tree(&mut s, 0);
+                assert!(!cjk(&text), "{} {language}：{text}", entry["id"]);
+            }
+        }
+    }
+    s.set_system_language("zh-TW");
+    let args = json!({ "template": "project-plan", "discardChanges": true });
+    ok(&mut s, "file.newFromTemplate", args);
+    assert!(tree(&mut s, 0).contains("目標與範圍"));
+}
+
 #[test]
 fn new_from_template_and_library_build_structured_maps() {
     let mut s = Session::blank();
@@ -46,17 +72,8 @@ fn new_from_template_and_library_build_structured_maps() {
 }
 
 #[test]
-fn save_location_file_cache_and_version_history_roundtrip() {
+fn file_cache_and_version_history_roundtrip() {
     let mut s = Session::blank();
-    let loc = ok(
-        &mut s,
-        "file.saveLocation",
-        json!({ "location": "cloud", "directory": "/tmp/mindmaps" }),
-    );
-    assert_eq!(loc["location"], "cloud");
-    assert_eq!(loc["directory"], "/tmp/mindmaps");
-    assert!(run(&mut s, "file.saveLocation", json!({ "location": "ftp" })).is_err());
-
     let r = root(&mut s, 0);
     add(&mut s, &r, "初版分支");
     let snap = ok(
@@ -569,15 +586,13 @@ fn security_prompt_enforced_before_opening_external_links_and_attachments() {
 fn close_file_repair_open_and_open_attachment() {
     let dir = TempDir::new("close-repair-attach");
 
-    // file.closeFile 云端未同步警告与确认关闭
+    // file.closeFile 未保存警告与确认关闭
     let mut s = Session::blank();
-    ok(&mut s, "file.saveLocation", json!({ "location": "cloud" }));
     let r = root(&mut s, 0);
-    add(&mut s, &r, "未同步修改");
+    add(&mut s, &r, "未保存修改");
     let warn = ok(&mut s, "file.closeFile", json!({}));
     assert_eq!(warn["closed"], false);
     assert_eq!(warn["needsConfirmation"], true);
-    assert_eq!(warn["unsyncedWarning"], true);
     let closed = ok(&mut s, "file.closeFile", json!({ "discardChanges": true }));
     assert_eq!(closed["closed"], true);
     assert!(!s.is_dirty());
@@ -621,13 +636,10 @@ fn close_file_repair_open_and_open_attachment() {
 }
 
 #[test]
-fn save_location_version_history_and_close_file_sync_queue_protection() {
-    let local_dir = TempDir::new("save-loc-local");
-    let cloud_dir = TempDir::new("save-loc-cloud");
-    let local_str = local_dir.0.display().to_string();
-    let cloud_str = cloud_dir.0.display().to_string();
+fn version_history_persists_across_sessions() {
+    let store_dir = TempDir::new("version-store");
+    let store_str = store_dir.0.display().to_string();
 
-    // 1) file.saveLocation(local + directory) 让无路径文档直接 file.save 真实落盘
     let mut s = Session::blank_seeded(401);
     let r = root(&mut s, 0);
     ok(
@@ -636,60 +648,27 @@ fn save_location_version_history_and_close_file_sync_queue_protection() {
         json!({ "topic": r, "title": "项目计划" }),
     );
     add(&mut s, &r, "里程碑一");
-    let loc_local = ok(
-        &mut s,
-        "file.saveLocation",
-        json!({ "location": "local", "directory": local_str }),
-    );
-    assert_eq!(loc_local["location"], "local");
-    let saved_local = ok(&mut s, "file.save", json!({}));
-    assert_eq!(saved_local["location"], "local");
-    let saved_path = PathBuf::from(saved_local["path"].as_str().unwrap());
-    assert!(saved_path.exists());
-    assert!(saved_path.starts_with(&local_dir.0));
-    assert_eq!(Session::open(&saved_path).unwrap().doc().live_count(), 2);
+    add(&mut s, &r, "里程碑二");
 
-    // 2) file.saveLocation(cloud + storeDir) 让 file.save 真实上传云端并可跨会话打开
-    let loc_cloud = ok(
-        &mut s,
-        "file.saveLocation",
-        json!({ "location": "cloud", "storeDir": cloud_str }),
-    );
-    assert_eq!(loc_cloud["cloudAvailable"], true);
-    add(&mut s, &r, "云端新增分支");
-    let saved_cloud = ok(&mut s, "file.save", json!({}));
-    assert_eq!(saved_cloud["location"], "cloud");
-    assert_eq!(saved_cloud["verified"], true);
-    assert!(!s.is_dirty());
-    let cloud_file_id = saved_cloud["fileId"].as_str().unwrap().to_string();
-
-    let mut peer = Session::blank_seeded(402);
-    let opened_peer = ok(
-        &mut peer,
-        "cloud.myWorks",
-        json!({ "action": "open", "fileId": cloud_file_id, "storeDir": cloud_str }),
-    );
-    assert_eq!(opened_peer["topics"], 3);
-
-    // 3) file.versionHistory 跨全新会话持久化列出与恢复
+    // file.versionHistory 跨全新会话持久化列出与恢复
     let v1 = ok(
         &mut s,
         "file.versionHistory",
-        json!({ "action": "create", "label": "审定版 v1", "docKey": "plan-doc", "storeDir": cloud_str }),
+        json!({ "action": "create", "label": "审定版 v1", "docKey": "plan-doc", "storeDir": store_str }),
     );
     assert_eq!(v1["persisted"], true);
     add(&mut s, &r, "后续临时改动");
     let _v2 = ok(
         &mut s,
         "file.versionHistory",
-        json!({ "action": "create", "label": "草稿 v2", "docKey": "plan-doc", "storeDir": cloud_str }),
+        json!({ "action": "create", "label": "草稿 v2", "docKey": "plan-doc", "storeDir": store_str }),
     );
 
     let mut restarted = Session::blank_seeded(403);
     let hist = ok(
         &mut restarted,
         "file.versionHistory",
-        json!({ "action": "list", "docKey": "plan-doc", "storeDir": cloud_str }),
+        json!({ "action": "list", "docKey": "plan-doc", "storeDir": store_str }),
     );
     assert_eq!(hist["count"], 2);
     let restored = ok(
@@ -699,42 +678,12 @@ fn save_location_version_history_and_close_file_sync_queue_protection() {
             "action": "restore",
             "version": v1["id"].as_str().unwrap(),
             "docKey": "plan-doc",
-            "storeDir": cloud_str,
+            "storeDir": store_str,
             "discardChanges": true
         }),
     );
     assert_eq!(restored["verified"], true);
     assert_eq!(restored["topics"], 3);
-
-    // 4) file.closeFile 真实依据待同步队列发出警告并保护未传内容不丢失
-    ok(
-        &mut s,
-        "cloud.syncStatus",
-        json!({ "action": "offline", "storeDir": cloud_str }),
-    );
-    add(&mut s, &r, "离线未传分支");
-    let offline_save = ok(&mut s, "file.save", json!({}));
-    assert_eq!(offline_save["queued"], true);
-    assert!(!s.is_dirty());
-
-    // 虽然本地已清理脏标志，但待同步队列非空，closeFile 必须拦截警告
-    let blocked_close = ok(&mut s, "file.closeFile", json!({}));
-    assert_eq!(blocked_close["closed"], false);
-    assert_eq!(blocked_close["needsConfirmation"], true);
-    assert_eq!(blocked_close["unsyncedWarning"], true);
-    assert_eq!(blocked_close["pendingSyncCount"], 1);
-
-    // 确认关闭后，磁盘待同步队列仍被完整保留，重连即可冲刷上传
-    let forced_close = ok(&mut s, "file.closeFile", json!({ "discardChanges": true }));
-    assert_eq!(forced_close["closed"], true);
-    assert_eq!(forced_close["pendingQueuePreserved"], true);
-    let status_after = ok(
-        &mut restarted,
-        "cloud.syncStatus",
-        json!({ "action": "reconnect", "storeDir": cloud_str }),
-    );
-    assert_eq!(status_after["flushedCount"], 1);
-    assert_eq!(status_after["pendingQueueCount"], 0);
 }
 
 #[test]
@@ -813,6 +762,43 @@ fn beta_recovery_restart_is_unsaved_and_preserves_original() {
     r.tick(&fresh, now).unwrap();
     assert_eq!(original, std::fs::read(path).unwrap());
     assert!(!PathBuf::from(dir.path(&format!("drafts/{draft}.xmind"))).exists());
+}
+
+/// 双击第二个文件会另开一个窗口：它也要有自动恢复，崩溃后草稿能找回，
+/// 而且不能拿走还开着的窗口的草稿。
+#[test]
+fn every_window_keeps_its_own_drafts_and_the_next_start_adopts_crashed_ones() {
+    use mm_session::recovery::Recovery;
+    use std::time::{Duration, Instant};
+    let dir = TempDir::new("recovery-windows");
+    let base = PathBuf::from(dir.path("drafts"));
+    let now = Instant::now();
+    let write = |r: &mut Recovery, title: &str| {
+        let mut s = Session::blank();
+        let parent = root(&mut s, 0);
+        add(&mut s, &parent, title);
+        r.tick(&s, now).unwrap();
+        r.tick(&s, now + Duration::from_secs(3)).unwrap();
+    };
+    let mut first = Recovery::open_window(base.clone()).unwrap();
+    let mut second = Recovery::open_window(base.clone()).unwrap();
+    write(&mut first, "第一个窗口");
+    write(&mut second, "第二个窗口");
+
+    // 第二个窗口崩溃。第一个还开着，它的草稿不能出现在新窗口里。
+    drop(second);
+    let mut third = Recovery::open_window(base.clone()).unwrap();
+    assert_eq!(third.available().len(), 1);
+    let draft = third.available()[0].clone();
+    let mut fresh = Session::blank();
+    third.restore(&mut fresh, &draft).unwrap();
+    assert!(tree(&mut fresh, 0).contains("第二个窗口"));
+
+    // 全部崩溃后重新启动，两份都在。
+    drop(first);
+    drop(third);
+    let all = Recovery::open_window(base).unwrap();
+    assert_eq!(all.available().len(), 2, "{:?}", all.available());
 }
 
 #[test]
@@ -900,7 +886,7 @@ fn local_history_rejects_corruption_and_never_archives_protected_content() {
         .is_err()
     );
     assert_eq!(s.tabs().count(), 1);
-    ok(
+    let set = ok(
         &mut s,
         "file.setPassword",
         json!({"password":"test-local-only"}),
@@ -908,6 +894,10 @@ fn local_history_rejects_corruption_and_never_archives_protected_content() {
     ok(&mut s, "file.save", json!({}));
     assert_eq!(slot.parent().unwrap().read_dir().unwrap().count(), 1);
     assert!(run(&mut s, "file.localHistory", json!({})).is_err());
+    // 加密前留下的明文版本：要说出来，也要能清掉。
+    assert_eq!(set["unencryptedVersions"], 1);
+    ok(&mut s, "file.localHistory", json!({"action": "clear"}));
+    assert_eq!(slot.parent().unwrap().read_dir().unwrap().count(), 0);
 }
 
 #[test]
@@ -943,4 +933,197 @@ fn local_history_reports_sibling_order_and_sheet_properties() {
     assert_eq!(d["reorderedGroups"], 1);
     assert_eq!(d["changedSheets"], 1);
     assert_eq!(d["changed"], 0);
+}
+
+#[test]
+fn every_template_opens_with_unique_ids_and_no_empty_titles() {
+    let mut s = Session::blank();
+    let list = ok(&mut s, "file.newFromTemplate", json!({ "list": true }));
+    let templates = list["templates"].as_array().unwrap().clone();
+    assert!(templates.len() >= 34, "{}", templates.len());
+    let mut seen = std::collections::BTreeSet::new();
+    for t in &templates {
+        assert!(seen.insert(t["id"].as_str().unwrap().to_string()));
+        ok(
+            &mut s,
+            "file.newFromTemplate",
+            json!({ "template": t["id"], "discardChanges": true }),
+        );
+        let doc = s.doc();
+        let mut stack = vec![doc.sheets()[0].root];
+        while let Some(key) = stack.pop() {
+            let topic = doc.topic(key).unwrap();
+            assert!(!topic.title_str().trim().is_empty(), "{}", t["id"]);
+            stack.extend(topic.children());
+        }
+        assert!(
+            mm_layout::layout_sheet(doc, 0, &mm_export::FontMeasurer, &Default::default())
+                .is_some()
+        );
+    }
+}
+
+#[test]
+fn every_palette_keeps_text_and_lines_readable() {
+    use mm_layout::Color;
+    let color = |text: &str| Color::parse(text).unwrap();
+    for p in mm_session::commands::PALETTES {
+        let (paper, ink) = (color(p.paper), color(p.ink));
+        assert!(paper.contrast(ink) >= 7.0, "{} 正文", p.id);
+        assert!(color(p.main).contrast(ink) >= 7.0, "{} 主分支", p.id);
+        for line in p.lines.split(' ') {
+            assert!(color(line).contrast(paper) >= 3.0, "{} 连线 {line}", p.id);
+        }
+    }
+}
+
+/// 默认每天自动查一次更新；关掉就不查，跳过的版本记得住，重启后也一样。
+#[test]
+fn update_reminder_is_on_by_default_and_checks_at_most_once_a_day() {
+    let dir = TempDir::new("update-reminder");
+    let path = PathBuf::from(dir.path("preferences.json"));
+    let day = 24 * 60 * 60;
+    let now = 1_800_000_000;
+    // 没有配置文件的会话（测试、命令行）从不自动联网。
+    assert!(!Session::blank().claim_update_check(now));
+
+    let mut s = Session::blank();
+    s.load_preferences(path.clone()).unwrap();
+    assert!(s.update_reminder() && s.claim_update_check(now));
+    let mut next = Session::blank();
+    next.load_preferences(path.clone()).unwrap();
+    assert!(!next.claim_update_check(now + day - 1));
+    assert!(next.claim_update_check(now + day));
+    assert!(next.claim_update_check(now), "时钟往回调过，照常查");
+
+    let skip = ok(&mut next, "pref.updateReminder", json!({"skip": "0.17"}));
+    assert_eq!(skip, json!({"enabled": true, "skipped": "0.17"}));
+    assert!(run(&mut next, "pref.updateReminder", json!({"skip": "新版"})).is_err());
+    ok(&mut next, "pref.updateReminder", json!({"enabled": false}));
+    let mut last = Session::blank();
+    last.load_preferences(path).unwrap();
+    assert!(!last.claim_update_check(now + 9 * day));
+    assert_eq!(last.skipped_update(), Some("0.17"));
+}
+
+/// 一个标签页的草稿写不进去时，别的标签页照样要有草稿。
+#[test]
+fn one_tab_that_cannot_be_drafted_does_not_stop_the_others() {
+    let dir = TempDir::new("draft-one-fails");
+    let drafts = PathBuf::from(dir.path("Recovery"));
+    let mut r = mm_session::recovery::Recovery::open(drafts.clone()).unwrap();
+    let mut s = Session::blank();
+    let id = root(&mut s, 0);
+    add(&mut s, &id, "第一页");
+    let now = std::time::Instant::now();
+    let later = |n: u64| now + std::time::Duration::from_secs(n);
+    r.tick(&s, now).unwrap();
+    r.tick(&s, later(3)).unwrap();
+    // 第一页的草稿位置被一个文件夹占住，再也写不进去。
+    let first = std::fs::read_dir(&drafts)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.extension().is_some_and(|e| e == "xmind"))
+        .unwrap();
+    std::fs::remove_file(&first).unwrap();
+    std::fs::create_dir(&first).unwrap();
+    add(&mut s, &id, "第一页又改了");
+    ok(&mut s, "file.newTab", json!({}));
+    let id = root(&mut s, 0);
+    add(&mut s, &id, "第二页");
+    r.tick(&s, later(4)).unwrap();
+    assert!(r.tick(&s, later(7)).is_err());
+    let files = std::fs::read_dir(&drafts)
+        .unwrap()
+        .filter(|e| e.as_ref().unwrap().path().is_file())
+        .count();
+    assert_eq!(files, 2, "锁文件之外应该有第二页的草稿");
+}
+
+fn saved_readable(path: &str) -> bool {
+    Session::open(std::path::Path::new(path))
+        .unwrap()
+        .is_readable()
+}
+
+fn opens_with(path: &str, password: &str) -> bool {
+    Session::open_with_password(std::path::Path::new(path), password).is_ok_and(|s| s.is_readable())
+}
+
+/// 设好密码之后不管怎么动画布，存出来的都必须是加密的。
+#[test]
+fn a_password_survives_moving_and_removing_sheets() {
+    let dir = TempDir::new("password-sheets");
+    for (i, command) in ["sheet.move", "sheet.remove"].into_iter().enumerate() {
+        let mut s = Session::blank();
+        ok(&mut s, "sheet.add", json!({}));
+        let first = s.doc().sheets()[0].id.clone();
+        ok(&mut s, "file.setPassword", json!({"password": "a-1"}));
+        let args = match i {
+            0 => json!({"sheet": 0, "index": 1}),
+            _ => json!({"sheet": 0}),
+        };
+        ok(&mut s, command, args);
+        assert_ne!(s.doc().sheets()[0].id, first);
+        let path = dir.path(&format!("{i}.xmind"));
+        ok(&mut s, "file.saveAs", json!({"path": path}));
+        assert!(!saved_readable(&path), "{command} 之后存成了明文");
+        assert!(opens_with(&path, "a-1"));
+
+        let remove = json!({"currentPassword": "a-1", "remove": true});
+        ok(&mut s, "file.setPassword", remove);
+        ok(&mut s, "file.save", json!({}));
+        assert!(saved_readable(&path), "移除密码后应当能直接打开");
+        // 去掉密码以后就是普通文件，自动保护（草稿、历史）要恢复工作。
+        ok(&mut s, "file.fileCache", json!({"action": "snapshot"}));
+    }
+}
+
+/// 撤销改密码之后，存盘用的必须是撤销后的那个密码，否则用户打不开自己的文件。
+#[test]
+fn undoing_a_password_change_goes_back_to_the_old_password() {
+    let dir = TempDir::new("password-undo");
+    let path = dir.path("p.xmind");
+    let change = |s: &mut Session, from: &str, to: &str| {
+        let args = json!({"currentPassword": from, "password": to});
+        ok(s, "file.setPassword", args);
+    };
+    let mut s = Session::blank();
+    ok(&mut s, "file.setPassword", json!({"password": "old"}));
+    change(&mut s, "old", "new");
+    ok(&mut s, "edit.undo", json!({}));
+    ok(&mut s, "file.saveAs", json!({"path": path}));
+    assert!(opens_with(&path, "old") && !opens_with(&path, "new"));
+
+    // 重新打开后改密码再撤销，也一样。
+    let mut s = Session::open_with_password(std::path::Path::new(&path), "old").unwrap();
+    change(&mut s, "old", "newer");
+    ok(&mut s, "edit.undo", json!({}));
+    let root = root(&mut s, 0);
+    add(&mut s, &root, "改动");
+    ok(&mut s, "file.save", json!({}));
+    assert!(opens_with(&path, "old") && !opens_with(&path, "newer"));
+}
+
+/// 从加密文件里单独存一张画布，也得是加密的；拷到别的文件时不带走密码的摘要。
+#[test]
+fn sheets_taken_out_of_a_protected_file_stay_protected() {
+    let dir = TempDir::new("password-leak");
+    let mut s = Session::blank();
+    ok(&mut s, "file.setPassword", json!({"password": "a-1"}));
+    let path = dir.path("sheet.xmind");
+    let args = json!({"sheet": 0, "path": path});
+    let saved = ok(&mut s, "file.saveSheetAs", args);
+    assert_eq!(saved["encrypted"], true);
+    assert!(!saved_readable(&path) && opens_with(&path, "a-1"));
+
+    ok(&mut s, "sheet.copy", json!({"sheet": 0}));
+    ok(&mut s, "file.newTab", json!({}));
+    ok(&mut s, "sheet.paste", json!({}));
+    let path = dir.path("other.xmind");
+    ok(&mut s, "file.saveAs", json!({"path": path}));
+    let bytes = std::fs::read(&path).unwrap();
+    let opened = mm_format_xmind::open(bytes).unwrap();
+    let content = opened.package.entry_bytes("content.json").unwrap().unwrap();
+    assert!(!String::from_utf8_lossy(&content).contains("ui.password"));
 }

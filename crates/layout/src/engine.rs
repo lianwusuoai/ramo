@@ -62,6 +62,24 @@ enum Family {
 }
 
 impl Family {
+    /// 兄弟主题往哪边排，外框据此决定标题和首尾的空留在谁那里。
+    /// `left` 表示这个子主题挂在父主题左侧。
+    fn stacks_toward(self, left: bool) -> Side {
+        match self {
+            Family::Map { clockwise, .. } if left == clockwise => Side::Up,
+            Family::Org { .. }
+            | Family::Axis {
+                vertical: false, ..
+            }
+            | Family::SidedAxis
+            | Family::OneSidedAxis { .. }
+            | Family::FishHead => Side::Right,
+            Family::Tree { up, reverse, .. } if up != reverse => Side::Up,
+            Family::Sided { up: true } => Side::Up,
+            _ => Side::Down,
+        }
+    }
+
     /// 子主题没有自己指定结构时用什么。
     fn inherited(self) -> Family {
         match self {
@@ -393,6 +411,8 @@ struct Column {
     minor: f32,
     /// 首末子主题锚点之间至少隔多远。
     min_baseline: f32,
+    /// 父主题自己的 [`Kid::rise`]。
+    parent_rise: f32,
     /// 离父主题锚点这么近的子主题会被拉到齐平。
     snap: Option<f32>,
     /// 用分支盒的近边对齐，而不是主题盒的近边。
@@ -405,6 +425,8 @@ struct Column {
 struct Kid {
     half: (f32, f32),
     bounds: Bounds,
+    /// 连线接在盒子中线下方多远：下划线式的主题接在底边上，其余为 0。
+    rise: f32,
 }
 
 fn half_along(half: (f32, f32), dir: Side) -> f32 {
@@ -453,8 +475,11 @@ fn column_with_gap(parent_half: (f32, f32), kids: &[Kid], c: &Column) -> (Vec<(f
         along.push(cursor - near);
         cursor += far - near + c.minor;
     }
+    // 竖排时按连线的高度对齐，不按盒子中线（docs/format/06 §1.4）。
+    let rise = |i: usize| if vertical { kids[i].rise } else { 0.0 };
+    let parent_rise = if vertical { c.parent_rise } else { 0.0 };
     let last = along.len() - 1;
-    let span = along[last] - along[0];
+    let span = along[last] + rise(last) - along[0] - rise(0);
     if last > 0 && span < c.min_baseline {
         let extra = (c.min_baseline - span) / last as f32;
         for (i, s) in along.iter_mut().enumerate() {
@@ -462,12 +487,17 @@ fn column_with_gap(parent_half: (f32, f32), kids: &[Kid], c: &Column) -> (Vec<(f
         }
     }
     // 父主题对齐首末子主题锚点的中点，不是整列包围盒的中心。
-    let middle = (along[0] + along[last]) / 2.0;
+    let middle = (along[0] + rise(0) + along[last] + rise(last)) / 2.0 - parent_rise;
     for s in &mut along {
         *s -= middle;
     }
     if let Some(snap) = c.snap {
-        let mut near: Vec<f32> = along.iter().copied().filter(|s| s.abs() < snap).collect();
+        let mut near: Vec<f32> = along
+            .iter()
+            .enumerate()
+            .map(|(i, s)| s + rise(i) - parent_rise)
+            .filter(|s| s.abs() < snap)
+            .collect();
         near.sort_by(|a, b| a.abs().total_cmp(&b.abs()));
         let clear = match near.as_slice() {
             [_] => true,
@@ -708,7 +738,7 @@ pub(crate) struct Reuse {
 /// - `straight`：一条竖线 + 中点尖端；
 /// - `angle`：两条直线从两端汇到尖端；
 /// - `curly`：花括号，二次曲线；
-/// - 其余（含未写、`round`）：圆角折线括号。
+/// - 其余（含未写、`round`）：圆角方括号。
 ///
 /// 具体比例是本软件的画法，未经原版确认。
 fn summary_brace(
@@ -747,17 +777,17 @@ fn summary_brace(
             Seg::Quad((mid_x, bottom), (brace_x, bottom)),
         ]),
         _ => {
-            let bend = ((bottom - top) * 0.2).min(10.);
-            Connector::Polyline {
-                points: vec![
-                    (brace_x, top),
-                    (brace_x, ref_y - bend),
-                    (tip_x, ref_y),
-                    (brace_x, ref_y + bend),
-                    (brace_x, bottom),
-                ],
-                rounded: true,
-            }
+            // 圆角方括号，在三分之二处拐弯，中点伸出尖端（docs/format/06 §3.3）。
+            let mid_x = brace_x + (tip_x - brace_x) * 2. / 3.;
+            let r = 8f32.min((bottom - top) / 2.);
+            Connector::Path(vec![
+                Seg::Move((brace_x, top)),
+                Seg::Quad((mid_x, top), (mid_x, top + r)),
+                Seg::Line((mid_x, bottom - r)),
+                Seg::Quad((mid_x, bottom), (brace_x, bottom)),
+                Seg::Move((mid_x, ref_y)),
+                Seg::Line((tip_x, ref_y)),
+            ])
         }
     }
 }
@@ -921,10 +951,23 @@ pub(crate) fn arrange(
         }
     }
 
-    // 没有反向分支、批注或附属物时，后代均向外生长，列近边对齐量恒为零。
-    let mut horizontal = if matches!(family[0], Family::Map { .. })
+    // 矩阵格子里的主题不再挂标签：标签已经用作列名（docs/format/05 §9）。
+    if matches!(structure, Structure::Matrix | Structure::MatrixColumn) {
+        for (node, member) in tree.nodes.iter_mut().zip(&is_table_member) {
+            if *member && node.depth == 2 {
+                node.labels.clear();
+            }
+        }
+    }
+
+    let wraps = crate::boundaries::wraps(doc, &tree.nodes, &tree.children);
+
+    // 没有反向分支、批注、外框或附属物时，后代均向外生长，列近边对齐量恒为零。
+    let mut horizontal = if wraps.is_empty()
+        && matches!(family[0], Family::Map { .. })
         && tree.nodes.iter().enumerate().all(|(i, node)| {
             node.note.is_none()
+                && node.labels.is_empty()
                 && node.aux.is_none()
                 && !flip[i]
                 && !flop[i]
@@ -960,13 +1003,15 @@ pub(crate) fn arrange(
             None,
         ),
     };
+    // 上下翻转的结构（鱼骨图下半边）里「底边」换了方向，仍按盒子中线对齐。
+    let upright = family[0] != Family::FishHead && !flop.contains(&true);
     for index in (0..n).rev() {
         if redo.as_ref().is_some_and(|r| !r[index]) {
             continue;
         }
         let node = &tree.nodes[index];
         let half = (node.rect.w / 2.0, node.rect.h / 2.0);
-        if tree.children[index].is_empty() && node.note.is_none() {
+        if tree.children[index].is_empty() && node.note.is_none() && node.labels.is_empty() {
             bounds[index] = Bounds {
                 l: -half.0,
                 t: -half.1,
@@ -988,10 +1033,29 @@ pub(crate) fn arrange(
         } else {
             table_major
         };
+        // 子主题的分支盒加上外框要占的空（docs/format/06 §3.2 的 outerPadding）。
+        let own_family = family[index];
+        let roomy = |b: Bounds, k: usize, flip: bool, flop: bool| {
+            let mut b = b.turned(flip, flop);
+            if let Some(wrap) = wraps.get(&k) {
+                let [l, t, r, down] = wrap.margins(own_family.stacks_toward(flip));
+                b.l -= l;
+                b.t -= t;
+                b.r += r;
+                b.b += down;
+            }
+            b
+        };
         let kid = |k: usize, flip: bool, flop: bool| Kid {
             half: (tree.nodes[k].rect.w / 2.0, tree.nodes[k].rect.h / 2.0),
-            bounds: bounds[k].turned(flip, flop),
+            bounds: roomy(bounds[k], k, flip, flop),
+            rise: if upright {
+                tree.nodes[k].anchor_rise()
+            } else {
+                0.0
+            },
         };
+        let parent_rise = if upright { node.anchor_rise() } else { 0.0 };
 
         let mut placed: Vec<(usize, (f32, f32), Side)> = Vec::with_capacity(kids.len());
         match family[index] {
@@ -1060,6 +1124,7 @@ pub(crate) fn arrange(
                             major: table_major,
                             minor,
                             min_baseline: if symmetric { 0.0 } else { 130.0 },
+                            parent_rise,
                             snap: Some(if node.style.kind == Kind::Central {
                                 50.0
                             } else {
@@ -1087,7 +1152,17 @@ pub(crate) fn arrange(
                 let brace = family[index] == Family::Brace;
                 // 表格定位主题自己由求解器摆放（offset 不用），但它的非表格后代
                 // 按普通 logic 列排开，格内分支由此成形。
-                let items: Vec<Kid> = kids.iter().map(|&c| kid(c, flip[c], flop[c])).collect();
+                let items: Vec<Kid> = kids
+                    .iter()
+                    .map(|&c| {
+                        let item = kid(c, flip[c], flop[c]);
+                        // 括号图按盒子中线对齐（docs/format/05 §4）。
+                        Kid {
+                            rise: if brace { 0.0 } else { item.rise },
+                            ..item
+                        }
+                    })
+                    .collect();
                 let (spots, gap) = column_with_gap(
                     half,
                     &items,
@@ -1101,6 +1176,7 @@ pub(crate) fn arrange(
                         },
                         minor,
                         min_baseline: 0.0,
+                        parent_rise: if brace { 0.0 } else { parent_rise },
                         snap: (!brace).then_some(15.0),
                         branch_edge: brace,
                         outward: !brace && pushes_outward(class),
@@ -1278,15 +1354,20 @@ pub(crate) fn arrange(
             r: half.0,
             b: half.1,
         };
-        // 卡片不改变分支锚点，但相邻子树必须为它留位。
-        if let Some(note) = &node.note {
-            own.b = own.b.max(note.rect.bottom() - half.1);
-            own.r = own.r.max(note.rect.right() - half.0);
+        // 标签和笔记卡片不改变分支锚点，但相邻子树必须为它们留位。
+        for r in node
+            .labels
+            .iter()
+            .map(|(_, r)| r)
+            .chain(node.note.as_ref().map(|n| &n.rect))
+        {
+            own.b = own.b.max(r.bottom() - half.1);
+            own.r = own.r.max(r.right() - half.0);
         }
         for (c, spot, side) in placed {
             offset[c] = spot;
             placed_on[c] = side;
-            own.include(bounds[c].turned(flip[c], flop[c]), spot.0, spot.1);
+            own.include(roomy(bounds[c], c, flip[c], flop[c]), spot.0, spot.1);
         }
         // 没有 position 的标注默认放在父主题正上方、间隔 5，多个依次向上叠放。
         // 把这块位置算进分支盒，相邻分支就会让出空间，标注不必被推到远处、
@@ -1454,7 +1535,10 @@ pub(crate) fn arrange(
             .flatten();
         let summary_look = summary_entry
             .as_ref()
-            .map(crate::ElementStyle::of)
+            .and_then(|e| {
+                let sheet = doc.sheet_of(tree.nodes[0].topic)?;
+                Some(mm_style::Elements::new(doc, sheet)?.style("summary", e))
+            })
             .unwrap_or_default();
         let range = if kind == "summary" {
             // 范围 = summaries 条目里 range "(start,end)" 按父主题子主题序数。
@@ -1485,14 +1569,16 @@ pub(crate) fn arrange(
                 let (mut left, mut right) = (f32::MAX, f32::MIN);
                 // 范围包住被概要主题的整棵可见分支（与导出层 range_union 一致），
                 // 否则概要会压到被概要主题的子孙上。显式栈遍历。
-                let mut stack: Vec<usize> = members.to_vec();
-                while let Some(m) = stack.pop() {
+                // 被外框框住的部分左右再加上外框占的宽度，括号画在外框外面。
+                let mut stack: Vec<(usize, f32)> = members.iter().map(|&m| (m, 0.0)).collect();
+                while let Some((m, outer)) = stack.pop() {
+                    let pad = outer + wraps.get(&m).map_or(0.0, |w| w.pad);
                     let r = tree.nodes[m].occupied();
                     top = top.min(r.y);
                     bottom = bottom.max(r.bottom());
-                    left = left.min(r.x);
-                    right = right.max(r.right());
-                    stack.extend_from_slice(&tree.children[m]);
+                    left = left.min(r.x - pad);
+                    right = right.max(r.right() + pad);
+                    stack.extend(tree.children[m].iter().map(|&c| (c, pad)));
                 }
                 // 朝向按被概要主题实际所在的一侧判断，不能看父主题的 grow：
                 // 导图根主题的 grow 恒为右，左半边的主分支也会被概要。
@@ -1738,7 +1824,11 @@ pub(crate) fn arrange(
             let style = &tree.nodes[index].style;
             aux_links.push((
                 index,
-                shape,
+                if summary_look.sketch {
+                    shape.sketched(index as u32)
+                } else {
+                    shape
+                },
                 summary_look.line_color.unwrap_or(style.line_color),
                 summary_look.line_width.unwrap_or(style.line_width).max(1.0),
                 summary_look.line_pattern.unwrap_or(LinePattern::Solid),
@@ -1777,7 +1867,11 @@ pub(crate) fn arrange(
                 color: style.line_color,
                 width: style.line_width,
                 pattern: style.line_pattern,
-                shape,
+                shape: if style.line_sketch {
+                    shape.sketched(index as u32)
+                } else {
+                    shape
+                },
             });
         }
     }
@@ -1883,8 +1977,12 @@ pub(crate) fn reflow_width(nodes: &mut [Placed], links: &mut [Link], gaps: &[Gap
         centers[i] = centers[p] + if nodes[i].side == Side::Left { -dx } else { dx };
         nodes[i].rect.x = centers[i] - half;
         let route = if p == 0 { Route::Radial } else { Route::Side };
-        links.get_mut(i - 1)?.shape =
-            link_shape(&nodes[p], &nodes[p], &nodes[i], route, false, false, false)?;
+        let shape = link_shape(&nodes[p], &nodes[p], &nodes[i], route, false, false, false)?;
+        links.get_mut(i - 1)?.shape = if nodes[i].style.line_sketch {
+            shape.sketched(i as u32)
+        } else {
+            shape
+        };
     }
     Some(())
 }
@@ -2033,6 +2131,9 @@ fn separate_floating_branches(doc: &Document, tree: &mut Tree, anchor: &mut [(f3
     }
 }
 
+/// 圆角折线拐角的半径。原版的数值没有量到，取与主题圆角相同的 8（未经原版确认）。
+const CORNER_RADIUS: f32 = 8.0;
+
 fn link_shape(
     parent: &Placed,
     before: &Placed,
@@ -2056,13 +2157,12 @@ fn link_shape(
     };
     let rounded = class == LineClass::RoundedElbow;
 
-    Some(match route {
+    let shape = match route {
         Route::Radial => {
-            // 空心主题不能让线头穿入标题。
-            let x1 = parent_edge;
             let (y1, y2) = (parent.rect.center_y(), node.anchor_y());
+            let x1 = radial_start(parent, sign, y2 - y1);
             let (dx, dy) = (near_x - x1, y2 - y1);
-            match class {
+            let line = match class {
                 LineClass::Curve | LineClass::Other => Connector::Curve([
                     (x1, y1),
                     (x1 + dx * 0.2, y1 + dy * 0.9),
@@ -2070,16 +2170,28 @@ fn link_shape(
                     (near_x, y2),
                 ]),
                 LineClass::Straight => Connector::Polyline {
-                    points: vec![(parent_edge, y1), (near_x, y2)],
+                    points: vec![(x1, y1), (near_x, y2)],
                     rounded: false,
                 },
                 _ => {
                     let fold = parent_edge + sign * FOLD_DISTANCE;
                     Connector::Polyline {
-                        points: vec![(parent_edge, y1), (fold, y1), (fold, y2), (near_x, y2)],
+                        points: vec![(x1, y1), (fold, y1), (fold, y2), (near_x, y2)],
                         rounded,
                     }
                 }
+            };
+            // 框里的一段反正看不见；没有填充的主题挡不住线头，原版缩略图里也去掉了。
+            // 椭圆、菱形比外接矩形小，裁到矩形会留缝，有填充时保留原样。
+            let hides = parent.style.fill.is_some_and(|c| c.a == 255);
+            let boxy = matches!(
+                parent.style.shape,
+                crate::Shape::Rect | crate::Shape::RoundedRect
+            );
+            if hides && !boxy {
+                line
+            } else {
+                line.outside(parent.rect)
             }
         }
         Route::Side => {
@@ -2181,6 +2293,20 @@ fn link_shape(
                 (true, true) => parent.rect.right(),
             };
             let y2 = node.anchor_y();
+            if matches!(class, LineClass::Curve | LineClass::Other) {
+                // 沿主干走到离子主题「横向距离 × tan30°」的地方再弯过去（docs/format/05 §1.6）。
+                let rise = (near_x - trunk).abs() * BONE_SLOPE;
+                let turn = if up {
+                    (y2 + rise).min(y1)
+                } else {
+                    (y2 - rise).max(y1)
+                };
+                return Some(Connector::Path(vec![
+                    Seg::Move((trunk, y1)),
+                    Seg::Line((trunk, turn)),
+                    Seg::Quad((trunk, y2), (near_x, y2)),
+                ]));
+            }
             Connector::Polyline {
                 points: vec![(trunk, y1), (trunk, y2), (near_x, y2)],
                 rounded: class != LineClass::Elbow && class != LineClass::Straight,
@@ -2248,7 +2374,27 @@ fn link_shape(
                 rounded: false,
             }
         }
-    })
+    };
+    Some(shape.round_corners(CORNER_RADIUS))
+}
+
+/// 中心主题连线的起点（docs/format/05 §1.6）：藏在主题背后，子主题离得越远越靠近中心，
+/// 看上去是从中心散开的。
+fn radial_start(parent: &Placed, sign: f32, dy: f32) -> f32 {
+    let half = parent.rect.w / 2.0;
+    let center = parent.rect.x + half;
+    let t = half * 2.0 / 3.0;
+    if t < 1.0 {
+        return center + sign * half;
+    }
+    let dy = dy.abs();
+    let x = if dy < 100.0 {
+        t
+    } else {
+        let s = ((0.1 * t + 0.09) * 600.0 - (t - 0.1) * 100.0) / (0.9 * t - 0.19);
+        (t - 0.1) * (100.0 + s) / (dy + s) + 0.1
+    };
+    center + sign * x
 }
 
 #[cfg(test)]
@@ -2266,6 +2412,7 @@ mod tests {
                 r: w / 2.0,
                 b: h / 2.0,
             },
+            rise: 0.0,
         }
     }
 
@@ -2276,6 +2423,7 @@ mod tests {
             major,
             minor,
             min_baseline: 0.0,
+            parent_rise: 0.0,
             snap: Some(15.0),
             branch_edge: false,
             outward: false,
@@ -2291,6 +2439,23 @@ mod tests {
             &params(Side::Right, Side::Down, 26.0, 6.0),
         );
         assert_eq!(spots, [(116.0, -36.0), (116.0, 0.0), (116.0, 36.0)]);
+    }
+
+    #[test]
+    fn underlined_children_align_by_their_lines() {
+        let line = Kid {
+            rise: 15.0,
+            ..leaf(80.0, 30.0)
+        };
+        let base = params(Side::Right, Side::Down, 26.0, 6.0);
+        // 只有一个下划线子主题：底线和父主题的中线齐平，连线是直的。
+        assert_eq!(column((50.0, 20.0), &[line], &base), [(116.0, -15.0)]);
+        // 父子都是下划线式：底线连成一条。
+        let same = Column {
+            parent_rise: 15.0,
+            ..base
+        };
+        assert_eq!(column((50.0, 15.0), &[line], &same), [(116.0, 0.0)]);
     }
 
     #[test]

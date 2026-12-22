@@ -1,6 +1,7 @@
 //! 画布：把布局结果画出来，处理选中、拖动、缩放和就地编辑。
 
 use crate::i18n::{message, tr};
+use crate::spelling;
 use crate::{Action, App, MenuItem};
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 use mm_format_xmind::Access;
@@ -156,9 +157,13 @@ pub(crate) const SUMMARY_HANDLE_RADIUS: f32 = 6.0;
 
 /// 按布局给的图元画一个标记。`origin` 是方格的左上角，`cell` 是它的边长。
 pub(crate) fn paint_marker(painter: &egui::Painter, origin: Pos2, cell: f32, id: &str) {
+    paint_prims(painter, origin, cell, mm_layout::marker_art(id).prims);
+}
+
+fn paint_prims(painter: &egui::Painter, origin: Pos2, cell: f32, prims: Vec<mm_layout::Prim>) {
     use mm_layout::Prim;
     let at = |p: (f32, f32)| origin + Vec2::new(p.0, p.1) * cell;
-    for prim in mm_layout::marker_art(id).prims {
+    for prim in prims {
         match prim {
             Prim::Circle {
                 center,
@@ -193,7 +198,8 @@ pub(crate) fn paint_marker(painter: &egui::Painter, origin: Pos2, cell: f32, id:
             }
             Prim::Text { text, size, color } => {
                 if size * cell >= 3.0 {
-                    painter.text(
+                    crate::topic_text::canvas_text(
+                        painter,
                         at((0.5, 0.5)),
                         egui::Align2::CENTER_CENTER,
                         text,
@@ -309,7 +315,42 @@ impl App {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
         }
 
-        if response.clicked() || response.secondary_clicked() {
+        // 主题右侧的笔记、链接、附件图标：悬停看内容，点一下打开。
+        let on_icon = pointer.filter(|_| on_badge.is_none()).and_then(|pos| {
+            let node = &layout.nodes[hit?];
+            let review = self.session.view().review.as_ref();
+            if review.is_some_and(|r| r.covers(node.topic)) {
+                return None;
+            }
+            let w = world_at(center, view, pos);
+            let icon = crate::links::icon_at(node, w.x, w.y)?;
+            Some((node.topic, self.id_of(node.topic)?, icon.to_owned()))
+        });
+        if let Some((topic, _, icon)) = &on_icon {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            if let Some(hint) = self.info_hint(*topic, icon) {
+                response.clone().on_hover_text_at_pointer(hint);
+            }
+        }
+
+        // 复习时遮着的主题：点一下看答案，不选中、不打开链接。
+        let covered = hit.map(|i| layout.nodes[i].topic).filter(|key| {
+            self.session
+                .view()
+                .review
+                .as_ref()
+                .is_some_and(|r| r.covers(*key))
+        });
+        let icon_clicked = (on_icon.is_some() || covered.is_some()) && response.clicked();
+        if let Some(id) = covered
+            .filter(|_| response.clicked() || response.secondary_clicked())
+            .and_then(|key| self.id_of(key))
+        {
+            self.review_step("review.reveal", json!({ "topic": id }));
+        } else if let Some((_, id, icon)) = on_icon.filter(|_| response.clicked()) {
+            self.commit_edit();
+            self.open_info(&id, &icon);
+        } else if response.clicked() || response.secondary_clicked() {
             self.commit_edit();
             if let (Some(index), true) = (on_badge, response.clicked()) {
                 if let Some(id) = self.id_of(layout.nodes[index].topic) {
@@ -327,19 +368,31 @@ impl App {
                     && next.is_some()
                     && self.selected() == next.as_deref();
                 // W8：未命中主题时按层序命中专区（标题框或本体），选中用于显示手柄。
-                self.zone_selected = if next.is_none() {
-                    pointer.and_then(|pos| {
-                        let w = (pos - center - view.pan) / view.zoom;
+                // 画在上面的先命中：联系、外框、专区。
+                let blank = pointer
+                    .filter(|_| next.is_none())
+                    .map(|pos| (pos - center - view.pan) / view.zoom);
+                let line = blank.and_then(|w| {
+                    crate::relzone_canvas::relationship_at(&layout, (w.x, w.y), 7. / view.zoom)
+                });
+                let frame = blank.filter(|_| line.is_none()).and_then(|w| {
+                    crate::relzone_canvas::boundary_at(&rz_boundaries, w.x, w.y)
+                        .and_then(|b| Some((self.id_of(b.parent)?, b.file_id.clone())))
+                });
+                self.zone_selected = blank
+                    .filter(|_| line.is_none() && frame.is_none())
+                    .and_then(|w| {
                         crate::relzone_canvas::zone_hit_at(&rz_zones, w.x, w.y).map(|(id, _)| id)
-                    })
-                } else {
-                    None
-                };
+                    });
                 self.select_one(next);
+                self.relationships.extend(line);
+                self.boundary_selected = frame;
                 self.toolbar_reclicked = reclicked;
             }
         }
         if response.double_clicked()
+            && self.session.view().review.is_none()
+            && !icon_clicked
             && let Some(id) = hit.and_then(|index| self.id_of(layout.nodes[index].topic))
         {
             self.start_edit(&id, None);
@@ -824,6 +877,7 @@ impl App {
                 items.extend(submenu(tr("排列")));
                 items.push(MenuItem::Separator);
                 items.extend(pick(&[
+                    &[Action::OpenLink],
                     &[
                         Action::StartEdit,
                         Action::ToggleFold,
@@ -953,6 +1007,11 @@ impl App {
                     &crate::relzone_canvas::OverlayState {
                         boundaries: &rz_boundaries,
                         zone_selection: self.zone_selected.as_deref(),
+                        boundary_selection: self
+                            .boundary_selected
+                            .as_ref()
+                            .map(|(_, id)| id.as_str()),
+                        rel_selection: &self.relationships,
                         rels: &rz_rels,
                         live_rel,
                         drag_preview: create_preview,
@@ -1074,7 +1133,7 @@ impl App {
         if self.view.fit_requested {
             self.view.fit_requested = false;
             if let Err(error) = self.fit_map(layout.bounds, area) {
-                self.status = Some(error.to_string());
+                self.status = Some(crate::i18n::explain(&error.to_string()));
             }
         }
         if self.center_root
@@ -1378,6 +1437,7 @@ impl App {
         let center = area.center();
         let doc = self.session.doc();
         let point = |x: f32, y: f32| center + view.pan + Vec2::new(x, y) * view.zoom;
+        crate::topic_text::observe_zoom(ui.ctx(), view.zoom);
         let line = (1.5 * view.zoom).clamp(0.6, 3.0);
         let selected = self.selected_key();
         let editing = self.editing.as_ref().and_then(|edit| doc.find(&edit.topic));
@@ -1542,6 +1602,9 @@ impl App {
             }
         }
 
+        let review = self.session.view().review.as_ref();
+        let covered = review.map(|r| r.covered()).unwrap_or_default();
+        let asking = review.and_then(|r| r.current());
         let mut faded = painter.clone();
         faded.multiply_opacity(0.28);
         for idx in self.viewport_index.nodes(viewport, layout.nodes.len()) {
@@ -1562,7 +1625,6 @@ impl App {
             if node.highlighted {
                 crate::topic_text::paint_highlight(painter, rect, view.zoom);
             }
-            let color = zen.map_or(color32(style.line_color), |p| p[3]);
             let fill = zen.map_or_else(
                 || style.fill.map_or(Color32::TRANSPARENT, color32),
                 |p| p[1],
@@ -1574,36 +1636,67 @@ impl App {
                 ),
                 _ => Stroke::NONE,
             };
+            let underline = match style.underline_stroke() {
+                (_, width) if width <= 0.0 => Stroke::NONE,
+                (line, width) => Stroke::new(
+                    (width * view.zoom).clamp(0.6, 12.0),
+                    zen.map_or(color32(line), |p| p[3]),
+                ),
+            };
             let mut radius = 8.0 * view.zoom;
-            match mm_layout::outline(style.shape, node.rect) {
-                mm_layout::Outline::RoundRect { radius: r } => {
-                    radius = r * view.zoom;
-                    painter.rect(rect, radius, fill, border, StrokeKind::Inside);
-                }
-                mm_layout::Outline::Ellipse => {
-                    painter.add(egui::epaint::EllipseShape {
-                        center: rect.center(),
-                        radius: rect.size() / 2.0,
-                        fill,
-                        stroke: border,
-                        angle: 0.0,
-                    });
-                }
-                mm_layout::Outline::Polygon(points) => {
-                    painter.add(egui::Shape::convex_polygon(
-                        points.into_iter().map(to_pos).collect(),
-                        fill,
-                        border,
-                    ));
-                }
-                mm_layout::Outline::Underline => {
-                    painter.line_segment(
-                        [rect.left_bottom(), rect.right_bottom()],
-                        Stroke::new((style.line_width * view.zoom).clamp(0.6, 12.0), color),
-                    );
+            if let Some(figure) = mm_layout::figure(style, node.rect) {
+                // 双下划线、手绘下划线。
+                let edge = if figure.faces.is_empty() {
+                    underline
+                } else {
+                    border
+                };
+                paint_figure(painter, &figure, to_pos, fill, edge, style.border_pattern);
+            } else {
+                match mm_layout::outline(style.shape, node.rect) {
+                    mm_layout::Outline::RoundRect { radius: r } => {
+                        radius = r * view.zoom;
+                        painter.rect(rect, radius, fill, border, StrokeKind::Inside);
+                    }
+                    mm_layout::Outline::Ellipse => {
+                        painter.add(egui::epaint::EllipseShape {
+                            center: rect.center(),
+                            radius: rect.size() / 2.0,
+                            fill,
+                            stroke: border,
+                            angle: 0.0,
+                        });
+                    }
+                    mm_layout::Outline::Polygon(points) => {
+                        painter.add(egui::Shape::convex_polygon(
+                            points.into_iter().map(to_pos).collect(),
+                            fill,
+                            border,
+                        ));
+                    }
+                    mm_layout::Outline::Underline => {
+                        painter.line_segment([rect.left_bottom(), rect.right_bottom()], underline);
+                    }
                 }
             }
             let text_color = zen.map_or(color32(style.text_color), |p| p[2]);
+            if asking == Some(node.topic) {
+                painter.rect_stroke(
+                    rect.expand(3.0),
+                    radius + 3.0,
+                    Stroke::new(2.0, SELECTION),
+                    StrokeKind::Outside,
+                );
+            }
+            // 复习：盖住字、图和标记，只留盒子。
+            if covered.contains(&node.topic) {
+                painter.rect_filled(
+                    rect.shrink2(Vec2::new(rect.width() * 0.12, rect.height() * 0.28)),
+                    4.0 * view.zoom,
+                    text_color.gamma_multiply(0.22),
+                );
+                continue;
+            }
 
             let font = node.font_size * view.zoom;
             if font >= 3.0
@@ -1649,12 +1742,34 @@ impl App {
                         );
                     }
                 }
+                if picture.video {
+                    let at = mm_layout::Rect {
+                        x: slot.left(),
+                        y: slot.top(),
+                        w: slot.width(),
+                        h: slot.height(),
+                    };
+                    let ((x, y), r, mark) = mm_layout::PlacedImage::play_mark(at);
+                    painter.circle_filled(Pos2::new(x, y), r, Color32::from_black_alpha(140));
+                    painter.add(egui::Shape::convex_polygon(
+                        mark.map(|(x, y)| Pos2::new(x, y)).to_vec(),
+                        Color32::WHITE,
+                        Stroke::NONE,
+                    ));
+                }
             }
             // 排在前面的标记画在上层，所以倒着画。
             for marker in node.markers.iter().rev() {
                 let cell = marker.size * view.zoom;
                 let origin = rect.min + Vec2::new(marker.x, marker.y) * view.zoom;
-                paint_marker(painter, origin, cell, &marker.id);
+                let ink = zen.map_or(style.text_color, |_| {
+                    let [r, g, b, a] = text_color.to_srgba_unmultiplied();
+                    mm_layout::Color { r, g, b, a }
+                });
+                match mm_layout::info_art(&marker.id, ink) {
+                    Some(prims) => paint_prims(painter, origin, cell, prims),
+                    None => paint_marker(painter, origin, cell, &marker.id),
+                }
             }
             crate::topic_text::paint_note_and_task(painter, node, rect.min, view.zoom);
 
@@ -1673,6 +1788,7 @@ impl App {
                 let (x, y) = node.badge_center(BADGE_GAP);
                 let at = point(x, y);
                 let r = BADGE_RADIUS * view.zoom;
+                let color = zen.map_or(color32(style.line_color), |p| p[3]);
                 painter.circle(at, r, Color32::WHITE, Stroke::new(line.min(1.5), color));
                 let label = if folded {
                     node.hidden.to_string()
@@ -1680,7 +1796,8 @@ impl App {
                     "−".to_string()
                 };
                 if r >= 4.0 {
-                    painter.text(
+                    crate::topic_text::canvas_text(
+                        painter,
                         at,
                         egui::Align2::CENTER_CENTER,
                         label,
@@ -1839,13 +1956,32 @@ impl App {
         });
 
         let width = rect.width().max(140.0 * view.zoom);
+        let font = egui::FontId::proportional(node.font_size * view.zoom);
+        let color = ui.visuals().text_color();
+        let caret = edit.selection.as_ref().map(|s| s.end);
+        let wrong = self.spelling.wrong(&self.session, &edit.text, caret);
+        let mut placed = None;
+        let mut layouter = |ui: &egui::Ui, buffer: &dyn egui::TextBuffer, width: f32| {
+            // 这一帧刚打的字还没查过，位置可能对不上，先按没有错字排。
+            let marks = if spelling::fits(buffer.as_str(), &wrong) {
+                &wrong[..]
+            } else {
+                &[]
+            };
+            let job = spelling::job(buffer.as_str(), marks, &font, color, width);
+            let galley = ui.painter().layout_job(job);
+            placed = Some(galley.clone());
+            galley
+        };
+        let margin = Vec2::new(node.pad_x, node.pad_y) * view.zoom;
         let editor = egui::TextEdit::multiline(&mut edit.text)
-            .font(egui::FontId::proportional(node.font_size * view.zoom))
+            .font(font.clone())
+            .layouter(&mut layouter)
             .desired_rows(1)
             .desired_width(width)
-            .margin(Vec2::new(node.pad_x, node.pad_y) * view.zoom)
+            .margin(margin)
             // 编辑框用界面底色，不能沿用深色主题上的白字。提交后仍按导图样式绘制。
-            .text_color(ui.visuals().text_color())
+            .text_color(color)
             .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter))
             .lock_focus(true);
         let place = Rect::from_min_size(rect.min, Vec2::new(width, rect.height()));
@@ -1858,7 +1994,24 @@ impl App {
             edit.focus = false;
         }
         edit.apply_caret(ui.ctx(), response.id);
-        let lost = response.lost_focus();
+        let picked = self.spelling.menu(
+            &self.session,
+            &response,
+            &edit.text,
+            placed.as_ref(),
+            response.rect.min + margin,
+        );
+        // 右键菜单会拿走焦点，等它关了再把焦点还回来，不算编辑结束。
+        let menu_open = self.spelling.menu_open();
+        if let Some(picked) = picked {
+            if let Some((range, word)) = self.spelling.apply(&mut self.session, picked)
+                && edit.text.get(range.clone()).is_some()
+            {
+                edit.text.replace_range(range, &word);
+            }
+            edit.focus = true;
+        }
+        let lost = response.lost_focus() && !menu_open && !edit.focus;
         self.editing = Some(edit);
 
         if escape {
@@ -2081,27 +2234,76 @@ fn draw_patterned_link(
         if points.len() < 2 || !area.intersects(Rect::from_points(&points).expand(2.0)) {
             continue;
         }
-        let dashes = pattern.dashes(stroke.width);
-        if pattern == mm_layout::LinePattern::RoundDot {
-            let spacing = dashes.get(1).copied().unwrap_or(2.5 * stroke.width);
-            painter.extend(egui::Shape::dotted_line(
-                &points,
-                stroke.color,
-                spacing,
-                stroke.width / 2.0,
-            ));
-            continue;
-        }
-        let lengths: Vec<f32> = dashes.iter().step_by(2).copied().collect();
-        let gaps: Vec<f32> = dashes.iter().skip(1).step_by(2).copied().collect();
-        if lengths.is_empty() || lengths.len() != gaps.len() {
-            painter.add(egui::Shape::line(points, stroke));
-            continue;
-        }
-        painter.extend(egui::Shape::dashed_line_with_offset(
-            &points, stroke, &lengths, &gaps, 0.0,
-        ));
+        painter.extend(patterned(&points, pattern, stroke));
     }
+}
+
+/// 照 [`mm_layout::Figure`] 画：铺底、纹理、描线。凹形的面先切成三角形。
+pub(crate) fn paint_figure(
+    painter: &egui::Painter,
+    figure: &mm_layout::Figure,
+    to_pos: impl Fn((f32, f32)) -> Pos2,
+    fill: Color32,
+    stroke: Stroke,
+    pattern: mm_layout::LinePattern,
+) {
+    let place = |points: &[(f32, f32)]| points.iter().map(|&p| to_pos(p)).collect::<Vec<Pos2>>();
+    let edge = |points: Vec<Pos2>| {
+        if stroke.width > 0.0 && pattern != mm_layout::LinePattern::None {
+            painter.extend(patterned(&points, pattern, stroke));
+        }
+    };
+    for face in &figure.faces {
+        let mut points = place(face);
+        if fill != Color32::TRANSPARENT && figure.hatch.is_empty() {
+            let mut mesh = egui::Mesh::default();
+            for &p in &points {
+                mesh.colored_vertex(p, fill);
+            }
+            for t in mm_layout::triangulate(face) {
+                mesh.add_triangle(t[0] as u32, t[1] as u32, t[2] as u32);
+            }
+            painter.add(mesh);
+        }
+        points.extend(points.first().copied());
+        if figure.stroke_faces && stroke.width > 0.0 {
+            edge(points);
+        } else if figure.hatch.is_empty() && fill.a() == 255 {
+            // 三角形的边没有抗锯齿，描一道同色细线盖住毛边。
+            painter.add(egui::Shape::line(points, Stroke::new(1.0, fill)));
+        }
+    }
+    let texture = Stroke::new((1.2 * stroke_zoom(&to_pos)).max(0.5), fill);
+    for line in &figure.hatch {
+        painter.add(egui::Shape::line(place(line), texture));
+    }
+    for line in &figure.lines {
+        edge(place(line));
+    }
+}
+
+/// 布局坐标里的一个单位在屏幕上有多长。
+fn stroke_zoom(to_pos: impl Fn((f32, f32)) -> Pos2) -> f32 {
+    to_pos((1.0, 0.0)).x - to_pos((0.0, 0.0)).x
+}
+
+/// 沿折线画虚线、点线等线型。
+pub(crate) fn patterned(
+    points: &[Pos2],
+    pattern: mm_layout::LinePattern,
+    stroke: Stroke,
+) -> Vec<egui::Shape> {
+    let dashes = pattern.dashes(stroke.width);
+    if pattern == mm_layout::LinePattern::RoundDot {
+        let spacing = dashes.get(1).copied().unwrap_or(2.5 * stroke.width);
+        return egui::Shape::dotted_line(points, stroke.color, spacing, stroke.width / 2.0);
+    }
+    let lengths: Vec<f32> = dashes.iter().step_by(2).copied().collect();
+    let gaps: Vec<f32> = dashes.iter().skip(1).step_by(2).copied().collect();
+    if lengths.is_empty() || lengths.len() != gaps.len() {
+        return vec![egui::Shape::line(points.to_vec(), stroke)];
+    }
+    egui::Shape::dashed_line_with_offset(points, stroke, &lengths, &gaps, 0.0)
 }
 
 #[cfg(test)]

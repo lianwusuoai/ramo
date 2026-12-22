@@ -127,7 +127,7 @@ fn p1_numbering_export_uses_layout_numbering() {
     let layout = mm_layout::layout_sheet(
         s.doc(),
         0,
-        &mm_layout::EstimateMeasurer,
+        &mm_export::FontMeasurer,
         &mm_layout::Metrics::default(),
     )
     .unwrap();
@@ -215,7 +215,14 @@ fn p1_pdf_map_and_pitch_real_content() {
 /// 统计 PDF 页树里的页对象数（与 crates/session/tests/it/pdf.rs 同口径）。
 fn count_pdf_pages(bytes: &[u8]) -> usize {
     let text = String::from_utf8_lossy(bytes);
-    text.matches("/Type /Page ").count()
+    // 图片页和矢量页的写法差一个空格。
+    text.replace("/Type /Page", "/Type/Page")
+        .matches("/Type/Page")
+        .count()
+        - text
+            .replace("/Type /Pages", "/Type/Pages")
+            .matches("/Type/Pages")
+            .count()
 }
 
 /// 从 PDF 字节里抽出第一张内嵌 JPEG（DCTDecode 流是原始 JPEG 字节）。
@@ -489,7 +496,6 @@ fn zip_entry_bytes(zip_bytes: &[u8], name: &str) -> Vec<u8> {
             ])
         };
         let method = le16(8);
-        assert_eq!(method, 0, "Office 包条目应为 Stored 无压缩");
         let size = le32(18) as usize;
         let name_len = le16(26) as usize;
         let extra_len = le16(28) as usize;
@@ -498,14 +504,18 @@ fn zip_entry_bytes(zip_bytes: &[u8], name: &str) -> Vec<u8> {
         let data_start = pos + 30 + name_len + extra_len;
         let data = zip_bytes[data_start..data_start + size].to_vec();
         if entry_name == name {
-            return data;
+            return match method {
+                0 => data,
+                8 => crate::p1_elements::inflate(&data),
+                other => panic!("{name} 用了没见过的压缩方式 {other}"),
+            };
         }
         pos = data_start + size;
     }
     panic!("包内缺少 {name}")
 }
 
-/// 数 zip 包里以 prefix 开头、.xml 结尾的条目数（Stored 包扫描）。
+/// 数 zip 包里以 prefix 开头、.xml 结尾的条目数（扫本地文件头）。
 fn count_zip_entries(zip_bytes: &[u8], prefix: &str) -> usize {
     let mut count = 0usize;
     let mut pos = 0usize;
@@ -608,7 +618,7 @@ fn p1_zone_export_crops_pixels() {
     let layout = mm_layout::layout_sheet(
         s.doc(),
         0,
-        &mm_layout::EstimateMeasurer,
+        &mm_export::FontMeasurer,
         &mm_layout::Metrics::default(),
     )
     .unwrap();
@@ -1077,7 +1087,7 @@ fn p1_gantt_open_edit_return_view_model() {
     assert!(view["scale"]["minDay"].as_i64().is_some());
 }
 
-/// #75 补充：演说 PDF 页内容流里幻灯片是 1280x720 JPEG（版式证据）。
+/// #75 补充：演说 PDF 页内容流里幻灯片是 1280x720 的矢量页。
 #[test]
 fn p1_pitch_pdf_slide_dimensions() {
     let dir = TempDir::new("p1-pitch-dim");
@@ -1089,16 +1099,13 @@ fn p1_pitch_pdf_slide_dimensions() {
         json!({ "path": path, "content": "pitch", "overwrite": true }),
     );
     let bytes = std::fs::read(&path).unwrap();
-    let jpeg = first_embedded_jpeg(&bytes);
-    let img = image::load_from_memory(&jpeg).unwrap().to_rgba8();
-    assert_eq!(img.width(), 1280, "演说页宽必须是 1280");
-    assert_eq!(img.height(), 720, "演说页高必须是 720");
-    // 封面标题区必须有深色文字像素。
-    let dark = img
-        .pixels()
-        .filter(|px| px.0[0] < 100 && px.0[1] < 100 && px.0[2] < 110)
-        .count();
-    assert!(dark > 30, "封面必须有标题墨迹");
+    let text = String::from_utf8_lossy(&bytes);
+    assert!(
+        text.contains("/MediaBox[0 0 1280 720]"),
+        "演说页是 1280×720"
+    );
+    assert!(text.contains("/ToUnicode"), "标题是真文字");
+    assert!(!text.contains("/DCTDecode"), "整页不再是图片");
 }
 
 // ---------------------------------------------------------------

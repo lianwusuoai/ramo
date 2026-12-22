@@ -12,14 +12,20 @@ time = { version = "0.3.55", features = ["local-offset"] }
 serde_json.workspace = true
 mm-catalog.workspace = true
 mm-model.workspace = true
+mm-platform.workspace = true
 mm-format-xmind.workspace = true
 mm-style.workspace = true
 mm-layout.workspace = true
 mm-export.workspace = true
 mm-import.workspace = true
 
+# 保存时把原文件的扩展属性（访达标签等）带到新文件。MIT OR Apache-2.0，
+# 只包了一层系统接口，用的是依赖树里已有的 rustix。
+[target.'cfg(unix)'.dependencies]
+xattr = { version = "1.7", default-features = false }
+
 [dev-dependencies]
-image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 
 [lints]
 workspace = true

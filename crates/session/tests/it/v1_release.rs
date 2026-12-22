@@ -13,10 +13,53 @@ fn v1_tier_table_names_only_registered_commands() {
     );
     // 审阅并撤回 Agent 改动是 Agent 控制的安全阀，虽在 ai. 前缀下也必须是正式档。
     assert_eq!(tiers::classify("ai.agent.review").0, Tier::Stable);
-    assert_eq!(tiers::classify("ai.credits").0, Tier::Hidden);
+    assert_eq!(tiers::classify("ai.agent").0, Tier::Hidden);
 }
 
-/// 桌面菜单、工具栏、面板直接引用的命令都必须是正式档：界面上出现的功能必须真的能用。
+/// 界面上写明「试用」的命令：文件菜单的「更多导入/导出（试用）」，以及联系、外框、专区、
+/// 概要括号的样式面板，画布菜单的「画面效果（试用）」，文件菜单的「隐私打码（试用）」。加进来之前先确认界面上标了「试用」。
+const TRIAL: &[&str] = &[
+    "export.customTheme",
+    "export.excel",
+    "export.powerpoint",
+    "export.taskCalendar",
+    "export.taskExcel",
+    "export.word",
+    "import.customTheme",
+    "import.otherMindMap",
+    "import.template",
+    "import.word",
+    "map.autoColorFloating",
+    "map.compact",
+    "map.freeBranch",
+    "map.handDrawn",
+    "map.relLineFollowTopic",
+    "map.showBoundaryTitle",
+    "map.showRelTitle",
+    "map.taperedLine",
+    "map.texture",
+    "map.topicOverlap",
+    "map.uniformLength",
+    "map.watermark",
+    "style.boundary.border",
+    "style.boundary.fill",
+    "style.boundary.shape",
+    "style.boundary.text",
+    "style.matrix.borders",
+    "style.rel.arrows",
+    "style.rel.line",
+    "style.rel.shape",
+    "style.rel.text",
+    "style.summary.line",
+    "style.summary.shape",
+    "style.zone.border",
+    "style.zone.fill",
+    "tools.dataMasking",
+    "tools.mergeFiles",
+];
+
+/// 桌面菜单、工具栏、面板直接引用的命令都必须是正式档，或者是写明「试用」的实验档：
+/// 界面上出现的功能必须真的能用，没验证到位的必须说清楚。
 #[test]
 fn v1_desktop_entries_use_only_stable_commands() {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../desktop/src");
@@ -29,7 +72,8 @@ fn v1_desktop_entries_use_only_stable_commands() {
         let source = std::fs::read_to_string(&path).unwrap();
         for command in commands::registry() {
             let (tier, _) = tiers::classify(command.id);
-            if tier != Tier::Stable && source.contains(&format!("\"{}\"", command.id)) {
+            let trial = tier == Tier::Experimental && TRIAL.contains(&command.id);
+            if tier != Tier::Stable && !trial && source.contains(&format!("\"{}\"", command.id)) {
                 offenders.push(format!(
                     "{} 引用了 {}（{}）",
                     path.file_name().unwrap().to_string_lossy(),
@@ -229,7 +273,13 @@ fn review_note_and_marker_must_leave_room_for_title() {
     let s = sports();
     for node in layout0(&s).nodes {
         for m in node.markers {
-            assert!(m.x + m.size <= node.text.x, "{} 越过标题左边缘", m.id);
+            // 标记在标题左边，笔记等信息图标在标题右边（docs/format/06 §1.1 前缀与后缀）。
+            if mm_layout::info_art(&m.id, mm_layout::Color::rgb(0, 0, 0)).is_some() {
+                assert!(m.x >= node.text.right(), "{} 压住标题右边缘", m.id);
+                assert!(m.x + m.size <= node.rect.w, "{} 越过盒子右边缘", m.id);
+            } else {
+                assert!(m.x + m.size <= node.text.x, "{} 越过标题左边缘", m.id);
+            }
         }
     }
 }
@@ -479,13 +529,6 @@ fn polar_relationship_avoids_intervening_topic() {
     for i in 1..100 {
         let (x, y) = mm_layout::cubic_point(l.relationships[0].points, i as f32 / 100.);
         assert!(!(x > a.x && x < a.right() && y > a.y && y < a.bottom()));
-    }
-}
-
-#[test]
-fn beta_hide_unconnected_editor_services() {
-    for id in ["edit.writingTools", "edit.dictation", "edit.spellCheck"] {
-        assert_eq!(tiers::classify(id).0, Tier::Hidden, "{id}");
     }
 }
 

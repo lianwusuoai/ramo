@@ -164,3 +164,58 @@ fn test_pitch_toggle_animation_desktop() {
     press(&mut h, Key::A);
     assert!(!h.state().session().view().pitch.as_ref().unwrap().animation);
 }
+
+/// 选了「逐条出现」，画面上只有已经出现的条目；版式和落款从面板里设。
+#[test]
+fn slides_show_revealed_items_and_panel_choices_apply() {
+    let mut session = Session::blank_seeded(6);
+    let root = session
+        .doc()
+        .topic(session.doc().sheets()[0].root)
+        .unwrap()
+        .id
+        .clone();
+    for title in ["第一条", "第二条"] {
+        let args = serde_json::json!({"parent": root, "title": title});
+        session
+            .run("topic.addChild", args.as_object().unwrap())
+            .unwrap();
+    }
+    let mut h = harness_with(App::new(session, Box::new(FakeDialogs::default())));
+    let run = |h: &mut Harness<'_, App>, id: &str, args: serde_json::Value| {
+        h.state_mut()
+            .run_for_agent(id, args.as_object().unwrap())
+            .unwrap();
+        h.run();
+    };
+    run(
+        &mut h,
+        "view.formatPanel.pitch",
+        serde_json::json!({"enabled": true}),
+    );
+    h.get_by_label("整场演说");
+    h.get_by_label("选中一个主题，可以单独设置它那一页");
+    h.get_by_label("结尾总结页").click();
+    h.run();
+    assert!(h.state().session().view().pitch_options.summary_slide);
+    run(
+        &mut h,
+        "pitch.delivery",
+        serde_json::json!({"mode": "byBranch"}),
+    );
+    run(
+        &mut h,
+        "pitch.branding",
+        serde_json::json!({"text": "某某公司"}),
+    );
+    run(&mut h, "pitch.presentWindowed", serde_json::json!({}));
+    h.get_by_label("某某公司");
+    assert!(h.query_by_label("第一条").is_none());
+    h.key_press(egui::Key::Space);
+    h.run();
+    h.get_by_label("第一条");
+    assert!(h.query_by_label("第二条").is_none());
+    h.key_press(egui::Key::Space);
+    h.run();
+    h.get_by_label("第二条");
+}

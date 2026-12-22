@@ -1,8 +1,9 @@
-use crate::{FormatError, crypto, json, read, write};
+use crate::{FormatError, crypto, json, legacy, read, write};
 use mm_model::Document;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::io::{Cursor, Read, Write};
+use std::sync::Arc;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
@@ -12,6 +13,8 @@ const MANIFEST_JSON: &str = "manifest.json";
 const THUMBNAIL_PNG: &str = "Thumbnails/thumbnail.png";
 const MAX_ENTRIES: usize = 20_000;
 const MAX_CONTENT_BYTES: u64 = 1 << 30;
+/// 条目头里写的大小，最多信到这里，先按它准备内存。
+const MAX_TRUSTED_BYTES: u64 = 16 << 20;
 
 /// 文件属于哪一代格式。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,10 +51,12 @@ pub struct Diagnostic {
 /// 一个 `.xmind` 文件包。持有原始字节，写回时未改动的条目直接复制。
 #[derive(Clone, Debug)]
 pub struct Package {
-    source: Option<Vec<u8>>,
+    /// 共享同一份字节：后台重画预览要复制整个包，不能把几十兆原文件也复制一遍。
+    source: Option<Arc<Vec<u8>>>,
     entries: Vec<EntryInfo>,
     staged: BTreeMap<String, Vec<u8>>,
-    /// 打开加密包时解密出的非 content.json 条目明文（例如 resources/...、metadata.json）。
+    /// 打开加密包时解密出的非 content.json 条目明文（例如 resources/...、metadata.json）；
+    /// 早期 XML 格式里是按现代命名重新登记的图片和附件，只供显示。
     decrypted: BTreeMap<String, Vec<u8>>,
     encrypted_source: bool,
     password_hint: Option<String>,
@@ -97,6 +102,7 @@ pub fn open(bytes: Vec<u8>) -> Result<Opened, FormatError> {
 
     let mut diagnostics = Vec::new();
     let mut document = None;
+    let mut decrypted = BTreeMap::new();
     let (generation, access) = if is_encrypted_pkg {
         (
             Generation::Json,
@@ -116,10 +122,17 @@ pub fn open(bytes: Vec<u8>) -> Result<Opened, FormatError> {
             Err(reason) => (Generation::Unknown, Access::ReadOnly(reason)),
         }
     } else if has(CONTENT_XML) {
-        (
-            Generation::LegacyXml,
-            Access::ReadOnly("早期 XML 格式，目前只支持原样另存".into()),
-        )
+        // 转换结果只用来显示。原包保持只读，另存仍是逐字节复制。
+        let reason = match legacy::convert(|name| read_entry(&mut archive, name).ok()) {
+            Ok(converted) => {
+                document = Some(converted.document);
+                decrypted = converted.package.staged;
+                "早期 XML 格式，不能直接修改，可以转换成可编辑的副本".to_owned()
+            }
+            Err(FormatError::ReadOnly(reason)) => reason,
+            Err(other) => other.to_string(),
+        };
+        (Generation::LegacyXml, Access::ReadOnly(reason))
     } else {
         (
             Generation::Unknown,
@@ -130,10 +143,10 @@ pub fn open(bytes: Vec<u8>) -> Result<Opened, FormatError> {
 
     Ok(Opened {
         package: Package {
-            source: Some(bytes),
+            source: Some(Arc::new(bytes)),
             entries,
             staged: BTreeMap::new(),
-            decrypted: BTreeMap::new(),
+            decrypted,
             encrypted_source: is_encrypted_pkg,
             password_hint,
             generation,
@@ -142,6 +155,16 @@ pub fn open(bytes: Vec<u8>) -> Result<Opened, FormatError> {
         document,
         diagnostics,
     })
+}
+
+/// 把早期 XML 文件转成可编辑的新文档。原文件的字节不受影响。
+pub fn convert_legacy(bytes: &[u8]) -> Result<legacy::Converted, FormatError> {
+    let mut archive =
+        ZipArchive::new(Cursor::new(bytes)).map_err(|e| FormatError::NotZip(e.to_string()))?;
+    if archive.index_for_name(CONTENT_JSON).is_some() {
+        return Err(FormatError::ReadOnly("这不是早期 XML 格式的文件".into()));
+    }
+    legacy::convert(|name| read_entry(&mut archive, name).ok())
 }
 
 /// 使用指定密码打开并解密受密码保护的 `.xmind` 文件包（兼容原版 AES-CBC + PBKDF2-HMAC-SHA512）。
@@ -207,7 +230,7 @@ pub fn open_with_password(bytes: Vec<u8>, password: &str) -> Result<Opened, Form
     };
     Ok(Opened {
         package: Package {
-            source: Some(bytes),
+            source: Some(Arc::new(bytes)),
             entries,
             staged: BTreeMap::new(),
             decrypted,
@@ -290,7 +313,8 @@ fn read_entry(archive: &mut ZipArchive<Cursor<&[u8]>>, name: &str) -> Result<Vec
             limit: MAX_CONTENT_BYTES,
         });
     }
-    let mut bytes = Vec::with_capacity(usize::try_from(file.size()).unwrap_or(0));
+    let mut bytes =
+        Vec::with_capacity(usize::try_from(file.size().min(MAX_TRUSTED_BYTES)).unwrap_or(0));
     // 条目头里的大小可以伪造，读取时再限一次。
     file.take(MAX_CONTENT_BYTES + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > MAX_CONTENT_BYTES {
@@ -431,7 +455,7 @@ impl Package {
 
     /// 打开时的原始字节。没有改动的文档另存时直接写这份数据。
     pub fn source(&self) -> Option<&[u8]> {
-        self.source.as_deref()
+        self.source.as_ref().map(|s| s.as_slice())
     }
 
     /// 读出某个条目解压后的内容（优先返回暂存资源，其次已解密条目，最后原始未加密条目）。
@@ -442,7 +466,7 @@ impl Package {
         if let Some(plain) = self.decrypted.get(name) {
             return Ok(Some(plain.clone()));
         }
-        let Some(source) = self.source.as_deref() else {
+        let Some(source) = self.source() else {
             return Ok(None);
         };
         if !self.entries.iter().any(|e| e.name == name) {
@@ -475,17 +499,13 @@ impl Package {
             out.write_all(&content)?;
             written_entries.push(CONTENT_JSON.to_string());
 
-            let meta_bytes = self
-                .decrypted
-                .get("metadata.json")
-                .cloned()
-                .unwrap_or_else(|| {
-                    format!(
-                        r#"{{"creator":{{"name":"mindmap-rs","version":"{}"}}}}"#,
-                        env!("CARGO_PKG_VERSION")
-                    )
-                    .into_bytes()
-                });
+            let meta_bytes = self.entry_bytes("metadata.json")?.unwrap_or_else(|| {
+                format!(
+                    r#"{{"creator":{{"name":"mindmap-rs","version":"{}"}}}}"#,
+                    env!("CARGO_PKG_VERSION")
+                )
+                .into_bytes()
+            });
             out.start_file("metadata.json", options)?;
             out.write_all(&meta_bytes)?;
             written_entries.push("metadata.json".to_string());
@@ -502,6 +522,13 @@ impl Package {
                 out.write_all(bytes)?;
                 written_entries.push(name.clone());
             }
+            for (name, bytes) in self.unencrypted_entries()? {
+                if !written_entries.contains(&name) && !self.staged.contains_key(&name) {
+                    out.start_file(&name, options)?;
+                    out.write_all(&bytes)?;
+                    written_entries.push(name);
+                }
+            }
             for (name, bytes) in &self.staged {
                 out.start_file(name, options)?;
                 out.write_all(bytes)?;
@@ -511,7 +538,7 @@ impl Package {
             out.write_all(&manifest)?;
             return Ok(out.finish()?.into_inner());
         }
-        match self.source.as_deref() {
+        match self.source() {
             Some(source) => {
                 let mut archive = ZipArchive::new(Cursor::new(source))?;
                 let mut saw_manifest = false;
@@ -580,6 +607,21 @@ impl Package {
         Ok(out.finish()?.into_inner())
     }
 
+    /// 加密包里没有加密的条目（除内容和清单外）。普通包返回空。
+    fn unencrypted_entries(&self) -> Result<Vec<(String, Vec<u8>)>, FormatError> {
+        let Some(source) = self.source().filter(|_| self.encrypted_source) else {
+            return Ok(Vec::new());
+        };
+        let mut archive = ZipArchive::new(Cursor::new(source))?;
+        self.entries
+            .iter()
+            .map(|e| &e.name)
+            .filter(|n| *n != CONTENT_JSON && *n != MANIFEST_JSON)
+            .filter(|n| !self.decrypted.contains_key(*n))
+            .map(|n| Ok((n.clone(), read_entry(&mut archive, n)?)))
+            .collect()
+    }
+
     /// 把文档加密写为兼容原版 Xmind 27.01 的 `.xmind` 文件包（AES-128-CBC + PBKDF2-HMAC-SHA512）。
     /// `content.json`、`metadata.json` 及所有包内资源逐条用独立随机 salt/iv 加密，
     /// `manifest.json` 登记每个条目的 `encryption-data` 及可选 `password-hint`；跳过未加密旧缩略图以防泄露。
@@ -597,26 +639,17 @@ impl Package {
         }
         let content = write::content_json(doc)?;
         let mut plain_entries: BTreeMap<String, Vec<u8>> = BTreeMap::new();
-        let mut passthrough_entries: BTreeMap<String, Vec<u8>> = BTreeMap::new();
 
-        // 收集原包条目（如果是加密源包则取 decrypted，否则读未加密字节）
-        if let Some(source) = self.source.as_deref() {
+        // 普通文件里的每个条目都要加密，包括旧格式的 content.xml：它可能带着全部内容。
+        // 旧预览图是画面本身，不留。
+        if let Some(source) = self.source()
+            && !self.encrypted_source
+        {
             let mut archive = ZipArchive::new(Cursor::new(source))?;
-            for i in 0..archive.len() {
-                let name = archive.by_index_raw(i)?.name().to_string();
-                if name == CONTENT_JSON || name == MANIFEST_JSON || name == THUMBNAIL_PNG {
-                    continue;
-                }
-                if name == CONTENT_XML {
-                    let raw = read_entry(&mut archive, &name)?;
-                    passthrough_entries.insert(name, raw);
-                    continue;
-                }
-                if let Some(plain) = self.decrypted.get(&name) {
-                    plain_entries.insert(name, plain.clone());
-                } else if !self.encrypted_source {
-                    let raw = read_entry(&mut archive, &name)?;
-                    plain_entries.insert(name, raw);
+            for entry in &self.entries {
+                let name = &entry.name;
+                if name != CONTENT_JSON && name != MANIFEST_JSON && name != THUMBNAIL_PNG {
+                    plain_entries.insert(name.clone(), read_entry(&mut archive, name)?);
                 }
             }
         }
@@ -654,9 +687,13 @@ impl Package {
                 serde_json::json!({ "encryption-data": enc_data }),
             );
         }
-        for (name, raw) in &passthrough_entries {
-            out.start_file(name, options)?;
-            out.write_all(raw)?;
+        // 加密包里本来就没加密的条目，原样留着。
+        for (name, raw) in self.unencrypted_entries()? {
+            if name != THUMBNAIL_PNG && !plain_entries.contains_key(&name) {
+                out.start_file(&name, options)?;
+                out.write_all(&raw)?;
+                file_entries.insert(name, serde_json::json!({}));
+            }
         }
 
         let mut manifest_obj = serde_json::Map::new();
@@ -737,6 +774,11 @@ pub struct SalvagedZip {
 /// 逐条抢救受损 ZIP 包中所有可读条目。
 /// 若连 ZIP 目录都打不开则返回 `FormatError::NotZip`。
 pub fn salvage_zip_entries(bytes: &[u8]) -> Result<SalvagedZip, FormatError> {
+    salvage_within(bytes, MAX_CONTENT_BYTES)
+}
+
+/// 解出来的内容加起来不超过 `limit`：几兆的压缩包可以膨胀成几百个 1 GB 的条目。
+fn salvage_within(bytes: &[u8], limit: u64) -> Result<SalvagedZip, FormatError> {
     let mut archive =
         ZipArchive::new(Cursor::new(bytes)).map_err(|e| FormatError::NotZip(e.to_string()))?;
     if archive.len() > MAX_ENTRIES {
@@ -751,6 +793,7 @@ pub fn salvage_zip_entries(bytes: &[u8]) -> Result<SalvagedZip, FormatError> {
     }
     let mut entries = BTreeMap::new();
     let mut failed = Vec::new();
+    let mut total = 0;
     for name in names {
         if name.starts_with("<corrupt-entry-") {
             failed.push(name);
@@ -758,6 +801,10 @@ pub fn salvage_zip_entries(bytes: &[u8]) -> Result<SalvagedZip, FormatError> {
         }
         match read_entry(&mut archive, &name) {
             Ok(data) => {
+                total += data.len() as u64;
+                if total > limit {
+                    return Err(FormatError::TooLarge { name, limit });
+                }
                 entries.insert(name, data);
             }
             Err(e) => {
@@ -766,4 +813,23 @@ pub fn salvage_zip_entries(bytes: &[u8]) -> Result<SalvagedZip, FormatError> {
         }
     }
     Ok(SalvagedZip { entries, failed })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 每个条目都不大、加起来超限的包也要拒绝，不能一直解到内存用完。
+    #[test]
+    fn salvage_stops_when_the_whole_package_is_too_big() {
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for i in 0..5 {
+            zip.start_file(format!("{i}.xml"), zip::write::SimpleFileOptions::default())
+                .unwrap();
+            std::io::Write::write_all(&mut zip, &[0; 1000]).unwrap();
+        }
+        let bytes = zip.finish().unwrap().into_inner();
+        assert_eq!(salvage_within(&bytes, 5000).unwrap().entries.len(), 5);
+        assert!(salvage_within(&bytes, 4999).is_err());
+    }
 }

@@ -27,16 +27,19 @@ fn add_parent_takes_the_place_of_the_topic_and_undoes_in_one_step() {
 }
 
 #[test]
-fn add_parent_is_refused_under_a_parent_whose_child_order_is_locked() {
+fn add_parent_inside_a_summary_keeps_the_summary_on_the_new_parent() {
     let mut s = Session::open(&fixture("unknown-fields.xmind")).unwrap();
+    let before = s.doc().clone();
     let projector = id(&mut s, "投影");
-    assert_eq!(
-        run(&mut s, "topic.addParent", json!({ "topic": projector }))
-            .unwrap_err()
-            .code(),
-        "refused"
-    );
-    assert!(!s.is_dirty());
+    let venue = id(&mut s, "场地");
+    let parent = ok(&mut s, "topic.addParent", json!({ "topic": projector }))["id"].clone();
+    // 概要仍属于「场地」，盖住替换了「投影」位置的新父主题。
+    assert_eq!(field(&s, &venue, "summaries").unwrap()[0]["range"], "(0,0)");
+    let key = s.doc().find(parent.as_str().unwrap()).unwrap();
+    assert_eq!(s.doc().topic(key).unwrap().children().len(), 1);
+    assert_eq!(field(&s, parent.as_str().unwrap(), "summaries"), None);
+    ok(&mut s, "edit.undo", json!({}));
+    assert!(s.doc().content_eq(&before));
 }
 
 #[test]
@@ -94,15 +97,23 @@ fn duplicate_copies_the_subtree_with_its_fields_and_fresh_ids() {
 }
 
 #[test]
-fn duplicate_refuses_subtrees_with_summaries_or_boundaries() {
+fn duplicate_copies_summaries_and_boundaries_with_fresh_ids() {
     let mut s = Session::open(&fixture("unknown-fields.xmind")).unwrap();
     let venue = id(&mut s, "场地");
-    assert_eq!(
-        run(&mut s, "edit.duplicate", json!({ "topic": venue }))
-            .unwrap_err()
-            .code(),
-        "bad-args"
-    );
+    let original = field(&s, &venue, "summaries").unwrap();
+    let copy = ok(&mut s, "edit.duplicate", json!({ "topic": venue }))["id"].clone();
+    let copy = copy.as_str().unwrap();
+    let copied = field(&s, copy, "summaries").unwrap();
+    assert_eq!(copied[0]["range"], original[0]["range"]);
+    assert_ne!(copied[0]["id"], original[0]["id"]);
+    let summary = s
+        .doc()
+        .find(copied[0]["topicId"].as_str().unwrap())
+        .expect("副本的概要应指向副本里的概要主题");
+    assert_eq!(s.doc().topic(summary).unwrap().parent(), s.doc().find(copy));
+    ok(&mut s, "edit.undo", json!({}));
+    assert!(!s.is_dirty());
+
     let central = root(&mut s, 0);
     assert!(run(&mut s, "edit.duplicate", json!({ "topic": central })).is_err());
     assert!(!s.is_dirty());
@@ -346,10 +357,15 @@ fn add_summary_creates_a_summary_topic_and_range_entry() {
     assert_eq!(field(&s, &sid, "titleUnedited"), Some(json!(true)));
     assert_eq!(
         ok(&mut s, "topic.get", json!({"topic": "r"}))["childOrderLocked"],
-        true
+        false
     );
-    // 子主题顺序被锁住：不能移动，概要范围不会错位。
-    assert!(run(&mut s, "topic.moveDown", json!({"topic": "a"})).is_err());
+    // 顺序没有锁住：把甲挪进范围中间，范围跟着变大。
+    ok(&mut s, "topic.moveDown", json!({"topic": "a"}));
+    assert_eq!(
+        field(&s, "r", "summaries").unwrap()[0]["range"],
+        json!("(0,2)")
+    );
+    ok(&mut s, "edit.undo", json!({}));
     // 新概要可以立刻调整范围。
     assert_eq!(
         ok(
@@ -473,14 +489,14 @@ fn rich_text_rejects_unknown_shape_without_changing_the_document() {
 }
 
 #[test]
-fn delete_single_topic_is_refused_when_the_topic_is_referenced() {
+fn delete_single_topic_clears_references_and_undo_restores_them() {
     let mut s = Session::open(&fixture("unknown-fields.xmind")).unwrap();
-    let before = tree(&mut s, 0);
+    let before = s.doc().clone();
     let demo = id(&mut s, "演示");
-    let refused = run(&mut s, "edit.deleteSingleTopic", json!({ "topic": demo }));
-    assert_eq!(refused.unwrap_err().code(), "refused");
-    assert_eq!(tree(&mut s, 0), before);
-    assert!(!s.is_dirty());
+    ok(&mut s, "edit.deleteSingleTopic", json!({ "topic": demo }));
+    assert_eq!(s.doc().sheets()[0].extra["relationships"], json!([]));
+    ok(&mut s, "edit.undo", json!({}));
+    assert!(s.doc().content_eq(&before));
 }
 
 #[test]
@@ -489,7 +505,7 @@ fn delete_single_topic_rolls_back_lifted_children_when_detach_is_refused() {
         r#"[{"id":"s","class":"sheet","rootTopic":{"id":"r","class":"topic","title":"根",
             "children":{"attached":[{"id":"p","title":"甲","children":{"attached":[
               {"id":"x","title":"一"},{"id":"y","title":"二"}]}},{"id":"z","title":"丙"}]}},
-            "relationships":[{"id":"rel","end1Id":"p","end2Id":"z"}]}]"#,
+            "mystery":["p"]}]"#,
     );
     let before = tree(&mut s, 0);
     assert_eq!(
@@ -569,7 +585,7 @@ fn reordering_refuses_floating_topics_and_locked_parents() {
     );
     let mut s = from_root(
         r#"{"id":"r","class":"topic","title":"根","children":{"attached":[
-            {"id":"p","title":"甲","boundaries":[{"id":"b","range":"(0,0)"}],
+            {"id":"p","title":"甲","boundaries":[{"id":"b","range":"看不懂"}],
              "children":{"attached":[{"id":"x","title":"一"},{"id":"y","title":"二"}]}}]}}"#,
     );
     assert_eq!(
@@ -818,7 +834,7 @@ fn callout_rejects_an_invalid_selection_without_partial_changes() {
         r#"[
         {"id":"s","rootTopic":{"id":"r","children":{"attached":[
             {"id":"a","children":{"callout":[{"id":"old","title":"旧标注"}]}},
-            {"id":"locked","boundaries":[{"range":"(0,0)"}],"children":{"attached":[{"id":"child"}]}},
+            {"id":"locked","boundaries":[{"range":"看不懂"}],"children":{"attached":[{"id":"child"}]}},
             {"id":"grid","structureClass":"org.xmind.ui.grid"},
             {"id":"table","structureClass":"org.xmind.ui.treetable.toptitle","children":{"attached":[{"id":"cell"}]}}
         ]}}},
@@ -956,7 +972,7 @@ fn floating_protects_unparsed_children() {
 }
 
 #[test]
-fn move_left_locked_parent_refused() {
+fn move_left_carries_the_boundary_range() {
     let raw = r#"{
             "id": "r",
             "class": "topic",
@@ -971,14 +987,11 @@ fn move_left_locked_parent_refused() {
             }
         }"#;
     let mut s = from_root(raw);
-    let before = tree(&mut s, 0);
-    assert_eq!(
-        run(&mut s, "topic.moveLeft", json!({"topic":"y"}))
-            .unwrap_err()
-            .code(),
-        "refused"
-    );
-    assert_eq!(tree(&mut s, 0), before);
+    ok(&mut s, "topic.moveLeft", json!({"topic":"y"}));
+    // 外框原来只围住 X，Y 换到它前面，外框仍只围住 X。
+    assert_eq!(field(&s, "r", "boundaries").unwrap()[0]["range"], "(1,1)");
+    ok(&mut s, "edit.undo", json!({}));
+    assert!(!s.is_dirty());
 }
 #[test]
 fn move_left_rejects_non_horizontal_and_root() {
@@ -1066,7 +1079,7 @@ fn move_right_order() {
 }
 
 #[test]
-fn move_right_protected() {
+fn move_right_takes_its_own_boundary_along() {
     let mut s = from_root(
         r#"{
         "id":"r","class":"topic","title":"根",
@@ -1078,10 +1091,10 @@ fn move_right_protected() {
         ]}
     }"#,
     );
-    let before = tree(&mut s, 0);
-    let err = run(&mut s, "topic.moveRight", json!({"topic":"x"})).unwrap_err();
-    assert_eq!(err.code(), "refused");
-    assert_eq!(tree(&mut s, 0), before);
+    ok(&mut s, "topic.moveRight", json!({"topic":"x"}));
+    assert_eq!(field(&s, "r", "boundaries").unwrap()[0]["range"], "(1,1)");
+    ok(&mut s, "edit.undo", json!({}));
+    assert!(!s.is_dirty());
 }
 
 #[test]

@@ -1,77 +1,8 @@
 //! 将文档导出为 PNG 或 JPEG 位图。
 
 use resvg::{tiny_skia, usvg};
-use std::sync::OnceLock;
 
 use super::{Adornments, Document, Overlays, SheetLayout, render_svg, union_rect};
-
-/// 系统字体缓存，全局只初始化一次。
-static FONT_DB: OnceLock<usvg::FontdbResolver> = OnceLock::new();
-
-/// 通用字体族（`sans-serif` 等）在各平台上依次尝试的字体：中文字体在前，保证中文能显示，
-/// 其后是常见的西文字体。字体库自带的默认值是 Arial、Times New Roman，
-/// 没装这些字体的系统（多数 Linux）上文字会整段消失。
-const SANS_SERIF: &[&str] = &[
-    "PingFang SC",
-    "Hiragino Sans GB",
-    "Microsoft YaHei",
-    "Noto Sans CJK SC",
-    "Source Han Sans SC",
-    "WenQuanYi Micro Hei",
-    "Helvetica",
-    "Arial",
-    "Liberation Sans",
-    "DejaVu Sans",
-];
-const SERIF: &[&str] = &[
-    "Songti SC",
-    "SimSun",
-    "Noto Serif CJK SC",
-    "Source Han Serif SC",
-    "Times New Roman",
-    "Liberation Serif",
-    "DejaVu Serif",
-];
-const MONOSPACE: &[&str] = &[
-    "Menlo",
-    "Consolas",
-    "Noto Sans Mono CJK SC",
-    "Liberation Mono",
-    "DejaVu Sans Mono",
-];
-
-/// 候选里第一个系统确实装了的字体（不区分大小写）。
-fn first_installed<'a>(installed: &[String], candidates: &[&'a str]) -> Option<&'a str> {
-    candidates
-        .iter()
-        .find(|c| installed.iter().any(|name| name.eq_ignore_ascii_case(c)))
-        .copied()
-}
-
-/// 载入系统字体，并把通用字体族指向本机确实装了的字体。
-fn system_fonts() -> usvg::FontdbResolver {
-    usvg::FontdbResolver::new(|| {
-        let mut db = usvg::fontdb::Database::new();
-        db.load_system_fonts();
-        let installed: Vec<String> = db
-            .faces()
-            .flat_map(|face| face.families.iter().map(|(name, _)| name.clone()))
-            .collect();
-        if let Some(name) = first_installed(&installed, SANS_SERIF) {
-            db.set_sans_serif_family(name);
-            // 手写体、装饰体在导图里没有专门用途，跟无衬线体一致，至少能显示出来。
-            db.set_cursive_family(name);
-            db.set_fantasy_family(name);
-        }
-        if let Some(name) = first_installed(&installed, SERIF) {
-            db.set_serif_family(name);
-        }
-        if let Some(name) = first_installed(&installed, MONOSPACE) {
-            db.set_monospace_family(name);
-        }
-        db
-    })
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RasterFormat {
@@ -177,7 +108,28 @@ pub fn rasterize_full(
     format: RasterFormat,
     scene: &crate::SceneInput,
 ) -> Result<(Vec<u8>, u32, u32, usize), String> {
+    rasterize_measured(options, date, format, scene)
+        .map(|r| (r.bytes, r.width, r.height, r.skipped))
+}
+
+/// 位图连同「为了不超出上限缩小了多少」。
+pub fn rasterize_measured(
+    options: &RasterOptions,
+    date: Option<&str>,
+    format: RasterFormat,
+    scene: &crate::SceneInput,
+) -> Result<Raster, String> {
     render(options, date, format, scene, None)
+}
+
+pub struct Raster {
+    pub bytes: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+    /// 没能画出来的图片数。
+    pub skipped: usize,
+    /// 相对所选倍数的缩放，1 表示没有缩小。
+    pub ratio: f32,
 }
 
 /// 包内预览直接按目标像素栅格化，大图不分配原尺寸位图。
@@ -189,7 +141,7 @@ pub fn thumbnail_png(scene: &crate::SceneInput) -> Result<Vec<u8>, String> {
         scene,
         Some(1024),
     )
-    .map(|(bytes, ..)| bytes)
+    .map(|r| r.bytes)
 }
 
 /// 给 Agent 看的预览：最长边不超过 `max_side`，大图直接按目标像素栅格化。
@@ -204,16 +156,52 @@ pub fn preview_png(
         scene,
         Some(max_side),
     )
-    .map(|(bytes, width, height, _)| (bytes, width, height))
+    .map(|r| (r.bytes, r.width, r.height))
 }
 
-fn render(
+/// 解析导出用的 SVG，文字用系统字体。
+/// 解析导出的 SVG，缺字时按导出同一套规则换字体。
+pub fn parse_svg(svg: &str) -> Result<usvg::Tree, String> {
+    let resolvers = usvg::Resolvers {
+        font: crate::fonts::system(),
+        ..Default::default()
+    };
+    usvg::Tree::from_data(svg.as_bytes(), &usvg::Options::default(), &resolvers)
+        .map_err(|e| format!("SVG 解析失败: {e}"))
+}
+
+const MAX_SIDE: u32 = 16_384;
+const MAX_PIXELS: u64 = 32_000_000;
+
+/// 超出位图上限时要缩到几分之几；不超时为 1。
+fn shrink_to_limits(w: f32, h: f32) -> f32 {
+    let area = (MAX_PIXELS as f32 / (w * h)).sqrt();
+    // 各边向上取整后仍不能越界，留一点余量。
+    let ratio = (MAX_SIDE as f32 / w.max(h)).min(area);
+    if ratio < 1.0 { ratio * 0.999 } else { 1.0 }
+}
+
+/// 一张导出图的 SVG 和它的外框尺寸，位图和矢量 PDF 共用。
+pub(crate) struct Framed {
+    pub svg: String,
+    outer: (f32, f32),
+    skipped: usize,
+}
+
+/// 整张画布连同边距的 SVG，给矢量 PDF 用。第二项是没能放进来的图片数。
+pub fn framed_svg(
+    options: &RasterOptions,
+    scene: &crate::SceneInput,
+) -> Result<(String, usize), String> {
+    frame(options, None, RasterFormat::Jpeg, scene).map(|f| (f.svg, f.skipped))
+}
+
+fn frame(
     options: &RasterOptions,
     date: Option<&str>,
     format: RasterFormat,
     scene: &crate::SceneInput,
-    max_side: Option<u32>,
-) -> Result<(Vec<u8>, u32, u32, usize), String> {
+) -> Result<Framed, String> {
     let (doc, layout, image, adornments, overlays) = (
         scene.doc,
         scene.layout,
@@ -229,24 +217,21 @@ fn render(
     let remaining = Cell::new((16 * 1024 * 1024usize, 16_000_000u64));
     let loaded = Cell::new(0usize);
     let safe_image: &dyn Fn(&str) -> Option<Vec<u8>> = &|name: &str| {
-        let ext = name.rsplit('.').next()?.to_ascii_lowercase();
-        let fmt = match ext.as_str() {
-            "png" => image::ImageFormat::Png,
-            "jpg" | "jpeg" => image::ImageFormat::Jpeg,
-            _ => {
-                return None;
-            }
-        };
         let (budget, pixels) = remaining.get();
         if budget == 0 || pixels == 0 {
             return None;
         }
         let bytes = image(name)?;
-        if bytes.len() > budget.min(8 * 1024 * 1024)
-            || image::guess_format(&bytes).ok() != Some(fmt)
-        {
+        if bytes.len() > budget.min(8 * 1024 * 1024) {
             return None;
         }
+        // 按内容认格式：真实文件里有后缀写成 png 的 JPEG。SVG 先画成位图。
+        let bytes = if looks_like_svg(&bytes) {
+            svg_preview_png(&bytes).ok()?
+        } else {
+            bytes
+        };
+        let fmt = image::guess_format(&bytes).ok()?;
         let (w, h) = image::ImageReader::with_format(std::io::Cursor::new(&bytes), fmt)
             .into_dimensions()
             .ok()?;
@@ -317,13 +302,27 @@ fn render(
         .count()
         .saturating_sub(loaded.get());
 
-    let fonts = FONT_DB.get_or_init(system_fonts);
-    let resolvers = usvg::Resolvers {
-        font: fonts,
-        ..Default::default()
-    };
-    let tree = usvg::Tree::from_data(svg.as_bytes(), &usvg::Options::default(), &resolvers)
-        .map_err(|e| format!("SVG 解析失败: {e}"))?;
+    Ok(Framed {
+        svg,
+        outer,
+        skipped,
+    })
+}
+
+fn render(
+    options: &RasterOptions,
+    date: Option<&str>,
+    format: RasterFormat,
+    scene: &crate::SceneInput,
+    max_side: Option<u32>,
+) -> Result<Raster, String> {
+    let Framed {
+        svg,
+        outer,
+        skipped,
+    } = frame(options, date, format, scene)?;
+    let tree = parse_svg(&svg)?;
+    let inset = if options.shadow { 12u32 } else { 0 };
 
     let size = tiny_skia::IntSize::from_wh(outer.0 as u32, outer.1 as u32)
         .ok_or_else(|| "非法图像尺寸".to_string())?;
@@ -331,7 +330,13 @@ fn render(
     if scale == 0 || scale > 3 {
         return Err(format!("非法倍数: {scale}"));
     }
-    let ratio = max_side.map_or(1., |limit| (limit as f32 / outer.0.max(outer.1)).min(1.));
+    let wanted = max_side.map_or(1., |limit| (limit as f32 / outer.0.max(outer.1)).min(1.));
+    // 图太大时缩小到上限以内，而不是拒绝导出。调用方从返回的像素尺寸看得出缩了多少。
+    let ratio = wanted
+        * shrink_to_limits(
+            outer.0 * scale as f32 * wanted,
+            outer.1 * scale as f32 * wanted,
+        );
     let scaled = |side: u32| ((side as f32 * ratio).ceil() as u32).max(1);
     let w = size
         .width()
@@ -351,9 +356,11 @@ fn render(
     if pixels > 32_000_000 {
         return Err(format!("像素总数超限: {pixels}"));
     }
-    let pad = inset * scale;
-    let transform = tiny_skia::Transform::from_scale(scale as f32 * ratio, scale as f32 * ratio)
-        .post_translate(pad as f32, pad as f32);
+    let unit = scale as f32 * ratio;
+    let px = |n: u32| (n as f32 * unit).round() as u32;
+    let pad = px(inset);
+    let transform =
+        tiny_skia::Transform::from_scale(unit, unit).post_translate(pad as f32, pad as f32);
     let mut pixmap =
         tiny_skia::Pixmap::new(w, h).ok_or_else(|| format!("画布创建失败: {w}x{h}"))?;
 
@@ -364,19 +371,20 @@ fn render(
     resvg::render(&tree, transform, &mut pixmap.as_mut());
 
     if options.shadow {
-        round_corners(
-            &mut pixmap,
-            options.radius.saturating_mul(scale),
-            RasterFormat::Png,
-            pad,
-        );
-        add_shadow(&mut pixmap, scale, format);
+        round_corners(&mut pixmap, px(options.radius), RasterFormat::Png, pad);
+        add_shadow(&mut pixmap, px(1).max(1), format);
     } else {
-        round_corners(&mut pixmap, options.radius.saturating_mul(scale), format, 0);
+        round_corners(&mut pixmap, px(options.radius), format, 0);
     }
     let bytes = format.encode(&pixmap)?;
 
-    Ok((bytes, w, h, skipped))
+    Ok(Raster {
+        bytes,
+        width: w,
+        height: h,
+        skipped,
+        ratio,
+    })
 }
 
 /// 专区位图导出：先渲染整张画布（含附加物与叠加层），再把画面平移到
@@ -409,6 +417,45 @@ pub fn rasterize_zone(
     Ok((bytes, w, h, skipped))
 }
 
+/// 图片自己写明的宽高。只读文件头，不解码。
+pub fn image_natural_size(bytes: &[u8]) -> Option<(f32, f32)> {
+    let size = if looks_like_svg(bytes) {
+        let text = std::str::from_utf8(bytes).ok()?;
+        let xml = usvg::roxmltree::Document::parse(text).ok()?;
+        let root = xml.root_element();
+        let side = |name| {
+            let raw = root.attribute(name)?.trim().trim_end_matches("px");
+            raw.parse::<f32>().ok()
+        };
+        match (side("width"), side("height")) {
+            (Some(w), Some(h)) => (w, h),
+            _ => {
+                let numbers: Vec<f32> = root
+                    .attribute("viewBox")?
+                    .split([' ', ','])
+                    .filter_map(|n| n.parse().ok())
+                    .collect();
+                (*numbers.get(2)?, *numbers.get(3)?)
+            }
+        }
+    } else {
+        let (w, h) = image::ImageReader::new(std::io::Cursor::new(bytes))
+            .with_guessed_format()
+            .ok()?
+            .into_dimensions()
+            .ok()?;
+        (w as f32, h as f32)
+    };
+    (size.0.is_finite() && size.1.is_finite() && size.0 > 0.0 && size.1 > 0.0).then_some(size)
+}
+
+/// 内容是不是 SVG。
+pub(crate) fn looks_like_svg(bytes: &[u8]) -> bool {
+    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(2048)]);
+    let head = head.trim_start_matches('\u{feff}').trim_start();
+    head.starts_with('<') && head.contains("<svg")
+}
+
 /// 只为包内静态矢量图生成缩略图。禁止外部资源、嵌套位图、滤镜和 DTD。
 /// 预览最多放大四倍，长边不超过 1024 像素，不改变包内原始 SVG。
 pub fn svg_preview_png(bytes: &[u8]) -> Result<Vec<u8>, String> {
@@ -434,7 +481,7 @@ pub fn svg_preview_png(bytes: &[u8]) -> Result<Vec<u8>, String> {
         }
     }
     let resolvers = usvg::Resolvers {
-        font: FONT_DB.get_or_init(system_fonts),
+        font: crate::fonts::system(),
         image_href: usvg::ImageHrefResolver {
             resolve_data: Box::new(|_, _, _, _| None),
             resolve_string: Box::new(|_, _, _| None),
@@ -465,16 +512,11 @@ pub fn svg_preview_png(bytes: &[u8]) -> Result<Vec<u8>, String> {
 /// 把一段独立的 SVG 栅格化为 PNG 或 JPEG 字节。
 /// 返回 `(图像字节, 宽, 高)`。
 pub fn svg_to_raster(svg: &str, format: RasterFormat) -> Result<(Vec<u8>, u32, u32), String> {
-    let fonts = FONT_DB.get_or_init(system_fonts);
-    let resolvers = usvg::Resolvers {
-        font: fonts,
-        ..Default::default()
-    };
-    let tree = usvg::Tree::from_data(svg.as_bytes(), &usvg::Options::default(), &resolvers)
-        .map_err(|e| format!("SVG 解析失败: {e}"))?;
+    let tree = parse_svg(svg)?;
     let size = tree.size();
-    let w = size.width().ceil().max(1.0) as u32;
-    let h = size.height().ceil().max(1.0) as u32;
+    let ratio = shrink_to_limits(size.width(), size.height());
+    let w = (size.width() * ratio).ceil().max(1.0) as u32;
+    let h = (size.height() * ratio).ceil().max(1.0) as u32;
     let mut pixmap =
         tiny_skia::Pixmap::new(w, h).ok_or_else(|| format!("画布创建失败: {w}x{h}"))?;
     if format == RasterFormat::Jpeg {
@@ -482,7 +524,7 @@ pub fn svg_to_raster(svg: &str, format: RasterFormat) -> Result<(Vec<u8>, u32, u
     }
     resvg::render(
         &tree,
-        tiny_skia::Transform::identity(),
+        tiny_skia::Transform::from_scale(ratio, ratio),
         &mut pixmap.as_mut(),
     );
     let bytes = format.encode(&pixmap)?;
@@ -641,26 +683,6 @@ fn add_shadow(map: &mut tiny_skia::Pixmap, scale: u32, format: RasterFormat) {
 }
 
 #[cfg(test)]
-mod font_tests {
-    use super::*;
-
-    #[test]
-    fn generic_family_picks_first_installed_candidate_case_insensitively() {
-        let installed = vec!["DejaVu Sans".to_string(), "noto sans cjk sc".to_string()];
-        assert_eq!(
-            first_installed(&installed, SANS_SERIF),
-            Some("Noto Sans CJK SC"),
-            "中文字体优先于西文字体"
-        );
-        assert_eq!(
-            first_installed(&[], SANS_SERIF),
-            None,
-            "一个都没有时保留字体库默认值"
-        );
-    }
-}
-
-#[cfg(test)]
 mod svg_preview_tests {
     use super::*;
 
@@ -685,5 +707,17 @@ mod svg_preview_tests {
             .is_err()
         );
         assert!(svg_preview_png(&vec![0; 2 * 1024 * 1024 + 1]).is_err());
+    }
+
+    #[test]
+    fn picture_kind_and_size_come_from_the_content() {
+        let svg = br#"<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" width="64px" height="48px"/>"#;
+        assert_eq!(image_natural_size(svg), Some((64.0, 48.0)));
+        let boxed = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 20"/>"#;
+        assert_eq!(image_natural_size(boxed), Some((30.0, 20.0)));
+        let png = svg_preview_png(svg).unwrap();
+        assert_eq!(image_natural_size(&png), Some((256.0, 192.0)));
+        assert_eq!(image_natural_size(b"not an image"), None);
+        assert!(looks_like_svg(svg) && !looks_like_svg(&png));
     }
 }

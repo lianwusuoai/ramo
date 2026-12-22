@@ -10,13 +10,22 @@ use crate::i18n::{message, tr};
 mod canvas;
 mod command_ui;
 pub mod drag_shortcut_hooks;
+mod element_panel;
+mod file_tools;
+mod fonts;
+mod gantt_window;
 mod highlight;
 mod home;
 pub mod i18n;
 mod icons;
 mod image_loader;
+mod kanban_window;
+mod library;
+mod links;
 mod measure;
 pub use measure::EguiMeasurer;
+pub use recording::Stop;
+pub use system_clipboard::Clip;
 
 /// Metal 下保留垂直同步，允许下一帧在上一帧等待显示时提交。
 pub fn graphics_options() -> eframe::WgpuConfiguration {
@@ -27,6 +36,8 @@ pub fn graphics_options() -> eframe::WgpuConfiguration {
     };
     eframe::WgpuConfiguration::default().with_surface_config(surface)
 }
+mod file_guard;
+pub mod help;
 mod menu;
 #[cfg(target_os = "macos")]
 pub mod native_menu;
@@ -34,10 +45,19 @@ mod outliner;
 mod overview;
 mod panel;
 mod pitch;
+mod pitch_slide;
+mod preview_worker;
+pub mod quick;
 mod raster;
+mod recording;
 pub mod relzone_canvas;
 mod review;
+mod rules_window;
 mod search;
+mod spelling;
+mod system_clipboard;
+mod system_setup;
+mod temp_files;
 mod theme;
 mod toolbar;
 mod topic_text;
@@ -71,11 +91,21 @@ pub enum Action {
     ClearRecent,
     OpenHome,
     OpenRecent,
+    SearchMaps,
+    StartReview,
+    ColorRules,
+    QuickNote,
+    SpellCheck,
+    Record,
+    Kanban,
+    Totals,
+    NextPlace,
     OpenPath(PathBuf),
     Save,
     SaveAs,
     SaveAttachment,
     RemoveAttachment,
+    OpenLink,
     PreviewImage,
     SaveTopicImage,
     ExportPng,
@@ -195,6 +225,20 @@ pub enum Action {
     /// 打开「审阅 Agent 改动」窗口（`ai.agent.review`）。
     AgentReview,
     LocalHistory,
+    SetPassword,
+    Print,
+    MapShot,
+    Gantt,
+    /// 抓取所选主题链接的标题和预览图。
+    FetchPreview,
+    CheckUpdates,
+    FindCommand,
+    Welcome,
+    FromXmind,
+    ReleaseNotes,
+    ReportProblem,
+    ConnectAgents,
+    DefaultApp,
 }
 
 /// 正在画布上编辑标题。
@@ -314,6 +358,15 @@ fn menu_entry(ui: &mut egui::Ui, entry: &MenuEntry, chosen: &mut Option<Action>)
     }
 }
 
+/// 列表里显示的主题标题：换行换成空格，没有标题的说明一声，不留一行空白。
+pub(crate) fn listed_title(title: &str) -> String {
+    let line = title.replace(['\r', '\n'], " ");
+    if line.trim().is_empty() {
+        return tr("（无标题）").into();
+    }
+    line
+}
+
 /// 画一组菜单项（含二级菜单），被点的动作写进 `chosen`。菜单栏和工具栏下拉共用。
 pub(crate) fn menu_items(ui: &mut egui::Ui, items: &[MenuItem], chosen: &mut Option<Action>) {
     for item in items {
@@ -349,6 +402,26 @@ pub trait Dialogs {
     fn open_file(&mut self, _kind: &str, _extensions: &[&str]) -> Option<PathBuf> {
         self.open()
     }
+    /// 一次选多个文件。
+    fn open_files(&mut self, kind: &str, extensions: &[&str]) -> Vec<PathBuf> {
+        self.open_file(kind, extensions).into_iter().collect()
+    }
+    /// 用系统默认程序打开文件。默认不做任何事，测试不会真的启动别的软件。
+    fn launch(&mut self, _path: &std::path::Path) -> std::io::Result<()> {
+        Err(std::io::Error::other(tr("当前系统不支持")))
+    }
+    /// 读系统剪贴板。默认当作空的，测试不会碰到真正的剪贴板。
+    fn clipboard(&mut self) -> Clip {
+        Clip::Empty
+    }
+    /// 开始录音，返回停止用的函数。默认不支持，测试不会真的打开麦克风。
+    fn record(&mut self, _path: &std::path::Path) -> std::io::Result<Stop> {
+        Err(std::io::Error::other(tr("当前系统不支持")))
+    }
+    /// 登录系统后自动打开快速记录小窗。默认什么也不做，测试不会改系统设置。
+    fn start_at_login(&mut self, _on: bool) -> std::io::Result<()> {
+        Ok(())
+    }
     /// 选一个文件夹。
     fn pick_folder(&mut self) -> Option<PathBuf> {
         self.open()
@@ -359,6 +432,34 @@ pub trait Dialogs {
 pub struct SystemDialogs;
 
 impl Dialogs for SystemDialogs {
+    fn launch(&mut self, path: &std::path::Path) -> std::io::Result<()> {
+        #[cfg(target_os = "macos")]
+        let mut command = std::process::Command::new("/usr/bin/open");
+        #[cfg(target_os = "windows")]
+        let mut command = {
+            let root = std::env::var_os("SystemRoot")
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute())
+                .ok_or_else(|| std::io::Error::other(tr("无法确定系统目录")))?;
+            std::process::Command::new(root.join("explorer.exe"))
+        };
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        let mut command = std::process::Command::new("xdg-open");
+        let mut child = command.arg(path).spawn()?;
+        // 等它结束再回收，不占着界面。
+        std::thread::spawn(move || child.wait());
+        Ok(())
+    }
+    fn clipboard(&mut self) -> Clip {
+        system_clipboard::read()
+    }
+    fn record(&mut self, path: &std::path::Path) -> std::io::Result<Stop> {
+        let recorder = mm_platform::recorder::Recorder::start(path)?;
+        Ok(Box::new(move || recorder.stop()))
+    }
+    fn start_at_login(&mut self, on: bool) -> std::io::Result<()> {
+        quick::start_at_login(on)
+    }
     fn reveal(&mut self, path: &std::path::Path) -> std::io::Result<()> {
         #[cfg(target_os = "macos")]
         {
@@ -412,6 +513,13 @@ impl Dialogs for SystemDialogs {
         } else {
             dialog.add_filter(kind, extensions).pick_file()
         }
+    }
+
+    fn open_files(&mut self, kind: &str, extensions: &[&str]) -> Vec<PathBuf> {
+        rfd::FileDialog::new()
+            .add_filter(kind, extensions)
+            .pick_files()
+            .unwrap_or_default()
     }
 
     fn pick_folder(&mut self) -> Option<PathBuf> {
@@ -510,6 +618,8 @@ pub struct App {
     drag: Option<canvas::Drag>,
     /// W8：画布上选中的专区 id（点击专区本体/标题），用于显示 resize 手柄。
     zone_selected: Option<String>,
+    /// 选中的外框：父主题 ID 和外框 ID。
+    boundary_selected: Option<(String, String)>,
     /// W8：专区创建工具是否激活（激活时空白拖拽创建专区而非平移）。
     zone_tool: bool,
     /// 画布上一帧在窗口里的位置。
@@ -520,8 +630,18 @@ pub struct App {
     agent: Option<mm_agent::bridge::Bridge>,
     /// 主题图片的纹理，按文件包里的条目名存。解不出来的记 `None`，不反复重试。
     images: image_loader::ImageLoader,
+    preview_worker: preview_worker::PreviewWorker,
     /// 纹理是给哪一份文档载入的。
     images_epoch: u64,
+    /// 这场演说从什么时候开始，用来决定按钮何时收起。
+    pitch_since: Option<std::time::Instant>,
+    spelling: spelling::Spelling,
+    recording: Option<recording::Recording>,
+    quick: quick::Quick,
+    quick_hotkey: Option<mm_platform::hotkey::Hotkey>,
+    quick_hotkey_failed: bool,
+    /// 全局快捷键按下后置位，下一帧打开小窗。
+    quick_pressed: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     /// 正在填的命令表单。
     form: Option<command_ui::Form>,
     /// 添加联系：已选起点，等用户点终点。
@@ -534,6 +654,33 @@ pub struct App {
     review: Option<((u64, u64), Value)>,
     /// 下一帧要写进系统剪贴板的图片。
     copy_image: Option<egui::ColorImage>,
+    tool: Option<file_tools::Tool>,
+    /// 已经为哪一份文档问过密码，取消后不再反复弹出。
+    asked_password: Option<u64>,
+    gantt: Option<gantt_window::Gantt>,
+    kanban: Option<kanban_window::Kanban>,
+    /// 正在后台抓网页的主题编号，和抓取结果。
+    page_fetch: Option<(
+        String,
+        std::sync::mpsc::Receiver<Result<mm_session::commands::FetchedPage, String>>,
+    )>,
+    guard: file_guard::FileGuard,
+    help: help::Help,
+    library: Option<library::LibraryView>,
+    open_library: bool,
+    /// 文件打开后要跳到的主题。
+    after_open: Option<(PathBuf, String)>,
+    updates: Option<system_setup::UpdateCheck>,
+    /// 自动检查发现的新版本：版本号和下载页。
+    new_version: Option<(String, String)>,
+    /// 下一帧要写进系统剪贴板的文字。
+    copy_text: Option<String>,
+    /// 下一帧要交给系统浏览器的网址。
+    open_url: Option<String>,
+    /// 交给别的程序打开的临时副本，关窗口时清掉。
+    temp_files: temp_files::TempFiles,
+    /// 上次复制主题时写进系统剪贴板的文字，用来认出「还是自己复制的」。
+    copied_text: Option<String>,
     /// 查询类命令的结果（标题，按行展开的内容）。
     result_view: Option<(String, Vec<(usize, String)>)>,
 }
@@ -608,13 +755,22 @@ impl App {
             blank_click: None,
             drag: None,
             zone_selected: None,
+            boundary_selected: None,
             zone_tool: false,
             canvas_area: egui::Rect::NOTHING,
             close_window: false,
             quit: false,
             agent: None,
             images: Default::default(),
+            preview_worker: Default::default(),
             images_epoch: 0,
+            pitch_since: None,
+            spelling: Default::default(),
+            recording: None,
+            quick: Default::default(),
+            quick_hotkey: None,
+            quick_hotkey_failed: false,
+            quick_pressed: None,
             form: None,
             link_from: None,
             local_versions: None,
@@ -622,6 +778,22 @@ impl App {
             show_review: false,
             review: None,
             copy_image: None,
+            tool: None,
+            asked_password: None,
+            gantt: None,
+            kanban: None,
+            page_fetch: None,
+            guard: Default::default(),
+            help: Default::default(),
+            library: None,
+            open_library: false,
+            after_open: None,
+            updates: None,
+            new_version: None,
+            copy_text: None,
+            open_url: None,
+            temp_files: Default::default(),
+            copied_text: None,
             result_view: None,
         }
     }
@@ -629,15 +801,34 @@ impl App {
     /// 仅由桌面入口指定偏好路径，测试和独立命令默认只改内存。
     pub fn load_preferences(&mut self, path: PathBuf) {
         let _language = self.language_scope();
-        if let Err(error) = self.session.load_preferences(path) {
-            self.status = Some(message("读取偏好设置失败：{error}", &[&error]));
-        } else {
-            self.view.set_zoom(self.session.zoom(), None);
+        match self.session.load_or_reset_preferences(path) {
+            Err(error) => {
+                self.status = Some(message("读取偏好设置失败：{error}", &[&error]));
+            }
+            Ok(damaged) => {
+                self.view.set_zoom(self.session.zoom(), None);
+                if let Some(kept) = damaged {
+                    self.status = Some(message(
+                        "设置文件损坏，已恢复默认设置。原文件留在 {}",
+                        &[&kept.display()],
+                    ));
+                }
+            }
         }
     }
 
     pub fn session(&self) -> &Session {
         &self.session
+    }
+
+    /// 启动时在后台清掉以前崩溃留下的临时副本。
+    pub fn sweep_old_copies() {
+        std::thread::spawn(|| temp_files::TempFiles::default().sweep());
+    }
+
+    /// 窗口确定要关了：清掉交给别的程序打开过的临时副本。
+    pub fn clean_copies(&mut self) {
+        self.temp_files.clean();
     }
 
     fn select_one(&mut self, id: Option<String>) {
@@ -646,6 +837,7 @@ impl App {
         self.summary_edge_drag = None;
         self.relationship_draft = None;
         self.relationships.clear();
+        self.boundary_selected = None;
         self.canvas_focus = None;
         self.outline_range = None;
         self.toolbar_reclicked = false;
@@ -784,7 +976,7 @@ impl App {
                 Some(value)
             }
             Err(error) => {
-                self.status = Some(error.to_string());
+                self.status = Some(i18n::explain(&error.to_string()));
                 None
             }
         }
@@ -809,6 +1001,24 @@ impl App {
             let mut args = args.clone();
             args.entry("sheet").or_insert(json!(self.sheet));
             return self.session.run(id, &args);
+        }
+        if id == "app.openQuickEntry" {
+            let result = self.session.run(id, args)?;
+            let open = result["open"] == true;
+            self.show_quick(open, result["draft"].as_str().unwrap_or_default());
+            return Ok(result);
+        }
+        if id == "pref.quickEntryAtLogin" {
+            let result = self.session.run(id, args)?;
+            let on = result["enabled"] == true;
+            if let Err(e) = self.dialogs.start_at_login(on) {
+                // 系统那边没设成，开关也要拨回去，不能显示成已经打开。
+                let mut back = Args::new();
+                back.insert("enabled".into(), json!(!on));
+                self.session.run(id, &back)?;
+                return Err(e.into());
+            }
+            return Ok(result);
         }
         if id == "image.preview" {
             return self.preview_image(args);
@@ -873,6 +1083,9 @@ impl App {
         if id == "file.closeFile" {
             if self.pending.is_some() || self.is_editing() {
                 return Err(mm_session::CommandError::BadArgs(tr("请先结束编辑").into()));
+            }
+            if !args.contains_key("discardChanges") {
+                self.auto_save_now();
             }
             let old = self.session.tab_index();
             let result = self.session.run(id, args)?;
@@ -1019,6 +1232,7 @@ impl App {
                     tr("请先结束编辑或处理对话框").into(),
                 ));
             }
+            self.refuse_while_recording()?;
             self.confirm_quit_from(0);
             value["quitRequested"] = json!(self.quit);
             return Ok(value);
@@ -1532,11 +1746,12 @@ impl App {
     }
 
     fn start_edit(&mut self, id: &str, replace_with: Option<&str>) {
+        self.spelling.refresh(&self.session);
         let Some(key) = self.session.doc().find(id) else {
             return;
         };
         if let Access::ReadOnly(reason) = self.session.access() {
-            self.status = Some(message("文件只读：{reason}", &[&reason]));
+            self.status = Some(message("文件只读：{reason}", &[&i18n::explain(reason)]));
             return;
         }
         let current = self
@@ -1693,6 +1908,7 @@ impl App {
                     self.edit_new(&result);
                 }
             }
+            Action::OpenLink => self.open_link(),
             Action::RemoveAttachment => {
                 self.run("attachment.remove", json!({"topic":self.selected}));
             }
@@ -1728,36 +1944,26 @@ impl App {
                 self.run("view.toggleFoldAll", args);
             }
             Action::Cut | Action::Copy => {
-                let args = if !self.multiple.is_empty() {
-                    json!({"topic":self.multiple_ids()})
+                let ids = if !self.multiple.is_empty() {
+                    self.multiple_ids()
                 } else if let Some(id) = self.selected_id() {
-                    json!({"topic":id})
+                    vec![id]
                 } else {
                     return;
                 };
-                if matches!(action, Action::Cut) {
-                    self.run("edit.cut", args);
+                let text = self.copied_outline(&ids);
+                let command = if matches!(action, Action::Cut) {
+                    "edit.cut"
                 } else {
-                    self.run("edit.copy", args);
+                    "edit.copy"
+                };
+                if self.run(command, json!({ "topic": ids })).is_some() {
+                    self.publish_copy(text);
                 }
             }
             Action::Paste => {
-                if let Some(id) = self.selected_id()
-                    && let Some(result) = self.run("edit.paste", json!({"topic":id}))
-                    && let Some(ids) = result["ids"].as_array()
-                {
-                    let first = ids.first().and_then(Value::as_str).map(str::to_owned);
-                    self.reveal = first.clone();
-                    if ids.len() == 1 {
-                        self.select_one(first);
-                    } else {
-                        self.select_one(None);
-                        self.multiple = ids
-                            .iter()
-                            .filter_map(|id| self.session.doc().find(id.as_str()?))
-                            .collect();
-                    }
-                }
+                let clip = self.dialogs.clipboard();
+                self.paste_clip(clip);
             }
             Action::AlignCenter
             | Action::AlignLeft
@@ -2023,6 +2229,50 @@ impl App {
             Action::Run(id) => self.invoke(id, ""),
             Action::RunWith(id, preset) => self.invoke(id, preset),
             Action::AgentReview => self.open_review(),
+            Action::SetPassword => self.open_lock(),
+            Action::Print => self.open_print("current"),
+            Action::MapShot => self.open_shot(),
+            Action::Gantt => {
+                let open = !self.session.view().gantt_open;
+                self.commit_edit();
+                self.run(
+                    "gantt.open",
+                    json!({ "sheet": self.sheet, "enabled": open }),
+                );
+            }
+            Action::FetchPreview => self.fetch_preview(),
+            Action::CheckUpdates => self.check_updates(),
+            Action::SearchMaps => self.open_library = true,
+            Action::StartReview => self.start_review(),
+            Action::Kanban => {
+                let open = self.session.view().kanban.is_none();
+                self.commit_edit();
+                self.run("kanban.open", json!({"sheet": self.sheet, "enabled": open}));
+            }
+            Action::QuickNote => {
+                self.run("app.openQuickEntry", json!({"enabled": true}));
+            }
+            Action::Record => self.start_recording(),
+            Action::SpellCheck => {
+                self.commit_edit();
+                self.spelling.window = Some(spelling::Window::default());
+            }
+            Action::ColorRules => self.open_rules(),
+            Action::Totals => self.tool = Some(file_tools::Tool::Totals),
+            Action::NextPlace => self.next_place(),
+            Action::FindCommand => self.open_help(help::HelpView::Finder {
+                query: String::new(),
+                row: 0,
+            }),
+            Action::Welcome => self.open_sample(),
+            Action::FromXmind => self.open_help(help::HelpView::FromXmind),
+            Action::ReleaseNotes => self.open_help(help::HelpView::Notes),
+            Action::ReportProblem => {
+                let text = self.report_text();
+                self.open_help(help::HelpView::Report { text });
+            }
+            Action::ConnectAgents => self.open_help(help::HelpView::Agents { note: None }),
+            Action::DefaultApp => self.make_default_app(),
             Action::LocalHistory => {
                 self.commit_edit();
                 self.version_diff = None;
@@ -2158,6 +2408,7 @@ impl App {
 
     fn delete_selected(&mut self) {
         let Some(key) = self.selected_key() else {
+            self.delete_element();
             return;
         };
         let Some(id) = self.id_of(key) else { return };
@@ -2188,6 +2439,7 @@ impl App {
 
     /// 会丢掉当前文档的动作：有未保存的修改时先问。
     fn guarded(&mut self, pending: Pending) {
+        self.auto_save_now();
         if self.session.is_dirty() {
             self.pending = Some(pending);
         } else {
@@ -2216,7 +2468,8 @@ impl App {
                 if opened.is_some() {
                     self.document_replaced();
                     if let Access::ReadOnly(reason) = self.session.access() {
-                        self.status = Some(message("文件只读：{reason}", &[&reason]));
+                        self.status =
+                            Some(message("文件只读：{reason}", &[&i18n::explain(reason)]));
                     }
                 }
             }
@@ -2240,8 +2493,22 @@ impl App {
         let saved = self.run("file.save", json!({})).is_some();
         if saved {
             self.status = Some(tr("已保存").into());
+            self.offer_auto_save();
         }
         saved
+    }
+
+    fn convert_legacy(&mut self) {
+        let Some(result) = self.run("file.convertLegacy", json!({})) else {
+            return;
+        };
+        let lost: usize = result["skipped"].as_object().map_or(0, |m| {
+            m.values().filter_map(Value::as_u64).sum::<u64>() as usize
+        });
+        self.status = Some(match lost {
+            0 => tr("已转换，原文件没有改动").into(),
+            n => message("已转换，原文件没有改动；有 {n} 处内容没能带过来", &[&n]),
+        });
     }
 
     fn save_as(&mut self) -> bool {
@@ -2250,6 +2517,7 @@ impl App {
             .path()
             .and_then(|p| p.file_name())
             .map(|n| n.to_string_lossy().into_owned())
+            .or_else(|| self.session.suggested_name().map(str::to_owned))
             .unwrap_or_else(|| tr("未命名.xmind").into());
         let Some(mut path) = self.dialogs.save(&suggested, "xmind") else {
             return false;
@@ -2266,6 +2534,7 @@ impl App {
             .is_some();
         if saved {
             self.status = Some(message("已保存到 {}", &[&path.display()]));
+            self.offer_auto_save();
         }
         saved
     }
@@ -2323,13 +2592,19 @@ impl App {
             {
                 message.push_str(tr("（部分主题、图片、联系线或结构无法完整绘制）"));
             }
+            if let Some(percent) = result["shrunkToPercent"].as_u64() {
+                message.push_str(&i18n::message(
+                    "（图太大，已缩小到 {percent}%。要看清细节请导出 PDF 或 SVG）",
+                    &[&percent],
+                ));
+            }
             self.status = Some(message);
         }
     }
 
     fn refresh_layout(&mut self, ctx: &egui::Context) {
         let doc = self.session.doc();
-        let large = doc.live_count() >= 2048;
+        let large = doc.live_count() >= 256;
         // 独立字体引擎同步量字，无需按帧重复预热。屏幕密度或字体变化时重新量。
         if large != self.dimensions.is_some()
             || self.dimensions.as_ref().is_some_and(|d| !d.matches(ctx))
@@ -2374,7 +2649,7 @@ impl App {
         self.viewport_index = self
             .layout
             .as_ref()
-            .map(|l| viewport_index::ViewportIndex::build(self.session.doc(), l))
+            .map(viewport_index::ViewportIndex::build)
             .unwrap_or_default();
         // 状态栏先于本帧排版绘制，折叠变化后刷新它的可见数和总数。
         if self.viewport_index.hidden_topics != previous_hidden {
@@ -2432,7 +2707,8 @@ impl App {
         if id == "home.recent" {
             self.recent_query.clear();
         }
-        if matches!(id, "file.new" | "file.open") {
+        let unlocked = id == "file.openEncrypted" && result.get("unlocked") == Some(&json!(true));
+        if unlocked || matches!(id, "file.new" | "file.open") {
             self.document_replaced();
         }
         self.status = Some(message("AI Agent 执行了：{id}", &[&id]));
@@ -2539,6 +2815,10 @@ impl App {
         }
         if self.note_draft.is_none()
             && self.form.is_none()
+            && !self.tool_open()
+            && !self.help_open()
+            && self.library.is_none()
+            && !self.open_library
             && !self.show_home
             && !self.show_recent
             && !self.show_windows
@@ -2551,6 +2831,8 @@ impl App {
             self.handle_shortcuts(&ctx);
         }
 
+        // 主页和专注模式里也要看得到，不然忘了还在录。
+        self.recording_bar(ui);
         if self.show_home {
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE)
@@ -2570,9 +2852,29 @@ impl App {
         self.result_window(&ctx);
         self.review_window(&ctx);
         self.versions_window(&ctx);
+        self.ask_password_if_locked();
+        self.tool_window(&ctx);
+        self.gantt_window(&ctx);
+        self.kanban_window(&ctx);
+        self.quick_window(&ctx);
+        self.spelling_window(&ctx);
+        self.receive_updates(&ctx);
+        self.help_window(&ctx);
+        self.finish_jump();
+        self.library_window(&ctx);
+        self.guard_files(&ctx);
+        self.notices(&ctx);
+        self.receive_preview(&ctx);
         if let Some(image) = self.copy_image.take() {
             ctx.copy_image(image);
         }
+        if let Some(text) = self.copy_text.take() {
+            ctx.copy_text(text);
+        }
+        if let Some(url) = self.open_url.take() {
+            ctx.open_url(egui::OpenUrl::new_tab(url));
+        }
+        self.preview_worker.tick(&mut self.session, &ctx);
         self.flush_zoom(&ctx);
         self.flush_full_screen(&ctx);
         self.flush_minimize(&ctx);
@@ -2601,15 +2903,24 @@ impl App {
         if let Access::ReadOnly(reason) = self.session.access() {
             let reason = reason.clone();
             egui::Panel::top("readonly").show(ui, |ui| {
-                let message = self
+                let legacy = self
                     .session
                     .run("file.legacyWarning", &Args::new())
                     .ok()
-                    .and_then(|v| v["warning"].as_str().map(String::from))
-                    .unwrap_or_else(|| {
-                        message("只读：{reason}。可以查看和另存，不能修改。", &[&reason])
-                    });
-                ui.colored_label(ui.visuals().warn_fg_color, message);
+                    .and_then(|v| v["warning"].as_str().map(|text| tr(text).to_owned()));
+                let convertible = legacy.is_some() && self.session.is_readable();
+                let message = legacy.unwrap_or_else(|| {
+                    message(
+                        "只读：{reason}。可以查看和另存，不能修改。",
+                        &[&i18n::explain(&reason)],
+                    )
+                });
+                ui.horizontal_wrapped(|ui| {
+                    ui.colored_label(ui.visuals().warn_fg_color, message);
+                    if convertible && ui.button(tr("转换为可编辑副本")).clicked() {
+                        self.convert_legacy();
+                    }
+                });
             });
         }
         if !zen && (self.session.view().sheet_bar || self.session.view().status_bar) {
@@ -2637,6 +2948,7 @@ impl App {
             self.relationship_selection(ui);
             self.summary_handles(ui);
             self.highlight_bar(ui);
+            self.review_bar(ui);
         }
         self.refresh_layout(ctx);
         if !zen {
@@ -2735,13 +3047,32 @@ impl App {
             }
         }
         let typing = self.typing_text(ctx);
-        // 部分后端只发送剪贴板事件。文本框自行处理，画布不访问系统剪贴板。
+        if !typing && self.review_keys(ctx) {
+            return;
+        }
+        // 窗口框架把 ⌘V 读到的内容直接放在事件里；文件列表事件里没有，再问一次剪贴板。
+        // 在文本框里打字时由文本框自己处理。
+        if !typing
+            && let Some(pasted) = ctx.input(|i| {
+                i.events.iter().find_map(|e| match e {
+                    egui::Event::Paste(text) => Some(Clip::Text(text.clone())),
+                    egui::Event::PasteImage(image) => Some(Clip::Image(image.clone())),
+                    _ => None,
+                })
+            })
+        {
+            let clip = match self.dialogs.clipboard() {
+                files @ Clip::Files(_) => files,
+                _ => pasted,
+            };
+            self.paste_clip(clip);
+            return;
+        }
         if !typing
             && let Some(action) = ctx.input(|i| {
                 i.events.iter().find_map(|e| match e {
                     egui::Event::Cut => Some(Action::Cut),
                     egui::Event::Copy => Some(Action::Copy),
-                    egui::Event::Paste(_) => Some(Action::Paste),
                     _ => None,
                 })
             })
@@ -3216,7 +3547,11 @@ impl App {
                 } else {
                     tr("标记")
                 };
-                let label = format!("{category} · {value}　{} · {}", page + 1, topic.title_str());
+                let label = format!(
+                    "{category} · {value}　{} · {}",
+                    page + 1,
+                    listed_title(topic.title_str())
+                );
                 if ui
                     .selectable_label(self.selected.as_deref() == Some(&topic.id), label)
                     .clicked()
@@ -3430,7 +3765,7 @@ impl App {
                 let label = format!(
                     "{} · {}\n{}",
                     r.sheet + 1,
-                    r.topic.title_str(),
+                    listed_title(r.topic.title_str()),
                     r.content.unwrap_or(tr("该笔记没有纯文本预览"))
                 );
                 if ui
@@ -3470,10 +3805,7 @@ impl App {
                     };
                     ui.horizontal(|ui| {
                         ui.add_space(node.depth.min(24) as f32 * 14.0);
-                        let mut title = topic.title_str().replace('\n', " ");
-                        if title.is_empty() {
-                            title = tr("（空）").into();
-                        }
+                        let mut title = listed_title(topic.title_str());
                         if node.depth == 0
                             && let Some(sheet) = doc
                                 .sheets()
@@ -3825,6 +4157,21 @@ impl App {
             {
                 self.run("pref.addTopicButton", json!({"enabled": add_topic}));
             }
+            let mut auto_save = self.session.auto_save();
+            if ui
+                .checkbox(&mut auto_save, tr("自动保存到原文件（停手几秒后）"))
+                .changed()
+            {
+                self.run("pref.autoSave", json!({"enabled": auto_save}));
+            }
+            let mut remind = self.session.update_reminder();
+            if ui
+                .checkbox(&mut remind, tr("自动检查更新（每天最多一次）"))
+                .changed()
+            {
+                self.run("pref.updateReminder", json!({"enabled": remind}));
+            }
+            quick::preferences(self, ui);
             ui.add_space(8.0);
             ui.button(tr("完成设置")).clicked()
         });
@@ -3965,10 +4312,41 @@ impl App {
             if let Some(msg) = &self.status {
                 ui.label(msg);
             }
-            let te = egui::TextEdit::multiline(&mut new_text)
+            let id = ui.scope_id().with("note-text");
+            let caret = egui::TextEdit::load_state(ui.ctx(), id)
+                .and_then(|s| s.cursor.char_range())
+                .map(|r| r.primary.index.0);
+            let wrong = self.spelling.wrong(&self.session, &new_text, caret);
+            let font = egui::TextStyle::Body.resolve(ui.style());
+            let color = ui.visuals().widgets.inactive.text_color();
+            let mut layouter = |ui: &egui::Ui, buffer: &dyn egui::TextBuffer, width: f32| {
+                // 这一帧刚打的字还没查过，位置可能对不上，先按没有错字排。
+                let marks = if spelling::fits(buffer.as_str(), &wrong) {
+                    &wrong[..]
+                } else {
+                    &[]
+                };
+                ui.painter()
+                    .layout_job(spelling::job(buffer.as_str(), marks, &font, color, width))
+            };
+            let shown = egui::TextEdit::multiline(&mut new_text)
+                .id(id)
                 .desired_rows(6)
-                .desired_width(400.0);
-            let response = ui.add(te).labelled_by(heading_resp.id);
+                .desired_width(400.0)
+                .layouter(&mut layouter)
+                .show(ui);
+            let response = shown.response.response.labelled_by(heading_resp.id);
+            if let Some(picked) = self.spelling.menu(
+                &self.session,
+                &response,
+                &new_text,
+                Some(&shown.galley),
+                shown.galley_pos,
+            ) && let Some((range, word)) = self.spelling.apply(&mut self.session, picked)
+                && new_text.get(range.clone()).is_some()
+            {
+                new_text.replace_range(range, &word);
+            }
             if first_open {
                 response.request_focus();
             }
@@ -4049,8 +4427,10 @@ impl App {
         };
         let mut done = None;
         egui::Modal::new(egui::Id::unique("rename-sheet")).show(ctx, |ui| {
-            ui.heading(tr("重命名画布"));
-            let field = ui.text_edit_singleline(&mut rename.text);
+            let title = ui.heading(tr("重命名画布"));
+            let field = ui
+                .text_edit_singleline(&mut rename.text)
+                .labelled_by(title.id);
             if rename.focus {
                 field.request_focus();
                 rename.focus = false;
@@ -4209,6 +4589,7 @@ impl App {
     /// 找到则激活该页并设置 pending quit，
     /// 没有脏页则直接退出。
     fn confirm_quit_from(&mut self, start: usize) {
+        self.auto_save_now();
         // 借用结束后再调用 run，避免双重借用
         let dirty_index = self
             .session
@@ -4280,6 +4661,13 @@ impl App {
             return Err(mm_session::CommandError::BadArgs(String::from(tr(
                 "存在待确认操作、重命名或编辑状态",
             ))));
+        }
+        if self.session.tabs().count() == 1 {
+            // 关最后一个标签页就是关窗口。
+            self.refuse_while_recording()?;
+        }
+        if !args.contains_key("discardChanges") {
+            self.auto_save_now();
         }
         let old = self.session.tab_index();
         let mut result = self.session.run("file.closeWindow", args)?;

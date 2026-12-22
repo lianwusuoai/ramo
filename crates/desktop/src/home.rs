@@ -323,6 +323,9 @@ impl App {
                         if ui.button(tr("返回编辑")).clicked() {
                             close = true;
                         }
+                        if ui.button(tr("搜索所有导图")).clicked() {
+                            action = Some(Action::SearchMaps);
+                        }
                         if ui.button(tr("最近文件")).clicked() {
                             action = Some(Action::OpenRecent);
                         }
@@ -342,6 +345,7 @@ impl App {
                 ui.add_space(if compact { 6. } else { 12. });
                 theme::hairline(ui);
                 ui.add_space(if compact { 6. } else { 24. });
+                self.welcome_bar(ui);
                 ui.horizontal_wrapped(|ui| {
                     if ui
                         .add(

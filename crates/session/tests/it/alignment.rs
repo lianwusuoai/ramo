@@ -14,7 +14,7 @@ fn rects(s: &Session) -> Vec<mm_layout::Rect> {
     let layout = mm_layout::layout_sheet(
         s.doc(),
         0,
-        &mm_layout::EstimateMeasurer,
+        &mm_export::FontMeasurer,
         &mm_layout::Metrics::default(),
     )
     .unwrap();
@@ -171,7 +171,7 @@ fn bounds<const N: usize>(s: &Session, ids: [&str; N]) -> [mm_layout::Rect; N] {
     let layout = mm_layout::layout_sheet(
         s.doc(),
         0,
-        &mm_layout::EstimateMeasurer,
+        &mm_export::FontMeasurer,
         &mm_layout::Metrics::default(),
     )
     .unwrap();

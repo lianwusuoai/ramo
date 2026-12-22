@@ -174,7 +174,7 @@ fn drag_file_drag_folder_and_paste_content_undo_redo() {
 }
 
 #[test]
-fn p1_word_other_mindmap_textbundle_template_updates_recent_and_properties() {
+fn p1_word_other_mindmap_textbundle_template_recent_and_properties() {
     let dir = TempDir::new("p1-batch1");
 
     // 1) #44 import.word：自导出 3 主题（根->子->孙）回读精确还原 3 主题且层级一致
@@ -316,31 +316,7 @@ fn p1_word_other_mindmap_textbundle_template_updates_recent_and_properties() {
         .unwrap();
     assert_eq!(new_sb_href, format!("xmind:#{new_sa_id}"));
 
-    // 5) #6 app.checkForUpdates：读取真实更新清单并按 SemVer 判定有新版本，坏路径报错
-    let manifest_file = dir.path("updates.json");
-    std::fs::write(
-        &manifest_file,
-        r#"{"stable":{"version":"9.9.9","notes":"重大更新","downloadUrl":"https://example.org/dl"}}"#,
-    )
-    .unwrap();
-    let upd = ok(
-        &mut tmpl_dst,
-        "app.checkForUpdates",
-        json!({ "channel": "stable", "manifestPath": manifest_file }),
-    );
-    assert_eq!(upd["updateAvailable"], true);
-    assert_eq!(upd["latestVersion"], "9.9.9");
-    assert_eq!(upd["checkedRemote"], true);
-    assert!(
-        run(
-            &mut tmpl_dst,
-            "app.checkForUpdates",
-            json!({ "manifestPath": dir.path("missing-manifest.json") })
-        )
-        .is_err()
-    );
-
-    // 6) #22 file.openRecent 跨会话持久化与失效清理 + #36 file.properties 真实版本数
+    // 5) #22 file.openRecent 跨会话持久化与失效清理 + #36 file.properties 真实版本数
     let store_dir = dir.path("persist-store");
     let doc_a = dir.path("recent-a.xmind");
     let doc_b = dir.path("recent-b.xmind");
@@ -391,4 +367,147 @@ fn p1_word_other_mindmap_textbundle_template_updates_recent_and_properties() {
     let props = ok(&mut tmpl_dst, "file.properties", json!({}));
     assert_eq!(props["versionCount"], 2);
     assert!(props["resourceCount"].as_u64().unwrap() >= 1);
+}
+
+fn docx(dir: &TempDir, body: &str, styles: &str) -> String {
+    let ns = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://r""#;
+    let path = dir.path("in.docx");
+    let bytes = stored_zip(&[
+        ("[Content_Types].xml", b"<Types/>".as_slice()),
+        ("word/document.xml", format!("<w:document {ns}><w:body>{body}</w:body></w:document>").as_bytes()),
+        ("word/styles.xml", format!("<w:styles {ns}>{styles}</w:styles>").as_bytes()),
+        ("word/_rels/document.xml.rels", br#"<Relationships><Relationship Id="rId5" Target="https://a.b/" TargetMode="External"/></Relationships>"#),
+    ]);
+    std::fs::write(&path, bytes).unwrap();
+    path
+}
+
+/// 中文版 Word 存的文件：「标题 1」的样式编号是 1。正文进备注，表格跟着所在的章，
+/// 目录和修订里删掉的字不要。
+#[test]
+fn a_document_from_chinese_word_keeps_its_headings() {
+    let dir = TempDir::new("word-zh");
+    let styles = r#"
+        <w:style w:styleId="a"><w:name w:val="Normal"/></w:style>
+        <w:style w:styleId="1"><w:name w:val="heading 1"/><w:basedOn w:val="a"/></w:style>
+        <w:style w:styleId="2"><w:name w:val="heading 2"/><w:basedOn w:val="a"/></w:style>
+        <w:style w:styleId="3"><w:name w:val="heading 3"/></w:style>
+        <w:style w:styleId="af3"><w:name w:val="公司二级标题"/><w:basedOn w:val="2"/></w:style>
+        <w:style w:styleId="TOC1"><w:name w:val="toc 1"/></w:style>"#;
+    let p = |style: &str, text: &str| {
+        format!(
+            r#"<w:p><w:pPr><w:pStyle w:val="{style}"/></w:pPr><w:r><w:t>{text}</w:t></w:r></w:p>"#
+        )
+    };
+    let cell = |text: &str| format!("<w:tc>{}</w:tc>", p("a", text));
+    let body = [
+        p("TOC1", "第一章 1"),
+        "<w:p/>".into(),
+        p("1", "第一章"),
+        p("a", "正文一 &amp; 二"),
+        r#"<w:p><w:r><w:t>正文</w:t></w:r><w:del><w:r><w:delText>删掉的</w:delText></w:r></w:del><w:hyperlink r:id="rId5"><w:r><w:t>三</w:t></w:r></w:hyperlink></w:p>"#.into(),
+        p("1", ""),
+        p("1", "第一章续"),
+        p("2", ""),
+        p("3", "空标题的下级"),
+        p("af3", "第一节"),
+        format!("<w:tbl><w:tr>{}{}</w:tr><w:tr>{}{}</w:tr></w:tbl>", cell("甲"), cell("乙"), cell("1"), cell("2")),
+        p("1", "第二章"),
+    ]
+    .concat();
+    let path = docx(&dir, &body, styles);
+    let mut s = Session::blank_seeded(5);
+    let v = ok(&mut s, "import.word", json!({ "path": path }));
+    assert_eq!((&v["tables"], &v["tableCells"]), (&json!(1), &json!(4)));
+    assert_eq!(v["skipped"]["目录"], 1);
+    assert_eq!(
+        tree(&mut s, 1),
+        "in\n  第一章\n  第一章续\n    \n      空标题的下级\n    第一节\n      表格 1\n        甲 ｜ 乙\n        1 ｜ 2\n  第二章"
+    );
+    let sheet = s.doc().sheets()[1].root;
+    let chapter = s
+        .doc()
+        .topic(s.doc().topic(sheet).unwrap().children()[0])
+        .unwrap();
+    assert_eq!(
+        chapter.extra["notes"]["plain"]["content"],
+        "正文一 & 二\n正文三"
+    );
+}
+
+/// 导出成 Word 再导回来：层级、换行的标题、多行备注都要还在。
+#[test]
+fn word_export_comes_back_with_notes_and_deep_levels() {
+    let dir = TempDir::new("word-round");
+    let mut s = Session::blank_seeded(6);
+    let mut at = root(&mut s, 0);
+    for i in 0..14 {
+        at = add(&mut s, &at, &format!("第 {i} 层\n第二行"));
+        ok(
+            &mut s,
+            "insert.note",
+            json!({"topic": at, "text": format!("备注 {i}\n又一行")}),
+        );
+    }
+    let path = dir.path("out.docx");
+    ok(&mut s, "export.word", json!({ "path": path }));
+    let mut back = Session::blank_seeded(7);
+    ok(&mut back, "import.word", json!({ "path": path }));
+    assert_eq!(tree(&mut back, 1), tree(&mut s, 0));
+    let notes = |s: &Session, sheet: usize| -> Vec<Value> {
+        let root = s.doc().sheets()[sheet].root;
+        s.doc()
+            .walk(root)
+            .filter_map(|k| Some(s.doc().topic(k)?.extra.get("notes")?["plain"]["content"].clone()))
+            .collect()
+    };
+    assert_eq!(notes(&back, 1), notes(&s, 0));
+    assert_eq!(notes(&back, 1).len(), 14);
+}
+
+/// 图片、附件要回到各自的主题上，不多出写着 `![…](…)` 的主题，标题和备注里也不留下引用。
+#[test]
+fn textbundle_brings_images_and_files_back_to_their_own_topics() {
+    let dir = TempDir::new("textbundle-owners");
+    let png = dir.path("p.png");
+    std::fs::write(&png, include_bytes!("../../../desktop/assets/icon-32.png")).unwrap();
+    let txt = dir.path("f.txt");
+    std::fs::write(&txt, "x").unwrap();
+    let mut s = Session::blank_seeded(8);
+    let r = root(&mut s, 0);
+    let a = add(&mut s, &r, "有图");
+    let b = add(&mut s, &r, "有附件");
+    add(&mut s, &r, "什么都没有");
+    ok(&mut s, "insert.note", json!({"topic": a, "text": "备注"}));
+    ok(
+        &mut s,
+        "insert.localImage",
+        json!({"topic": a, "path": png}),
+    );
+    ok(
+        &mut s,
+        "insert.attachment",
+        json!({"topic": b, "path": txt}),
+    );
+    let path = dir.path("t.textpack");
+    ok(&mut s, "export.textBundle", json!({"path": path}));
+    let mut back = Session::blank_seeded(9);
+    ok(&mut back, "import.textBundle", json!({"path": path}));
+    assert_eq!(tree(&mut back, 1), tree(&mut s, 0));
+    let kids = back
+        .doc()
+        .topic(back.doc().sheets()[1].root)
+        .unwrap()
+        .children()
+        .to_vec();
+    let extra = |i: usize| &back.doc().topic(kids[i]).unwrap().extra;
+    assert!(
+        extra(0)["image"]["src"]
+            .as_str()
+            .unwrap()
+            .starts_with("xap:")
+    );
+    assert_eq!(extra(0)["notes"]["plain"]["content"], "备注");
+    assert!(extra(1)["href"].as_str().unwrap().starts_with("xap:"));
+    assert!(extra(2).get("image").is_none() && extra(2).get("href").is_none());
 }

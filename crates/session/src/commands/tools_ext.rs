@@ -9,9 +9,7 @@ use super::{
 use crate::{CommandError, Session};
 use mm_export::{
     GanttTask, PitchSlide, RasterFormat, render_gantt_svg, render_pitch_mp4, svg_to_raster,
-    svg_with_images,
 };
-use mm_layout::{EstimateMeasurer, Metrics, layout_sheet};
 use mm_model::{Op, TopicKey};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
@@ -379,9 +377,12 @@ pub(super) fn gantt_export_image(
     };
 
     let sheet_obj = &session.doc().sheets()[sheet_idx];
-    let sheet_title = sheet_obj.title.as_deref().unwrap_or("画布");
+    let sheet_title = sheet_obj
+        .title
+        .as_deref()
+        .unwrap_or(session.export_word("画布"));
     let tasks = collect_gantt_tasks(session, sheet_idx);
-    let (svg, svg_w, svg_h) = render_gantt_svg(sheet_title, &tasks);
+    let (svg, svg_w, svg_h) = render_gantt_svg(sheet_title, &tasks, &session.gantt_words());
 
     let (width, height, bytes_len) = if fmt == "svg" {
         write_export(path, svg.as_bytes(), overwrite)?;
@@ -406,6 +407,13 @@ pub(super) fn gantt_export_image(
         "height": height,
         "bytes": bytes_len,
     }))
+}
+
+/// 时间轴只画公元 1970 到 9999 年；文件里别的数当作没填日期。
+fn plausible(ms: &Value) -> Option<i64> {
+    ms.as_u64()
+        .filter(|ms| *ms <= super::task_calc::LAST_MS)
+        .and_then(|ms| i64::try_from(ms).ok())
 }
 
 pub(super) fn collect_gantt_tasks(session: &Session, sheet_idx: usize) -> Vec<GanttTask> {
@@ -435,13 +443,11 @@ pub(super) fn collect_gantt_tasks(session: &Session, sheet_idx: usize) -> Vec<Ga
         let content = ext.get("content");
         let start_ms = content
             .and_then(|c| c.get("start").or_else(|| c.get("startDate")))
-            .and_then(Value::as_i64);
+            .and_then(plausible);
         let due_ms = content
             .and_then(|c| c.get("due").or_else(|| c.get("dueDate")))
-            .and_then(Value::as_i64);
-        let duration_ms = content
-            .and_then(|c| c.get("duration"))
-            .and_then(Value::as_i64);
+            .and_then(plausible);
+        let duration_ms = content.and_then(|c| c.get("duration")).and_then(plausible);
         let progress = content
             .and_then(|c| c.get("progress"))
             .and_then(Value::as_f64)
@@ -513,31 +519,42 @@ pub(super) fn map_shot(session: &mut Session, args: &Args) -> Result<Value, Comm
         )));
     }
     let aspect = text(args, "aspectRatio").unwrap_or("auto");
-    if !matches!(aspect, "auto" | "1:1" | "4:3" | "16:9" | "3:4" | "9:16") {
-        return Err(CommandError::BadArgs(format!(
-            "aspectRatio 不受支持：{aspect}"
-        )));
-    }
+    let aspect = ["auto", "1:1", "4:3", "16:9", "3:4", "9:16"]
+        .into_iter()
+        .find(|a| *a == aspect)
+        .ok_or_else(|| CommandError::BadArgs(format!("aspectRatio 不受支持：{aspect}")))?;
     let shadow = flag(args, "shadow").unwrap_or(true);
     let overwrite = flag(args, "overwrite") == Some(true);
 
-    let layout = layout_sheet(
-        session.doc(),
-        sheet_idx,
-        &EstimateMeasurer,
-        &Metrics::default(),
-    )
-    .ok_or_else(|| CommandError::Internal("画布无法排版".into()))?;
-
+    // 和其他图片导出一样带上关系线、外框、概要和水印。
+    let (layout, adornments) = super::export_helpers::layout_with_adornments(session, sheet_idx)?;
+    let overlays = super::export_helpers::export_overlays(session, sheet_idx, false);
     let image =
         |name: &str| -> Option<Vec<u8>> { session.package().entry_bytes(name).ok().flatten() };
-    let (bytes, width, height, _) = mm_export::rasterize(
-        &session.view().raster,
+    let options = mm_export::RasterOptions {
+        scale: 2,
+        aspect,
+        margin: match frame {
+            "none" => 8,
+            "small" => 24,
+            "medium" => 48,
+            _ => 96,
+        },
+        radius: if frame == "none" { 0 } else { 12 },
+        shadow,
+        ..Default::default()
+    };
+    let (bytes, width, height, _) = mm_export::rasterize_full(
+        &options,
         None,
         RasterFormat::Png,
-        session.doc(),
-        &layout,
-        &image,
+        &mm_export::SceneInput {
+            doc: session.doc(),
+            layout: &layout,
+            image: &image,
+            adornments: Some(&adornments),
+            overlays: &overlays,
+        },
     )
     .map_err(CommandError::BadArgs)?;
 
@@ -551,9 +568,11 @@ pub(super) fn map_shot(session: &mut Session, args: &Args) -> Result<Value, Comm
     } else {
         None
     };
-
-    let svg_preview = svg_with_images(session.doc(), &layout, &|entry| {
-        session.package().entry_bytes(entry).ok().flatten()
+    let data_url = saved_path.is_none().then(|| {
+        format!(
+            "data:image/png;base64,{}",
+            super::export_edit_ext::encode_base64(&bytes)
+        )
     });
 
     Ok(json!({
@@ -564,9 +583,9 @@ pub(super) fn map_shot(session: &mut Session, args: &Args) -> Result<Value, Comm
         "width": width,
         "height": height,
         "bytes": bytes.len(),
-        "svgBytes": svg_preview.len(),
         "path": saved_path,
-        "copied": flag(args, "copy").unwrap_or(saved_path.is_none()),
+        // 没有存文件时把图带回去，由窗口显示或写进剪贴板。
+        "dataUrl": data_url,
     }))
 }
 

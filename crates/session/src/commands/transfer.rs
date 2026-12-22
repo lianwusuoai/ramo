@@ -14,6 +14,8 @@ use mm_format_xmind::{DEFAULT_STRUCTURE, root_topic_extra, sheet_extra};
 use mm_import::{ImportError, MAX_INPUT_BYTES, Outline};
 use mm_model::{Document, Op, Sheet, Topic, TopicKey};
 use serde_json::{Value, json};
+use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::Path;
 
@@ -245,6 +247,24 @@ const TEXTBUNDLE_NOTE: &str = "写法为本软件自定、未经原版确认：t
 
 pub(super) fn export_textbundle(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
     let path = Path::new(text(args, "path").unwrap_or_default());
+    let overwrite = flag(args, "overwrite") == Some(true);
+    let index = sheet(session, args)?;
+    let root = session
+        .doc()
+        .sheets()
+        .get(index)
+        .ok_or_else(|| CommandError::BadArgs("找不到这张画布".into()))?
+        .root;
+    write_textbundle(session, root, path, overwrite)
+}
+
+/// 把一个主题和它下面的内容写成 `.textbundle` 文件夹或 `.textpack` 包，整张画布和单个分支共用。
+pub(super) fn write_textbundle(
+    session: &Session,
+    root: TopicKey,
+    path: &Path,
+    overwrite: bool,
+) -> Result<Value, CommandError> {
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
@@ -255,109 +275,36 @@ pub(super) fn export_textbundle(session: &mut Session, args: &Args) -> Result<Va
             "TextBundle 导出路径要以 .textbundle 或 .textpack 结尾".into(),
         ));
     }
-    let overwrite = flag(args, "overwrite") == Some(true);
     if path.exists() && !overwrite {
         return Err(CommandError::BadArgs(format!(
             "{} 已存在；确认覆盖请加 overwrite: true",
             path.display()
         )));
     }
-    let index = sheet(session, args)?;
-    let doc = session.doc();
-    let target = doc
-        .sheets()
-        .get(index)
-        .ok_or_else(|| CommandError::BadArgs("找不到这张画布".into()))?;
-    let result = mm_export::markdown(doc, target.root);
-    // 收集画布主题上引用的包内图片与附件资源，导出到 assets/ 并在 Markdown 中附加相对引用
-    let mut assets: Vec<(String, Vec<u8>)> = Vec::new();
-    let mut seen_assets = std::collections::HashSet::new();
-    let mut asset_refs: Vec<String> = Vec::new();
-    for key in doc.walk(target.root) {
-        let Some(topic) = doc.topic(key) else {
-            continue;
-        };
-        let label = topic.title_str().trim();
-        let display_label = if label.is_empty() { "资源" } else { label };
-        if let Some(src) = topic
-            .extra
-            .get("image")
-            .and_then(|v| v.get("src"))
-            .and_then(Value::as_str)
-            .and_then(|s| s.strip_prefix("xap:"))
-            && let Ok(Some(bytes)) = session.package().entry_bytes(src)
-        {
-            let file_name = Path::new(src)
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("image.png")
-                .to_string();
-            if seen_assets.insert(file_name.clone()) {
-                assets.push((file_name.clone(), bytes));
-            }
-            asset_refs.push(format!("![{display_label}](assets/{file_name})"));
-        }
-        if let Some(href) = topic
-            .extra
-            .get("href")
-            .and_then(Value::as_str)
-            .and_then(|s| s.strip_prefix("xap:"))
-            && let Ok(Some(bytes)) = session.package().entry_bytes(href)
-        {
-            let file_name = Path::new(href)
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("attachment.bin")
-                .to_string();
-            if seen_assets.insert(file_name.clone()) {
-                assets.push((file_name.clone(), bytes));
-            }
-            asset_refs.push(format!("[{display_label}](assets/{file_name})"));
-        }
-    }
-    let mut md_text = result.text.clone();
-    if !asset_refs.is_empty() {
-        if !md_text.ends_with('\n') {
-            md_text.push('\n');
-        }
-        for r in &asset_refs {
-            md_text.push_str("- ");
-            md_text.push_str(r);
-            md_text.push('\n');
-        }
-    }
+    // 主题上的包内图片和附件放进 assets/，在主题自己下面写一行引用，导回来才知道是谁的。
+    let assets: RefCell<BTreeMap<String, Vec<u8>>> = RefCell::default();
+    let reference = |topic: &Topic, value: Option<&Value>| -> Option<String> {
+        let entry = value?.as_str()?.strip_prefix("xap:")?;
+        let bytes = session.package().entry_bytes(entry).ok()??;
+        let name = Path::new(entry).file_name()?.to_str()?.to_owned();
+        assets.borrow_mut().entry(name.clone()).or_insert(bytes);
+        let label = topic.title_str().replace(['[', ']', '\r', '\n'], " ");
+        Some(format!("[{}](assets/{name})", label.trim()))
+    };
+    let result = mm_export::markdown_with(session.doc(), root, |topic| {
+        let image = topic.extra.get("image").and_then(|v| v.get("src"));
+        let image = reference(topic, image).map(|r| format!("!{r}"));
+        let file = reference(topic, topic.extra.get("href"));
+        image.into_iter().chain(file).collect()
+    });
+    let assets: Vec<(String, Vec<u8>)> = assets.into_inner().into_iter().collect();
 
     if ext == "textpack" {
-        let bytes =
-            mm_export::textpack_with_assets(&md_text, &assets).map_err(CommandError::BadArgs)?;
+        let bytes = mm_export::textpack_with_assets(&result.text, &assets)
+            .map_err(CommandError::BadArgs)?;
         write_export(path, &bytes, overwrite)?;
     } else {
-        if overwrite {
-            if path.exists() {
-                std::fs::remove_dir_all(path)?;
-            }
-            std::fs::create_dir_all(path)?;
-        } else {
-            match std::fs::create_dir(path) {
-                Ok(()) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                    return Err(CommandError::BadArgs(format!(
-                        "{} 已存在；确认覆盖请加 overwrite: true",
-                        path.display()
-                    )));
-                }
-                Err(e) => return Err(e.into()),
-            }
-        }
-        std::fs::write(path.join("info.json"), mm_export::TEXTBUNDLE_INFO)?;
-        std::fs::write(path.join("text.md"), md_text.as_bytes())?;
-        if !assets.is_empty() {
-            let assets_dir = path.join("assets");
-            std::fs::create_dir_all(&assets_dir)?;
-            for (name, bytes) in &assets {
-                std::fs::write(assets_dir.join(name), bytes)?;
-            }
-        }
+        write_bundle_folder(path, &result.text, &assets)?;
     }
     Ok(json!({
         "path": path.display().to_string(),
@@ -367,4 +314,51 @@ pub(super) fn export_textbundle(session: &mut Session, args: &Args) -> Result<Va
         "skippedRichNotes": result.skipped_rich_notes,
         "unconfirmed": TEXTBUNDLE_NOTE,
     }))
+}
+
+/// 先在旁边写好新文件夹再换上去，中途失败时原来的还在。
+/// 要换掉的必须真是 TextBundle，免得路径给错时删掉用户的普通文件夹。
+fn write_bundle_folder(
+    path: &Path,
+    markdown: &str,
+    assets: &[(String, Vec<u8>)],
+) -> Result<(), CommandError> {
+    let exists = path.exists();
+    if exists && !path.join("info.json").is_file() {
+        return Err(CommandError::BadArgs(format!(
+            "{} 不是 TextBundle，不会覆盖它",
+            path.display()
+        )));
+    }
+    let beside = |tag: &str| {
+        let mut name = path.file_name().unwrap_or_default().to_os_string();
+        name.push(format!(".{tag}-{}", std::process::id()));
+        path.with_file_name(name)
+    };
+    let (fresh, old) = (beside("new"), beside("old"));
+    std::fs::create_dir(&fresh)?;
+    let written = (|| {
+        std::fs::write(fresh.join("info.json"), mm_export::TEXTBUNDLE_INFO)?;
+        std::fs::write(fresh.join("text.md"), markdown)?;
+        if !assets.is_empty() {
+            std::fs::create_dir(fresh.join("assets"))?;
+        }
+        for (name, bytes) in assets {
+            std::fs::write(fresh.join("assets").join(name), bytes)?;
+        }
+        if exists {
+            std::fs::rename(path, &old)?;
+        }
+        std::fs::rename(&fresh, path).inspect_err(|_| {
+            if exists {
+                let _ = std::fs::rename(&old, path);
+            }
+        })
+    })();
+    if written.is_err() {
+        let _ = std::fs::remove_dir_all(&fresh);
+    } else if exists {
+        let _ = std::fs::remove_dir_all(&old);
+    }
+    Ok(written?)
 }

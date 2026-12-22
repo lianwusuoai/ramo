@@ -328,7 +328,7 @@ fn drag_boundary_edge_handle_resizes_range() {
     let handle_pos = {
         let app = harness.state();
         let layout = app.layout_ref().expect("布局应存在");
-        let list = mm_desktop::relzone_canvas::sheet_boundaries(app.session().doc(), layout);
+        let list = mm_desktop::relzone_canvas::sheet_boundaries(layout);
         let b = list
             .iter()
             .find(|b| b.file_id == boundary_id)
@@ -374,4 +374,94 @@ fn drag_boundary_edge_handle_resizes_range() {
     // 初始范围终点是 1；拖动 120px 至少越过一行，范围必须真实扩大。
     assert!(end > 1, "范围应真实扩大（初始 end=1）：{b0}");
     assert!(b0["rangeStart"].as_u64().unwrap() <= end as u64);
+}
+
+/// 点中关系线、外框后，右侧面板直接改它的样式，删除键删掉它，都能撤销。
+#[test]
+fn clicked_lines_and_frames_are_styled_from_the_panel_and_deleted() {
+    let mut h = harness();
+    build_small_tree(&mut h);
+    let (a, b) = (id_by_title(&h, "A"), id_by_title(&h, "B"));
+    let run = |h: &mut Harness<'_, App>, id: &str, args: Value| {
+        let app = h.state_mut();
+        let result = app.session_mut().run(id, args.as_object().unwrap());
+        h.run();
+        result.unwrap()["id"].as_str().unwrap().to_owned()
+    };
+    let line = run(&mut h, "rel.add", serde_json::json!({ "topic": [a, b] }));
+    let frame = run(&mut h, "boundary.add", serde_json::json!({ "topic": [a] }));
+    let line_of = |h: &Harness<'_, App>| {
+        let list = doc(h).sheets()[0].extra.get("relationships").cloned();
+        list.and_then(|l| l.as_array()?.iter().find(|r| r["id"] == *line).cloned())
+    };
+    let frame_of = |h: &Harness<'_, App>| {
+        let list = doc(h).topic(doc(h).sheets()[0].root)?;
+        let list = list.extra.get("boundaries")?.as_array()?;
+        list.iter().find(|r| r["id"] == *frame).cloned()
+    };
+
+    let layout = h.state().layout_ref().unwrap();
+    let at = mm_layout::cubic_point(layout.relationships[0].points, 0.3);
+    let pos = world_to_screen(&h, at.0, at.1);
+    click_at(&mut h, pos);
+    h.get_by_label("线条颜色 #C0392B").click();
+    h.run();
+    assert_eq!(
+        line_of(&h).unwrap()["style"]["properties"]["line-color"],
+        "#C0392B"
+    );
+    assert_eq!(
+        h.state().layout_ref().unwrap().relationships[0].stroke.r,
+        0xC0
+    );
+    press(&mut h, Key::Backspace);
+    assert!(line_of(&h).is_none(), "删除键删掉选中的联系");
+    h.state_mut().perform(Action::Undo);
+    h.run();
+    assert!(line_of(&h).is_some());
+
+    // 外框：点左上角框内、主题以外的空白。
+    let body = h.state().layout_ref().unwrap().boundaries[0].body;
+    let pos = world_to_screen(&h, body.x + 4.0, body.y + 4.0);
+    click_at(&mut h, pos);
+    h.get_by_label("填充颜色 #FFE8CC").click();
+    h.run();
+    assert_eq!(
+        frame_of(&h).unwrap()["style"]["properties"]["svg:fill"],
+        "#FFE8CC"
+    );
+    press(&mut h, Key::Backspace);
+    assert!(frame_of(&h).is_none(), "删除键删掉选中的外框");
+    assert!(titles(&h).contains(&"A".to_string()), "框住的主题还在");
+    h.state_mut().perform(Action::Undo);
+    h.run();
+    assert!(frame_of(&h).is_some());
+
+    // 再点主题，面板回到主题样式，删除键不会误删外框。
+    let pos = center_of(&h, "B");
+    click_at(&mut h, pos);
+    press(&mut h, Key::Backspace);
+    assert!(frame_of(&h).is_some() && !titles(&h).contains(&"B".to_string()));
+}
+
+/// 概要主题的面板里能改括号。
+#[test]
+fn summary_bracket_is_styled_from_the_panel() {
+    let mut h = harness();
+    build_small_tree(&mut h);
+    let args = serde_json::json!({ "topic": root_id(&h), "start": 0, "end": 1 });
+    let app = h.state_mut();
+    let made = app
+        .session_mut()
+        .run("topic.addSummary", args.as_object().unwrap());
+    let id = made.unwrap()["id"].as_str().unwrap().to_owned();
+    h.state_mut().select(Some(&id));
+    h.run();
+    h.get_by_label("括号颜色 #2670B8").click();
+    h.run();
+    let root = doc(&h).topic(doc(&h).sheets()[0].root).unwrap();
+    assert_eq!(
+        root.extra["summaries"][0]["style"]["properties"]["line-color"],
+        "#2670B8"
+    );
 }

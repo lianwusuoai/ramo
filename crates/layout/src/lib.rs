@@ -5,8 +5,11 @@
 //!
 //! 每个主题按自己所属的结构给子主题排位，不同结构可以混用，做法见 `engine` 模块。
 
+mod boundaries;
+pub use boundaries::{Boundary, BoundaryTitle, parse_range};
 mod draw;
 mod engine;
+mod figure;
 pub use engine::map_cuts;
 mod legend;
 pub use legend::{LegendDraw, LegendEntry, LegendRow, legend_entries, legend_layout};
@@ -18,15 +21,18 @@ pub(crate) use engine::spacing;
 pub use table::{CellKind, CellStyle, TableCell};
 mod relationships;
 mod tidy;
+mod wrap;
 pub use relationships::{Relationship, cubic_point};
 
 pub use draw::{Connector, Outline, Seg, outline};
-pub use marker::{MarkerArt, Prim, marker_art};
+pub use figure::{Figure, figure, triangulate};
+pub use marker::{MarkerArt, Prim, info_art, marker_art};
 use mm_model::{Document, TopicKey};
 pub use mm_style::{
-    Align, Color, ElementStyle, Kind, LineClass, LinePattern, Shape, TextCase, TopicStyle,
-    builtin_theme,
+    Align, Color, ElementStyle, FillPattern, Glyph, Kind, LineClass, LinePattern, Shape,
+    SheetStyles, TextCase, TopicStyle, builtin_theme, numbers, resolve, rules,
 };
+pub use tidy::LABEL_FONT;
 
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub struct Size {
@@ -77,6 +83,46 @@ impl Rect {
 /// 量一段文字占多大。布局只通过它了解字体。
 pub trait TextMeasurer {
     fn measure(&self, text: &str, font_size: f32) -> Size;
+
+    /// 按指定的字体、字重量字。不区分字体的实现只看字号。
+    fn measure_face(&self, text: &str, face: &Face) -> Size {
+        self.measure(text, face.size)
+    }
+}
+
+/// 一段文字用什么字体。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Face<'a> {
+    pub size: f32,
+    /// CSS 字重，400 是常规，700 是粗体。
+    pub weight: u16,
+    pub italic: bool,
+    pub family: Option<&'a str>,
+    /// 画布给中日韩文字单独指定的字体。
+    pub cjk: Option<&'a str>,
+}
+
+impl<'a> Face<'a> {
+    pub fn plain(size: f32) -> Self {
+        Self {
+            size,
+            weight: 400,
+            italic: false,
+            family: None,
+            cjk: None,
+        }
+    }
+
+    /// 主题标题的字体。
+    pub fn of(style: &'a TopicStyle, size: f32) -> Self {
+        Self {
+            size,
+            weight: style.weight,
+            italic: style.italic,
+            family: style.font_family.as_deref(),
+            cjk: style.cjk_font.as_deref(),
+        }
+    }
 }
 
 /// 不读字体的估算：中日韩文字和表情按一个字宽，其余按 0.56 个字宽。
@@ -403,8 +449,7 @@ pub struct Placed {
     /// 附属主题不占父主题的普通子主题位次，位置由概要/标注规则计算。
     pub aux: Option<String>,
     /// 富文本标题的段（attributedTitle），位置相对主题盒子左上角。
-    /// 纯文本主题为 `None`。粗体的宽度修正在 TextMeasurer 能力之外，
-    /// 量字按普通字重（如实简化，见 tidy.rs）。
+    /// 纯文本主题为 `None`。折行后一段可能拆成多个，仍按阅读顺序排列。
     pub spans: Option<Vec<PlacedSpan>>,
     /// 「块」模式显示的笔记卡片（主题盒子下方），没有或不显示时为 `None`。
     pub note: Option<PlacedNote>,
@@ -418,10 +463,47 @@ pub struct Placed {
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlacedSpan {
     pub text: String,
+    /// 这一段的位置。同一行各段的 `y` 和 `h` 相同，等于整行的高度。
     pub rect: Rect,
     pub weight: Option<String>,
     pub color: Option<String>,
     pub font_size: f32,
+    /// 段自己写的字体，没写时用主题的。
+    pub family: Option<String>,
+    /// 斜体、下划线、删除线：段自己写了就按段的，没写时沿用主题样式。
+    pub italic: bool,
+    pub underline: bool,
+    pub strike: bool,
+}
+
+impl PlacedSpan {
+    pub fn face<'a>(&'a self, style: &'a TopicStyle) -> Face<'a> {
+        Face {
+            weight: self
+                .weight
+                .as_deref()
+                .and_then(mm_style::font_weight)
+                .unwrap_or(style.weight),
+            italic: self.italic,
+            family: self.family.as_deref().or(style.font_family.as_deref()),
+            ..Face::of(style, self.font_size)
+        }
+    }
+}
+
+impl Placed {
+    /// 富文本标题按行分组：每行的各段、行中线的高度和这一行最大的字号。
+    pub fn span_rows(&self) -> Vec<(&[PlacedSpan], f32, f32)> {
+        self.spans
+            .as_deref()
+            .unwrap_or_default()
+            .chunk_by(|a, b| a.rect.y == b.rect.y)
+            .map(|row| {
+                let size = row.iter().map(|s| s.font_size).fold(0.0f32, f32::max);
+                (row, row[0].rect.center_y(), size)
+            })
+            .collect()
+    }
 }
 
 /// 主题的编号。位置相对主题盒子的左上角，宽上限 300（docs/format/06 §1.1）。
@@ -449,12 +531,26 @@ pub struct PlacedImage {
     /// 文件里写的来源，例如 `xap:resources/a.png`。
     pub src: String,
     pub rect: Rect,
+    /// 视频网页的预览图，画面上加一个播放标记。
+    pub video: bool,
 }
 
 impl PlacedImage {
     /// 图片在文件包里的条目名。来源是网址等别的写法时返回 `None`。
     pub fn entry(&self) -> Option<&str> {
         self.src.strip_prefix("xap:")
+    }
+
+    /// 播放标记：圆心、半径和三角形，按图片在画面上的位置 `at` 算。
+    pub fn play_mark(at: Rect) -> ((f32, f32), f32, [(f32, f32); 3]) {
+        let (x, y) = (at.x + at.w / 2.0, at.center_y());
+        let r = (at.w.min(at.h) * 0.16).max(4.0);
+        let tip = |dx: f32, dy: f32| (x + r * dx, y + r * dy);
+        (
+            (x, y),
+            r,
+            [tip(-0.32, -0.5), tip(0.55, 0.0), tip(-0.32, 0.5)],
+        )
     }
 }
 
@@ -501,6 +597,10 @@ pub struct SheetLayout {
     /// 分支线。括号图里一个括号算两条，中间的子主题没有线。
     pub links: Vec<Link>,
     pub relationships: Vec<Relationship>,
+    /// 外框，按绘制顺序：外层在前。
+    pub boundaries: Vec<Boundary>,
+    /// 范围不合法而画不出的外框个数。
+    pub skipped_boundaries: usize,
     pub bounds: Rect,
     /// 画布背景色。
     pub background: Color,
@@ -513,6 +613,8 @@ pub struct SheetLayout {
     pub zone_hidden: usize,
     /// 表格族（矩阵/树型表格/网格）的格线几何；其他结构为空。
     pub table_cells: Vec<TableCell>,
+    /// 有主题填了花费或工时，上级显示合计：改一处会牵动别处。
+    summed: bool,
     /// 上一次排位的中间结果，供只改了一支时沿用。不参与比较。
     reuse: Reusable,
 }
@@ -588,17 +690,22 @@ pub fn layout_reusing(
     let styles = mm_style::resolve(doc, sheet)?;
     let s = t.elapsed();
     let mut tree = tidy::measure(doc, root, measurer, metrics, &styles, nodes);
+    if tidy::uniform_width(doc, sheet) {
+        tidy::equalize_siblings(&mut tree);
+    }
     let m = t.elapsed();
     let arranged = engine::arrange(doc, &mut tree, links, None);
 
     // 画布范围包住全部主题盒与表格格子（格子带内边距，会比格内主题盒更大，
     // 不并入时导出会把表格外框裁掉）。
-    let relationships = relationships::layout(doc, sheet, &tree.nodes, measurer);
+    let (boundaries, skipped_boundaries) = boundaries::layout(doc, sheet, &tree.nodes, measurer);
+    let relationships = relationships::layout(doc, sheet, &tree.nodes, &boundaries, measurer);
     let bounds = tree
         .nodes
         .iter()
         .map(Placed::occupied)
         .chain(relationships.iter().map(|r| r.bounds))
+        .chain(boundaries.iter().map(Boundary::bounds))
         .chain(arranged.table_cells.iter().map(|c| c.rect))
         .reduce(|a, b| a.union(&b))
         .unwrap_or_default();
@@ -617,6 +724,8 @@ pub fn layout_reusing(
         unsupported_structure: arranged.unsupported,
         links: arranged.links,
         relationships,
+        boundaries,
+        skipped_boundaries,
         nodes: tree.nodes,
         bounds,
         background: styles.background,
@@ -624,6 +733,7 @@ pub fn layout_reusing(
         skipped_aux: tree.skipped_aux,
         zone_hidden: tree.zone_hidden,
         table_cells: arranged.table_cells,
+        summed: tree.summed,
         reuse: Reusable {
             solved: Some(arranged.solved),
             dirty: Vec::new(),
@@ -689,6 +799,16 @@ impl Texture {
     }
 }
 
+/// 主题盒子最窄多少。原版没有下限，空标题只剩内边距（docs/format/06 §1.2）；
+/// 本软件自己的默认外观留一点宽度，空主题才点得中。
+pub(crate) fn min_width(builtin_theme: bool, metrics: &Metrics) -> f32 {
+    if builtin_theme {
+        metrics.min_width
+    } else {
+        0.0
+    }
+}
+
 enum Resize {
     Same,
     Width,
@@ -704,6 +824,11 @@ impl SheetLayout {
         previous: u64,
         measurer: &dyn TextMeasurer,
     ) -> Option<bool> {
+        // 一个主题变宽，兄弟都要跟着变，交回完整布局。
+        // 合计和按条件变色同理，一处改动会影响别的主题。
+        if tidy::uniform_width(doc, sheet) || self.summed || rules::has_rules(doc, sheet) {
+            return None;
+        }
         if let Some(key) = doc.single_branch_since(previous) {
             self.splice_branch(doc, sheet, key, measurer)?;
         } else {
@@ -736,7 +861,11 @@ impl SheetLayout {
         if node.numbering.is_some() {
             return None;
         }
-        let size = measurer.measure(topic.title_str(), node.font_size);
+        let size = measurer.measure_face(topic.title_str(), &Face::of(&node.style, node.font_size));
+        // 折行、大小写变换过的标题交回完整布局。
+        if node.wrapped_title.is_some() || size.w > wrap::TITLE_MAX_W {
+            return None;
+        }
         if node.text.w == size.w && node.text.h == size.h {
             return Some(Resize::Same);
         }
@@ -744,7 +873,7 @@ impl SheetLayout {
         let (x, y) = padding(&node.style, self.builtin_theme, &metrics);
         let (w, h) = draw::grow(
             node.style.shape,
-            (size.w + 2. * x).max(metrics.min_width),
+            (size.w + 2. * x).max(min_width(self.builtin_theme, &metrics)),
             size.h + 2. * y,
         );
         node.pad_x = (w - size.w) / 2.;
@@ -853,6 +982,9 @@ impl SheetLayout {
                         .take_while(|n| n.depth >= depth)
                         .count()
             };
+            if numbers::any(doc, key) {
+                return None;
+            }
             let styles = mm_style::resolve_branch(doc, sheet, Some(key))?;
             let mut tree =
                 tidy::measure(doc, key, measurer, &Metrics::default(), &styles, Vec::new());
@@ -926,6 +1058,7 @@ impl SheetLayout {
             children,
             skipped_aux: self.skipped_aux,
             zone_hidden: self.zone_hidden,
+            summed: self.summed,
         };
         let arranged = engine::arrange(doc, &mut tree, std::mem::take(&mut self.links), reuse);
         self.nodes = tree.nodes;
@@ -954,12 +1087,16 @@ impl SheetLayout {
     }
 
     fn finish_geometry(&mut self, doc: &Document, sheet: usize, measurer: &dyn TextMeasurer) {
-        self.relationships = relationships::layout(doc, sheet, &self.nodes, measurer);
+        (self.boundaries, self.skipped_boundaries) =
+            boundaries::layout(doc, sheet, &self.nodes, measurer);
+        self.relationships =
+            relationships::layout(doc, sheet, &self.nodes, &self.boundaries, measurer);
         self.bounds = self
             .nodes
             .iter()
             .map(Placed::occupied)
             .chain(self.relationships.iter().map(|r| r.bounds))
+            .chain(self.boundaries.iter().map(Boundary::bounds))
             .chain(self.table_cells.iter().map(|c| c.rect))
             .reduce(|a, b| a.union(&b))
             .unwrap_or_default();
@@ -967,10 +1104,13 @@ impl SheetLayout {
 }
 
 impl Placed {
+    /// 主题连同挂在盒子下方的标签、笔记卡片一起占的范围。
     pub fn occupied(&self) -> Rect {
-        self.note
-            .as_ref()
-            .map_or(self.rect, |note| self.rect.union(&self.absolute(note.rect)))
+        self.labels
+            .iter()
+            .map(|(_, r)| *r)
+            .chain(self.note.as_ref().map(|n| n.rect))
+            .fold(self.rect, |all, r| all.union(&self.absolute(r)))
     }
 
     /// 把相对主题盒子的矩形换成画布坐标。
@@ -996,8 +1136,17 @@ impl Placed {
     /// 分支线接在主题的哪个高度：下划线式的主题接在下划线上，其余接在中线。
     pub fn anchor_y(&self) -> f32 {
         match self.style.shape {
-            Shape::Underline => self.rect.bottom(),
+            Shape::Underline | Shape::Glyph(Glyph::DoubleUnderline) => self.rect.bottom(),
             _ => self.rect.center_y(),
+        }
+    }
+
+    /// 接线高度比盒子中线低多少。只看盒子大小，与主题摆在哪里无关，
+    /// 局部重排才能和整张重排算出一样的数。
+    pub(crate) fn anchor_rise(&self) -> f32 {
+        match self.style.shape {
+            Shape::Underline | Shape::Glyph(Glyph::DoubleUnderline) => self.rect.h / 2.0,
+            _ => 0.0,
         }
     }
 }

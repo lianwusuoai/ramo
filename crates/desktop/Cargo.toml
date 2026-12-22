@@ -23,13 +23,24 @@ serde_json.workspace = true
 eframe = { version = "0.38", default-features = false, features = ["wgpu", "accesskit", "system_fonts", "clipboard", "default_fonts"] }
 sys-locale = "0.3.2"
 egui_system_font_provider = "0.38"
+# 按字体名和字重找系统字体，上一行已经带进来的同一个版本。
+fontique = "0.13"
+# 读系统剪贴板里的图片和文件。eframe 已经带进来的同一个版本。
+arboard = { version = "3.7", default-features = false, features = ["image-data"] }
 rfd = { version = "0.18", default-features = false }
-image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 
 # 原生菜单栏只在 macOS 上用（见 src/native_menu.rs）。Windows 上 muda 挂菜单要调 unsafe 函数，
 # 本工作区禁用 unsafe，所以 Windows 仍用窗口内的菜单栏。
 [target.'cfg(target_os = "macos")'.dependencies]
 muda = { version = "0.22", default-features = false }
+
+# Linux：窗口走 X11（Wayland 桌面自带兼容层，这样标题栏和剪贴板都正常）；
+# 文件对话框走系统的桌面门户，不链接 GTK。
+[target.'cfg(target_os = "linux")'.dependencies]
+# winit 是 eframe 已经带进来的同一个版本，这里只打开它的 X11 开关。
+winit = { version = "0.30", default-features = false, features = ["x11"] }
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 
 [dev-dependencies]
 egui_kittest = { version = "0.38", features = ["wgpu", "snapshot"] }

@@ -1,0 +1,17 @@
+zh-CN	zh-TW	en	ja	ko	de	fr	es	pt	ru	it	nl	th	vi	id
+画布	畫布	Sheet	シート	시트	Blatt	Feuille	Hoja	Folha	Лист	Foglio	Blad	แผ่นงาน	Trang	Lembar
+主题	主題	Topic	トピック	주제	Thema	Sujet	Tema	Tópico	Тема	Argomento	Onderwerp	หัวข้อ	Chủ đề	Topik
+状态	狀態	Status	状態	상태	Status	Le statut	Estatuto	Estatuto	Статус	Statuto	Status	สถานะ	trạng thái	Status
+进度	進度	Progress	進捗	진행률	Fortschritt	Progression	Progreso	Progresso	Готово	Avanzamento	Voortgang	ความคืบหน้า	Tiến độ	Kemajuan
+优先级	優先順序	Priority	優先度	우선순위	Priorität	Priorité	Prioridad	Prioridade	Приоритет	Priorità	Prioriteit	ลำดับความสำคัญ	Ưu tiên	Prioritas
+开始	開始	Start	開始	시작	Beginn	Début	Inicio	Início	Начало	Inizio	Begin	เริ่ม	Bắt đầu	Mulai
+截止	截止	Due	期限	마감	Fällig	Échéance	Vence	Prazo	Срок	Scadenza	Einde	ครบกำหนด	Hạn	Tenggat
+负责人	負責人	Assignees	担当者	담당자	Zuständig	Responsables	Responsables	Responsáveis	Исполнители	Assegnatari	Toegewezen aan	ผู้รับผิดชอบ	Người phụ trách	Penanggung Jawab
+任务	任務	Task	タスク	작업	Aufgabe	Tâche	Tarea	Tarefa	Задача	Attività	Taak	งาน	Nhiệm vụ	Tugas
+日期	日期	Date	日付	날짜	Datum	Date	Fecha	Data	Дата	Data	Datum	วันที่	Ngày	Tanggal
+时长（天）	時長（天）	Duration (days)	期間（日）	기간(일)	Dauer (Tage)	Durée (jours)	Duración (días)	Duração (dias)	Длительность (дни)	Durata (giorni)	Duur (dagen)	ระยะเวลา (วัน)	Thời lượng (ngày)	Durasi (hari)
+图例	圖例	Legend	凡例	범례	Legende	Légende	Leyenda	Legenda	Легенда	Legenda	Legenda	คำอธิบายสัญลักษณ์	Chú giải	Legenda
+甘特图	甘特圖	Gantt Chart	ガントチャート	간트 차트	Gantt-Diagramm	Diagramme de Gantt	Diagrama de Gantt	Gráfico de Gantt	Диаграмма Ганта	Diagramma di Gantt	Gantt-diagram	แผนภูมิแกนต์	Biểu đồ Gantt	Bagan Gantt
+这张画布还没有任务	這張畫布還沒有任務	No tasks on this sheet yet	このシートにはまだタスクがありません	이 시트에는 아직 작업이 없습니다	Auf diesem Blatt gibt es noch keine Aufgaben	Aucune tâche sur cette feuille	Aún no hay tareas en esta hoja	Ainda não há tarefas nesta folha	На этом листе пока нет задач	Nessuna attività in questo foglio	Nog geen taken op dit blad	ยังไม่มีงานในแผ่นงานนี้	Trang này chưa có nhiệm vụ	Belum ada tugas di lembar ini
+非工作日	非工作日	Day off	休業日	휴무일	Arbeitsfreier Tag	Jour non ouvré	Día no laborable	Dia não útil	Нерабочий день	Giorno non lavorativo	Vrije dag	วันหยุด	Ngày nghỉ	Hari libur
+表格	表格	Table	表	표	Tabelle	Tableau	Tabla	Tabela	Таблица	Tabella	Tabel	ตาราง	Bảng	Tabel

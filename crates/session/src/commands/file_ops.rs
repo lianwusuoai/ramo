@@ -1,10 +1,11 @@
 //! 文件管理与安全扩展引擎命令（Module 1）：
 //! - 新建：`file.newFromTemplate`、`file.newFromLibrary`
-//! - 存储与缓存：`file.saveLocation`、`file.fileCache`、`file.versionHistory`
+//! - 存储与缓存：`file.fileCache`、`file.versionHistory`
 //! - 安全与修复：`file.setPassword`、`file.openEncrypted`、`file.repairOpen`
 //! - 关闭与附件：`file.closeFile`、`file.openAttachment`
 
-use super::fields::{Owner, extension, set_extension, set_field, unknown_shape};
+use super::fields::{Owner, set_extension, set_field};
+use super::templates::{LIBRARY_MAPS, TEMPLATES, TemplateSpec, localized};
 use super::{Args, doc_stats, flag, id_of, required_topic, resources, text, write_export};
 use crate::cloud_store;
 use crate::{Access, CommandError, Session};
@@ -35,185 +36,6 @@ pub(crate) struct VersionEntry {
     pub bytes: Vec<u8>,
 }
 
-struct TemplateSpec {
-    id: &'static str,
-    title: &'static str,
-    category: &'static str,
-    structure: &'static str,
-    root: &'static str,
-    branches: &'static [(&'static str, &'static [&'static str])],
-}
-
-const TEMPLATES: &[TemplateSpec] = &[
-    TemplateSpec {
-        id: "blank",
-        title: "空白导图",
-        category: "基础",
-        structure: "org.xmind.ui.map.clockwise",
-        root: "中心主题",
-        branches: &[("分支主题 1", &[]), ("分支主题 2", &[])],
-    },
-    TemplateSpec {
-        id: "project-plan",
-        title: "项目计划",
-        category: "项目管理",
-        structure: "org.xmind.ui.logic.right",
-        root: "项目计划",
-        branches: &[
-            ("目标与范围", &["核心目标", "交付物", "非目标"]),
-            ("里程碑", &["阶段一：设计", "阶段二：实现", "阶段三：验收"]),
-            ("风险与应对", &["进度风险", "资源风险"]),
-        ],
-    },
-    TemplateSpec {
-        id: "meeting-notes",
-        title: "会议纪要",
-        category: "效率",
-        structure: "org.xmind.ui.tree.right",
-        root: "会议纪要",
-        branches: &[
-            ("参会与议题", &["时间地点", "核心议题"]),
-            ("讨论结论", &["已确认事项", "待定事项"]),
-            ("行动项", &["负责人与截止日期"]),
-        ],
-    },
-    TemplateSpec {
-        id: "swot",
-        title: "SWOT 分析",
-        category: "分析",
-        structure: "org.xmind.ui.map.clockwise",
-        root: "SWOT 分析",
-        branches: &[
-            ("优势 Strengths", &["核心竞争力"]),
-            ("劣势 Weaknesses", &["待改进项"]),
-            ("机会 Opportunities", &["外部趋势"]),
-            ("威胁 Threats", &["潜在挑战"]),
-        ],
-    },
-    TemplateSpec {
-        id: "weekly-plan",
-        title: "周计划",
-        category: "计划",
-        structure: "org.xmind.ui.timeline.horizontal",
-        root: "本周计划",
-        branches: &[
-            ("周一至周二", &["重点任务 1"]),
-            ("周三至周四", &["重点任务 2"]),
-            ("周五复盘", &["总结与下周准备"]),
-        ],
-    },
-    TemplateSpec {
-        id: "reading-notes",
-        title: "读书笔记",
-        category: "学习",
-        structure: "org.xmind.ui.brace.right",
-        root: "读书笔记",
-        branches: &[
-            ("书籍信息", &["作者与背景", "阅读目的"]),
-            ("核心观点", &["章节要点", "金句摘录"]),
-            ("个人思考", &["实践启发"]),
-        ],
-    },
-    TemplateSpec {
-        id: "okr",
-        title: "OKR 目标拆解",
-        category: "管理",
-        structure: "org.xmind.ui.org-chart.down",
-        root: "季度 OKR",
-        branches: &[
-            ("目标 O1", &["KR1 关键结果", "KR2 关键结果"]),
-            ("目标 O2", &["KR1 关键结果", "KR2 关键结果"]),
-        ],
-    },
-    TemplateSpec {
-        id: "product-roadmap",
-        title: "产品路线图",
-        category: "产品",
-        structure: "org.xmind.ui.timeline.vertical",
-        root: "产品路线图",
-        branches: &[
-            ("Q1 基础能力", &["核心架构", "MVP 上线"]),
-            ("Q2 体验优化", &["性能提升", "生态集成"]),
-            ("Q3 规模增长", &["企业版特性"]),
-        ],
-    },
-    TemplateSpec {
-        id: "brainstorm",
-        title: "头脑风暴",
-        category: "创意",
-        structure: "org.xmind.ui.map.unbalanced",
-        root: "创意主题",
-        branches: &[
-            ("方向 A", &["想法 1", "想法 2"]),
-            ("方向 B", &["想法 3", "想法 4"]),
-            ("筛选标准", &["可行性", "影响力"]),
-        ],
-    },
-];
-
-const LIBRARY_MAPS: &[TemplateSpec] = &[
-    TemplateSpec {
-        id: "decision-tree",
-        title: "决策评估树",
-        category: "决策",
-        structure: "org.xmind.ui.logic.right",
-        root: "关键决策",
-        branches: &[
-            ("方案 A", &["收益", "成本", "风险"]),
-            ("方案 B", &["收益", "成本", "风险"]),
-            ("最终选择", &["判定依据"]),
-        ],
-    },
-    TemplateSpec {
-        id: "study-roadmap",
-        title: "技能学习路径",
-        category: "学习",
-        structure: "org.xmind.ui.tree.right",
-        root: "学习路线",
-        branches: &[
-            ("入门基础", &["概念梳理", "环境搭建"]),
-            ("实战练习", &["小型项目", "代码复盘"]),
-            ("进阶精通", &["底层原理", "开源贡献"]),
-        ],
-    },
-    TemplateSpec {
-        id: "sprint-retro",
-        title: "迭代复盘",
-        category: "研发",
-        structure: "org.xmind.ui.fishbone.leftHeaded",
-        root: "迭代复盘",
-        branches: &[
-            ("做得好", &["协作顺畅", "质量稳定"]),
-            ("待改进", &["需求变更", "测试覆盖"]),
-            ("改进行动", &["下迭代落地项"]),
-        ],
-    },
-    TemplateSpec {
-        id: "launch-checklist",
-        title: "发布检查清单",
-        category: "运维",
-        structure: "org.xmind.ui.logic.right",
-        root: "上线检查",
-        branches: &[
-            ("发布前", &["回归测试", "备份方案", "监控告警"]),
-            ("发布中", &["灰度验证", "核心指标观察"]),
-            ("发布后", &["用户反馈", "复盘归档"]),
-        ],
-    },
-    TemplateSpec {
-        id: "knowledge-base",
-        title: "个人知识库",
-        category: "知识管理",
-        structure: "org.xmind.ui.map.clockwise",
-        root: "知识体系",
-        branches: &[
-            ("输入收集", &["文章", "课程", "灵感"]),
-            ("整理归档", &["领域主题", "标签索引"]),
-            ("输出应用", &["写作", "分享"]),
-        ],
-    },
-];
-
 fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -230,11 +52,16 @@ fn build_session_from_spec(
     let mut s = Session::blank();
     let root = s.doc().sheets()[0].root;
     let blank = spec.id == "blank";
+    let text = |source| localized(source, names.template_column);
     let sheet_title = custom_title
-        .unwrap_or(if blank { names.blank } else { spec.title })
+        .unwrap_or(if blank { names.blank } else { text(spec.title) })
         .to_string();
     let root_title = custom_title
-        .unwrap_or(if blank { names.central } else { spec.root })
+        .unwrap_or(if blank {
+            names.central
+        } else {
+            text(spec.root)
+        })
         .to_string();
 
     s.doc.apply(Op::SetSheetTitle {
@@ -254,7 +81,7 @@ fn build_session_from_spec(
         let title = if blank {
             format!("{} {}", names.main, b_idx + 1)
         } else {
-            (*branch_title).to_string()
+            text(branch_title).to_string()
         };
         let (b_key, _) = s.new_topic(title)?;
         s.doc.apply(Op::Attach {
@@ -263,7 +90,7 @@ fn build_session_from_spec(
             index: b_idx,
         })?;
         for (l_idx, leaf_title) in leaves.iter().enumerate() {
-            let (l_key, _) = s.new_topic((*leaf_title).to_string())?;
+            let (l_key, _) = s.new_topic(text(leaf_title).to_string())?;
             s.doc.apply(Op::Attach {
                 topic: l_key,
                 parent: b_key,
@@ -349,47 +176,6 @@ pub(super) fn new_from_library(session: &mut Session, args: &Args) -> Result<Val
         obj.insert("item".into(), json!(spec.id));
     }
     Ok(stats)
-}
-
-/// 3. `file.saveLocation`：查询或设置保存位置（本机 local / 云端 cloud）、默认本地目录及云端存储目录。
-pub(super) fn save_location(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
-    if let Some(loc) = text(args, "location") {
-        if !matches!(loc, "local" | "cloud") {
-            return Err(CommandError::BadArgs(
-                "location 仅支持 local 或 cloud".into(),
-            ));
-        }
-        session.set_preference("saveLocation", json!(loc))?;
-    }
-    if let Some(dir) = text(args, "directory") {
-        let trimmed = dir.trim();
-        if trimmed.is_empty() {
-            session.set_preference("saveDirectory", Value::Null)?;
-        } else {
-            session.set_preference("saveDirectory", json!(trimmed))?;
-        }
-    }
-    if let Some(store_dir) = text(args, "storeDir") {
-        let _ = cloud_store::resolve_store_dir(session, Some(store_dir))?;
-    }
-    let current = session
-        .preference("saveLocation")
-        .and_then(Value::as_str)
-        .filter(|v| matches!(*v, "local" | "cloud"))
-        .unwrap_or("local");
-    let directory = session
-        .preference("saveDirectory")
-        .and_then(Value::as_str)
-        .map(str::to_string);
-    let store_dir = cloud_store::peek_store_dir(session).map(|p| p.display().to_string());
-    let cloud_available = cloud_store::is_cloud_available(session);
-    Ok(json!({
-        "location": current,
-        "directory": directory,
-        "storeDir": store_dir,
-        "path": session.path().map(|p| p.display().to_string()),
-        "cloudAvailable": cloud_available,
-    }))
 }
 
 /// 4. `file.fileCache`：文件缓存（支持磁盘持久化自动备份与跨重启崩溃恢复）。
@@ -636,18 +422,7 @@ fn hash_password(salt: &str, password: &str) -> String {
     )
 }
 
-fn read_password_meta(session: &Session) -> Result<Option<Map<String, Value>>, CommandError> {
-    if session.doc().sheets().is_empty() {
-        return Ok(None);
-    }
-    match extension(session, Owner::Sheet(0), PASSWORD_PROVIDER)? {
-        None => Ok(None),
-        Some((_, Value::Object(map))) => Ok(Some(map)),
-        Some(_) => Err(unknown_shape(PASSWORD_PROVIDER)),
-    }
-}
-
-fn verify_password_meta(meta: &Map<String, Value>, password: &str) -> bool {
+pub(crate) fn verify_password_meta(meta: &Map<String, Value>, password: &str) -> bool {
     let Some(salt) = meta.get("salt").and_then(Value::as_str) else {
         return false;
     };
@@ -655,6 +430,30 @@ fn verify_password_meta(meta: &Map<String, Value>, password: &str) -> bool {
         return false;
     };
     hash_password(salt, password) == expected
+}
+
+/// 把密码记录设成 `record`，每份文档最多一条。
+fn set_password_record(
+    session: &mut Session,
+    record: Option<Map<String, Value>>,
+) -> Result<bool, CommandError> {
+    let mut changed = false;
+    for sheet in 1..session.doc().sheets().len() {
+        changed |= set_extension(session, Owner::Sheet(sheet), PASSWORD_PROVIDER, None)?;
+    }
+    let record = record.map(Value::Object);
+    Ok(set_extension(session, Owner::Sheet(0), PASSWORD_PROVIDER, record)? | changed)
+}
+
+/// 密码跟着整份文档，不跟着某张画布：带记录的画布被删了要补上，从别的文件拷来的要去掉。
+pub(crate) fn keep_password_record(
+    session: &mut Session,
+    before: Option<Map<String, Value>>,
+) -> Result<(), CommandError> {
+    if session.password_record() != before.as_ref() && !session.doc().sheets().is_empty() {
+        set_password_record(session, before)?;
+    }
+    Ok(())
 }
 
 /// 5. `file.setPassword`：设置、修改或移除文件密码与密码提示（可撤销、只读文件拒绝）。
@@ -667,7 +466,7 @@ pub(super) fn set_password(session: &mut Session, args: &Args) -> Result<Value, 
     let current_pw = text(args, "currentPassword");
     let hint = text(args, "hint");
 
-    let existing = read_password_meta(session)?;
+    let existing = session.password_record().cloned();
     let has_existing_password = existing.is_some()
         || (session.package().is_encrypted() && session.active_encryption().is_some());
     if has_existing_password {
@@ -686,7 +485,7 @@ pub(super) fn set_password(session: &mut Session, args: &Args) -> Result<Value, 
     }
 
     if remove {
-        let changed = set_extension(session, Owner::Sheet(0), PASSWORD_PROVIDER, None)?;
+        let changed = set_password_record(session, None)?;
         session.mark_encryption_removed(true);
         return Ok(json!({
             "protected": false,
@@ -714,12 +513,7 @@ pub(super) fn set_password(session: &mut Session, args: &Args) -> Result<Value, 
         map.insert("hint".into(), json!(h));
     }
 
-    let changed = set_extension(
-        session,
-        Owner::Sheet(0),
-        PASSWORD_PROVIDER,
-        Some(Value::Object(map.clone())),
-    )?;
+    let changed = set_password_record(session, Some(map.clone()))?;
     session.set_encryption_credentials(Some(pw.to_string()), hint_opt);
     Ok(json!({
         "protected": true,
@@ -728,6 +522,8 @@ pub(super) fn set_password(session: &mut Session, args: &Args) -> Result<Value, 
         "keyDerivation": "PBKDF2WithHmacSHA512",
         "changed": changed,
         "hint": map.get("hint").cloned().unwrap_or(Value::Null),
+        // 以前留下的本机历史没有加密，用 file.localHistory 的 clear 可以清掉。
+        "unencryptedVersions": session.plain_versions(),
     }))
 }
 
@@ -794,7 +590,7 @@ pub(super) fn open_encrypted(session: &mut Session, args: &Args) -> Result<Value
     }
 
     // 情况 2：带有 org.xmind.ui.password 保护元数据
-    let meta = read_password_meta(&candidate)?;
+    let meta = candidate.password_record().cloned();
     if let Some(meta) = meta {
         let hint = meta.get("hint").cloned().unwrap_or(Value::Null);
         if hint_only {
@@ -1016,28 +812,17 @@ pub(super) fn version_history(session: &mut Session, args: &Args) -> Result<Valu
     }
 }
 
-/// 8. `file.closeFile`：关闭当前文件（真实检查未保存改动与待同步队列，保护未上传内容）。
+/// 8. `file.closeFile`：关闭当前文件，有未保存改动时先要确认。
 pub(super) fn close_file(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
     let discard = flag(args, "discardChanges") == Some(true);
-    let dirty = session.is_dirty();
-    let is_cloud = session
-        .preference("saveLocation")
-        .and_then(Value::as_str)
-        .is_some_and(|v| v == "cloud");
-    let pending_sync_count = cloud_store::pending_queue_count(session);
-    let unsynced_warning = pending_sync_count > 0 || (dirty && is_cloud);
-
-    if (dirty || pending_sync_count > 0) && !discard {
+    if session.is_dirty() && !discard {
         return Ok(json!({
             "closed": false,
             "needsConfirmation": true,
-            "unsyncedWarning": unsynced_warning,
-            "pendingSyncCount": pending_sync_count,
             "active": session.tab_index(),
         }));
     }
 
-    // 即使确认关闭当前标签页，也保留磁盘 pendingQueue 供重连后继续同步
     let closed_tab = session.confirm_close_tab();
     if !closed_tab {
         session.replace_with(session.new_blank());
@@ -1046,9 +831,6 @@ pub(super) fn close_file(session: &mut Session, args: &Args) -> Result<Value, Co
         "closed": true,
         "tabClosed": closed_tab,
         "needsConfirmation": false,
-        "unsyncedWarning": false,
-        "pendingSyncCount": pending_sync_count,
-        "pendingQueuePreserved": pending_sync_count > 0,
         "active": session.tab_index(),
     }))
 }

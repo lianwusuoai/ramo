@@ -39,6 +39,8 @@ pub struct LegendDraw {
     pub body: Rect,
     /// 标题「图例」的基线起点。
     pub title: (f32, f32),
+    /// 标题文字，默认「图例」，导出时按界面语言替换。
+    pub heading: String,
     pub rows: Vec<LegendRow>,
 }
 
@@ -169,6 +171,7 @@ pub fn legend_layout(
     Some(LegendDraw {
         body: Rect { x, y, w, h },
         title: (x + PAD, y + PAD + 14.0),
+        heading: "图例".into(),
         rows,
     })
 }

@@ -195,3 +195,68 @@ fn gantt_export_pdf_writes_valid_pdf() {
         json!({ "path": path, "overwrite": true }),
     );
 }
+
+/// 文件里的日期可以是任何数。一个坏日期不能让时间轴画出几亿格、把软件拖死。
+#[test]
+fn a_broken_date_in_a_file_does_not_blow_up_the_time_axis() {
+    for bad in [
+        json!(0),
+        json!(253_402_300_799_999_u64),
+        json!(i64::MAX),
+        json!(i64::MIN),
+        json!(u64::MAX),
+    ] {
+        for field in ["start", "due", "duration"] {
+            let good = json!({"start": 1_767_225_600_000_u64, "due": 1_767_312_000_000_u64});
+            let mut content = good.clone();
+            content[field] = bad.clone();
+            let task = |id: &str, content: Value| {
+                json!({"id": id, "title": id, "extensions": [
+                    {"provider": "org.xmind.ui.task", "content": content}]})
+            };
+            let mut s = from_root(
+                &json!({"id": "r", "title": "根", "children": {"attached":
+                    [task("a", content), task("b", good)]}})
+                .to_string(),
+            );
+            let view = ok(&mut s, "gantt.open", json!({"enabled": true}))["view"].clone();
+            let ticks = view["ticks"].as_array().unwrap().len();
+            assert!((1..=2000).contains(&ticks), "{field}={bad} 画了 {ticks} 格");
+            ok(&mut s, "gantt.linkTasks", json!({"from": "a", "to": "b"}));
+        }
+    }
+}
+
+/// 日期写到公元 9999 年以外没有意义，还会在推算截止时间时溢出，当场拒绝。
+#[test]
+fn dates_beyond_the_calendar_are_refused() {
+    let mut s = Session::blank_seeded(7);
+    let top = root(&mut s, 0);
+    let a = add(&mut s, &top, "甲");
+    let b = add(&mut s, &top, "乙");
+    ok(
+        &mut s,
+        "insert.task",
+        json!({"topic": b, "start": 1_767_225_600_000_u64}),
+    );
+    for args in [
+        json!({"topic": a, "start": u64::MAX}),
+        json!({"topic": a, "start": 5, "duration": u64::MAX}),
+        json!({"topic": a, "start": 253_402_300_799_999_u64}),
+    ] {
+        assert!(run(&mut s, "insert.task", args.clone()).is_err(), "{args}");
+    }
+    for (id, args) in [
+        ("task.dates", json!({"topic": b, "due": u64::MAX})),
+        (
+            "gantt.quickEditStart",
+            json!({"topic": b, "delta": i64::MAX}),
+        ),
+        (
+            "gantt.quickEditDuration",
+            json!({"topic": b, "duration": u64::MAX}),
+        ),
+    ] {
+        assert!(run(&mut s, id, args).is_err(), "{id}");
+    }
+}

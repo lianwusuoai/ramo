@@ -201,6 +201,29 @@ fn map_switches_uniform_free_hand_drawn_and_boundary_title() {
     assert!(sheet_field(&s, 0, "showBoundaryTitle").is_none());
 }
 
+/// 一键手绘要让分支线、边框、填充都变成手绘；斜线填充这类已经选好的样式不动，关掉能换回来。
+#[test]
+fn hand_drawn_covers_lines_borders_and_fills_and_keeps_other_patterns() {
+    let mut s = Session::blank_seeded(306);
+    let r = root(&mut s, 0);
+    add(&mut s, &r, "分支");
+    let before = layout_of(&s);
+    ok(&mut s, "map.handDrawn", json!({"enabled": true}));
+    let l = layout_of(&s);
+    assert!(l.nodes.iter().all(|n| n.style.border_sketch));
+    assert!(
+        l.nodes
+            .iter()
+            .skip(1)
+            .all(|n| n.style.fill_pattern == mm_layout::FillPattern::Sketch)
+    );
+    assert!(before.nodes.iter().all(|n| !n.style.border_sketch));
+    ok(&mut s, "map.handDrawn", json!({"enabled": false}));
+    let l = layout_of(&s);
+    assert!(l.nodes.iter().all(|n| !n.style.border_sketch));
+    assert_eq!(l.nodes, before.nodes, "关掉后外观和原来一样");
+}
+
 // ==================== P1 批次：任务显示、全局设置、工作日历（W3） ====================
 
 fn layout_of(s: &Session) -> mm_layout::SheetLayout {
@@ -520,6 +543,17 @@ fn p1_task_working_days_import_export_ics() {
     // 损坏 ICS 拒绝且不留半次修改
     let bad_path = dir.path("bad.ics");
     std::fs::write(&bad_path, "这不是日历文件").unwrap();
+    // 导出不能不打招呼就盖掉已有的文件，也不能写到不是日历的文件里。
+    let mine = std::fs::read(&export_path).unwrap();
+    for path in [export_path.as_str(), "notes.txt"] {
+        assert!(run(&mut s, "task.workingDays", json!({ "exportIcs": path })).is_err());
+    }
+    assert_eq!(std::fs::read(&export_path).unwrap(), mine);
+    ok(
+        &mut s,
+        "task.workingDays",
+        json!({ "exportIcs": export_path, "overwrite": true }),
+    );
     assert!(
         run(&mut s, "task.workingDays", json!({ "importIcs": bad_path })).is_err(),
         "损坏 ICS 必须拒绝"

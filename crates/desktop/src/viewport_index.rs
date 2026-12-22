@@ -2,7 +2,6 @@
 use crate::relzone_canvas::{BoundaryGeo, sheet_boundaries};
 use eframe::egui::{Rect, pos2};
 use mm_layout::{Connector, Seg, SheetLayout};
-use mm_model::Document;
 use std::sync::Arc;
 
 const BLOCK: usize = 64;
@@ -38,8 +37,7 @@ fn extent(shape: &Connector) -> Rect {
 }
 
 impl ViewportIndex {
-    pub fn build(doc: &Document, layout: &SheetLayout) -> Self {
-        let mut has_boundaries = false;
+    pub fn build(layout: &SheetLayout) -> Self {
         let mut images = Vec::new();
         let mut hidden_topics = layout.skipped_aux + layout.zone_hidden;
         let nodes = layout
@@ -53,9 +51,6 @@ impl ViewportIndex {
                     if node.image.is_some() {
                         images.push(chunk * BLOCK + i);
                     }
-                    has_boundaries |= doc
-                        .topic(node.topic)
-                        .is_some_and(|t| t.extra.contains_key("boundaries"));
                     let r = node.occupied();
                     bounds.extend_with(pos2(r.x, r.y));
                     bounds.extend_with(pos2(r.right(), r.bottom()));
@@ -72,11 +67,7 @@ impl ViewportIndex {
                     .fold(Rect::NOTHING, |r, l| r.union(extent(&l.shape)))
             })
             .collect();
-        let boundaries = if has_boundaries {
-            sheet_boundaries(doc, layout).into()
-        } else {
-            Arc::default()
-        };
+        let boundaries = sheet_boundaries(layout).into();
         Self {
             nodes,
             links,

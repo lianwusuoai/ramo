@@ -2,16 +2,17 @@
 //!
 //! 把功能清单（`crates/catalog`，来自对原版的盘点）和实际的代码对照，生成
 //! `docs/parity-checklist.md`：
-//! - 「已接通」：命令注册表里有实现它的命令；
-//! - 「有测试」：`crates/*/tests` 里有测试用到了这条命令；
+//! - 每一项处在哪一档：正式、实验、只写字段、冻结、不做，或者还没做；
+//! - 样本库里的真实文件有多少份改得动，见 [`crate::editable`]；
 //! - 「原版实测」：取自 `docs/acceptance.md`，只有真机验收后由人改动。
 //!
 //! 文件是生成的，不能手改。`--check` 用在总检查里，文件过期就失败。
 
-use crate::Result;
+use crate::{Result, editable};
 use mm_catalog::{Item, Reach, Tier, command_for, items};
 use mm_layout::Structure;
 use mm_session::commands;
+use mm_session::tiers::{self, Tier as Release};
 use std::collections::HashSet;
 use std::fmt::Write;
 use std::path::Path;
@@ -25,9 +26,15 @@ struct Acceptance {
 
 #[derive(Clone, Copy, PartialEq)]
 enum State {
-    Tested,
-    Live,
-    /// 一类结构里只实现了一部分方向或变体。不计入「已接通」。
+    /// 有命令实现，按发布档位分。每条命令都要有测试，见下面的核对。
+    Stable,
+    Experimental,
+    FieldOnly,
+    /// 代码保留，不对外提供，也不再扩展。
+    Frozen,
+    /// 决定不做，原因见 `mm_catalog::dropped`。
+    Dropped,
+    /// 一类结构里只实现了一部分方向或变体。
     Partial,
     Missing,
     /// 要等桌面窗口、系统集成或联网服务，无界面阶段做不了。
@@ -45,11 +52,15 @@ pub fn run(root: &Path, check: bool) -> Result<()> {
     let state_of = |item: &Item| -> State {
         let command = command_for(item.id);
         if commands::find(command).is_some() {
-            return if tests.contains(&format!("\"{command}\"")) {
-                State::Tested
-            } else {
-                State::Live
+            return match tiers::classify(command).0 {
+                Release::Stable => State::Stable,
+                Release::Experimental => State::Experimental,
+                Release::FieldOnly => State::FieldOnly,
+                Release::Hidden => State::Frozen,
             };
+        }
+        if mm_catalog::dropped(item.id).is_some() {
+            return State::Dropped;
         }
         match item.reach {
             Reach::Command => State::Missing,
@@ -83,6 +94,12 @@ pub fn run(root: &Path, check: bool) -> Result<()> {
             problems.push(format!("命令 {} 没有任何测试用到它", command.id));
         }
     }
+    for item in items() {
+        if mm_catalog::dropped(item.id).is_some() && commands::find(command_for(item.id)).is_some()
+        {
+            problems.push(format!("{} 登记为不做，却有命令实现它", item.id));
+        }
+    }
     for structure in &structures {
         let known = items().iter().any(|item| {
             item.reach == Reach::Layout
@@ -96,7 +113,8 @@ pub fn run(root: &Path, check: bool) -> Result<()> {
         return Err(problems.join("\n  ").into());
     }
 
-    let text = render(&acceptance, &structures, &state_of);
+    let files = editable::measure(&root.join("corpus/real"))?;
+    let text = render(&acceptance, &structures, &files, &state_of);
     let path = root.join(OUTPUT);
     if check {
         if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
@@ -113,16 +131,26 @@ pub fn run(root: &Path, check: bool) -> Result<()> {
 fn render(
     acceptance: &[Acceptance],
     structures: &[String],
+    files: &editable::Tally,
     state_of: &dyn Fn(&Item) -> State,
 ) -> String {
     let all = items();
     let count = |list: &[&Item], state: State| list.iter().filter(|i| state_of(i) == state).count();
     let everything: Vec<&Item> = all.iter().collect();
-    let tested = count(&everything, State::Tested);
-    let live = tested + count(&everything, State::Live);
-    let later = count(&everything, State::Later);
     let passed =
         |column: fn(&Acceptance) -> &str| acceptance.iter().filter(|a| column(a) == "通过").count();
+
+    let split = |list: &[&Item]| -> String {
+        [
+            State::Stable,
+            State::Experimental,
+            State::FieldOnly,
+            State::Frozen,
+            State::Dropped,
+        ]
+        .map(|state| format!(" {} |", count(list, state)))
+        .concat()
+    };
 
     let mut out = String::new();
     // 写入 String 不会失败，忽略返回值。
@@ -130,20 +158,32 @@ fn render(
         out,
         "# 功能对照清单\n\n\
          > 本文件由 `cargo xtask parity` 生成，不要手改。数字只随代码、测试和真机验收变化。\n\n\
+         ## 真实文件能不能改\n\n\
+         样本库里原版生成的文件，逐个主题真的删、加、撤销一遍（`cargo xtask editable`）。\
+         更大一批公开文件的结果见 [真实文件可编辑率](editability.md)。\n\n{}\n\
+         ## 功能\n\n\
          清单共 **{}** 项，来自对原版 Xmind 27.01.05089 的[盘点](inventory/README.md)：\
-         一项是一个用户能单独触发的操作，或一个能单独调整的属性。\
-         其中 {later} 项要等桌面窗口、系统集成或联网服务，其余可以先做成引擎命令。\n\n\
-         | 口径 | 进度 | 说明 |\n|---|---|---|\n\
-         | 已接通 | {live} / {} | 有命令实现它。**只说明能调用，不说明行为和原版一致。** |\n\
-         | 有测试 | {tested} / {} | 有自动测试用到。测试覆盖的是我们自己定义的行为。 |\n\
+         一项是一个用户能单独触发的操作，或一个能单独调整的属性。\n\n\
+         | 档位 | 项数 | 说明 |\n|---|---|---|\n\
+         | 正式 | {} | 可以用。**不说明行为和原版一致。** |\n\
+         | 实验 | {} | 可以用，没验证到位。 |\n\
+         | 只写字段 | {} | 写进文件，本软件不显示效果。 |\n\
+         | 冻结 | {} | 代码保留，不提供，也不再扩展。 |\n\
+         | 不做 | {} | 要有服务端，或和「免费、离线、开源」冲突。 |\n\
+         | 没做完 | {} | |\n\
          | 原版实测通过（Mac） | {} / {} | 取自[验收表](acceptance.md)，需要真机和原版。 |\n\
          | 原版实测通过（Windows） | {} / {} | 同上。 |\n\n\
-         结构按方向逐个实现，已有：{}。清单里一类结构只算一项，没做全的标「部分」，不计入已接通。\n\n\
-         桌面窗口里已经能用的交互（选中、缩放、平移、大纲等）还没有登记成命令，\
-         在这里仍然显示「待窗口」。\n",
+         结构按方向逐个实现，已有：{}。清单里一类结构只算一项，没做全的标「部分」。\n",
+        editable::table(files),
         all.len(),
-        all.len(),
-        all.len(),
+        count(&everything, State::Stable),
+        count(&everything, State::Experimental),
+        count(&everything, State::FieldOnly),
+        count(&everything, State::Frozen),
+        count(&everything, State::Dropped),
+        count(&everything, State::Partial)
+            + count(&everything, State::Missing)
+            + count(&everything, State::Later),
         passed(|a| &a.mac),
         acceptance.len(),
         passed(|a| &a.windows),
@@ -158,20 +198,11 @@ fn render(
     let _ = writeln!(
         out,
         "## 按原版的套餐档位\n\n我们全部免费，这张表只回答「原版的付费功能做了多少」。\n\n\
-         | 原版档位 | 项数 | 已接通 | 有测试 | 待窗口、系统或服务 |\n|---|---:|---:|---:|---:|"
+         | 原版档位 | 项数 | 正式 | 实验 | 只写字段 | 冻结 | 不做 |\n|---|---:|---:|---:|---:|---:|---:|"
     );
     for tier in Tier::ALL {
         let list: Vec<&Item> = all.iter().filter(|i| i.tier == tier).collect();
-        let tested = count(&list, State::Tested);
-        let _ = writeln!(
-            out,
-            "| {} | {} | {} | {} | {} |",
-            tier.name(),
-            list.len(),
-            tested + count(&list, State::Live),
-            tested,
-            count(&list, State::Later),
-        );
+        let _ = writeln!(out, "| {} | {} |{}", tier.name(), list.len(), split(&list),);
     }
 
     let mut groups: Vec<&str> = Vec::new();
@@ -182,26 +213,16 @@ fn render(
     }
     let _ = writeln!(
         out,
-        "\n## 按分组\n\n| 分组 | 项数 | 已接通 | 有测试 | 待窗口、系统或服务 |\n|---|---:|---:|---:|---:|"
+        "\n## 按分组\n\n| 分组 | 项数 | 正式 | 实验 | 只写字段 | 冻结 | 不做 |\n|---|---:|---:|---:|---:|---:|---:|"
     );
     for group in &groups {
         let list: Vec<&Item> = all.iter().filter(|i| i.group == *group).collect();
-        let tested = count(&list, State::Tested);
-        let _ = writeln!(
-            out,
-            "| {group} | {} | {} | {} | {} |",
-            list.len(),
-            tested + count(&list, State::Live),
-            tested,
-            count(&list, State::Later),
-        );
+        let _ = writeln!(out, "| {group} | {} |{}", list.len(), split(&list),);
     }
 
     let _ = writeln!(
         out,
-        "\n## 明细\n\n状态：`有测试` 已接通且有测试　`已接通` 能调用但没有测试　`部分`　`未做`　\
-         `待窗口` `待系统` `待服务` 无界面阶段做不了\n\n\
-         「实现」一列是实现它的引擎命令，和清单项同名时不写。"
+        "\n## 明细\n\n「实现」一列是实现它的引擎命令，和清单项同名时不写。"
     );
     for group in &groups {
         let _ = writeln!(
@@ -210,8 +231,11 @@ fn render(
         );
         for item in all.iter().filter(|i| i.group == *group) {
             let state = match (state_of(item), item.reach) {
-                (State::Tested, _) => "有测试",
-                (State::Live, _) => "已接通",
+                (State::Stable, _) => "正式",
+                (State::Experimental, _) => "实验",
+                (State::FieldOnly, _) => "只写字段",
+                (State::Frozen, _) => "冻结",
+                (State::Dropped, _) => "不做",
                 (State::Partial, _) => "部分",
                 (State::Missing, _) => "未做",
                 (State::Later, Reach::System) => "待系统",

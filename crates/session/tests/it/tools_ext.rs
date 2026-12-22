@@ -111,7 +111,7 @@ fn pitch_gantt_map_shot_merge_and_masking() {
     assert!(
         std::fs::read_to_string(&gantt_svg)
             .unwrap()
-            .contains("Gantt Schedule")
+            .contains("甘特图 — ")
     );
 
     let shot_path = dir.path("shot.png");
@@ -122,6 +122,28 @@ fn pitch_gantt_map_shot_merge_and_masking() {
     );
     assert!(shot["width"].as_u64().unwrap() > 0);
     assert!(std::path::Path::new(&shot_path).exists());
+    let wide = shot["width"].as_f64().unwrap() / shot["height"].as_f64().unwrap();
+    assert!((wide - 16.0 / 9.0).abs() < 0.01, "比例要真的用上：{wide}");
+    let bare = ok(
+        &mut s,
+        "tools.mapShot",
+        json!({ "frame": "none", "shadow": false }),
+    );
+    let framed = ok(
+        &mut s,
+        "tools.mapShot",
+        json!({ "frame": "large", "shadow": false }),
+    );
+    assert!(
+        framed["width"].as_u64() > bare["width"].as_u64(),
+        "画框要真的加上"
+    );
+    assert!(
+        bare["dataUrl"]
+            .as_str()
+            .unwrap()
+            .starts_with("data:image/png;base64,")
+    );
 
     let extra_path = dir.path("extra.xmind");
     let mut other = Session::blank();

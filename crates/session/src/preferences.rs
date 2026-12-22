@@ -4,7 +4,8 @@ use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-const MAX_SIZE: usize = 64 * 1024;
+/// 自建主题、教过的词都存在设置里，一套主题就有好几千字节，所以给得宽一些。
+const MAX_SIZE: usize = 4 * 1024 * 1024;
 
 /// 未绑定路径时只保存在会话内。
 #[derive(Clone, Debug, Default)]
@@ -15,7 +16,7 @@ pub(crate) struct Preferences {
 }
 
 /// 从指定路径读取偏好设置文件。
-/// 文件不存在时返回空 Map；超过 65536 字节时返回错误；
+/// 文件不存在时返回空 Map；超过 `MAX_SIZE` 时返回错误；
 /// 反序列化失败时返回错误，绝不忽略坏配置。
 fn read(path: &Path) -> Result<Map<String, Value>, CommandError> {
     let file = match File::open(path) {
@@ -30,7 +31,7 @@ fn read(path: &Path) -> Result<Map<String, Value>, CommandError> {
     file.take(MAX_SIZE as u64 + 1).read_to_end(&mut buf)?;
 
     if buf.len() > MAX_SIZE {
-        return Err(CommandError::Io("偏好设置文件超过 65536 字节".to_string()));
+        return Err(CommandError::Io("偏好设置文件超过 4 MB".to_string()));
     }
 
     let map: Map<String, Value> =
@@ -40,6 +41,8 @@ fn read(path: &Path) -> Result<Map<String, Value>, CommandError> {
 
 /// 只用于新建内容。打开文件、切换语言和撤销时绝不重写已有标题。
 pub(crate) struct NewNames {
+    /// 模板内容用哪一列译文：0 简体、1 繁体、2 英文。
+    pub template_column: usize,
     pub sheet: &'static str,
     pub central: &'static str,
     pub main: &'static str,
@@ -204,7 +207,13 @@ impl NewNames {
                 "概要",
             ],
         };
+        let template_column = match code {
+            "zh-CN" => 0,
+            "zh-TW" => 1,
+            _ => 2,
+        };
         Self {
+            template_column,
             sheet,
             central,
             main,
@@ -224,15 +233,15 @@ impl Session {
     }
 
     pub(crate) fn new_names(&self) -> NewNames {
-        let code = self
-            .preference("language")
-            .and_then(Value::as_str)
-            .unwrap_or("auto");
-        NewNames::for_language(if code == "auto" {
-            self.prefs.system_language.unwrap_or("zh-CN")
-        } else {
-            code
-        })
+        NewNames::for_language(self.language_code())
+    }
+
+    /// 现在用的界面语言，如 `zh-CN`。
+    pub(crate) fn language_code(&self) -> &str {
+        match self.preference("language").and_then(Value::as_str) {
+            Some(code) if code != "auto" => code,
+            _ => self.prefs.system_language.unwrap_or("zh-CN"),
+        }
     }
 
     /// 绑定桌面配置路径。读取失败时保留现有偏好，后续保存仍须先读回原文件。
@@ -242,6 +251,28 @@ impl Session {
         self.prefs.data = data?;
         self.apply_default_zoom();
         Ok(())
+    }
+
+    /// 同上，但文件内容坏了时把它改名留在原处，换一份新的重新开始，返回留下的文件。
+    /// 否则之后改任何设置都会失败，用户也不知道该去删哪个文件。
+    pub fn load_or_reset_preferences(
+        &mut self,
+        path: PathBuf,
+    ) -> Result<Option<PathBuf>, CommandError> {
+        let Err(error) = self.load_preferences(path.clone()) else {
+            return Ok(None);
+        };
+        // 没有权限之类的读不出来，不是内容坏了，不去动它。
+        if std::fs::read(&path).is_err() {
+            return Err(error);
+        }
+        let kept = (1..100)
+            .map(|n| path.with_extension(format!("damaged-{n}.json")))
+            .find(|kept| !kept.exists())
+            .ok_or(error)?;
+        std::fs::rename(&path, &kept)?;
+        self.load_preferences(path)?;
+        Ok(Some(kept))
     }
 
     pub fn always_guideline(&self) -> bool {
@@ -263,6 +294,39 @@ impl Session {
             .get("addTopicButton")
             .and_then(Value::as_bool)
             .unwrap_or(true)
+    }
+
+    /// 启动时要不要自动看一眼有没有新版本，默认要。
+    pub fn update_reminder(&self) -> bool {
+        self.prefs
+            .data
+            .get("updateReminder")
+            .and_then(Value::as_bool)
+            .unwrap_or(true)
+    }
+
+    /// 用户选了「跳过这一版」的版本号。
+    pub fn skipped_update(&self) -> Option<&str> {
+        self.prefs.data.get("skippedUpdate")?.as_str()
+    }
+
+    /// 现在该不该自动查一次更新（`now` 是 1970 年以来的秒数）。该查就当场记下时间，
+    /// 所以没联上网也不会反复去试。记不下来就不查，免得每次启动都联网。
+    pub fn claim_update_check(&mut self, now: u64) -> bool {
+        const DAY: u64 = 24 * 60 * 60;
+        if self.prefs.path.is_none() || !self.update_reminder() {
+            return false;
+        }
+        let last = self
+            .prefs
+            .data
+            .get("updateCheckedAt")
+            .and_then(Value::as_u64);
+        // 上次的时间比现在还晚，说明系统时钟调过，照常查。
+        if last.is_some_and(|last| last <= now && now - last < DAY) {
+            return false;
+        }
+        self.set_preference("updateCheckedAt", now.into()).is_ok()
     }
 
     pub(crate) fn preference(&self, key: &str) -> Option<&Value> {
@@ -297,9 +361,7 @@ impl Session {
             let bytes =
                 serde_json::to_vec(&new_map).map_err(|e| CommandError::Io(e.to_string()))?;
             if bytes.len() > MAX_SIZE {
-                return Err(CommandError::Io(
-                    "序列化后偏好设置超过 65536 字节".to_string(),
-                ));
+                return Err(CommandError::Io("偏好设置超过 4 MB".to_string()));
             }
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent)?;
@@ -358,5 +420,38 @@ impl Session {
             .and_then(Value::as_str)
             .filter(|m| Self::FLOATING_MODES.contains(m))
             .unwrap_or("always")
+    }
+}
+
+/// 这次启动和上次比有什么不同。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Launch {
+    /// 第一次用。
+    First,
+    /// 换了新版本后第一次打开。
+    Updated,
+    Same,
+}
+
+impl Session {
+    /// 记下当前版本，返回是不是第一次用、是不是刚更新。没绑定偏好文件时不算。
+    pub fn note_launch(&mut self, version: &str) -> Launch {
+        if self.prefs.path.is_none() {
+            return Launch::Same;
+        }
+        let known = !self.prefs.data.is_empty();
+        let last = self.preference("lastVersion").and_then(Value::as_str);
+        if last == Some(version) {
+            return Launch::Same;
+        }
+        // 记不下来就当没变过，免得每次启动都提示。
+        if self.set_preference("lastVersion", version.into()).is_err() {
+            return Launch::Same;
+        }
+        if known {
+            Launch::Updated
+        } else {
+            Launch::First
+        }
     }
 }

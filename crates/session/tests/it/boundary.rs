@@ -16,7 +16,7 @@ fn four() -> (Session, String, Vec<String>) {
 }
 
 #[test]
-fn boundary_add_records_range_on_the_parent_and_locks_child_order() {
+fn boundary_add_records_range_on_the_parent_and_follows_its_topic() {
     let (mut s, root, kids) = four();
     let before = s.doc().clone();
     let result = ok(&mut s, "boundary.add", json!({ "topic": kids[1] }));
@@ -33,11 +33,14 @@ fn boundary_add_records_range_on_the_parent_and_locks_child_order() {
     assert_eq!(list[0]["range"], json!("(1,1)"));
     // 外框记在父主题上，不记在被围住的子主题上。
     assert!(field(&s, &kids[1], "boundaries").is_none());
-    // 子主题顺序被锁：不能再调整顺序。
+    // 顺序不锁，外框跟着它围住的主题走。
     let parent = s.doc().find(&root).unwrap();
-    assert!(s.doc().topic(parent).unwrap().order_locked);
-    let err = run(&mut s, "topic.moveDown", json!({ "topic": kids[1] }));
-    assert!(err.is_err());
+    assert!(!s.doc().topic(parent).unwrap().order_locked);
+    ok(&mut s, "topic.moveDown", json!({ "topic": kids[1] }));
+    let moved = field(&s, &root, "boundaries").unwrap();
+    assert_eq!(moved[0]["range"], json!("(2,2)"));
+    assert_eq!(moved[0]["rangeStart"], json!(2));
+    ok(&mut s, "edit.undo", json!({}));
 
     ok(&mut s, "edit.undo", json!({}));
     assert!(s.doc().content_eq(&before));

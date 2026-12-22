@@ -1,0 +1,896 @@
+zh-CN	zh-TW	en
+不支持的图像格式：{other:?}	不支援的影像格式：{other:?}	Unsupported image format: {other:?}
+无法识别图像格式：{e}	無法識別影像格式：{e}	Cannot recognize the image format: {e}
+图像尺寸为空	影像尺寸為空	The image has no size
+待去背图像尺寸为空	待去背影像尺寸為空	The image to process has no size
+图像像素过多（{w}x{h}），超过安全上限	影像像素過多（{w}x{h}），超過安全上限	The image has too many pixels ({w}x{h}) and exceeds the safe limit
+没有可导出的演说页面	沒有可匯出的演說頁面	There are no slides to export
+没有可导出的主题	沒有可匯出的主題	There are no topics to export
+没有可导出的页面	沒有可匯出的頁面	There are no pages to export
+非法倍数: {scale}	非法倍數: {scale}	Invalid scale: {scale}
+边长超限: {w}x{h}	邊長超限: {w}x{h}	Side length over the limit: {w}x{h}
+像素总数超限: {pixels}	像素總數超限: {pixels}	Total pixels over the limit: {pixels}
+SVG 预览上限为 2 MiB	SVG 預覽上限為 2 MiB	SVG previews are limited to 2 MiB
+缺少 SVG 根元素	缺少 SVG 根元素	The SVG root element is missing
+仅支持不含外部引用的简单静态 SVG	僅支援不含外部引用的簡單靜態 SVG	Only simple static SVGs without external references are supported
+SVG 画布尺寸超出预览上限	SVG 畫布尺寸超出預覽上限	The SVG canvas is too large to preview
+无法分配 SVG 预览	無法分配 SVG 預覽	Cannot allocate the SVG preview
+非法尺寸 {width}x{height}	非法尺寸 {width}x{height}	Invalid size {width}x{height}
+未知比例 {other}	未知比例 {other}	Unknown ratio {other}
+非法页面尺寸	非法頁面尺寸	Invalid page size
+图形嵌套太深	圖形嵌套太深	Shapes are nested too deeply
+含有滤镜、蒙版或混合模式	含有濾鏡、蒙版或混合模式	Contains filters, masks or blend modes
+图片没有尺寸	圖片沒有尺寸	The image has no size information
+不支持的图片格式	不支援的圖片格式	Unsupported image format
+字体无法嵌入	字體無法嵌入	The font cannot be embedded
+复杂的裁剪区	複雜的裁剪區	Complex clipping area
+空的裁剪区	空的裁剪區	Empty clipping area
+JSON 解析失败：{e}	JSON 解析失敗：{e}	Cannot parse JSON: {e}
+内容嵌套 {depth} 层，超过上限 {max} 层	內容嵌套 {depth} 層，超過上限 {max} 層	Content is nested {depth} levels deep, over the limit of {max}
+{name} 解压后超过 {limit} 字节	{name} 解壓後超過 {limit} 位元組	{name} is larger than {limit} bytes when unpacked
+文件包里有 {n} 个条目，超过上限	檔案包裡有 {n} 個條目，超過上限	The package has {n} entries, over the limit
+加解密失败：{e}	加解密失敗：{e}	Encryption or decryption failed: {e}
+早期 XML 格式的加密文件，暂时不能打开	早期 XML 格式的加密檔案，暫時不能開啟	This is an encrypted file in the early XML format, which cannot be opened yet
+文件包里没有 content.xml	檔案包裡沒有 content.xml	The package has no content.xml
+content.xml 不是 UTF-8 编码的文本	content.xml 不是 UTF-8 編碼的文字	content.xml is not UTF-8 text
+有一张画布没有中心主题	有一張畫布沒有中心主題	One sheet has no central topic
+文件已加密保护，请提供密码并通过 file.openEncrypted 打开	檔案已加密保護，請提供密碼並通過 file.openEncrypted 開啟	This file is password protected. Provide the password and open it with file.openEncrypted
+这不是早期 XML 格式的文件	這不是早期 XML 格式的檔案	This is not a file in the early XML format
+非法资源条目路径（必须位于 resources/ 下）：{entry_path}	非法資源條目路徑（必須位於 resources/ 下）：{entry_path}	Invalid resource path (must be under resources/): {entry_path}
+非法资源文件名：{entry_path}	非法資源檔名：{entry_path}	Invalid resource file name: {entry_path}
+content.json 的最外层不是画布列表	content.json 的最外層不是畫布列表	The top level of content.json is not a list of sheets
+文件里没有画布	檔案裡沒有畫布	The file has no sheets
+第 {} 张画布不是对象	第 {} 張畫布不是物件	Sheet {} is not an object
+第 {} 张画布没有中心主题	第 {} 張畫布沒有中心主題	Sheet {} has no central topic
+根元素是 <{}>，不是 <map>	根元素是 <{}>，不是 <map>	The root element is <{}>, not <map>
+主题嵌套超过 {limit} 层的导入上限	主題嵌套超過 {limit} 層的匯入上限	Topics are nested deeper than the import limit of {limit} levels
+主题数超过 {limit} 个的导入上限	主題數超過 {limit} 個的匯入上限	The file has more topics than the import limit of {limit}
+文件结构不对：{e}	檔案結構不對：{e}	The file structure is wrong: {e}
+父主题不存在	父主題不存在	The parent topic does not exist
+根元素是 <{root_name}>，不是 MindManager 的 <Map>	根元素是 <{root_name}>，不是 MindManager 的 <Map>	The root element is <{root_name}>, not MindManager’s <Map>
+MindManager 文档中没有找到 Topic 主题树	MindManager 文件中沒有找到 Topic 主題樹	No topic tree was found in the MindManager document
+plist 顶层不是 dict	plist 頂層不是 dict	The top level of the plist is not a dict
+主题树根不是 dict	主題樹根不是 dict	The root of the topic tree is not a dict
+根元素是 <{}>，不是 <opml>	根元素是 <{}>，不是 <opml>	The root element is <{}>, not <opml>
+缺少 <body>	缺少 <body>	<body> is missing
+根元素是 <{}>，不是 <plist>	根元素是 <{}>，不是 <plist>	The root element is <{}>, not <plist>
+<plist> 里没有值元素	<plist> 裡沒有值元素	<plist> has no value element
+plist 中出现未知元素 <{other}>	plist 中出現未知元素 <{other}>	Unknown element <{other}> in the plist
+JSON 末尾有多余内容	JSON 末尾有多余內容	There is extra content after the JSON
+JSON 在第 {} 字节处无法解析	JSON 在第 {} 位元組處無法解析	Cannot parse the JSON at byte {}
+JSON 字面量错误	JSON 字面量錯誤	Invalid JSON literal
+JSON 数字编码错误	JSON 數字編碼錯誤	Invalid JSON number encoding
+JSON 数字 {text} 无效	JSON 數字 {text} 無效	Invalid JSON number {text}
+JSON 字符串未闭合	JSON 字串未閉合	Unterminated JSON string
+JSON 转义未闭合	JSON 轉義未閉合	Unterminated JSON escape
+JSON \u 转义截断	JSON \u 轉義截斷	Truncated JSON \u escape
+JSON \u 转义编码错误	JSON \u 轉義編碼錯誤	Invalid encoding in a JSON \u escape
+JSON \u 转义非法	JSON \u 轉義非法	Invalid JSON \u escape
+JSON 未知转义	JSON 未知轉義	Unknown JSON escape
+JSON 字符串编码错误	JSON 字串編碼錯誤	Invalid JSON string encoding
+JSON 容器嵌套超过 {MAX_JSON_NESTING} 层	JSON 容器嵌套超過 {MAX_JSON_NESTING} 層	JSON containers are nested deeper than {MAX_JSON_NESTING} levels
+JSON 对象键必须是字符串	JSON 物件鍵必須是字串	JSON object keys must be strings
+JSON 对象缺少冒号	JSON 物件缺少冒號	A colon is missing in a JSON object
+JSON 对象缺少逗号或闭括号	JSON 物件缺少逗號或閉括號	A comma or closing brace is missing in a JSON object
+JSON 数组缺少逗号或闭括号	JSON 陣列缺少逗號或閉括號	A comma or closing bracket is missing in a JSON array
+JSON 导图根不是对象	JSON 心智圖根不是物件	The root of the JSON map is not an object
+画布 {} 的中心主题有父主题	畫布 {} 的中心主題有父主題	The central topic of sheet {} has a parent topic
+主题 {} 在树里出现了两次	主題 {} 在樹裡出現了兩次	Topic {} appears twice in the tree
+索引里有 {} 个主题，树里能找到 {} 个	索引裡有 {} 個主題，樹裡能找到 {} 個	The index has {} topics but the tree has {}
+主题 {} 记录的父主题和实际位置不一致	主題 {} 記錄的父主題和實際位置不一致	Topic {} records a parent that does not match its position
+主题 {} 记录的类别和实际位置不一致	主題 {} 記錄的類別和實際位置不一致	Topic {} records a type that does not match its position
+插入位置 {index} 超出范围（最多 {len}）	插入位置 {index} 超出範圍（最多 {len}）	Insert position {index} is out of range (at most {len})
+主题已经在文档中	主題已經在文件中	The topic is already in the document
+ID 重复或为空：{id:?}	ID 重複或為空：{id:?}	Duplicate or empty ID: {id:?}
+字段 {key} 有专门的操作负责，不能直接修改	欄位 {key} 有專門的操作負責，不能直接修改	Field {key} has its own operation and cannot be changed directly
+该方法只能在构建文档时使用	該方法只能在構建文件時使用	This method can only be used while building a document
+文档内部结构不一致：{what}	文件內部結構不一致：{what}	The document structure is inconsistent: {what}
+序列化云端索引失败：{e}	序列化雲端索引失敗：{e}	Cannot write the cloud index: {e}
+上传内容超过上限（最大 {} MiB，当前 {} 字节）	上傳內容超過上限（最大 {} MiB，目前 {} 位元組）	The upload is too large (at most {} MiB, currently {} bytes)
+云端写入后读回校验失败：SHA-256 或字节数不匹配	雲端寫入後讀回驗證失敗：SHA-256 或位元組數不匹配	Verification after the cloud write failed: the SHA-256 or size does not match
+云端实体文件缺失或不可读（{expected_sha}）：{e}	雲端實體檔案缺失或不可讀（{expected_sha}）：{e}	The cloud file is missing or unreadable ({expected_sha}): {e}
+云端实体文件校验失败：期望 SHA-256 {expected_sha}，实际 {actual}	雲端實體檔案驗證失敗：期望 SHA-256 {expected_sha}，實際 {actual}	Cloud file verification failed: expected SHA-256 {expected_sha}, got {actual}
+当前只读文件没有原始字节可序列化	目前只讀檔案沒有原始位元組可序列化	This read-only file has no original bytes to write
+{} 没有参数 {name}，可用的参数：{}	{} 沒有參數 {name}，可用的參數：{}	{} has no parameter {name}. Available parameters: {}
+{} 的参数 {}（{}）{}	{} 的參數 {}（{}）{}	{} parameter {} ({}) {}
+主题不在当前文档	主題不在目前文件	The topic is not in this document
+非法页: {other}	非法頁: {other}	Invalid page: {other}
+请先开始演说	請先開始演說	Start the presentation first
+大纲视图或演说期间不能进入专注模式	大綱視圖或演說期間不能進入專注模式	Zen mode is not available in outline view or during a presentation
+未知外观风格: {}	未知外觀風格: {}	Unknown appearance: {}
+请先进入专注模式	請先進入專注模式	Enter Zen mode first
+style 应为 icons 或 iconsAndText	style 應為 icons 或 iconsAndText	style must be icons or iconsAndText
+缩放比例应在 10% 到 400% 之间	縮放比例應在 10% 到 400% 之間	Zoom must be between 10% and 400%
+当前文件不是旧版 XML 格式	目前檔案不是舊版 XML 格式	This file is not in the old XML format
+路径不在最近记录中，{raw}	路徑不在最近記錄中，{raw}	The path is not in the recent files: {raw}
+不是文件，{}	不是檔案，{}	Not a file: {}
+无父目录，{}	無父目錄，{}	No parent folder: {}
+父路径非 UTF-8，{}	父路徑非 UTF-8，{}	The parent path is not UTF-8: {}
+文件路径无法显示	檔案路徑無法顯示	The file path cannot be displayed
+缺少 mode 参数	缺少 mode 參數	The mode parameter is missing
+未知的浮动工具栏模式 {mode}	未知的浮動工具欄模式 {mode}	Unknown floating toolbar mode {mode}
+外观模式应为 auto、default 或 dark	外觀模式應為 auto、default 或 dark	The appearance must be auto, default or dark
+percent 须为档位之一：50 80 100 120 150 200 300	percent 須為檔位之一：50 80 100 120 150 200 300	percent must be one of: 50 80 100 120 150 200 300
+找不到主题 {id}	找不到主題 {id}	Cannot find topic {id}
+缺少参数 {name}	缺少參數 {name}	Parameter {name} is missing
+找不到这张画布	找不到這張畫布	Cannot find this sheet
+文档还没有保存位置，请用 file.saveAs	文件還沒有儲存位置，請用 file.saveAs	The document has not been saved yet. Use file.saveAs
+画布另存时缺少父主题	畫布另存時缺少父主題	The parent topic is missing while saving the sheet
+画布另存时缺少中心主题	畫布另存時缺少中心主題	The central topic is missing while saving the sheet
+保存路径不能为空	儲存路徑不能為空	The save path cannot be empty
+{} 已存在；确认覆盖请加 overwrite: true	{} 已存在；確認覆蓋請加 overwrite: true	{} already exists. Add overwrite: true to replace it
+不能用单张画布覆盖当前导图文件	不能用單張畫布覆蓋目前心智圖檔案	A single sheet cannot replace the current map file
+file.export.svg 的路径要以 .svg 结尾	file.export.svg 的路徑要以 .svg 結尾	The path for file.export.svg must end in .svg
+主题不在父主题的子项里	主題不在父主題的子項裡	The topic is not among its parent’s subtopics
+缺少联系 ID	缺少關聯線 ID	The relationship ID is missing
+联系 ID 不能为空	關聯線 ID 不能為空	The relationship ID cannot be empty
+画布没有联系	畫布沒有關聯線	The sheet has no relationships
+找不到联系 {}	找不到關聯線 {}	Cannot find relationship {}
+联系 ID 重复	關聯線 ID 重複	Duplicate relationship ID
+省略标题字段时 title 必须为空字符串	省略標題欄位時 title 必須為空字串	When the title field is omitted, title must be an empty string
+拖出为自由主题不能与 parent/before/after/index/dx/dy 混用	拖出為自由主題不能與 parent/before/after/index/dx/dy 混用	Dragging out to a floating topic cannot be combined with parent/before/after/index/dx/dy
+拖出为自由主题需要 {name} 坐标	拖出為自由主題需要 {name} 坐標	Dragging out to a floating topic needs the {name} coordinate
+{name} 须为有限数且绝对值不超过一千万	{name} 須為有限數且絕對值不超過一千万	{name} must be a finite number no larger than ten million
+只有普通子主题能拖出为自由主题；已有自由主题请用 dx/dy 位移	只有普通子主題能拖出為自由主題；已有自由主題請用 dx/dy 位移	Only regular subtopics can be dragged out. Move an existing floating topic with dx/dy
+floating 只接受 true	floating 只接受 true	floating only accepts true
+移动自由主题 需要同时提供 dx 和 dy，且不能含 parent/before/after/index	移動自由主題 需要同時提供 dx 和 dy，且不能含 parent/before/after/index	Moving a floating topic needs both dx and dy, and no parent/before/after/index
+before、after、index 只能填一个	before、after、index 只能填一個	Use only one of before, after and index
+不能相对主题自己定位	不能相對主題自己定位	A topic cannot be placed relative to itself
+before / after 指定的主题不是新父主题的子主题	before / after 指定的主題不是新父主題的子主題	The topic given in before / after is not a subtopic of the new parent
+视口 {name} 必须大于 80，四周各留 40 像素	視口 {name} 必須大於 80，四週各留 40 像素	Viewport {name} must be larger than 80, leaving 40 pixels on each side
+无法获取画布布局	無法獲取畫布版面配置	Cannot get the sheet layout
+contentWidth 与 contentHeight 必须成对提供且为正整数	contentWidth 與 contentHeight 必須成對提供且為正整數	contentWidth and contentHeight must be given together as positive integers
+导图没有有效的内容尺寸	心智圖沒有有效的內容尺寸	The map has no valid content size
+不能删除大纲根主题	不能刪除大綱根主題	The outline’s root topic cannot be deleted
+换行选区超出标题范围	換行選區超出標題範圍	The line break is outside the title
+只支持画布方向键和框选命令	只支援畫布方向鍵和框選命令	Only arrow-key and box selection commands are supported
+已有富文本笔记，跳过纯文本	已有格式文字筆記，跳過純文字	There is already a formatted note, so the plain text was skipped
+笔记格式未知，无法编辑	筆記格式未知，無法編輯	The note format is unknown and cannot be edited
+未知的浮动工具栏动作 {action}	未知的浮動工具欄動作 {action}	Unknown floating toolbar action {action}
+{value} 不是有效的{what}，可用：{}	{value} 不是有效的{what}，可用：{}	{value} is not a valid {what}. Available: {}
+{value} 不是有效的颜色（#RRGGBB、#RRGGBBAA 或 none）	{value} 不是有效的顏色（#RRGGBB、#RRGGBBAA 或 none）	{value} is not a valid color (#RRGGBB, #RRGGBBAA or none)
+{value} 不是有效的长度（如 2、1.5、2pt）	{value} 不是有效的長度（如 2、1.5、2pt）	{value} is not a valid length (such as 2, 1.5 or 2pt)
+线宽 {raw} 格式无效	線寬 {raw} 格式無效	Invalid line width {raw}
+线宽 {raw} 必须是 0 到 100 之间的正数	線寬 {raw} 必須是 0 到 100 之間的正數	Line width {raw} must be a positive number up to 100
+{value} 不是有效的不透明度（0 到 1）	{value} 不是有效的不透明度（0 到 1）	{value} is not a valid opacity (0 to 1)
+color、width、pattern 至少提供一个	color、width、pattern 至少提供一個	Give at least one of color, width and pattern
+未知分支配色 {name}	未知分支配色 {name}	Unknown branch colors {name}
+缺少专区 ID	缺少專區 ID	The zone ID is missing
+画布没有专区	畫布沒有專區	The sheet has no zones
+找不到专区 {zone_id}	找不到專區 {zone_id}	Cannot find zone {zone_id}
+color、opacity、pattern 至少提供一个	color、opacity、pattern 至少提供一個	Give at least one of color, opacity and pattern
+网格列数必须在 1 到 999 之间，收到 {other}	網格列數必須在 1 到 999 之間，收到 {other}	The number of grid columns must be between 1 and 999, not {other}
+commands 必须是数组	commands 必須是陣列	commands must be an array
+commands 不能为空	commands 不能為空	commands cannot be empty
+一组最多 {MAX_BATCH} 条命令，收到 {} 条	一組最多 {MAX_BATCH} 條命令，收到 {} 條	A batch can have at most {MAX_BATCH} commands, not {}
+缺少命令 id	缺少命令 id	The command id is missing
+不能嵌套 edit.batch	不能嵌套 edit.batch	edit.batch cannot be nested
+edit.batch 只接受修改文档和只读查询的命令；打开、保存、导出、撤销和 ai.* 命令要单独执行	edit.batch 只接受修改文件和只讀查詢的命令；開啟、儲存、匯出、復原和 ai.* 命令要單獨執行	edit.batch only accepts commands that edit or read the document. Run open, save, export, undo and ai.* commands separately
+args 必须是 JSON 对象	args 必須是 JSON 物件	args must be a JSON object
+$ref 必须是文字，例如 "0.id"	$ref 必須是文字，例如 "0.id"	$ref must be text, such as "0.id"
+$ref「{path}」要以前面命令的序号开头	$ref「{path}」要以前面命令的序號開頭	$ref “{path}” must start with the number of an earlier command
+$ref「{path}」引用的第 {index} 条命令还没有执行	$ref「{path}」引用的第 {index} 條命令還沒有執行	$ref “{path}” points to command {index}, which has not run yet
+$ref「{path}」在返回值里找不到 {part}	$ref「{path}」在傳回值裡找不到 {part}	$ref “{path}”: the result has no {part}
+maxSide 要在 64 到 {MAX_PREVIEW_SIDE} 之间	maxSide 要在 64 到 {MAX_PREVIEW_SIDE} 之間	maxSide must be between 64 and {MAX_PREVIEW_SIDE}
+等距分布至少需要三个自由主题	等距分布至少需要三個自由主題	Even distribution needs at least three floating topics
+请选择至少两个自由主题	請選擇至少兩個自由主題	Select at least two floating topics
+对齐和分布仅适用于画布直属的自由主题	對齊和分布僅適用於畫布直屬的自由主題	Alignment and distribution only work on floating topics placed directly on the sheet
+自由主题缺少位置	自由主題缺少位置	The floating topic has no position
+自由主题横坐标无效	自由主題橫坐標無效	The floating topic’s horizontal position is invalid
+自由主题纵坐标无效	自由主題縱坐標無效	The floating topic’s vertical position is invalid
+自由主题位置超出范围	自由主題位置超出範圍	The floating topic’s position is out of range
+自由主题没有可用布局	自由主題沒有可用版面配置	The floating topic has no usable layout
+调整后的位置超出范围	調整後的位置超出範圍	The new position is out of range
+缺少主题	缺少主題	The topic is missing
+外框只能围住同一个父主题下的普通子主题	外框只能圍住同一個父主題下的普通子主題	A boundary can only enclose regular subtopics of the same parent
+这个主题没有外框	這個主題沒有外框	This topic has no boundaries
+找不到外框 {id}	找不到外框 {id}	Cannot find boundary {id}
+找不到外框	找不到外框	Cannot find the boundary
+master 外框覆盖整个父主题，不能调整范围	master 外框覆蓋整個父主題，不能調整範圍	A master boundary covers the whole parent topic and cannot be resized
+外框没有可读的范围	外框沒有可讀的範圍	The boundary has no readable range
+外框范围要从 0 起、起点不大于终点且不超出同级子主题数	外框範圍要從 0 起、起點不大於終點且不超出同級子主題數	The boundary range must start from 0, not start after it ends, and stay within the sibling topics
+请随宿主一起拷贝附属主题 {}	請隨宿主一起拷貝附屬主題 {}	Copy attached topic {} together with its host
+主题 {} 的子主题里有无法识别的数据，不能拷贝	主題 {} 的子主題裡有無法識別的資料，不能拷貝	Topic {} has unrecognized data among its subtopics and cannot be copied
+空选区	空選區	Empty selection
+缺少包内资源 {first}	缺少包內資源 {first}	Package resource {first} is missing
+未分配新主题 ID：{}	未分配新主題 ID：{}	No new topic ID was assigned: {}
+快照缺少父主题	快照缺少父主題	The snapshot has no parent topic
+仍有主题引用 {}	仍有主題引用 {}	Topics still refer to {}
+找不到画布级链接目标 {id}	找不到畫布級連結目標 {id}	Cannot find sheet link target {id}
+画布快照应只有一个中心主题	畫布快照應只有一個中心主題	A sheet snapshot must have exactly one central topic
+请在千枝窗口的「文件」菜单里设置默认打开程序	請在千枝視窗的「檔案」選單裡設置預設開啟程式	Set the default app from the File menu in the Ramo window
+请至少选择一个主题	請至少選擇一個主題	Select at least one topic
+附件元数据含未登记字段，为避免丢失数据已拒绝清除；请先单独处理附件	附件元資料含未登記欄位，為避免丟失資料已拒絕清除；請先單獨處理附件	The attachment has unknown fields. To avoid losing data it was not cleared. Handle the attachment separately first
+公式渲染图含未登记字段，为避免丢失数据已拒绝清除；请先单独处理图片	公式渲染圖含未登記欄位，為避免丟失資料已拒絕清除；請先單獨處理圖片	The equation image has unknown fields. To avoid losing data it was not cleared. Handle the image separately first
+公式扩展存在但渲染图缺失（半对悬挂），请先修复或单独处理公式	公式擴展存在但渲染圖缺失（半對懸掛），請先修複或單獨處理公式	The equation exists but its image is missing. Repair or handle the equation separately first
+saveProfile 需要 profile 对象	saveProfile 需要 profile 物件	saveProfile needs a profile object
+profile.kind 必须是非空字符串	profile.kind 必須是非空字串	profile.kind must be a non-empty string
+{kind} 类敏感资料默认拒绝存入偏好（明文风险）；确需保存请显式传 allowSecrets:true，或等待平台层接通系统钥匙串	{kind} 類敏感資料預設拒絕存入偏好（明文風險）；確需儲存請顯式傳 allowSecrets:true，或等待平台層接通系統鑰匙串	Sensitive data of type {kind} is not stored in preferences by default because it would be plain text. Pass allowSecrets:true to store it anyway, or wait for system keychain support
+profile.kind 应为 contact/address/custom（敏感类 password/creditCard 需 allowSecrets），收到 {kind}	profile.kind 應為 contact/address/custom（敏感類 password/creditCard 需 allowSecrets），收到 {kind}	profile.kind must be contact/address/custom (password/creditCard need allowSecrets), not {kind}
+fill 需要 profileKind 参数	fill 需要 profileKind 參數	fill needs the profileKind parameter
+{kind} 类敏感资料默认拒绝填充：请将密码/信用卡交给平台层系统接口（接通前见 capabilities），或显式传 allowSecrets:true	{kind} 類敏感資料預設拒絕填充：請將密碼/信用卡交給平台層系統接口（接通前見 capabilities），或顯式傳 allowSecrets:true	Sensitive data of type {kind} is not filled by default. Use the system’s own password or card autofill (see capabilities), or pass allowSecrets:true
+偏好中没有 kind 为 {kind} 的资料，先用 saveProfile 保存	偏好中沒有 kind 為 {kind} 的資料，先用 saveProfile 儲存	There is no saved profile of kind {kind}. Save one with saveProfile first
+kind 为 {kind} 的资料没有可填充的非空字段	kind 為 {kind} 的資料沒有可填充的非空欄位	The profile of kind {kind} has no fields to fill
+action 应为 saveProfile/fill/capabilities/clearProfiles（缺省为序列填充），收到 {other}	action 應為 saveProfile/fill/capabilities/clearProfiles（缺省為序列填充），收到 {other}	action must be saveProfile/fill/capabilities/clearProfiles (or omitted to fill a series), not {other}
+{value} 不是有效的{what}	{value} 不是有效的{what}	{value} is not a valid {what}
+颜色（#RRGGBB、#RRGGBBAA 或 none）	顏色（#RRGGBB、#RRGGBBAA 或 none）	color (#RRGGBB, #RRGGBBAA or none)
+颜色（#RRGGBB 或 #RRGGBBAA）	顏色（#RRGGBB 或 #RRGGBBAA）	color (#RRGGBB or #RRGGBBAA)
+长度（如 2、1.5、14pt）	長度（如 2、1.5、14pt）	length (such as 2, 1.5 or 14pt)
+大于 0 的长度（如 14、14pt）	大於 0 的長度（如 14、14pt）	length greater than 0 (such as 14 or 14pt)
+不透明度（0 到 1）	不透明度（0 到 1）	opacity (0 to 1)
+字重（normal、bold 或 1–1000）	字重（normal、bold 或 1–1000）	font weight (normal, bold or 1–1000)
+找不到联系 {id}	找不到關聯線 {id}	Cannot find relationship {id}
+缺少外框 ID	缺少外框 ID	The boundary ID is missing
+字体名	字體名	font name
+至少提供一个文字样式参数（fontFamily/fontSize/fontWeight/fontStyle/color/align/decoration）	至少提供一個文字樣式參數（fontFamily/fontSize/fontWeight/fontStyle/color/align/decoration）	Give at least one text style (fontFamily/fontSize/fontWeight/fontStyle/color/align/decoration)
+begin 和 end 至少提供一个	begin 和 end 至少提供一個	Give at least one of begin and end
+style、color、opacity、density 至少提供一个	style、color、opacity、density 至少提供一個	Give at least one of style, color, opacity and density
+opacity 必须在 0 到 1 之间	opacity 必須在 0 到 1 之間	opacity must be between 0 and 1
+不认识的标记 {marker}；只支持内置标记，自定义标记还没有实现	不認識的標記 {marker}；只支援內置標記，自定義標記還沒有實現	Unknown marker {marker}. Only built-in markers are supported here
+优先级取 1 到 7	優先級取 1 到 7	Priority must be 1 to 7
+主题上没有标记 {from}	主題上沒有標記 {from}	The topic does not have marker {from}
+{to} 和 {from} 不在同一组，请用 insert.marker	{to} 和 {from} 不在同一組，請用 insert.marker	{to} and {from} are not in the same group. Use insert.marker
+标签不能为空	標籤不能為空	The label cannot be empty
+主题上没有标签 {label}	主題上沒有標籤 {label}	The topic does not have label {label}
+笔记内容不能为空；删除笔记请用 edit.removeNote	筆記內容不能為空；刪除筆記請用 edit.removeNote	The note cannot be empty. Use edit.removeNote to delete it
+这条笔记带有格式，本软件还只能写纯文本；确认丢掉格式请加 discardFormatting: true	這條筆記帶有格式，本軟體還只能寫純文字；確認丟掉格式請加 discardFormatting: true	This note has formatting, but only plain text can be written here. Add discardFormatting: true to drop the formatting
+remove 不能和 text、display 一起用	remove 不能和 text、display 一起用	remove cannot be combined with text or display
+请填 text、display 或 remove 之一	請填 text、display 或 remove 之一	Give one of text, display or remove
+主题没有笔记	主題沒有筆記	The topic has no note
+display 取 icon、block 或 sheet（跟随画布），不是 {other}	display 取 icon、block 或 sheet（跟隨畫布），不是 {other}	display must be icon, block or sheet (follow the sheet), not {other}
+不能直接改动包内链接。移除附件请用 attachment.remove	不能直接改動包內連結。移除附件請用 attachment.remove	A link inside the package cannot be changed directly. Use attachment.remove to remove the attachment
+这是附件、主题链接或本地文件链接，不是网页链接	這是附件、主題連結或本地檔案連結，不是網頁連結	This is an attachment, topic link or local file link, not a web link
+暂不支持清除含公式的主题内容	暫不支援清除含公式的主題內容	Clearing topics that contain equations is not supported yet
+链接含预览数据，请先单独处理链接	連結含預覽資料，請先單獨處理連結	The link has preview data. Handle the link separately first
+主题还没有编号，先设置编号格式	主題還沒有編號，先設置編號格式	The topic has no numbering yet. Set a numbering format first
+编号格式取 {}	編號格式取 {}	The numbering format must be {}
+高亮条件不能为空，取消高亮请省略条件	高亮條件不能為空，取消高亮請省略條件	The highlight condition cannot be empty. Omit it to clear the highlight
+该主题没有可移除的包内附件	該主題沒有可移除的包內附件	This topic has no packaged attachment to remove
+需要 marker	需要 marker	marker is required
+标记不存在、重复或包含未知字段	標記不存在、重複或包含未知欄位	The marker does not exist, is duplicated or has unknown fields
+粘贴时不能指定 marker	貼上時不能指定 marker	marker cannot be given when pasting
+同组标记含未知字段，无法替换	同組標記含未知欄位，無法替換	A marker in the same group has unknown fields and cannot be replaced
+不支持的标记操作	不支援的標記操作	Unsupported marker action
+content 应为 currentSheet、allSheets 或 branch，收到 {other}	content 應為 currentSheet、allSheets 或 branch，收到 {other}	content must be currentSheet, allSheets or branch, not {other}
+position 应为 bottomRight、bottomLeft 或 bottomCenter，收到 {other}	position 應為 bottomRight、bottomLeft 或 bottomCenter，收到 {other}	position must be bottomRight, bottomLeft or bottomCenter, not {other}
+缺少 directory 参数	缺少 directory 參數	The directory parameter is missing
+输出目录不能为空	輸出目錄不能為空	The output folder cannot be empty
+format 应为 png、jpeg 或 svg，收到 {other}	format 應為 png、jpeg 或 svg，收到 {other}	format must be png, jpeg or svg, not {other}
+当前画布没有主分支可拆分导出	目前畫布沒有主分支可拆分匯出	This sheet has no main branches to export separately
+主题不在当前文档中	主題不在目前文件中	The topic is not in the current document
+缺少 path 参数	缺少 path 參數	The path parameter is missing
+导出路径不能为空	匯出路徑不能為空	The export path cannot be empty
+无法生成分支 PDF	無法生成分支 PDF	Cannot create the branch PDF
+分支没有可导出的演说页面	分支沒有可匯出的演說頁面	The branch has no slides to export
+不支持的分支导出格式 {other}	不支援的分支匯出格式 {other}	Unsupported branch export format {other}
+缺少 zone 参数	缺少 zone 參數	The zone parameter is missing
+不支持的专区导出格式 {other}	不支援的專區匯出格式 {other}	Unsupported zone export format {other}
+专区 {zone_id} 没有有效主题，无法导出文档	專區 {zone_id} 沒有有效主題，無法匯出文件	Zone {zone_id} has no valid topics to export
+专区主题没有可导出的演说页面	專區主題沒有可匯出的演說頁面	The zone’s topics have no slides to export
+不支持的专区文档格式 {other}	不支援的專區文件格式 {other}	Unsupported zone document format {other}
+format 应为 png 或 svg，收到 {other}	format 應為 png 或 svg，收到 {other}	format must be png or svg, not {other}
+画布无法排版	畫布無法排版	The sheet cannot be laid out
+无法计算布局	無法計算版面配置	Cannot calculate the layout
+无法计算分支布局	無法計算分支版面配置	Cannot calculate the branch layout
+字段 {name} 的写法本软件不认识，为免损坏数据不修改它	欄位 {name} 的寫法本軟體不認識，為免損壞資料不修改它	Field {name} is written in a way this app does not recognize. It was left alone to avoid damaging data
+未知模板 {tid}，可用：{}	未知模板 {tid}，可用：{}	Unknown template {tid}. Available: {}
+未知图库项 {item_id}，可用：{}	未知圖庫項 {item_id}，可用：{}	Unknown library item {item_id}. Available: {}
+action=restore 时必须提供 id	action=restore 時必須提供 id	action=restore needs an id
+找不到缓存条目 {target_id}	找不到快取條目 {target_id}	Cannot find cache entry {target_id}
+缓存文件无效	快取檔案無效	The cache file is invalid
+找不到持久化缓存条目 {target_id}	找不到持久化快取條目 {target_id}	Cannot find saved cache entry {target_id}
+action 仅支持 list/snapshot/autoBackup/restore/clear，收到 {other}	action 僅支援 list/snapshot/autoBackup/restore/clear，收到 {other}	action must be list/snapshot/autoBackup/restore/clear, not {other}
+序列化缓存索引失败：{e}	序列化快取索引失敗：{e}	Cannot write the cache index: {e}
+当前文档没有画布	目前文件沒有畫布	This document has no sheets
+文件已设置密码，请提供 currentPassword	檔案已設置密碼，請提供 currentPassword	The file has a password. Provide currentPassword
+当前密码不正确	目前密碼不正確	The current password is incorrect
+设置密码时必须提供 password	設置密碼時必須提供 password	Setting a password needs the password parameter
+密码不能为空，移除请传 remove: true	密碼不能為空，移除請傳 remove: true	The password cannot be empty. Pass remove: true to remove it
+文件已加密保护，请提供 password	檔案已加密保護，請提供 password	This file is password protected. Provide the password
+密码错误或密文已损坏，无法打开加密文件	密碼錯誤或密文已損壞，無法開啟加密檔案	The password is wrong or the encrypted data is damaged, so the file cannot be opened
+文件无法作为加密导图打开：{reason}	檔案無法作為加密心智圖開啟：{reason}	The file cannot be opened as an encrypted map: {reason}
+文件已设密码，请提供 password	檔案已設密碼，請提供 password	The file has a password. Provide the password
+密码错误，无法打开加密文件	密碼錯誤，無法開啟加密檔案	Wrong password. The encrypted file cannot be opened
+action=restore 时必须提供 version	action=restore 時必須提供 version	action=restore needs a version
+版本 {target_id} 缺少校验摘要	版本 {target_id} 缺少驗證摘要	Version {target_id} has no checksum
+找不到版本 {target_id}	找不到版本 {target_id}	Cannot find version {target_id}
+action 仅支持 list/create/restore，收到 {other}	action 僅支援 list/create/restore，收到 {other}	action must be list/create/restore, not {other}
+mode 仅支持 saveOnly 或 saveAndOpen	mode 僅支援 saveOnly 或 saveAndOpen	mode must be saveOnly or saveAndOpen
+该主题没有包内附件	該主題沒有包內附件	This topic has no packaged attachment
+包内缺少附件条目 {entry}	包內缺少附件條目 {entry}	Attachment {entry} is missing from the package
+缺少保存路径 path	缺少儲存路徑 path	The save path is missing
+安全拦截：附件 {entry}（目标：{path_str}）属于可执行文件或高风险类型，禁止直接打开。请传 confirmed: true 确认或改用 mode: saveOnly	安全攔截：附件 {entry}（目標：{path_str}）屬於可執行檔案或高風險類型，禁止直接開啟。請傳 confirmed: true 確認或改用 mode: saveOnly	Blocked for safety: attachment {entry} (target: {path_str}) is a program or a high-risk file type and cannot be opened directly. Pass confirmed: true to confirm, or use mode: saveOnly
+按位置查找时不能指定 limit	按位置查找時不能指定 limit	limit cannot be used when searching by position
+替换后的文本总量超过 64 MiB，请分次替换	替換後的文字總量超過 64 MiB，請分次替換	The replaced text would exceed 64 MiB. Replace it in several steps
+查找文字不能为空	查找文字不能為空	The search text cannot be empty
+全部替换时不能指定 occurrence	全部替換時不能指定 occurrence	occurrence cannot be used when replacing all
+主题 {} 命中富文本，不能安全替换，未修改文档	主題 {} 命中格式文字，不能安全替換，未修改文件	The match in topic {} is formatted text and cannot be replaced safely. The document was not changed
+只有 {count} 处匹配，找不到序号 {target}	只有 {count} 處匹配，找不到序號 {target}	There are only {count} matches. Number {target} does not exist
+{name} 必须是非负整数	{name} 必須是非負整數	{name} must be a non-negative integer
+{name} 必须是整数	{name} 必須是整數	{name} must be an integer
+{name} 必须是有限数字	{name} 必須是有限數字	{name} must be a finite number
+progress 必须在 0 到 100 之间	progress 必須在 0 到 100 之間	progress must be between 0 and 100
+priority 必须在 0 到 9 之间	priority 必須在 0 到 9 之間	priority must be between 0 and 9
+status 仅支持 {}，收到 {status}	status 僅支援 {}，收到 {status}	status must be {}, not {status}
+开始时间不能晚于截止时间	開始時間不能晚於截止時間	The start cannot be later than the due date
+columns 必须是列名字符串数组	columns 必須是列名字串陣列	columns must be an array of column names
+columns 至少需要保留一列	columns 至少需要保留一列	columns must keep at least one column
+columns 每项必须是字符串	columns 每項必須是字串	Each item in columns must be a string
+未知甘特图列 {col_str}，可用：{}	未知甘特圖列 {col_str}，可用：{}	Unknown Gantt column {col_str}. Available: {}
+行号 {row} 越界，当前共有 {total_rows} 个任务	行號 {row} 越界，目前共有 {total_rows} 個任務	Row {row} is out of range. There are {total_rows} tasks
+列 {c} 不在当前甘特图可见列中	列 {c} 不在目前甘特圖可見列中	Column {c} is not visible in this Gantt chart
+direction 仅支持 up/down/left/right，收到 {other}	direction 僅支援 up/down/left/right，收到 {other}	direction must be up/down/left/right, not {other}
+至少提供一个要编辑的字段（title/start/due/duration/progress/priority/status）	至少提供一個要編輯的欄位（title/start/due/duration/progress/priority/status）	Give at least one field to edit (title/start/due/duration/progress/priority/status)
+duration 和 delta 必须且只能提供一个	duration 和 delta 必須且只能提供一個	Give exactly one of duration and delta
+该主题还没有任务	該主題還沒有任務	This topic has no task yet
+调整后的任务时长不能为负数	調整後的任務時長不能為負數	The new task duration cannot be negative
+任务时长超出范围	任務時長超出範圍	The task duration is out of range
+截止时间溢出	截止時間溢出	The due date is out of range
+start 和 delta 必须且只能提供一个	start 和 delta 必須且只能提供一個	Give exactly one of start and delta
+该任务没有开始时间，无法按 delta 平移	該任務沒有開始時間，無法按 delta 平移	This task has no start date and cannot be shifted by delta
+平移后的开始时间不能为负数	平移後的開始時間不能為負數	The shifted start date cannot be negative
+开始时间超出范围	開始時間超出範圍	The start date is out of range
+assignees 必须是字符串数组	assignees 必須是字串陣列	assignees must be an array of strings
+assignees 成员必须是非空字符串	assignees 成員必須是非空字串	Each item in assignees must be a non-empty string
+dependencies 必须是依赖对象数组	dependencies 必須是依賴物件陣列	dependencies must be an array of dependency objects
+dependencies 每项必须是对象	dependencies 每項必須是物件	Each item in dependencies must be an object
+依赖项缺少 id	依賴項缺少 id	A dependency has no id
+任务不能依赖自身	任務不能依賴自身	A task cannot depend on itself
+找不到前置任务主题 {dep_id}	找不到前置任務主題 {dep_id}	Cannot find predecessor topic {dep_id}
+依赖类型仅支持 {}，收到 {dep_type}	依賴類型僅支援 {}，收到 {dep_type}	The dependency type must be {}, not {dep_type}
+至少提供一个要编辑的面板字段	至少提供一個要編輯的面板欄位	Give at least one panel field to edit
+不能将任务与自身串联	不能將任務與自身串聯	A task cannot be linked to itself
+前置主题还没有任务	前置主題還沒有任務	The predecessor topic has no task yet
+目标主题还没有任务	目標主題還沒有任務	The target topic has no task yet
+汇总任务不能包含依赖关系	匯總任務不能包含依賴關係	A summary task cannot have dependencies
+该主题下没有可汇总的子任务	該主題下沒有可匯總的子任務	There are no subtasks to summarize under this topic
+子任务缺少起止时间，无法计算汇总任务周期	子任務缺少起止時間，無法計算匯總任務週期	Subtasks have no start or due dates, so the summary period cannot be calculated
+导出甘特图 PDF 的路径要以 .pdf 结尾	匯出甘特圖 PDF 的路徑要以 .pdf 結尾	The Gantt PDF path must end in .pdf
+生成甘特图 PDF 失败	生成甘特圖 PDF 失敗	Cannot create the Gantt PDF
+文件超过导入大小上限（{} 字节）	檔案超過匯入大小上限（{} 位元組）	The file is larger than the import limit ({} bytes)
+导入父主题顺序异常	匯入父主題順序異常	Imported topics are in an unexpected order
+导入结果为空	匯入結果為空	The import is empty
+路径不能为空	路徑不能為空	The path cannot be empty
+路径包含非 UTF-8 字符	路徑包含非 UTF-8 字元	The path contains characters that are not UTF-8
+该主题没有链接可供检查	該主題沒有連結可供檢查	This topic has no link to check
+请提供 target 或带链接的 topic	請提供 target 或帶連結的 topic	Provide target or a topic with a link
+target 不能为空	target 不能為空	target cannot be empty
+zip 包无法打开：{e}	zip 包無法開啟：{e}	Cannot open the zip package: {e}
+zip 包内条目 {:?} 均不是已登记的导图结构，拒绝乱猜；可用 format 参数显式指定	zip 包內條目 {:?} 均不是已登記的心智圖結構，拒絕亂猜；可用 format 參數顯式指定	None of the entries {:?} in the zip package is a known map structure. Specify the format parameter
+导入内容不是有效的 UTF-8 文本	匯入內容不是有效的 UTF-8 文字	The imported content is not valid UTF-8 text
+无法识别的导图内容：不是已登记的 XML/plist/JSON/Markdown 结构，拒绝拍扁乱猜；请用 format 参数显式指定格式	無法識別的心智圖內容：不是已登記的 XML/plist/JSON/Markdown 結構，拒絕拍扁亂猜；請用 format 參數顯式指定格式	Unrecognized map content: it is not a known XML/plist/JSON/Markdown structure. Specify the format parameter
+{format} 包无法打开：{e}	{format} 包無法開啟：{e}	Cannot open the {format} package: {e}
+{format} 内嵌 XMind 兼容 XML（{name}）：该内部结构未经原版确认，当前拒绝导入而不是拍扁；可先用 XMind 打开另存为标准格式	{format} 內嵌 XMind 兼容 XML（{name}）：該內部結構未經原版確認，目前拒絕匯入而不是拍扁；可先用 XMind 開啟另存為標準格式	{format} contains Xmind-compatible XML ({name}) whose structure has not been verified, so it was not imported. Open it in Xmind and save it in the standard format first
+{format} 包内未找到可识别的导图结构（该格式内部布局未经原版确认）；拒绝乱猜，可用 format 参数指定或提供样本后再适配	{format} 包內未找到可識別的心智圖結構（該格式內部版面配置未經原版確認）；拒絕亂猜，可用 format 參數指定或提供樣本後再適配	No recognizable map structure was found in the {format} package. Specify the format parameter
+path（文件）和 text（内容）必须给且只给一个	path（檔案）和 text（內容）必須給且只給一個	Give exactly one of path (a file) and text (content)
+不支持的导图格式 {other}	不支援的心智圖格式 {other}	Unsupported map format {other}
+TextBundle 目录中未找到 text.md 或 text.txt	TextBundle 目錄中未找到 text.md 或 text.txt	There is no text.md or text.txt in the TextBundle folder
+TextPack 压缩包中未找到 text.md 或 text.txt	TextPack 壓縮包中未找到 text.md 或 text.txt	There is no text.md or text.txt in the TextPack archive
+仅支持导入 .docx 文件	僅支援匯入 .docx 檔案	Only .docx files can be imported
+DOCX 中缺少 word/document.xml	DOCX 中缺少 word/document.xml	word/document.xml is missing from the DOCX
+word/document.xml 不是有效 UTF-8	word/document.xml 不是有效 UTF-8	word/document.xml is not valid UTF-8
+Word 文档中没有可导入的段落文本	Word 文件中沒有可匯入的段落文字	The Word document has no paragraphs to import
+根主题缺失	根主題缺失	The root topic is missing
+.xtheme 包无法打开：{e}	.xtheme 包無法開啟：{e}	Cannot open the .xtheme package: {e}
+.xtheme 包内未找到 theme.json	.xtheme 包內未找到 theme.json	There is no theme.json in the .xtheme package
+theme.json 不是有效的 UTF-8 JSON	theme.json 不是有效的 UTF-8 JSON	theme.json is not valid UTF-8 JSON
+.xtheme 文件不是有效的 UTF-8 JSON	.xtheme 檔案不是有效的 UTF-8 JSON	The .xtheme file is not valid UTF-8 JSON
+path 和 text 必须给且只给一个	path 和 text 必須給且只給一個	Give exactly one of path and text
+自定义风格 JSON 解析失败：{e}	自定義風格 JSON 解析失敗：{e}	Cannot parse the custom style JSON: {e}
+自定义风格必须是 JSON 对象	自定義風格必須是 JSON 物件	A custom style must be a JSON object
+风格主题字段必须是对象	風格主題欄位必須是物件	The style’s theme field must be an object
+主题序列化失败：{e}	主題序列化失敗：{e}	Cannot write the topics: {e}
+主题引用重写失败：{e}	主題引用重寫失敗：{e}	Cannot rewrite the topic references: {e}
+模板文件不可读或不包含画布	模板檔案不可讀或不包含畫布	The template file cannot be read or has no sheets
+mode 仅支持 link 或 attachment	mode 僅支援 link 或 attachment	mode must be link or attachment
+拖入附件过大（{} 字节），超过单文件上限 {MAX_DRAG_ATTACHMENT_BYTES} 字节	拖入附件過大（{} 位元組），超過單檔案上限 {MAX_DRAG_ATTACHMENT_BYTES} 位元組	The dropped attachment is too large ({} bytes); the limit is {MAX_DRAG_ATTACHMENT_BYTES} bytes per file
+{} 是文件不是文件夹；普通文件请用 import.dragFile	{} 是檔案不是資料夾；普通檔案請用 import.dragFile	{} is a file, not a folder. Use import.dragFile for regular files
+文件夹 {} 不存在	資料夾 {} 不存在	Folder {} does not exist
+无法确认文件夹 {}：{e}	無法確認資料夾 {}：{e}	Cannot check folder {}: {e}
+text 和 image 至少提供一个	text 和 image 至少提供一個	Give at least one of text and image
+图像 data URI 的 base64 无效	影像 data URI 的 base64 無效	The base64 in the image data URI is invalid
+粘贴内容为空，未生成主题	貼上內容為空，未生成主題	The pasted content is empty, so no topics were created
+自定义风格导出路径必须以 .xtheme 结尾	自定義風格匯出路徑必須以 .xtheme 結尾	The custom style export path must end in .xtheme
+序列化风格失败：{e}	序列化風格失敗：{e}	Cannot write the style: {e}
+仅支持 http:// 或 https:// 网址，收到 {url}	僅支援 http:// 或 https:// 網址，收到 {url}	Only http:// and https:// addresses are supported, not {url}
+无效端口号：{p}	無效連接埠號：{p}	Invalid port: {p}
+网址缺少主机：{url}	網址缺少主機：{url}	The address has no host: {url}
+抓取 {url} 重定向超过 {MAX_REDIRECTS} 次，已放弃	抓取 {url} 重定向超過 {MAX_REDIRECTS} 次，已放棄	Fetching {url} was redirected more than {MAX_REDIRECTS} times and was stopped
+抓取 {url} 重定向循环	抓取 {url} 重定向循環	Fetching {url} ran into a redirect loop
+HTTP 响应超过大小上限，已中止读取	HTTP 響應超過大小上限，已中止讀取	The HTTP response is too large and was stopped
+读取 HTTP 响应失败：{e}	讀取 HTTP 響應失敗：{e}	Cannot read the HTTP response: {e}
+chunked 响应被截断	chunked 響應被截斷	The chunked response was cut off
+HTTPS 抓取失败：{err}	HTTPS 抓取失敗：{err}	The HTTPS request failed: {err}
+oEmbed 端点返回 HTTP {}	oEmbed 端點傳回 HTTP {}	The oEmbed endpoint returned HTTP {}
+oEmbed 响应不是合法 JSON：{e}	oEmbed 響應不是合法 JSON：{e}	The oEmbed response is not valid JSON: {e}
+抓取 {url} 返回 HTTP {}，无法读取链接元数据	抓取 {url} 傳回 HTTP {}，無法讀取連結元資料	Fetching {url} returned HTTP {}, so the link details cannot be read
+抓取 {url} 返回的内容类型 {} 不是网页，无法解析链接元数据	抓取 {url} 傳回的內容類型 {} 不是網頁，無法解析連結元資料	Fetching {url} returned content of type {}, which is not a web page
+网页超过 1 MiB 上限，已拒绝解析	網頁超過 1 MiB 上限，已拒絕解析	The web page is over the 1 MiB limit and was not read
+抓取{kind} {url} 返回 HTTP {}	抓取{kind} {url} 傳回 HTTP {}	Fetching {kind} {url} returned HTTP {}
+{kind}超过 {MAX_BINARY_BYTES} 字节上限，已拒绝打包	{kind}超過 {MAX_BINARY_BYTES} 位元組上限，已拒絕打包	{kind} is over the {MAX_BINARY_BYTES} byte limit and was not added
+{kind} {url} 内容为空	{kind} {url} 內容為空	{kind} {url} is empty
+不能直接改动包内附件链接，移除附件请用 attachment.remove	不能直接改動包內附件連結，移除附件請用 attachment.remove	A packaged attachment link cannot be changed directly. Use attachment.remove to remove it
+{name} 必须是数字	{name} 必須是數字	{name} must be a number
+数值必须是有限数	數值必須是有限數	The value must be a finite number
+{name} 必须是 {EMBED_MIN_SIZE} 到 {EMBED_MAX_SIZE} 之间的有限数	{name} 必須是 {EMBED_MIN_SIZE} 到 {EMBED_MAX_SIZE} 之間的有限數	{name} must be a finite number between {EMBED_MIN_SIZE} and {EMBED_MAX_SIZE}
+本地路径不能为空	本地路徑不能為空	The local path cannot be empty
+请提供本地绝对路径或 file: URI	請提供本地絕對路徑或 file: URI	Provide an absolute local path or a file: URI
+本地路径必须是绝对路径或 file: URI	本地路徑必須是絕對路徑或 file: URI	The local path must be absolute or a file: URI
+文件链接路径不能以 / 结尾，文件夹请用 insert.folderLink	檔案連結路徑不能以 / 結尾，資料夾請用 insert.folderLink	A file link cannot end with /. Use insert.folderLink for folders
+该主题没有图片	該主題沒有圖片	This topic has no image
+不能用图片属性命令修改公式渲染图	不能用圖片屬性命令修改公式渲染圖	Image commands cannot change an equation image
+边框颜色必须为 #RRGGBB 或 #RRGGBBAA，收到 {color}	邊框顏色必須為 #RRGGBB 或 #RRGGBBAA，收到 {color}	The border color must be #RRGGBB or #RRGGBBAA, not {color}
+非法颜色 {color}	非法顏色 {color}	Invalid color {color}
+mode 仅支持 icon、preview 或 embed，收到 {mode}	mode 僅支援 icon、preview 或 embed，收到 {mode}	mode must be icon, preview or embed, not {mode}
+该主题没有网页链接	該主題沒有網頁連結	This topic has no web link
+link.webDisplayMode 仅适用于 http:// 或 https:// 网页链接	link.webDisplayMode 僅適用於 http:// 或 https:// 網頁連結	link.webDisplayMode only works with http:// or https:// links
+link.resetEmbedSize 仅适用于 http:// 或 https:// 网页链接	link.resetEmbedSize 僅適用於 http:// 或 https:// 網頁連結	link.resetEmbedSize only works with http:// or https:// links
+该主题没有 linkPreview 扩展	該主題沒有 linkPreview 擴展	This topic has no linkPreview extension
+至少需要提供 width、height 或 lockRatio 之一	至少需要提供 width、height 或 lockRatio 之一	Give at least one of width, height and lockRatio
+width 必须是大于 0 的有限数	width 必須是大於 0 的有限數	width must be a finite number greater than 0
+height 必须是大于 0 的有限数	height 必須是大於 0 的有限數	height must be a finite number greater than 0
+至少需要提供 borderColor 或 borderWidth 之一	至少需要提供 borderColor 或 borderWidth 之一	Give at least one of borderColor and borderWidth
+borderWidth 必须是大于等于 0 的有限数	borderWidth 必須是大於等於 0 的有限數	borderWidth must be a finite number of at least 0
+缺少布尔参数 shadowVisible	缺少布林參數 shadowVisible	The shadowVisible parameter (true or false) is missing
+缺少数字参数 opacity	缺少數字參數 opacity	The opacity parameter (a number) is missing
+opacity 必须是 0.0 到 1.0 之间的有限数	opacity 必須是 0.0 到 1.0 之間的有限數	opacity must be a finite number between 0.0 and 1.0
+新图片文件不存在：{p}	新圖片檔案不存在：{p}	The new image file does not exist: {p}
+新图片路径不是文件：{p}	新圖片路徑不是檔案：{p}	The new image path is not a file: {p}
+图片文件过大（{} 字节），超过单文件上限	圖片檔案過大（{} 位元組），超過單檔案上限	The image file is too large ({} bytes), over the per-file limit
+图片文件是空文件	圖片檔案是空檔案	The image file is empty
+文件内容不是可识别的图片（png/jpg/gif/svg/webp）：{p}	檔案內容不是可識別的圖片（png/jpg/gif/svg/webp）：{p}	The file is not a recognizable image (png/jpg/gif/svg/webp): {p}
+文件扩展名是 .{ext} 但内容是 {format} 格式，请修正后再试	檔案副檔名是 .{ext} 但內容是 {format} 格式，請修正後再試	The file extension is .{ext} but the content is {format}. Fix it and try again
+必须提供新图片 path 或 src	必須提供新圖片 path 或 src	A new image path or src is required
+{value} 不是有效的颜色（#RRGGBB 或 #RRGGBBAA）	{value} 不是有效的顏色（#RRGGBB 或 #RRGGBBAA）	{value} is not a valid color (#RRGGBB or #RRGGBBAA)
+至少需要提供 skipNonWorkingDays、hideCreator 或 calendar 之一	至少需要提供 skipNonWorkingDays、hideCreator 或 calendar 之一	Give at least one of skipNonWorkingDays, hideCreator and calendar
+至少需要提供 workingDays、exceptions 或 name 之一	至少需要提供 workingDays、exceptions 或 name 之一	Give at least one of workingDays, exceptions and name
+workingDays 必须是 0–6 的整数数组	workingDays 必須是 0–6 的整數陣列	workingDays must be an array of integers from 0 to 6
+workingDays 成员必须是 0–6 的整数	workingDays 成員必須是 0–6 的整數	Each item in workingDays must be an integer from 0 to 6
+exceptions 必须是对象数组	exceptions 必須是物件陣列	exceptions must be an array of objects
+exceptions 每项必须是对象	exceptions 每項必須是物件	Each item in exceptions must be an object
+例外规则缺少非空 date	例外規則缺少非空 date	An exception has no date
+例外规则缺少布尔字段 working	例外規則缺少布林欄位 working	An exception has no working field (true or false)
+例外规则 repeat 仅支持 {}，收到 {repeat}	例外規則 repeat 僅支援 {}，收到 {repeat}	An exception’s repeat must be {}, not {repeat}
+kind 仅支持 text 或 image，收到 {k}	kind 僅支援 text 或 image，收到 {k}	kind must be text or image, not {k}
+fontSize 必须在 6 到 200 之间	fontSize 必須在 6 到 200 之間	fontSize must be between 6 and 200
+opacity 必须在 0.0 到 1.0 之间	opacity 必須在 0.0 到 1.0 之間	opacity must be between 0.0 and 1.0
+rotation 必须在 -180 到 180 之间	rotation 必須在 -180 到 180 之間	rotation must be between -180 and 180
+scale 必须在 0.1 到 5.0 之间	scale 必須在 0.1 到 5.0 之間	scale must be between 0.1 and 5.0
+density 仅支持 {}，收到 {d}	density 僅支援 {}，收到 {d}	density must be {}, not {d}
+count 必须在 1 到 50 之间	count 必須在 1 到 50 之間	count must be between 1 and 50
+target 应为 children 或 siblings，收到 {target}	target 應為 children 或 siblings，收到 {target}	target must be children or siblings, not {target}
+中心主题没有同级，请使用 target=children	中心主題沒有同級，請使用 target=children	The central topic has no siblings. Use target=children
+pattern 应为 auto/number/alpha/weekday/month/quarter，收到 {other}	pattern 應為 auto/number/alpha/weekday/month/quarter，收到 {other}	pattern must be auto/number/alpha/weekday/month/quarter, not {other}
+该主题没有链接可刷新	該主題沒有連結可刷新	This topic has no link to refresh
+附件文件不存在或无法读取：{p}	附件檔案不存在或無法讀取：{p}	The attachment does not exist or cannot be read: {p}
+附件路径不是文件：{p}	附件路徑不是檔案：{p}	The attachment path is not a file: {p}
+附件文件过大（{} 字节），超过单文件上限 {MAX_RESOURCE_BYTES} 字节	附件檔案過大（{} 位元組），超過單檔案上限 {MAX_RESOURCE_BYTES} 位元組	The attachment is too large ({} bytes); the limit is {MAX_RESOURCE_BYTES} bytes per file
+必须提供本地文件 path 或附件名称 name	必須提供本地檔案 path 或附件名稱 name	A local file path or an attachment name is required
+音频文件不存在：{p}	音訊檔案不存在：{p}	The audio file does not exist: {p}
+音频路径不是文件：{p}	音訊路徑不是檔案：{p}	The audio path is not a file: {p}
+音频文件过大（{} 字节），超过单文件上限 {MAX_RESOURCE_BYTES} 字节	音訊檔案過大（{} 位元組），超過單檔案上限 {MAX_RESOURCE_BYTES} 位元組	The audio file is too large ({} bytes); the limit is {MAX_RESOURCE_BYTES} bytes per file
+该主题没有语音备注	該主題沒有語音備注	This topic has no audio note
+action 应为 play、pause、stop 或 status，收到 {action}	action 應為 play、pause、stop 或 status，收到 {action}	action must be play, pause, stop or status, not {action}
+speed 必须在 0.5 到 2.0 之间	speed 必須在 0.5 到 2.0 之間	speed must be between 0.5 and 2.0
+语音备注的音频资源 {resource} 不在文件包内或已损坏，无法播放	語音備注的音訊資源 {resource} 不在檔案包內或已損壞，無法播放	The audio {resource} is missing from the file or damaged and cannot be played
+音频资源不是可识别的音频格式（wav/mp3/m4a/ogg/flac），拒绝播放	音訊資源不是可識別的音訊格式（wav/mp3/m4a/ogg/flac），拒絕播放	The audio is not in a recognizable format (wav/mp3/m4a/ogg/flac) and was not played
+文件扩展名是 png 但内容不是有效的 PNG 图片	檔案副檔名是 png 但內容不是有效的 PNG 圖片	The extension is png but the content is not a valid PNG image
+文件扩展名是 jpg 但内容不是有效的 JPEG 图片	檔案副檔名是 jpg 但內容不是有效的 JPEG 圖片	The extension is jpg but the content is not a valid JPEG image
+文件扩展名是 svg 但内容不含 <svg> 元素	檔案副檔名是 svg 但內容不含 <svg> 元素	The extension is svg but the content has no <svg> element
+自定义标记只支持 png/jpg/svg/xrb，收到 .{other}	自定義標記只支援 png/jpg/svg/xrb，收到 .{other}	Custom markers must be png/jpg/svg/xrb, not .{other}
+xrb 文件不是有效的 zip 资源包	xrb 檔案不是有效的 zip 資源包	The xrb file is not a valid zip package
+xrb 内的图片条目使用了压缩存储，当前导入器只支持 stored 条目（如实报错，不解压猜测）	xrb 內的圖片條目使用了壓縮存儲，目前匯入器只支援 stored 條目（如實報錯，不解壓猜測）	An image in the xrb file is compressed. Only uncompressed entries can be imported
+xrb 资源包内没有找到 png/jpg/svg 图片	xrb 資源包內沒有找到 png/jpg/svg 圖片	There are no png/jpg/svg images in the xrb package
+标记 {marker_id} 不在本画布的 customMarkerGroups 中	標記 {marker_id} 不在本畫布的 customMarkerGroups 中	Marker {marker_id} is not in this sheet’s customMarkerGroups
+action 仅支持 import/apply/createGroup/renameGroup/deleteGroup/move/list，收到 {other}	action 僅支援 import/apply/createGroup/renameGroup/deleteGroup/move/list，收到 {other}	action must be import/apply/createGroup/renameGroup/deleteGroup/move/list, not {other}
+缺少标记图片路径 path	缺少標記圖片路徑 path	The marker image path is missing
+标记图片文件不存在：{path_str}	標記圖片檔案不存在：{path_str}	The marker image does not exist: {path_str}
+标记图片路径不是文件：{path_str}	標記圖片路徑不是檔案：{path_str}	The marker image path is not a file: {path_str}
+标记图片超过 1 MiB 上限	標記圖片超過 1 MiB 上限	The marker image is over the 1 MiB limit
+标记 {marker_id} 已存在；确认覆盖请传 overwrite: true	標記 {marker_id} 已存在；確認覆蓋請傳 overwrite: true	Marker {marker_id} already exists. Pass overwrite: true to replace it
+缺少 markerId	缺少 markerId	markerId is missing
+缺少非空分组名 group	缺少非空分組名 group	The group name is missing
+分组 {group} 已存在	分組 {group} 已存在	Group {group} already exists
+缺少原分组名 group	缺少原分組名 group	The original group name is missing
+缺少新分组名 newName	缺少新分組名 newName	newName, the new group name, is missing
+分组 {group} 不存在	分組 {group} 不存在	Group {group} does not exist
+分组 {new_name} 已存在	分組 {new_name} 已存在	Group {new_name} already exists
+缺少分组名 group	缺少分組名 group	The group name is missing
+分组 {group} 中的标记仍被 {} 处引用；确认删除并清除引用请传 force: true	分組 {group} 中的標記仍被 {} 處引用；確認刪除並清除引用請傳 force: true	Markers in group {group} are still used in {} places. Pass force: true to delete them and clear those uses
+缺少目标分组 toGroup	缺少目標分組 toGroup	The target group (toGroup) is missing
+标记 {marker_id} 不存在	標記 {marker_id} 不存在	Marker {marker_id} does not exist
+读取标记失败	讀取標記失敗	Cannot read the marker
+缺少自定义标记名称 name	缺少自定義標記名稱 name	The custom marker name is missing
+自定义标记名称不能为空	自定義標記名稱不能為空	The custom marker name cannot be empty
+缺少 {query_field} 标识	缺少 {query_field} 標識	The {query_field} identifier is missing
+贴纸库中没有 {raw}{suggestion}；用 :categories 查看 13 类目录、:search <关键词> 检索	貼紙庫中沒有 {raw}{suggestion}；用 :categories 查看 13 類目錄、:search <關鍵詞> 檢索	The sticker library has no {raw}{suggestion}. Use :categories for the 13 categories or :search <keyword> to search
+插画库中没有 {raw}；用 :categories 查看 12 类目录、:search <关键词> 检索	插畫庫中沒有 {raw}；用 :categories 查看 12 類目錄、:search <關鍵詞> 檢索	The illustration library has no {raw}. Use :categories for the 12 categories or :search <keyword> to search
+缺少本地图片 path	缺少本地圖片 path	The local image path is missing
+本地图片不存在：{path_str}	本地圖片不存在：{path_str}	The local image does not exist: {path_str}
+路径不是图片文件：{path_str}	路徑不是圖片檔案：{path_str}	The path is not an image file: {path_str}
+图片文件过大（{} 字节），超过单文件上限 {MAX_RESOURCE_BYTES} 字节	圖片檔案過大（{} 位元組），超過單檔案上限 {MAX_RESOURCE_BYTES} 位元組	The image file is too large ({} bytes); the limit is {MAX_RESOURCE_BYTES} bytes per file
+不支持的图片格式 .{ext}，支持 png/jpg/jpeg/svg/gif/webp	不支援的圖片格式 .{ext}，支援 png/jpg/jpeg/svg/gif/webp	Unsupported image format .{ext}. Use png/jpg/jpeg/svg/gif/webp
+富文本笔记不能超过 {} KiB	格式文字筆記不能超過 {} KiB	A formatted note cannot be larger than {} KiB
+富文本笔记的标签不能超过 {TAGS_MAX} 个	格式文字筆記的標籤不能超過 {TAGS_MAX} 個	A formatted note cannot have more than {TAGS_MAX} tags
+富文本笔记净化后没有任何文字内容；删除笔记请用 edit.removeNote	格式文字筆記淨化後沒有任何文字內容；刪除筆記請用 edit.removeNote	After cleaning, the formatted note has no text. Use edit.removeNote to delete the note
+html 和 text 不能同时提供；富文本用 html，纯文本用 text	html 和 text 不能同時提供；格式文字用 html，純文字用 text	html and text cannot be given together. Use html for formatted text and text for plain text
+这条笔记带有格式，本软件还只能写纯文本；确认丢掉格式请加 discardFormatting: true；写入富文本请用 html 参数	這條筆記帶有格式，本軟體還只能寫純文字；確認丟掉格式請加 discardFormatting: true；寫入格式文字請用 html 參數	This note has formatting, but this command only writes plain text. Add discardFormatting: true to drop the formatting, or use html to write formatted text
+remove 不能和 text、html、display 一起用	remove 不能和 text、html、display 一起用	remove cannot be combined with text, html or display
+请填 text、html、display 或 remove 之一	請填 text、html、display 或 remove 之一	Give one of text, html, display or remove
+导出文件的扩展名应为 .{ext}	匯出檔案的副檔名應為 .{ext}	The exported file must have the extension .{ext}
+未知配色方案 {palette_id}	未知配色方案 {palette_id}	Unknown color scheme {palette_id}
+画布已有手动分支配色，暂不支持覆盖	畫布已有手動分支配色，暫不支援覆蓋	The sheet already has manual branch colors, which cannot be replaced yet
+缺少布尔参数 enabled	缺少布林參數 enabled	The enabled parameter (true or false) is missing
+scope 和 scale 至少提供一个	scope 和 scale 至少提供一個	Give at least one of scope and scale
+scope 仅支持 current 或 all，收到 {other}	scope 僅支援 current 或 all，收到 {other}	scope must be current or all, not {other}
+scale 仅支持 1 或 2，收到 {other}	scale 僅支援 1 或 2，收到 {other}	scale must be 1 or 2, not {other}
+导出 PDF 的路径要以 .pdf 结尾	匯出 PDF 的路徑要以 .pdf 結尾	The PDF path must end in .pdf
+content 仅支持 map、outline、pitch，收到 {content}	content 僅支援 map、outline、pitch，收到 {content}	content must be map, outline or pitch, not {content}
+专注模式或演说模式已激活	專注模式或演說模式已激活	Zen mode or presentation mode is already on
+演说主题不可用	演說主題不可用	The presentation theme is not available
+缺少 theme 参数	缺少 theme 參數	The theme parameter is missing
+缺少 ratio 参数	缺少 ratio 參數	The ratio parameter is missing
+中心主题始终作为演说封面，不能隐藏	中心主題始終作為演說封面，不能隱藏	The central topic is always the cover slide and cannot be hidden
+缺少 position 参数	缺少 position 參數	The position parameter is missing
+缺少 style 参数	缺少 style 參數	The style parameter is missing
+缺少 layout 参数	缺少 layout 參數	The layout parameter is missing
+create 需要非空 name	create 需要非空 name	create needs a non-empty name
+duplicate 需要 id	duplicate 需要 id	duplicate needs an id
+找不到日历 {target_id}	找不到日曆 {target_id}	Cannot find calendar {target_id}
+rename 需要 id	rename 需要 id	rename needs an id
+rename 需要非空 name	rename 需要非空 name	rename needs a non-empty name
+delete 需要 id	delete 需要 id	delete needs an id
+至少保留一个项目日历	至少保留一個專案日曆	Keep at least one project calendar
+workingDays 必须是 0–6 整数数组	workingDays 必須是 0–6 整數陣列	workingDays must be an array of integers from 0 to 6
+工作日序号必须在 0–6 之间	工作日序號必須在 0–6 之間	Working days must be numbered 0 to 6
+exceptions 必须是数组	exceptions 必須是陣列	exceptions must be an array
+未知日历动作 {other}，可用：list/create/duplicate/rename/delete/setWorkingDays/setExceptions	未知日曆動作 {other}，可用：list/create/duplicate/rename/delete/setWorkingDays/setExceptions	Unknown calendar action {other}. Available: list/create/duplicate/rename/delete/setWorkingDays/setExceptions
+set 需要 command 参数	set 需要 command 參數	set needs the command parameter
+未登记的命令 {cmd}：键位录入只对功能清单中的命令开放	未登記的命令 {cmd}：鍵位錄入只對功能清單中的命令開放	Unknown command {cmd}. Shortcuts can only be set for commands in the feature list
+set 需要非空 shortcut 参数	set 需要非空 shortcut 參數	set needs a non-empty shortcut
+reset 需要 command 参数	reset 需要 command 參數	reset needs the command parameter
+未知快捷键动作 {other}，可用：list/search/set/reset/resetAll	未知快捷鍵動作 {other}，可用：list/search/set/reset/resetAll	Unknown shortcut action {other}. Available: list/search/set/reset/resetAll
+无法解析键位 {keys}：修饰键用 Cmd/Ctrl/Alt/Shift 或 ⌘⌃⌥⇧，键名为单字符、F1–F24 或命名键	無法解析鍵位 {keys}：修飾鍵用 Cmd/Ctrl/Alt/Shift 或 ⌘⌃⌥⇧，鍵名為單字元、F1–F24 或命名鍵	Cannot read shortcut {keys}. Use Cmd/Ctrl/Alt/Shift or ⌘⌃⌥⇧ with a single character, F1–F24 or a named key
+缺少 action 参数（overwrite/keepCustom/ask）	缺少 action 參數（overwrite/keepCustom/ask）	The action parameter (overwrite/keepCustom/ask) is missing
+action 仅支持 overwrite、keepCustom 或 ask，收到 {action}	action 僅支援 overwrite、keepCustom 或 ask，收到 {action}	action must be overwrite, keepCustom or ask, not {action}
+无法执行 lpstat：{e}	無法執行 lpstat：{e}	Cannot run lpstat: {e}
+lpstat 失败：{stderr}	lpstat 失敗：{stderr}	lpstat failed: {stderr}
+windows 暂不支持打印队列提交（macOS/Unix 经 lp 提交）	windows 暫不支援列印隊列提交（macOS/Unix 經 lp 提交）	Printing directly is not available on Windows yet (macOS and Unix print through lp)
+打印作业必须是 PDF 字节	列印作業必須是 PDF 位元組	The print job must be a PDF
+打印机 {name} 不存在，可用：{}	印表機 {name} 不存在，可用：{}	Printer {name} does not exist. Available: {}
+无法执行 lp（系统打印服务不可用？）：{e}	無法執行 lp（系統列印服務不可用？）：{e}	Cannot run lp (is the system print service available?): {e}
+lp 拒绝打印作业：{stderr}	lp 拒絕列印作業：{stderr}	lp refused the print job: {stderr}
+没有可打印的页面	沒有可列印的頁面	There are no pages to print
+打印输出文件须以 .pdf 结尾	列印輸出檔案須以 .pdf 結尾	The print output file must end in .pdf
+scope 仅支持 current 或 all，收到 {scope}	scope 僅支援 current 或 all，收到 {scope}	scope must be current or all, not {scope}
+打印机名称不能为空	印表機名稱不能為空	The printer name cannot be empty
+copies 须在 1–999 之间	copies 須在 1–999 之間	copies must be between 1 and 999
+duplex 仅支持 {}，收到 {duplex}	duplex 僅支援 {}，收到 {duplex}	duplex must be {}, not {duplex}
+不支持的页面尺寸 {size}，可用：{}	不支援的頁面尺寸 {size}，可用：{}	Unsupported page size {size}. Available: {}
+orientation 仅支持 portrait 或 landscape，收到 {orientation}	orientation 僅支援 portrait 或 landscape，收到 {orientation}	orientation must be portrait or landscape, not {orientation}
+margins 仅支持 {}，收到 {margins}	margins 僅支援 {}，收到 {margins}	margins must be {}, not {margins}
+mode 仅支持 fit/actual/custom，收到 {mode}	mode 僅支援 fit/actual/custom，收到 {mode}	mode must be fit/actual/custom, not {mode}
+mode=custom 时必须提供 percent（10–400）	mode=custom 時必須提供 percent（10–400）	mode=custom needs percent (10–400)
+percent 须在 10–400 之间	percent 須在 10–400 之間	percent must be between 10 and 400
+columns 和 rows 须在 1–20 之间	columns 和 rows 須在 1–20 之間	columns and rows must be between 1 and 20
+缺少专区 ID zone	缺少專區 ID zone	The zone ID is missing
+当前画布没有专区	目前畫布沒有專區	This sheet has no zones
+专区 {zone_id} 没有有效的范围（position/size），无法按边界打印	專區 {zone_id} 沒有有效的範圍（position/size），無法按邊界列印	Zone {zone_id} has no valid position and size and cannot be printed by its bounds
+打印甘特图输出文件须以 .pdf 结尾	列印甘特圖輸出檔案須以 .pdf 結尾	The Gantt print file must end in .pdf
+无法生成打印页面	無法生成列印頁面	Cannot create the print pages
+size 仅支持 {}，收到 {size}	size 僅支援 {}，收到 {size}	size must be {}, not {size}
+tone 仅支持 {}，收到 {tone}	tone 僅支援 {}，收到 {tone}	tone must be {}, not {tone}
+图片扩展名与导出格式不符	圖片副檔名與匯出格式不符	The image extension does not match the export format
+不能用图片覆盖当前文件	不能用圖片覆蓋目前檔案	An image cannot replace the current file
+topic 参数只在 export.image.content 为 branch 时生效	topic 參數只在 export.image.content 為 branch 時生效	topic only applies when export.image.content is branch
+文件已存在，需要 overwrite=true	檔案已存在，需要 overwrite=true	The file already exists. overwrite=true is required
+没有可导出的画布	沒有可匯出的畫布	There are no sheets to export
+缺少 scale 参数	缺少 scale 參數	The scale parameter is missing
+scale 仅支持 1、2、3，收到 {n}	scale 僅支援 1、2、3，收到 {n}	scale must be 1, 2 or 3, not {n}
+aspectRatio: {key}, 允许: {ALLOWED:?}	aspectRatio: {key}, 允許: {ALLOWED:?}	aspectRatio: {key}, allowed: {ALLOWED:?}
+无效边距 {other:?}	無效邊距 {other:?}	Invalid padding {other:?}
+非法颜色 {hex}	非法顏色 {hex}	Invalid color {hex}
+背景色请用 #RRGGBB 或 auto	背景色請用 #RRGGBB 或 auto	Use #RRGGBB or auto for the background color
+透明选项需要布尔值	透明選項需要布林值	The transparent option must be true or false
+缺少 radius 参数	缺少 radius 參數	The radius parameter is missing
+radius 超出范围 0..=128，收到 {}	radius 超出範圍 0..=128，收到 {}	radius must be within 0..=128, not {}
+获取本地时间失败: {}	獲取本地時間失敗: {}	Cannot get the local time: {}
+需要主题 ID	需要主題 ID	A topic ID is required
+需要主题 ID 或主题 ID 数组	需要主題 ID 或主題 ID 陣列	A topic ID or an array of topic IDs is required
+找不到主题 {}	找不到主題 {}	Cannot find topic {}
+联系的两个主题必须在同一张画布上	關聯線的兩個主題必須在同一張畫布上	Both topics of a relationship must be on the same sheet
+point 只能是 "0"（起点端）或 "1"（终点端）	point 只能是 "0"（起點端）或 "1"（終點端）	point must be "0" (the start) or "1" (the end)
+缺少数字参数 {name}	缺少數字參數 {name}	The number {name} is missing
+{name} 须为有限数且绝对值不超过 10000000	{name} 須為有限數且絕對值不超過 10000000	{name} must be a finite number no larger than 10000000
+现有 controlPoints 格式无法识别	現有 controlPoints 格式無法識別	The existing controlPoints format is not recognized
+该主题没有可另存的包内{kind}	該主題沒有可另存的包內{kind}	This topic has no packaged {kind} to save
+{} 已存在，确认后可设置 overwrite 为 true	{} 已存在，確認後可設置 overwrite 為 true	{} already exists. Set overwrite to true to replace it
+不能用资源覆盖当前导图	不能用資源覆蓋目前心智圖	A resource cannot replace the current map
+包内缺少{kind}条目 {name}	包內缺少{kind}條目 {name}	The package has no {kind} entry {name}
+主题无图片资源	主題無圖片資源	The topic has no image
+包内找不到图片资源	包內找不到圖片資源	The image is missing from the package
+图片超过 8 MiB	圖片超過 8 MiB	The image is larger than 8 MiB
+仅支持 PNG、JPEG 和静态 SVG	僅支援 PNG、JPEG 和靜態 SVG	Only PNG, JPEG and static SVG are supported
+color 和 pattern 至少提供一个	color 和 pattern 至少提供一個	Give at least one of color and pattern
+ops 必须是富文本操作数组	ops 必須是格式文字操作陣列	ops must be an array of formatted-text operations
+ops 每项必须是对象	ops 每項必須是物件	Each item in ops must be an object
+ops 每项必须包含字符串字段 insert	ops 每項必須包含字串欄位 insert	Each item in ops must have a string field insert
+attributes 必须是对象	attributes 必須是物件	attributes must be an object
+富文本链接仅支持 http:// 或 https://，收到 {link}	格式文字連結僅支援 http:// 或 https://，收到 {link}	Links in formatted text must be http:// or https://, not {link}
+latex 不能为空	latex 不能為空	latex cannot be empty
+size 仅支持 small/medium/large，收到 {sz}	size 僅支援 small/medium/large，收到 {sz}	size must be small/medium/large, not {sz}
+公式排版失败：{e}	公式排版失敗：{e}	Cannot typeset the equation: {e}
+width 和 height 至少提供一个	width 和 height 至少提供一個	Give at least one of width and height
+width 必须大于 0	width 必須大於 0	width must be greater than 0
+height 必须大于 0	height 必須大於 0	height must be greater than 0
+该主题没有方程	該主題沒有方程	This topic has no equation
+该主题只有公式图片但缺少 mathJax 公式源，无法重新排版	該主題只有公式圖片但缺少 mathJax 公式源，無法重新排版	This topic only has an equation image without its mathJax source, so it cannot be typeset again
+目标尺寸导致的缩放比例 {scale:.3} 超出合理范围	目標尺寸導致的縮放比例 {scale:.3} 超出合理範圍	The requested size needs a scale of {scale:.3}, which is out of range
+不能旋转公式渲染图	不能旋轉公式渲染圖	Equation images cannot be rotated
+嵌入链接必须是有效的 http:// 或 https:// 网址，收到 {url}	嵌入連結必須是有效的 http:// 或 https:// 網址，收到 {url}	An embedded link must be a valid http:// or https:// address, not {url}
+缺少 url 参数	缺少 url 參數	The url parameter is missing
+width 必须在 100 到 1920 之间	width 必須在 100 到 1920 之間	width must be between 100 and 1920
+height 必须在 100 到 1920 之间	height 必須在 100 到 1920 之間	height must be between 100 and 1920
+缺少视频网址 url	缺少影片網址 url	The video address (url) is missing
+action 仅支持 open、copy、edit 或 remove，收到 {action}	action 僅支援 open、copy、edit 或 remove，收到 {action}	action must be open, copy, edit or remove, not {action}
+该主题没有链接	該主題沒有連結	This topic has no link
+安全拦截：{}（目标：{}）。如确需打开，请传 confirmed: true 或先通过 file.securityPrompt 加入白名单	安全攔截：{}（目標：{}）。如確需開啟，請傳 confirmed: true 或先通過 file.securityPrompt 加入白名單	Blocked for safety: {} (target: {}). To open it anyway, pass confirmed: true or add it to the trusted list with file.securityPrompt
+edit 操作需要提供非空 url	edit 操作需要提供非空 url	edit needs a non-empty url
+不能直接写入包内附件协议	不能直接寫入包內附件協議	Packaged attachment addresses cannot be written directly
+起点不在大纲可见范围内	起點不在大綱可見範圍內	The starting topic is not visible in the outline
+焦点不在同一画布的大纲可见范围内	焦點不在同一畫布的大綱可見範圍內	The focused topic is not visible in the outline of the same sheet
+缺少 direction 参数	缺少 direction 參數	The direction parameter is missing
+无效方向 {other}	無效方向 {other}	Invalid direction {other}
+主题不在指定画布	主題不在指定畫布	The topic is not on the given sheet
+选区含无效或跨页主题	選區含無效或跨頁主題	The selection has invalid topics or topics from another sheet
+排版失败	排版失敗	Layout failed
+{key} 需要有限数值	{key} 需要有限數值	{key} must be a finite number
+选框宽高必须大于零	選框寬高必須大於零	The selection box must have a width and height greater than zero
+relationships 不是数组	relationships 不是陣列	relationships is not an array
+联系缺少有效 ID	關聯線缺少有效 ID	A relationship has no valid ID
+关系 id 为空	關係 id 為空	A relationship id is empty
+重复 id: {}	重複 id: {}	Duplicate id: {}
+请单独指定背景色或配色方案	請單獨指定背景色或配色方案	Give either a background color or a color scheme, not both
+字体名不能为空	字體名不能為空	The font name cannot be empty
+目标位置要小于画布数 {count}	目標位置要小於畫布數 {count}	The target position must be less than the number of sheets, {count}
+不认识的结构 {given}，可用：{}	不認識的結構 {given}，可用：{}	Unknown structure {given}. Available: {}
+中心主题没有上级，不能继承上级结构	中心主題沒有上級，不能繼承上級結構	The central topic has no parent whose structure it can follow
+只有思维导图支持自动左右平衡	只有心智圖支援自動左右平衡	Only mind maps support automatic left/right balance
+同时应用配色需要开启平衡	同時應用配色需要開啟平衡	Applying colors at the same time needs balance turned on
+请先展开中心主题再固定左右分支	請先展開中心主題再固定左右分支	Expand the central topic before fixing the left and right branches
+请先展开中心主题	請先展開中心主題	Expand the central topic first
+需要右侧主分支数	需要右側主分支數	The number of main branches on the right is required
+右侧数超出主分支范围，或会拆开外框、概要	右側數超出主分支範圍，或會拆開外框、概要	The number on the right exceeds the main branches, or would split a boundary or summary
+{family} 不支持变体 {variant}，可用：{}	{family} 不支援變體 {variant}，可用：{}	{family} does not support variant {variant}. Available: {}
+{other} 不是标注形状，可用：roundedRect、rect、ellipse	{other} 不是標注形狀，可用：roundedRect、rect、ellipse	{other} is not a callout shape. Available: roundedRect, rect, ellipse
+标注主题的形状请用 style.callout.shape	標注主題的形狀請用 style.callout.shape	Use style.callout.shape for the shape of a callout topic
+只有标注主题能用标注形状	只有標注主題能用標注形狀	Only callout topics can use callout shapes
+快速样式取 default、important（极其重要）、minor（重要）、expired（删去）	快速樣式取 default、important（極其重要）、minor（重要）、expired（刪去）	The quick style must be default, important, minor or expired
+剪贴板中没有样式	剪貼簿中沒有樣式	There is no style on the clipboard
+标注不能使用普通主题形状	標注不能使用普通主題形狀	Callouts cannot use regular topic shapes
+普通主题不能使用标注形状	普通主題不能使用標注形狀	Regular topics cannot use callout shapes
+未知主题类别	未知主題類別	Unknown topic type
+没有选中主题	沒有選中主題	No topic is selected
+字号须为正数且调整后有实际变化	字號須為正數且調整後有實際變化	The font size must be positive and actually change
+主题上没有待办或任务	主題上沒有待辦或任務	The topic has no to-do or task
+任务扩展既缺少 status 也缺少 progress，为免损坏数据不修改它	任務擴展既缺少 status 也缺少 progress，為免損壞資料不修改它	The task has neither status nor progress. It was left alone to avoid damaging data
+progress 必须是 0 到 100 之间的数字	progress 必須是 0 到 100 之間的數字	progress must be a number between 0 and 100
+priority 必须是 0 到 9 之间的整数	priority 必須是 0 到 9 之間的整數	priority must be an integer between 0 and 9
+开始时间 start 不能晚于截止时间 due	開始時間 start 不能晚於截止時間 due	start cannot be later than due
+creator 不能为空字符串	creator 不能為空字串	creator cannot be an empty string
+assignees 必须是数组	assignees 必須是陣列	assignees must be an array
+负责人名称不能为空	負責人名稱不能為空	An assignee’s name cannot be empty
+负责人对象必须有非空 name	負責人物件必須有非空 name	An assignee object must have a non-empty name
+负责人条目必须是非空字符串或含 name 的对象	負責人條目必須是非空字串或含 name 的物件	An assignee must be a non-empty string or an object with a name
+协作状态仅支持 {}，收到 {status}	協作狀態僅支援 {}，收到 {status}	The assignee status must be {}, not {status}
+start 与 clearStart 不能同时指定	start 與 clearStart 不能同時指定	start and clearStart cannot be given together
+due 与 clearDue 不能同时指定	due 與 clearDue 不能同時指定	due and clearDue cannot be given together
+duration 与 clearDuration 不能同时指定	duration 與 clearDuration 不能同時指定	duration and clearDuration cannot be given together
+至少需要指定 start、due、duration、lockDuration 或对应的 clear* 参数之一	至少需要指定 start、due、duration、lockDuration 或對應的 clear* 參數之一	Give at least one of start, due, duration, lockDuration or the matching clear* parameters
+duration 和 mode 至少提供一个	duration 和 mode 至少提供一個	Give at least one of duration and mode
+mode 仅支持 fixed 或 auto，收到 {m}	mode 僅支援 fixed 或 auto，收到 {m}	mode must be fixed or auto, not {m}
+assignees、add、remove、setStatus 至少提供一个	assignees、add、remove、setStatus 至少提供一個	Give at least one of assignees, add, remove and setStatus
+assignees、add、remove、setStatus 一次只能用一个	assignees、add、remove、setStatus 一次只能用一個	Use only one of assignees, add, remove and setStatus at a time
+add 不能为空	add 不能為空	add cannot be empty
+setStatus 需要同时提供 name 指定负责人	setStatus 需要同時提供 name 指定負責人	setStatus also needs name to choose the assignee
+负责人列表里没有 {name}	負責人列表裡沒有 {name}	{name} is not in the assignee list
+这条依赖会形成循环依赖，已拒绝；请先解除其中一环	這條依賴會形成循環依賴，已拒絕；請先解除其中一環	This dependency would create a loop and was refused. Remove one link of the loop first
+skipNonWorkingDays、hideCreator、calendar 至少提供一个	skipNonWorkingDays、hideCreator、calendar 至少提供一個	Give at least one of skipNonWorkingDays, hideCreator and calendar
+workingDays 必须是整数数组	workingDays 必須是整數陣列	workingDays must be an array of integers
+workingDays 每一项必须是整数	workingDays 每一項必須是整數	Each item in workingDays must be an integer
+工作日必须是 0–6（0=周日），收到 {d}	工作日必須是 0–6（0=週日），收到 {d}	A working day must be 0 to 6 (0 = Sunday), not {d}
+例外规则最多 500 条	例外規則最多 500 條	There can be at most 500 exceptions
+例外规则必须是对象	例外規則必須是物件	An exception must be an object
+例外规则需要 date（YYYY-MM-DD）	例外規則需要 date（YYYY-MM-DD）	An exception needs a date (YYYY-MM-DD)
+日期 {date} 不是合法的 YYYY-MM-DD	日期 {date} 不是合法的 YYYY-MM-DD	{date} is not a valid YYYY-MM-DD date
+例外规则需要布尔 working	例外規則需要布林 working	An exception needs working (true or false)
+interval 必须在 1 到 100 之间	interval 必須在 1 到 100 之間	interval must be between 1 and 100
+{key} 日期 {d} 不合法	{key} 日期 {d} 不合法	{key}: the date {d} is invalid
+count 必须是 1 到 10000 之间的整数	count 必須是 1 到 10000 之間的整數	count must be an integer between 1 and 10000
+excludeDates 必须是日期数组	excludeDates 必須是日期陣列	excludeDates must be an array of dates
+excludeDates 每一项必须是合法的 YYYY-MM-DD	excludeDates 每一項必須是合法的 YYYY-MM-DD	Each item in excludeDates must be a valid YYYY-MM-DD date
+打不开日历文件 {path}：{e}	打不開日曆檔案 {path}：{e}	Cannot open calendar file {path}: {e}
+日历文件超过 {}KiB 上限	日曆檔案超過 {}KiB 上限	The calendar file is over the {} KiB limit
+读取日历文件失败：{e}	讀取日曆檔案失敗：{e}	Cannot read the calendar file: {e}
+这不是合法的 ICS 日历（缺少 BEGIN:VCALENDAR）	這不是合法的 ICS 日曆（缺少 BEGIN:VCALENDAR）	This is not a valid ICS calendar (BEGIN:VCALENDAR is missing)
+日历事件超过 {ICS_MAX_EVENTS} 条上限	日曆事件超過 {ICS_MAX_EVENTS} 條上限	The calendar has more than {ICS_MAX_EVENTS} events
+日历文件里没有任何可识别的 VEVENT 事件	日曆檔案裡沒有任何可識別的 VEVENT 事件	The calendar file has no recognizable VEVENT events
+filter 仅支持 done、todo、all，收到 {filter}	filter 僅支援 done、todo、all，收到 {filter}	filter must be done, todo or all, not {filter}
+缺少快捷输入内容 text	缺少快捷輸入內容 text	The quick entry text is missing
+快捷输入内容不能为空	快捷輸入內容不能為空	The quick entry cannot be empty
+缺少骨架名称 skeleton	缺少骨架名稱 skeleton	The skeleton name is missing
+未知骨架 {other}	未知骨架 {other}	Unknown skeleton {other}
+缺少配色方案 id	缺少配色方案 id	The color scheme id is missing
+找不到配色方案 {theme_id}	找不到配色方案 {theme_id}	Cannot find color scheme {theme_id}
+seed 须为 #RRGGBB 颜色，收到 {seed}	seed 須為 #RRGGBB 顏色，收到 {seed}	seed must be a #RRGGBB color, not {seed}
+缺少配色方案名称 name	缺少配色方案名稱 name	The color scheme name is missing
+配色方案名称不能为空	配色方案名稱不能為空	The color scheme name cannot be empty
+colors 必须为 6 个 #RRGGBB 颜色数组	colors 必須為 6 個 #RRGGBB 顏色陣列	colors must be an array of 6 #RRGGBB colors
+colors 必须恰好包含 6 个颜色	colors 必須恰好包含 6 個顏色	colors must have exactly 6 colors
+颜色项必须是字符串	顏色項必須是字串	Each color must be a string
+非法颜色值 {s}	非法顏色值 {s}	Invalid color {s}
+配色方案 id 不能为空	配色方案 id 不能為空	The color scheme id cannot be empty
+缺少自定义风格名称 name	缺少自定義風格名稱 name	The custom style name is missing
+风格名称不能为空	風格名稱不能為空	The style name cannot be empty
+找不到自定义风格 {apply_id}	找不到自定義風格 {apply_id}	Cannot find custom style {apply_id}
+category 应为 topic/boundary/relationship/summary/map，收到 {category}	category 應為 topic/boundary/relationship/summary/map，收到 {category}	category must be topic/boundary/relationship/summary/map, not {category}
+缺少元素类型 kind	缺少元素類型 kind	The element type (kind) is missing
+note 需要非空 value	note 需要非空 value	note needs a non-empty value
+label 需要非空 value	label 需要非空 value	label needs a non-empty value
+webLink 需要 http:// 或 https:// 网址	webLink 需要 http:// 或 https:// 網址	webLink needs an http:// or https:// address
+目标主题不存在：{value}	目標主題不存在：{value}	The target topic does not exist: {value}
+attachment 需要文件名 value	attachment 需要檔名 value	attachment needs a file name in value
+marker 需要标记 ID value	marker 需要標記 ID value	marker needs a marker ID in value
+image 需要图片地址 value	image 需要圖片地址 value	image needs an image address in value
+equation 需要 LaTeX 内容 value	equation 需要 LaTeX 內容 value	equation needs LaTeX in value
+不支持的大纲元素类型 {other}	不支援的大綱元素類型 {other}	Unsupported outline element {other}
+缺少输出路径 path	缺少輸出路徑 path	The output path is missing
+输出路径不能为空	輸出路徑不能為空	The output path cannot be empty
+secondsPerSlide 必须在 1 到 60 之间	secondsPerSlide 必須在 1 到 60 之間	secondsPerSlide must be between 1 and 60
+fps 必须在 1 到 60 之间	fps 必須在 1 到 60 之間	fps must be between 1 and 60
+演说视频导出仅支持 .mp4/.mov 视频或 .json 分镜脚本，收到 .{other}	演說影片匯出僅支援 .mp4/.mov 影片或 .json 分鏡腳本，收到 .{other}	Presentations can only be exported as .mp4/.mov video or a .json storyboard, not .{other}
+frame 应为 none/small/medium/large，收到 {frame}	frame 應為 none/small/medium/large，收到 {frame}	frame must be none/small/medium/large, not {frame}
+aspectRatio 不受支持：{aspect}	aspectRatio 不受支援：{aspect}	Unsupported aspectRatio: {aspect}
+paths 必须为非空文件路径数组	paths 必須為非空檔案路徑陣列	paths must be a non-empty array of file paths
+paths 不能为空	paths 不能為空	paths cannot be empty
+mode 应为 sheets 或 currentSheet，收到 {mode}	mode 應為 sheets 或 currentSheet，收到 {mode}	mode must be sheets or currentSheet, not {mode}
+paths 中每项必须是文件路径字符串	paths 中每項必須是檔案路徑字串	Each item in paths must be a file path
+level 应为 sensitive 或 strict，收到 {level}	level 應為 sensitive 或 strict，收到 {level}	level must be sensitive or strict, not {level}
+重复选择了主题 {id}	重複選擇了主題 {id}	Topic {id} was selected twice
+多选主题必须在同一张画布上	多選主題必須在同一張畫布上	All selected topics must be on the same sheet
+主题 {} 的类别不支持插入标注	主題 {} 的類別不支援插入標注	Topic {} is of a type that cannot have a callout
+画布含有未支持的结构，无法判断排列方向	畫布含有未支援的結構，無法判斷排列方向	The sheet has an unsupported structure, so the direction cannot be determined
+只能移动可见的普通子主题	只能移動可見的普通子主題	Only visible regular subtopics can be moved
+同级主题未沿横轴排列	同級主題未沿橫軸排列	The sibling topics are not arranged horizontally
+只能调整自由主题的层级；普通主题请用 topic.moveToFirst / topic.moveToLast	只能調整自由主題的層級；普通主題請用 topic.moveToFirst / topic.moveToLast	Only floating topics have a layer order. For regular topics use topic.moveToFirst / topic.moveToLast
+自由主题不在层序里	自由主題不在層序裡	The floating topic is not in the layer order
+概要范围要满足 start <= end 且 end < {len}	概要範圍要滿足 start <= end 且 end < {len}	The summary range must satisfy start <= end and end < {len}
+runs 必须是数组	runs 必須是陣列	runs must be an array
+runs 的每项必须是对象	runs 的每項必須是物件	Each item in runs must be an object
+runs 的每项都要有字符串 text	runs 的每項都要有字串 text	Each item in runs must have a string text
+富文本样式键只支持 fo: 开头：{name}	格式文字樣式鍵只支援 fo: 開頭：{name}	Formatted-text style keys must start with fo: {name}
+fo: 样式值必须是字符串：{name}	fo: 樣式值必須是字串：{name}	fo: style values must be strings: {name}
+level 取 1 到 9	level 取 1 到 9	level must be 1 to 9
+宽度必须大于 0	寬度必須大於 0	The width must be greater than 0
+自由主题必须有位置，不能重设	自由主題必須有位置，不能重設	A floating topic must have a position and cannot be reset
+{key} 需要绝对值不超过一千万的坐标	{key} 需要絕對值不超過一千万的坐標	{key} needs a coordinate no larger than ten million
+找不到画布	找不到畫布	Cannot find the sheet
+找不到主题	找不到主題	Cannot find the topic
+只能移动画布直属的自由主题；主分支需要先打开自由定位（map.freeBranch）	只能移動畫布直屬的自由主題；主分支需要先開啟自由定位（map.freeBranch）	Only floating topics placed directly on the sheet can be moved. To move main branches, turn on free positioning (map.freeBranch) first
+无法排布画布	無法排布畫布	Cannot arrange the sheet
+主分支没有排布位置	主分支沒有排布位置	The main branch has no position
+自由主题缺少坐标	自由主題缺少坐標	The floating topic has no coordinates
+{delta} 需要数值	{delta} 需要數值	{delta} must be a number
+{axis} 坐标无效	{axis} 坐標無效	Invalid {axis} coordinate
+{axis} 坐标超出范围	{axis} 坐標超出範圍	The {axis} coordinate is out of range
+导入结果的父主题排在子主题之后	匯入結果的父主題排在子主題之後	In the import, a parent topic comes after its subtopic
+TextBundle 导出路径要以 .textbundle 或 .textpack 结尾	TextBundle 匯出路徑要以 .textbundle 或 .textpack 結尾	The TextBundle path must end in .textbundle or .textpack
+发布页返回 {}，请稍后再试	發布頁傳回 {}，請稍後再試	The releases page returned {}. Try again later
+认不出最新版本号「{tag}」	認不出最新版本號「{tag}」	Cannot read the latest version number “{tag}”
+fishbone 不支持变体 {other}，可用：leftHeaded、rightHeaded	fishbone 不支援變體 {other}，可用：leftHeaded、rightHeaded	fishbone does not support variant {other}. Available: leftHeaded, rightHeaded
+taskStatus 仅支持 todo/done/cancelled/any，收到 {status}	taskStatus 僅支援 todo/done/cancelled/any，收到 {status}	taskStatus must be todo/done/cancelled/any, not {status}
+未知的窗口平铺模式 {mode}，可用：{}	未知的視窗平鋪模式 {mode}，可用：{}	Unknown window tiling mode {mode}. Available: {}
+窗口序号越界: {idx}	視窗序號越界: {idx}	Window number out of range: {idx}
+direction 仅支持 next 或 prev，收到 {other}	direction 僅支援 next 或 prev，收到 {other}	direction must be next or prev, not {other}
+缺少标签页动作 action	缺少分頁動作 action	The tab action is missing
+action 仅支持 close/closeOthers/moveToNewWindow，收到 {other}	action 僅支援 close/closeOthers/moveToNewWindow，收到 {other}	action must be close/closeOthers/moveToNewWindow, not {other}
+缺少 effect 参数（glass/blur）	缺少 effect 參數（glass/blur）	The effect parameter (glass/blur) is missing
+effect 仅支持 glass 或 blur，收到 {effect}	effect 僅支援 glass 或 blur，收到 {effect}	effect must be glass or blur, not {effect}
+缺少 language 参数	缺少 language 參數	The language parameter is missing
+不支持的语言 {lang}，可用：{}	不支援的語言 {lang}，可用：{}	Unsupported language {lang}. Available: {}
+缺少 day 参数	缺少 day 參數	The day parameter is missing
+不支持的周起始日 {day}，可用：{}	不支援的週起始日 {day}，可用：{}	Unsupported first day of the week {day}. Available: {}
+{name} 必须是有限数且绝对值不超过 {MAX_ABS_COORD}	{name} 必須是有限數且絕對值不超過 {MAX_ABS_COORD}	{name} must be a finite number no larger than {MAX_ABS_COORD}
+{name} 必须是大于 0 且不超过 {MAX_ABS_COORD} 的有限数	{name} 必須是大於 0 且不超過 {MAX_ABS_COORD} 的有限數	{name} must be a finite number greater than 0 and no larger than {MAX_ABS_COORD}
+items 必须是字符串数组	items 必須是字串陣列	items must be an array of strings
+items 中的每一项都必须是非空字符串	items 中的每一項都必須是非空字串	Each item in items must be a non-empty string
+缺少非空的 zone 参数	缺少非空的 zone 參數	The zone parameter is missing or empty
+找不到专区 {id}	找不到專區 {id}	Cannot find zone {id}
+至少需要选中一个主题	至少需要選中一個主題	Select at least one topic
+选中主题不在当前文档中	選中主題不在目前文件中	A selected topic is not in the current document
+选中主题不在指定画布上	選中主題不在指定畫布上	A selected topic is not on the given sheet
+选中的主题必须在同一画布上	選中的主題必須在同一畫布上	All selected topics must be on the same sheet
+缺少 title	缺少 title	title is missing
+专区标题含富文本，不能覆盖	專區標題含格式文字，不能覆蓋	The zone title has formatting and cannot be replaced
+专区索引越界	專區索引越界	Zone number out of range
+zone.resize 至少需要提供 width、height、x、y 或 lockRatio 之一	zone.resize 至少需要提供 width、height、x、y 或 lockRatio 之一	zone.resize needs at least one of width, height, x, y and lockRatio
+专区缺少当前尺寸，无法单边缩放	專區缺少目前尺寸，無法單邊縮放	The zone has no current size, so a single side cannot be scaled
+width 与 height 必须成对提供	width 與 height 必須成對提供	width and height must be given together
+x 与 y 必须成对提供	x 與 y 必須成對提供	x and y must be given together
+缺少 x1	缺少 x1	x1 is missing
+缺少 y1	缺少 y1	y1 is missing
+缺少 x2	缺少 x2	x2 is missing
+缺少 y2	缺少 y2	y2 is missing
+拖拽矩形宽高必须大于 0	拖拽矩形寬高必須大於 0	The dragged rectangle must have a width and height greater than 0
+padding 必须在 0 到 1000 之间	padding 必須在 0 到 1000 之間	padding must be between 0 and 1000
+没有这个命令：{id}	沒有這個命令：{id}	There is no command {id}
+无法执行智能体审阅操作：{reason}	無法執行代理審閱操作：{reason}	Cannot review the agent’s change: {reason}
+有未保存的修改；确认放弃请加 discardChanges: true	有未儲存的修改；確認放棄請加 discardChanges: true	There are unsaved changes. Add discardChanges: true to discard them
+第 {index} 条命令 {command} 失败，整组已回滚：{source}	第 {index} 條命令 {command} 失敗，整組已復原：{source}	Command {index} ({command}) failed and the whole batch was rolled back: {source}
+回滚失败：{e}	復原失敗：{e}	Rollback failed: {e}
+在事务之外修改文档	在事務之外修改文件	The document was changed outside a transaction
+主题 {} 的子主题里有无法识别的数据，不能复制	主題 {} 的子主題裡有無法識別的資料，不能複製	Topic {} has unrecognized data among its subtopics and cannot be duplicated
+复制时找不到父主题	複製時找不到父主題	The parent topic was not found while duplicating
+复制结果为空	複製結果為空	The duplicate is empty
+撤销失败：{e}	復原失敗：{e}	Undo failed: {e}
+重做失败：{e}	重做失敗：{e}	Redo failed: {e}
+版本已变化，或存在不能绕过的后续修改	版本已變化，或存在不能繞過的後續修改	The version has changed, or there are later edits that cannot be skipped
+该事务已被撤回	該事務已被撤回	This change has already been withdrawn
+事务 {raw} 属于人工编辑「{}」，不能作为智能体改动确认	事務 {raw} 屬於人工編輯「{}」，不能作為代理改動確認	Change {raw} is a manual edit “{}” and cannot be approved as an agent change
+文档版本已变化（期望 {expected}，当前 {current_state}），已拒绝撤回	文件版本已變化（期望 {expected}，目前 {current_state}），已拒絕撤回	The document version has changed (expected {expected}, now {current_state}), so the withdrawal was refused
+事务 {raw} 属于人工编辑「{}」，不能通过智能体撤回	事務 {raw} 屬於人工編輯「{}」，不能通過代理撤回	Change {raw} is a manual edit “{}” and cannot be withdrawn through the agent
+最近的智能体改动（{}，{}）已确认；如需撤回请显式指定 txnId	最近的代理改動（{}，{}）已確認；如需撤回請顯式指定 txnId	The latest agent change ({}, {}) is already approved. Give its txnId to withdraw it
+智能体事务 {}（{}）之后已有 {} 项后续修改（{}），无法安全撤回	代理事務 {}（{}）之後已有 {} 項後續修改（{}），無法安全撤回	Agent change {} ({}) is followed by {} later edits ({}) and cannot be withdrawn safely
+标签页索引越界: {}	分頁索引越界: {}	Tab number out of range: {}
+第 {} 个标签页有未保存的修改，但没有保存位置；请先用 file.saveAs 指定路径（不会保存任何标签页）	第 {} 個分頁有未儲存的修改，但沒有儲存位置；請先用 file.saveAs 指定路徑（不會儲存任何分頁）	Tab {} has unsaved changes but no save location. Give it a path with file.saveAs first (no tabs were saved)
+多个已修改的标签页指向同一文件 {}；请先用 file.saveAs 另存或关闭重复标签页（不会保存任何标签页）	多個已修改的分頁指向同一檔案 {}；請先用 file.saveAs 另存或關閉重複分頁（不會儲存任何分頁）	Several changed tabs point to the same file {}. Save one elsewhere with file.saveAs or close the duplicate first (no tabs were saved)
+标签页编号 {index} 越界	分頁編號 {index} 越界	Tab number {index} is out of range
+无效的事务标识：{raw}	無效的事務標識：{raw}	Invalid change ID: {raw}
+请先在桌面端保存文档	請先在桌面端儲存文件	Save the document in the desktop app first
+受保护或不可读文档无法启用本地历史	受保護或不可讀文件無法啟用本地歷史	Local history is not available for protected or unreadable documents
+版本不存在或已轮换，请重新查看历史	版本不存在或已輪換，請重新查看歷史	The version does not exist or has been rotated out. Check the history again
+偏好设置文件超过 4 MB	偏好設定檔案超過 4 MB	The settings file is larger than 4 MB
+偏好设置超过 4 MB	偏好設定超過 4 MB	The settings would be larger than 4 MB
+受保护或不可读取的文档不能写入明文缓存	受保護或不可讀取的文件不能寫入明文快取	Protected or unreadable documents cannot be written to an unencrypted cache
+请在空白文档中恢复草稿	請在空白文件中恢復草稿	Restore the draft into a blank document
+{version} 不是有效的版本号（如 0.17）	{version} 不是有效的版本號（如 0.17）	{version} is not a valid version number (such as 0.17)
+文档还没有保存位置，不能重新载入	文件還沒有儲存位置，不能重新載入	This map hasn’t been saved yet, so it can’t be reloaded
+请先拷贝这份导图里的一个主题，再选要放到哪个主题下面	請先拷貝這份導圖裡的一個主題，再選要放到哪個主題下面	First copy a topic in this map, then select the topic to put it under
+中心主题不能放多份	中心主題不能放多份	The central topic cannot be placed more than once
+这个主题没有同步的副本	這個主題沒有同步的副本	This topic has no synced copies
+同步主题不能放进它自己的下级，会没完没了	同步主題不能放進它自己的下級，會沒完沒了	A synced topic cannot go inside itself; it would never end
+要同步的主题太多，这次修改没有执行	要同步的主題太多，這次修改沒有執行	Too many topics to sync; this change was not made
+请填花费或工时	請填花費或工時	Enter a cost or hours
+花费和工时要填数字	花費和工時要填數字	Cost and hours must be numbers
+工时不能是负数	工時不能是負數	Hours cannot be negative
+货币符号最多 5 个字	貨幣符號最多 5 個字	The currency symbol can have at most 5 characters
+when 只能是 {}	when 只能是 {}	when must be one of {}
+请填这个条件要比的文字	請填這個條件要比對的文字	Enter the text this condition compares with
+这个条件要填数字	這個條件要填數字	This condition needs a number
+颜色要写成 #RRGGBB	顏色要寫成 #RRGGBB	Write the color as #RRGGBB
+至少选一种颜色	至少選一種顏色	Choose at least one color
+规则太多了，先删掉几条	規則太多了，先刪掉幾條	Too many rules; delete some first
+没有这条规则	沒有這條規則	There is no such rule
+by 只能是 {}	by 只能是 {}	by must be one of {}
+优先级只能是 1 到 9	優先順序只能是 1 到 9	Priority must be from 1 to 9
+汇总任务的进度由下级任务算出来，请移动它的下级	彙總任務的進度由下級任務算出來，請移動它的下級	A summary task gets its progress from the tasks below it; move those instead
+column 只能是 todo、doing、done、cancelled	column 只能是 todo、doing、done、cancelled	column must be todo, doing, done or cancelled
+缺少 column	缺少 column	column is missing
+请填任务名称	請填任務名稱	Enter a task name
+请给一个词	請給一個詞	Give a single word
+学过的词太多了，先忘掉几个	學過的詞太多了，先忘掉幾個	Too many learned words; forget a few first
+标题里没有这个词	標題裡沒有這個詞	That word isn't in the title
+记录本要写成完整路径，以 .xmind 结尾	記錄本要寫成完整路徑，以 .xmind 結尾	The notebook must be a full path ending in .xmind
+找不到存放记录本的文件夹	找不到存放記錄本的資料夾	No folder found for the notebook
+录音要从窗口里开始	錄音要從視窗裡開始	Recording must start from the window
+只有安装好的应用才能用麦克风	只有安裝好的應用程式才能用麥克風	Only the installed app can use the microphone
+系统不支持录音	系統不支援錄音	This system can't record audio
+没有麦克风权限，请在系统设置的「隐私与安全性」里打开	沒有麥克風權限，請在系統設定的「隱私權與安全性」裡開啟	No microphone access. Turn it on in System Settings, Privacy & Security
+麦克风打不开	麥克風打不開	The microphone couldn't be opened
+麦克风打不开：需要装好 arecord、parecord 或 pw-record，并接上麦克风	麥克風打不開：需要裝好 arecord、parecord 或 pw-record，並接上麥克風	The microphone couldn't be opened: install arecord, parecord or pw-record and connect a microphone
+快捷键登记不上	快捷鍵登記不上	The shortcut couldn't be registered
+快捷键被别的软件占用了	快捷鍵被別的軟體佔用了	Another app is already using this shortcut
+{} 不是 TextBundle，不会覆盖它	{} 不是 TextBundle，不會覆蓋它	{} is not a TextBundle, so it was not replaced
+action 只能是 list、compare、copy 或 clear	action 只能是 list、compare、copy 或 clear	action must be list, compare, copy, or clear
+读取 HTTP 响应超时	讀取 HTTP 回應逾時	The website took too long to respond
+日历文件名要以 .ics 结尾	日曆檔名要以 .ics 結尾	The calendar file name must end in .ics

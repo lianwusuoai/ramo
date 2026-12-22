@@ -1,5 +1,5 @@
 //! 联系的曲线、箭头和标题只排一次。显式控制点优先，自动绕行是本地算法。
-use crate::{Color, Placed, Rect, TextMeasurer};
+use crate::{Color, LinePattern, Placed, Rect, TextMeasurer};
 use mm_model::Document;
 use std::collections::HashMap;
 type Point = (f32, f32);
@@ -11,8 +11,11 @@ pub struct Relationship {
     pub centers: [Point; 2],
     pub stroke: Color,
     pub width: f32,
-    pub dashed: bool,
-    pub arrows: Vec<[Point; 3]>,
+    pub pattern: LinePattern,
+    /// 折线形状的各个拐点；曲线和直线按 `points` 画，这里为 `None`。
+    pub bends: Option<Vec<Point>>,
+    /// 端头，拆成若干凸多边形。
+    pub arrows: Vec<Vec<Point>>,
     pub title: Option<(String, Rect)>,
     /// 标题字号与颜色（联系样式 fo:font-size、fo:color；默认 13 与 #3c4043）。
     pub title_size: f32,
@@ -57,6 +60,59 @@ pub(crate) fn arrow(tip: Point, ctrl: Point, width: f32) -> [Point; 3] {
         offset(base, perp, scale * 0.43),
         offset(base, perp, -scale * 0.43),
     ]
+}
+
+/// 关系线的端头（docs/format/03 §3.2）。`ctrl` 是线朝来的方向。
+/// 比例是本软件的取值；没有单独画法的类别按实心三角画，未经原版确认。
+fn head(class: Option<&str>, tip: Point, ctrl: Point, width: f32) -> Vec<Vec<Point>> {
+    let name = class.and_then(|c| c.rsplit('.').next()).unwrap_or("none");
+    let [tip, left, right] = arrow(tip, ctrl, width);
+    let base = offset(left, diff(right, left), 0.5);
+    let along = diff(base, tip);
+    let half = diff(left, base);
+    match name {
+        "none" => vec![],
+        "spearhead" => {
+            let notch = offset(tip, along, 0.7);
+            vec![vec![tip, left, notch], vec![tip, notch, right]]
+        }
+        "dot" => {
+            let r = distance(left, right) / 2.;
+            let c = offset(tip, along, r / distance(base, tip).max(0.01));
+            let round = (0..16).map(|i| {
+                let a = i as f32 * std::f32::consts::TAU / 16.;
+                (c.0 + r * a.cos(), c.1 + r * a.sin())
+            });
+            vec![round.collect()]
+        }
+        "square" => vec![vec![
+            offset(tip, half, 1.),
+            left,
+            right,
+            offset(tip, half, -1.),
+        ]],
+        "diamond" => {
+            let middle = offset(tip, along, 0.5);
+            vec![vec![
+                tip,
+                offset(middle, half, 0.8),
+                base,
+                offset(middle, half, -0.8),
+            ]]
+        }
+        // 贴着目标的一小横。
+        "attached" => {
+            let bar = offset((0., 0.), along, 0.18);
+            let (a, b) = (offset(tip, half, 1.), offset(tip, half, -1.));
+            vec![vec![a, b, offset(b, bar, 1.), offset(a, bar, 1.)]]
+        }
+        "antiTriangle" => vec![vec![offset(tip, half, 1.), base, offset(tip, half, -1.)]],
+        "doublearrow" => vec![
+            vec![tip, left, right],
+            [tip, left, right].map(|p| offset(p, along, 1.)).to_vec(),
+        ],
+        _ => vec![vec![tip, left, right]],
+    }
 }
 
 fn around(p: Point, w: f32, h: f32) -> Rect {
@@ -219,9 +275,13 @@ pub(crate) fn layout(
     doc: &Document,
     sheet: usize,
     nodes: &[Placed],
+    boundaries: &[crate::Boundary],
     measure: &dyn TextMeasurer,
 ) -> Vec<Relationship> {
     let extra = &doc.sheets()[sheet].extra;
+    let Some(elements) = mm_style::Elements::new(doc, sheet) else {
+        return vec![];
+    };
     let Some(rels) = extra
         .get("relationships")
         .and_then(|v| v.as_array())
@@ -234,9 +294,17 @@ pub(crate) fn layout(
     let mut result = Vec::new();
     for rel in rels {
         let key = |name: &str| doc.find(rel.get(name)?.as_str()?);
-        let rect = |name: &str| rects.get(&key(name)?).copied();
+        // 关系线的一端可以是外框。
+        let rect = |name: &str| match key(name) {
+            Some(topic) => rects.get(&topic).copied(),
+            None => {
+                let id = rel.get(name)?.as_str().filter(|id| !id.is_empty())?;
+                boundaries.iter().find(|b| b.id == id).map(|b| b.body)
+            }
+        };
         let parent = |name: &str| doc.topic(key(name)?)?.parent();
-        let related = parent("end1Id") == key("end2Id") || parent("end2Id") == key("end1Id");
+        let child_of = |a: &str, b: &str| parent(a).is_some_and(|p| Some(p) == key(b));
+        let related = child_of("end1Id", "end2Id") || child_of("end2Id", "end1Id");
         let (Some(a), Some(b)) = (rect("end1Id"), rect("end2Id")) else {
             continue;
         };
@@ -256,7 +324,7 @@ pub(crate) fn layout(
             });
         let show = !name.is_empty()
             && extra.get("showRelationshipTitle").and_then(|v| v.as_bool()) != Some(false);
-        let look = crate::ElementStyle::of(rel);
+        let look = elements.style("relationship", rel);
         let title_size = look.font_size.unwrap_or(13.);
         let title_color = look.text_color.unwrap_or(Color::rgb(60, 64, 67));
         let title_h = title_size + 9.;
@@ -265,8 +333,6 @@ pub(crate) fn layout(
         } else {
             0.
         };
-        let props = rel.get("style").and_then(|s| s.get("properties"));
-        let prop = |name: &str| props?.get(name)?.as_str();
         // 画布 relationshipAutoColor 为 follow-target-topic 时，没写线色的联系取
         // 终点主题的分支线色（字段见 docs/format/02，跟随的具体规则未经原版确认）。
         let follow = (extra.get("relationshipAutoColor").and_then(|v| v.as_str())
@@ -275,16 +341,12 @@ pub(crate) fn layout(
         .flatten()
         .and_then(|k| nodes.iter().find(|n| n.topic == k))
         .map(|n| n.style.line_color);
-        let stroke = prop("line-color")
-            .or_else(|| prop("svg:stroke"))
-            .and_then(Color::parse)
+        let stroke = crate::ElementStyle::of(rel)
+            .line_color
             .or(follow)
+            .or(look.line_color)
             .unwrap_or(Color::rgb(0, 137, 123));
-        let width = prop("line-width")
-            .or_else(|| prop("svg:stroke-width"))
-            .and_then(|s| s.trim_end_matches("pt").parse::<f32>().ok())
-            .filter(|w| *w > 0. && *w <= 40.)
-            .unwrap_or(2.);
+        let width = look.line_width.filter(|w| *w > 0.).unwrap_or(2.);
         let delta = diff(centers[1], centers[0]);
         let ctrl = |idx: usize| {
             let cp = rel
@@ -333,7 +395,7 @@ pub(crate) fn layout(
             }
         };
         // 直线形联系（shape-class 末段 straight）：两个控制点落在端点连线的三分点上，
-        // 曲线退化为直线。折线等其他形状暂按曲线画，尚未实现。
+        // 曲线退化为直线。
         let points = if look.shape_name() == Some("straight") {
             let [p, _, _, q] = points;
             let d = diff(q, p);
@@ -342,18 +404,28 @@ pub(crate) fn layout(
             points
         };
         let [p, u, v, q] = points;
-        let mut arrows = Vec::new();
-        if prop("arrow-begin-class").is_some_and(|s| !s.ends_with("none")) {
-            arrows.push(arrow(p, u, width));
-        }
-        if !prop("arrow-end-class").is_some_and(|s| s.ends_with("none")) {
-            arrows.push(arrow(q, v, width));
-        }
+        // 折线：angled 直接连起控制点，zigzag 只走横竖两个方向（未经原版确认）。
+        let kind = look.shape_name().unwrap_or("curved");
+        let bends = if kind.ends_with("zigzag") {
+            let sideways = (u.0 - p.0).abs() >= (u.1 - p.1).abs();
+            Some(if sideways {
+                let x = (u.0 + v.0) / 2.;
+                vec![p, (x, p.1), (x, q.1), q]
+            } else {
+                let y = (u.1 + v.1) / 2.;
+                vec![p, (p.0, y), (q.0, y), q]
+            })
+        } else {
+            kind.ends_with("angled").then(|| vec![p, u, v, q])
+        };
+        let (from, to) = bends.as_ref().map_or((u, v), |b| (b[1], b[2]));
+        let mut arrows = head(look.arrow_begin.as_deref(), p, from, width);
+        arrows.extend(head(look.arrow_end.as_deref(), q, to, width));
         let mut bounds = around(p, 24., 24.);
         for i in 1..=32 {
             bounds = bounds.union(&around(cubic_point(points, i as f32 / 32.), 24., 24.));
         }
-        for &vertex in arrows.iter().flatten() {
+        for &vertex in arrows.iter().flatten().chain(bends.iter().flatten()) {
             bounds = bounds.union(&around(vertex, width, width));
         }
         let title = show.then(|| {
@@ -375,6 +447,19 @@ pub(crate) fn layout(
             bounds = bounds.union(&rect);
             (name, rect)
         });
+        // 手绘线：按展平后的路线抖动，只描一遍。
+        let bends = if look.sketch {
+            let line = bends.unwrap_or_else(|| {
+                (0..=24)
+                    .map(|i| cubic_point(points, i as f32 / 24.0))
+                    .collect()
+            });
+            crate::figure::sketch(&line, result.len() as u32)
+                .into_iter()
+                .next()
+        } else {
+            bends
+        };
         result.push(Relationship {
             id: rel
                 .get("id")
@@ -385,7 +470,8 @@ pub(crate) fn layout(
             centers,
             stroke,
             width,
-            dashed: prop("line-pattern").is_none_or(|s| s.contains("dash")),
+            pattern: look.line_pattern.unwrap_or(LinePattern::Dash),
+            bends,
             arrows,
             title,
             title_size,
@@ -409,7 +495,8 @@ mod route_tests {
             centers: [(0., -30.), (0., 30.)],
             stroke: Color::rgb(0, 0, 0),
             width: 1.,
-            dashed: false,
+            pattern: LinePattern::Solid,
+            bends: None,
             arrows: vec![],
             title: None,
             title_size: 13.,

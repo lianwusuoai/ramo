@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod corpus;
+mod legacy;
 
 use mm_format_xmind::{Access, Generation, Package, open, package_diff, semantic_diff};
 use mm_model::{Document, ModelError, Op, Sheet, Slot, Topic};
@@ -181,22 +182,35 @@ fn other_kinds_of_children_are_kept_in_place() {
 }
 
 #[test]
-fn summaries_lock_the_order_of_their_siblings() {
+fn understood_summaries_follow_their_siblings_and_unknown_ranges_lock_them() {
     let mut doc = open(fixture("unknown-fields.xmind"))
         .unwrap()
         .document
         .unwrap();
     let (b, b1) = (doc.find("b").unwrap(), doc.find("b1").unwrap());
-    assert!(doc.topic(b).unwrap().order_locked);
-    assert_eq!(
-        doc.apply(Op::Detach { topic: b1 }),
-        Err(ModelError::OrderLocked("b".into())),
-        "概要按子主题的序号记录范围，删掉一个子主题会让范围错位"
-    );
+    assert!(!doc.topic(b).unwrap().order_locked);
     assert!(
         !doc.topic(doc.find("sum").unwrap()).unwrap().pinned,
         "主题引用自己的概要不算外部引用"
     );
+    assert_eq!(
+        doc.apply(Op::Detach { topic: b1 }),
+        Err(ModelError::Pinned("b1".into())),
+        "投影是主题链接的目标，要先由上层清掉链接"
+    );
+
+    for range in ["第一到第二", "(1,0)", "(0"] {
+        let content = sheet_json(&format!(
+            r#"{{"id":"r","boundaries":[{{"id":"x","range":"{range}"}}],"children":{{"attached":[{{"id":"a"}},{{"id":"b"}}]}}}}"#
+        ));
+        let mut doc = open(xmind(&content)).unwrap().document.unwrap();
+        let a = doc.find("a").unwrap();
+        assert_eq!(
+            doc.apply(Op::Detach { topic: a }),
+            Err(ModelError::OrderLocked("r".into())),
+            "{range} 看不懂，不能猜"
+        );
+    }
 }
 
 #[test]
@@ -234,7 +248,7 @@ fn legacy_xml_file_is_read_only_and_can_only_be_copied() {
     let opened = open(original.clone()).unwrap();
     assert_eq!(opened.package.generation(), Generation::LegacyXml);
     assert!(matches!(opened.package.access(), Access::ReadOnly(_)));
-    assert!(opened.document.is_none());
+    assert!(opened.document.is_some(), "旧版文件应当能查看");
     assert_eq!(opened.package.source(), Some(original.as_slice()));
     assert!(opened.package.write(&Document::new()).is_err());
 }
@@ -408,4 +422,80 @@ fn explicit_empty_children_and_mixed_empty_groups_survive_title_edits() {
         serde_json::from_str::<serde_json::Value>(&saved).unwrap(),
         expected
     );
+}
+
+fn listed(package: &mm_format_xmind::Package) -> Vec<&str> {
+    let mut names: Vec<_> = package.entries().iter().map(|e| e.name.as_str()).collect();
+    names.sort_unstable();
+    names
+}
+
+/// 普通文件加密时，包里每个条目都要变成密文；旧格式的 content.xml 可能带着全部内容。
+#[test]
+fn encrypting_a_file_leaves_no_readable_entry_behind() {
+    let content = sheet_json(r#"{"id":"r","title":"机密计划"}"#);
+    let secrets: [(&str, &[u8]); 4] = [
+        ("content.json", content.as_bytes()),
+        ("content.xml", "<title>机密计划</title>".as_bytes()),
+        ("notes/unknown.bin", "机密计划".as_bytes()),
+        ("Thumbnails/thumbnail.png", "机密计划".as_bytes()),
+    ];
+    let opened = open(pack(&secrets)).unwrap();
+    let doc = opened.document.unwrap();
+    let bytes = opened.package.write_encrypted(&doc, "pw", None).unwrap();
+    let locked = open(bytes.clone()).unwrap().package;
+    for name in listed(&locked) {
+        let raw = locked.entry_bytes(name).unwrap().unwrap();
+        assert!(
+            !String::from_utf8_lossy(&raw).contains("机密计划"),
+            "{name} 还能直接读到内容"
+        );
+    }
+    let unlocked = mm_format_xmind::open_with_password(bytes, "pw")
+        .unwrap()
+        .package;
+    for (name, data) in &secrets[1..3] {
+        assert_eq!(unlocked.entry_bytes(name).unwrap().as_deref(), Some(*data));
+    }
+}
+
+/// 加密包里也可能有本来就没加密、不认识的条目，再保存或去掉密码都不能丢。
+#[test]
+fn unencrypted_entries_of_a_protected_file_are_kept() {
+    let content = sheet_json(r#"{"id":"r","title":"标题"}"#);
+    let opened = open(xmind(&content)).unwrap();
+    let doc = opened.document.unwrap();
+    let locked = opened.package.write_encrypted(&doc, "pw", None).unwrap();
+    let source = open(locked).unwrap().package;
+    let mut entries: Vec<(&str, Vec<u8>)> = listed(&source)
+        .into_iter()
+        .map(|n| (n, source.entry_bytes(n).unwrap().unwrap()))
+        .collect();
+    entries.push(("future/unknown.bin", b"keep me".to_vec()));
+    let entries: Vec<(&str, &[u8])> = entries.iter().map(|(n, d)| (*n, d.as_slice())).collect();
+
+    let opened = mm_format_xmind::open_with_password(pack(&entries), "pw").unwrap();
+    let doc = opened.document.unwrap();
+    let again = opened.package.write_encrypted(&doc, "pw", None).unwrap();
+    let again = mm_format_xmind::open_with_password(again, "pw").unwrap();
+    let plain = open(opened.package.write(&doc).unwrap()).unwrap();
+    for (what, package) in [("再保存", again.package), ("去密码", plain.package)] {
+        let kept = package.entry_bytes("future/unknown.bin").unwrap();
+        assert_eq!(kept.as_deref(), Some(&b"keep me"[..]), "{what}");
+    }
+}
+
+/// 填充校验有 1/256 的机会放过错误的密码，解出来的乱码也必须报成密码错误。
+#[test]
+fn a_wrong_password_never_opens_the_file() {
+    let opened = open(xmind(&sheet_json(r#"{"id":"r","title":"标题"}"#))).unwrap();
+    let doc = opened.document.unwrap();
+    let locked = opened.package.write_encrypted(&doc, "pw", None).unwrap();
+    for i in 0..600 {
+        let result = mm_format_xmind::open_with_password(locked.clone(), &format!("wrong{i}"));
+        assert!(
+            matches!(result, Err(mm_format_xmind::FormatError::Crypto(_))),
+            "wrong{i}"
+        );
+    }
 }

@@ -6,18 +6,22 @@
 
 mod adorn;
 mod bg_remove;
+mod fonts;
 mod gantt;
 mod raster;
+mod vector_pdf;
 mod video;
 pub use adorn::{Adornments, adorn_sheet};
 pub use bg_remove::{ImageInfo, decode_image_info, remove_image_background};
+pub use fonts::FontMeasurer;
 pub use gantt::{
-    GanttScale, GanttTask, gantt_civil_from_days, render_gantt_svg, resolve_gantt_scale,
+    GanttScale, GanttTask, GanttWords, gantt_civil_from_days, render_gantt_svg, resolve_gantt_scale,
 };
 pub use mm_layout::{LegendDraw, LegendEntry, LegendRow, legend_entries};
 pub use raster::{
-    RasterFormat, RasterOptions, preview_png, rasterize, rasterize_full, rasterize_zone,
-    svg_preview_png, svg_to_raster, thumbnail_png,
+    Raster, RasterFormat, RasterOptions, framed_svg, image_natural_size, parse_svg, preview_png,
+    rasterize, rasterize_full, rasterize_measured, rasterize_zone, svg_preview_png, svg_to_raster,
+    thumbnail_png,
 };
 pub use video::{PitchSlide, render_pitch_mp4};
 mod markdown;
@@ -27,18 +31,20 @@ mod pdf;
 mod pitch;
 mod textbundle;
 mod tree;
+mod web;
 
-pub use markdown::markdown;
+pub use markdown::{markdown, markdown_with};
 pub use office::pptx_pitch;
 pub use office::{docx, pptx, xlsx, xlsx_table};
 pub use opml::opml;
 pub use pdf::{
-    PdfImagePage, PdfOptions, PrintPageOptions, pdf_from_jpegs, render_print_pages,
-    render_print_pages_full, text_image_page,
+    PdfImagePage, PdfOptions, PrintPageOptions, pdf_from_jpegs, pdf_from_svgs, render_print_pages,
+    render_print_pages_full, text_page_svg,
 };
 pub use pitch::{PitchPage, pitch_page_svg, pitch_pages, pitch_pages_from};
 pub use textbundle::{TEXTBUNDLE_INFO, textpack, textpack_with_assets};
 pub use tree::TextExport;
+pub use web::{WebPage, web_page};
 
 use mm_layout::{Connector, Outline, Placed, Prim, Seg, SheetLayout, marker_art, outline};
 use mm_model::Document;
@@ -128,6 +134,14 @@ pub fn svg_full(
     )
 }
 
+/// 专区导出时四周的留白。
+const PAD: f32 = 8.0;
+
+/// 专区导出画面的宽高，含四周留白。
+pub fn svg_zone_size(zone: mm_layout::Rect) -> (f32, f32) {
+    (zone.w + PAD * 2.0, zone.h + PAD * 2.0)
+}
+
 /// 专区导出 SVG：视口正好对齐专区范围（布局坐标），四周留白边。
 /// 这是「真正按专区边界裁切」的实现：画面只含专区内的内容。
 pub fn svg_zone(
@@ -138,8 +152,7 @@ pub fn svg_zone(
     overlays: &Overlays,
     zone: mm_layout::Rect,
 ) -> String {
-    const PAD: f32 = 8.0;
-    let (w, h) = (zone.w + PAD * 2.0, zone.h + PAD * 2.0);
+    let (w, h) = svg_zone_size(zone);
     let frame = Some((w, h, PAD - zone.x, PAD - zone.y));
     render_svg(
         &SceneInput {
@@ -307,44 +320,10 @@ fn render_svg(scene: &SceneInput, spec: &SvgFrame) -> String {
         // 表格格线在专区之上、外框/关系线/分支线/主题之下。
         draw_table_cells(&mut out, layout);
         for boundary in &ads.boundaries {
-            let fill_attr = match boundary.fill {
-                Some((color, opacity)) => {
-                    format!(r#"fill="{}" fill-opacity="{opacity:.2}""#, color.to_hex())
-                }
-                None => r##"fill="#9096a3" fill-opacity="0.06""##.to_string(),
-            };
-            let dash = if boundary.dashed {
-                r#" stroke-dasharray="6 4""#
-            } else {
-                ""
-            };
-            let _ = write!(
-                out,
-                r#"<rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{:.1}" {fill_attr} stroke="{}" stroke-width="{:.1}"{dash}/>"#,
-                boundary.body.x,
-                boundary.body.y,
-                boundary.body.w,
-                boundary.body.h,
-                boundary.radius,
-                boundary.stroke.to_hex(),
-                boundary.stroke_width,
-            );
-            if let Some((x, y, text, color)) = &boundary.title {
-                let _ = write!(
-                    out,
-                    r#"<text x="{x:.1}" y="{y:.1}" font-size="{:.1}" fill="{}">{}</text>"#,
-                    boundary.title_size,
-                    color.to_hex(),
-                    escape(text)
-                );
-            }
+            draw_boundary(&mut out, boundary);
         }
         for rel in &ads.relationships {
-            let dash = if rel.dashed {
-                r#" stroke-dasharray="7 4""#
-            } else {
-                ""
-            };
+            let dash = dash_attrs(rel.pattern, rel.width);
             let _ = write!(
                 out,
                 r#"<path d="{}" fill="none" stroke="{}" stroke-width="{:.1}"{dash}/>"#,
@@ -352,10 +331,13 @@ fn render_svg(scene: &SceneInput, spec: &SvgFrame) -> String {
                 rel.stroke.to_hex(),
                 rel.width
             );
-            for [(x, y), (a, b), (u, v)] in &rel.arrows {
+            for part in &rel.arrows {
+                let points: Vec<String> =
+                    part.iter().map(|(x, y)| format!("{x:.1},{y:.1}")).collect();
                 let _ = write!(
                     out,
-                    r#"<polygon class="rel-arrow" points="{x:.1},{y:.1} {a:.1},{b:.1} {u:.1},{v:.1}" fill="{}"/>"#,
+                    r#"<polygon class="rel-arrow" points="{}" fill="{}"/>"#,
+                    points.join(" "),
                     rel.stroke.to_hex()
                 );
             }
@@ -418,18 +400,7 @@ fn render_svg(scene: &SceneInput, spec: &SvgFrame) -> String {
                 link.color.to_hex()
             );
         }
-        let dashes = link.pattern.dashes(link.width);
-        let dash = match dashes.is_empty() {
-            true => String::new(),
-            false => {
-                let list: Vec<String> = dashes.iter().map(|n| format!("{n:.1}")).collect();
-                let cap = match link.pattern {
-                    mm_layout::LinePattern::RoundDot => r#" stroke-linecap="round""#,
-                    _ => "",
-                };
-                format!(r#" stroke-dasharray="{}"{cap}"#, list.join(" "))
-            }
-        };
+        let dash = dash_attrs(link.pattern, link.width);
         let _ = write!(
             out,
             r#"<path d="{d}" fill="none" stroke="{}" stroke-width="{:.1}" stroke-linejoin="{join}"{dash}/>"#,
@@ -470,8 +441,12 @@ fn render_svg(scene: &SceneInput, spec: &SvgFrame) -> String {
                 if let Some(r) = rel.caption {
                     let _ = write!(
                         out,
-                        r##"<rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="5" fill="#ffffff"/>"##,
-                        r.x, r.y, r.w, r.h
+                        r##"<rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="5" fill="{}"/>"##,
+                        r.x,
+                        r.y,
+                        r.w,
+                        r.h,
+                        layout.background.to_hex()
                     );
                 }
                 let _ = write!(
@@ -494,8 +469,10 @@ fn render_svg(scene: &SceneInput, spec: &SvgFrame) -> String {
             );
             let _ = write!(
                 out,
-                r##"<text class="legend-title" x="{:.1}" y="{:.1}" font-size="14" font-weight="bold" fill="#1f2a44">图例</text>"##,
-                legend.title.0, legend.title.1
+                r##"<text class="legend-title" x="{:.1}" y="{:.1}" font-size="14" font-weight="bold" fill="#1f2a44">{}</text>"##,
+                legend.title.0,
+                legend.title.1,
+                escape(&legend.heading)
             );
             for row in &legend.rows {
                 let (ix, iy, size) = row.icon;
@@ -525,6 +502,109 @@ fn render_svg(scene: &SceneInput, spec: &SvgFrame) -> String {
     }
     out.push_str("</svg>\n");
     out
+}
+
+/// 线型对应的 SVG 属性，实线为空。
+fn dash_attrs(pattern: mm_layout::LinePattern, width: f32) -> String {
+    let dashes = pattern.dashes(width);
+    if dashes.is_empty() {
+        return String::new();
+    }
+    let list: Vec<String> = dashes.iter().map(|n| format!("{n:.1}")).collect();
+    let cap = match pattern {
+        mm_layout::LinePattern::RoundDot => r#" stroke-linecap="round""#,
+        _ => "",
+    };
+    format!(r#" stroke-dasharray="{}"{cap}"#, list.join(" "))
+}
+
+/// 照 [`mm_layout::Figure`] 画。`fill`、`stroke` 是现成的 SVG 属性，`hatch` 是纹理线的属性。
+fn draw_figure(
+    out: &mut String,
+    figure: &mm_layout::Figure,
+    fill: &str,
+    stroke: &str,
+    hatch: &str,
+) {
+    let path = |points: &[(f32, f32)], close: bool| {
+        let mut d = String::new();
+        for (i, (x, y)) in points.iter().enumerate() {
+            let _ = write!(d, "{}{x:.1} {y:.1}", if i == 0 { "M" } else { "L" });
+        }
+        if close {
+            d.push('Z');
+        }
+        d
+    };
+    let fill = if figure.hatch.is_empty() {
+        fill
+    } else {
+        r#"fill="none""#
+    };
+    let edge = if figure.stroke_faces { stroke } else { "" };
+    for face in &figure.faces {
+        let _ = write!(out, r#"<path d="{}" {fill} {edge}/>"#, path(face, true));
+    }
+    let mut group = |lines: &[Vec<(f32, f32)>], paint: &str| {
+        if !lines.is_empty() {
+            let d: String = lines.iter().map(|l| path(l, false)).collect();
+            let _ = write!(out, r#"<path d="{d}" fill="none" {paint}/>"#);
+        }
+    };
+    group(&figure.hatch, hatch);
+    group(&figure.lines, stroke);
+}
+
+fn draw_boundary(out: &mut String, b: &mm_layout::Boundary) {
+    let fill = match b.fill {
+        Some((color, opacity)) => {
+            format!(r#"fill="{}" fill-opacity="{opacity:.2}""#, color.to_hex())
+        }
+        None => r#"fill="none""#.to_string(),
+    };
+    let stroke = if b.width > 0.0 && b.pattern != mm_layout::LinePattern::None {
+        format!(
+            r#" stroke="{}" stroke-width="{:.1}"{}"#,
+            b.stroke.to_hex(),
+            b.width,
+            dash_attrs(b.pattern, b.width)
+        )
+    } else {
+        String::new()
+    };
+    let place = match &b.figure {
+        Some(figure) => {
+            let _ = write!(out, r#"<g class="boundary">"#);
+            draw_figure(out, figure, &fill, &stroke, "");
+            out.push_str("</g>");
+            None
+        }
+        None => Some(b.body),
+    };
+    if let Some(body) = place {
+        let _ = write!(
+            out,
+            r#"<rect class="boundary" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{:.1}" {fill}{stroke}/>"#,
+            body.x, body.y, body.w, body.h, b.radius,
+        );
+    }
+    if let Some(title) = &b.title {
+        let (x, y) = title.text_at();
+        let r = title.rect;
+        let _ = write!(
+            out,
+            r#"<rect class="boundary-title" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="5" fill="{}"/><text x="{x:.1}" y="{:.1}" font-size="{:.1}" fill="{}">{}</text>"#,
+            r.x,
+            r.y,
+            r.w,
+            r.h,
+            b.stroke.to_hex(),
+            y + title.size * 0.36,
+            title.size,
+            title.color.to_hex(),
+            escape(&title.text)
+        );
+    }
 }
 
 /// 表格族（矩阵、树型表格、网格，#344–#346）的格线：布局层 `table_cells` 的每个格子
@@ -632,41 +712,62 @@ fn draw_node(
         r#"fill="{fill}" stroke="{stroke}" stroke-width="{:.1}""#,
         style.border_width
     );
-    match outline(style.shape, rect) {
-        Outline::RoundRect { radius } => {
-            let _ = write!(
-                out,
-                r#"<rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{radius:.1}" {paint}/>"#,
-                rect.x, rect.y, rect.w, rect.h
-            );
-        }
-        Outline::Ellipse => {
-            let _ = write!(
-                out,
-                r#"<ellipse cx="{:.1}" cy="{:.1}" rx="{:.1}" ry="{:.1}" {paint}/>"#,
-                rect.x + rect.w / 2.0,
-                rect.center_y(),
-                rect.w / 2.0,
-                rect.h / 2.0
-            );
-        }
-        Outline::Polygon(points) => {
-            let list: Vec<String> = points
-                .iter()
-                .map(|(x, y)| format!("{x:.1},{y:.1}"))
-                .collect();
-            let _ = write!(out, r#"<polygon points="{}" {paint}/>"#, list.join(" "));
-        }
-        Outline::Underline => {
-            let y = rect.bottom();
-            let _ = write!(
-                out,
-                r#"<line x1="{:.1}" y1="{y:.1}" x2="{:.1}" y2="{y:.1}" stroke="{}" stroke-width="{:.1}"/>"#,
-                rect.x,
-                rect.right(),
-                style.line_color.to_hex(),
-                style.line_width
-            );
+    if let Some(figure) = mm_layout::figure(style, rect) {
+        // 双下划线、手绘下划线。
+        let (color, width) = if figure.faces.is_empty() {
+            let (color, width) = style.underline_stroke();
+            (color.to_hex(), width)
+        } else {
+            (stroke, style.border_width)
+        };
+        draw_figure(
+            out,
+            &figure,
+            &format!(r#"fill="{fill}""#),
+            &format!(
+                r#"stroke="{color}" stroke-width="{width:.1}"{}"#,
+                dash_attrs(style.border_pattern, width)
+            ),
+            &format!(r#"stroke="{fill}" stroke-width="1.2""#),
+        );
+    } else {
+        match outline(style.shape, rect) {
+            Outline::RoundRect { radius } => {
+                let _ = write!(
+                    out,
+                    r#"<rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{radius:.1}" {paint}/>"#,
+                    rect.x, rect.y, rect.w, rect.h
+                );
+            }
+            Outline::Ellipse => {
+                let _ = write!(
+                    out,
+                    r#"<ellipse cx="{:.1}" cy="{:.1}" rx="{:.1}" ry="{:.1}" {paint}/>"#,
+                    rect.x + rect.w / 2.0,
+                    rect.center_y(),
+                    rect.w / 2.0,
+                    rect.h / 2.0
+                );
+            }
+            Outline::Polygon(points) => {
+                let list: Vec<String> = points
+                    .iter()
+                    .map(|(x, y)| format!("{x:.1},{y:.1}"))
+                    .collect();
+                let _ = write!(out, r#"<polygon points="{}" {paint}/>"#, list.join(" "));
+            }
+            Outline::Underline => {
+                let (color, width) = style.underline_stroke();
+                let y = rect.bottom();
+                let _ = write!(
+                    out,
+                    r#"<line x1="{:.1}" y1="{y:.1}" x2="{:.1}" y2="{y:.1}" stroke="{}" stroke-width="{:.1}"/>"#,
+                    rect.x,
+                    rect.right(),
+                    color.to_hex(),
+                    width
+                );
+            }
         }
     }
 
@@ -677,80 +778,58 @@ fn draw_node(
         .unwrap_or(title)
         .split('\n')
         .collect();
-    let line_height = node.font_size * 1.4;
     let text = node.absolute(node.text);
+    // 行高以量字结果为准，和盒子高度对得上。
+    let line_height = text.h / lines.len() as f32;
     // 基线大约在字高中线下方 0.35 个字号处。
     let first =
         text.center_y() - line_height * (lines.len() as f32 - 1.0) / 2.0 + node.font_size * 0.35;
-    let mut attrs = String::new();
-    if style.bold {
-        attrs.push_str(r#" font-weight="bold""#);
-    }
+    let mut attrs = weight_attr(style);
     if style.italic {
         attrs.push_str(r#" font-style="italic""#);
     }
-    // 主题字体（fo:font-family）和画布中日韩字体（cjk-font-family）排在默认字体前面，
-    // 系统没有这些字体时按默认字体显示。
-    if style.font_family.is_some() || style.cjk_font.is_some() {
-        let mut families: Vec<String> = Vec::new();
-        for family in [&style.font_family, &style.cjk_font].into_iter().flatten() {
-            let family = family.replace(['"', '\'', '<', '>', '&'], "");
-            if !family.trim().is_empty() {
-                families.push(format!("'{}'", family.trim()));
-            }
-        }
-        if !families.is_empty() {
-            let _ = write!(attrs, r#" font-family="{}, {FONT}""#, families.join(", "));
-        }
-    }
+    attrs.push_str(&family_attr(
+        style.font_family.as_deref(),
+        style.cjk_font.as_deref(),
+    ));
     // 编号沿用标题的字重/斜体，不带下划线/删除线（装饰只属于标题文字）。
     let font_attrs = attrs.clone();
-    let decoration = match (style.underline, style.strike) {
-        (true, true) => "underline line-through",
-        (true, false) => "underline",
-        (false, true) => "line-through",
-        (false, false) => "",
-    };
-    if !decoration.is_empty() {
-        let _ = write!(attrs, r#" text-decoration="{decoration}""#);
-    }
+    attrs.push_str(&decoration_attr(style.underline, style.strike));
     match node.spans.as_deref().filter(|spans| !spans.is_empty()) {
-        // 富文本标题（#178）：按布局层 PlacedSpan 逐段画，段级字重/颜色/字号覆盖
-        // 主题样式；同一行的段共用一条基线（标题框中线下方 0.35 个最大段字号）。
-        // 斜体与下划线/删除线来自主题样式，段级的这些属性布局层尚未读取。
-        Some(spans) => {
-            let max_size = spans
-                .iter()
-                .map(|s| s.font_size)
-                .fold(node.font_size, f32::max);
-            let baseline = text.center_y() + max_size * 0.35;
-            for span in spans {
-                let at = node.absolute(span.rect);
-                let mut span_attrs = String::new();
-                match span.weight.as_deref() {
-                    Some(weight) => {
-                        let _ = write!(span_attrs, r#" font-weight="{}""#, escape(weight));
+        // 富文本标题（#178）：按布局层 PlacedSpan 逐段画，段级样式覆盖主题样式；
+        // 同一行的段共用一条基线（行中线下方 0.35 个最大段字号）。
+        Some(_) => {
+            for (row, middle, size) in node.span_rows() {
+                let baseline = rect.y + middle + size * 0.35;
+                for span in row {
+                    let at = node.absolute(span.rect);
+                    let mut span_attrs = String::new();
+                    match span.weight.as_deref() {
+                        Some(weight) => {
+                            let _ = write!(span_attrs, r#" font-weight="{}""#, escape(weight));
+                        }
+                        None => span_attrs.push_str(&weight_attr(style)),
                     }
-                    None if style.bold => span_attrs.push_str(r#" font-weight="bold""#),
-                    None => {}
+                    if span.italic {
+                        span_attrs.push_str(r#" font-style="italic""#);
+                    }
+                    span_attrs.push_str(&decoration_attr(span.underline, span.strike));
+                    span_attrs.push_str(&family_attr(
+                        span.family.as_deref().or(style.font_family.as_deref()),
+                        style.cjk_font.as_deref(),
+                    ));
+                    let fill = span
+                        .color
+                        .as_deref()
+                        .map_or_else(|| style.text_color.to_hex(), escape);
+                    let _ = write!(
+                        out,
+                        r#"<text class="title-span" x="{:.1}" y="{baseline:.1}" font-size="{:.1}" fill="{fill}"{span_attrs}>{}</text>"#,
+                        at.x,
+                        span.font_size,
+                        escape(&span.text)
+                    );
                 }
-                if style.italic {
-                    span_attrs.push_str(r#" font-style="italic""#);
-                }
-                if !decoration.is_empty() {
-                    let _ = write!(span_attrs, r#" text-decoration="{decoration}""#);
-                }
-                let fill = span
-                    .color
-                    .as_deref()
-                    .map_or_else(|| style.text_color.to_hex(), escape);
-                let _ = write!(
-                    out,
-                    r#"<text class="title-span" x="{:.1}" y="{baseline:.1}" font-size="{:.1}" fill="{fill}"{span_attrs}>{}</text>"#,
-                    at.x,
-                    span.font_size,
-                    escape(&span.text)
-                );
             }
         }
         None => {
@@ -851,7 +930,8 @@ fn draw_node(
         }
         let data = picture
             .entry()
-            .and_then(|entry| Some((mime(entry)?, image(entry)?)));
+            .and_then(|entry| image(entry).map(|bytes| (entry, bytes)))
+            .and_then(|(entry, bytes)| Some((mime(entry, &bytes)?, bytes)));
         match data {
             Some((mime, bytes)) => {
                 let _ = write!(
@@ -866,6 +946,14 @@ fn draw_node(
                     r##"<rect {place} fill="none" stroke="#9aa0a6" stroke-dasharray="4 3"/>"##
                 );
             }
+        }
+        if picture.video {
+            let ((x, y), r, [a, b, c]) = mm_layout::PlacedImage::play_mark(at);
+            let _ = write!(
+                out,
+                r##"<circle cx="{x:.1}" cy="{y:.1}" r="{r:.1}" fill="#000000" fill-opacity="0.55"/><path d="M{:.1} {:.1}L{:.1} {:.1}L{:.1} {:.1}Z" fill="#ffffff"/>"##,
+                a.0, a.1, b.0, b.1, c.0, c.1
+            );
         }
         if let (Some(color), true) = (border_color, border_width > 0.0) {
             let _ = write!(
@@ -896,7 +984,9 @@ fn draw_node(
             rect.y + marker.y,
             marker.size
         );
-        for prim in marker_art(&marker.id).prims {
+        let prims = mm_layout::info_art(&marker.id, style.text_color)
+            .unwrap_or_else(|| marker_art(&marker.id).prims);
+        for prim in prims {
             draw_prim(out, &prim);
         }
         out.push_str("</g>");
@@ -907,13 +997,13 @@ fn draw_node(
         let at = node.absolute(*slot);
         let _ = write!(
             out,
-            r##"<rect class="topic-label" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="6" fill="#eff3f9"/><text x="{:.1}" y="{:.1}" text-anchor="middle" font-size="12" fill="#40526a">{}</text>"##,
+            r##"<rect class="topic-label" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="8" fill="none" stroke="#b9bec6"/><text x="{:.1}" y="{:.1}" text-anchor="middle" font-size="13" fill="#858b95">{}</text>"##,
             at.x,
             at.y,
             at.w,
             at.h,
             at.x + at.w / 2.,
-            at.center_y() + 4.,
+            at.center_y() + 4.5,
             escape(label)
         );
     }
@@ -975,6 +1065,49 @@ fn draw_node(
     }
 }
 
+fn weight_attr(style: &mm_layout::TopicStyle) -> String {
+    match style.weight {
+        400 => String::new(),
+        700 => r#" font-weight="bold""#.into(),
+        w => format!(r#" font-weight="{w}""#),
+    }
+}
+
+fn decoration_attr(underline: bool, strike: bool) -> String {
+    let value = match (underline, strike) {
+        (true, true) => "underline line-through",
+        (true, false) => "underline",
+        (false, true) => "line-through",
+        (false, false) => return String::new(),
+    };
+    format!(r#" text-decoration="{value}""#)
+}
+
+/// 主题指定的字体名，按优先顺序。去掉引号和尖括号，免得破坏输出的 XML。
+pub(crate) fn family_names(family: Option<&str>, cjk: Option<&str>) -> Vec<String> {
+    [family, cjk]
+        .into_iter()
+        .flatten()
+        .flat_map(|list| list.split(','))
+        .map(|f| f.replace(['"', '\'', '<', '>', '&'], ""))
+        .map(|f| f.trim().trim_start_matches('@').to_string())
+        .filter(|f| !f.is_empty() && f != "sans-serif")
+        .collect()
+}
+
+/// 指定的字体排在默认字体前面，系统没有这些字体时按默认字体显示。
+fn family_attr(family: Option<&str>, cjk: Option<&str>) -> String {
+    let names: Vec<String> = family_names(family, cjk)
+        .iter()
+        .map(|f| format!("'{f}'"))
+        .collect();
+    if names.is_empty() {
+        String::new()
+    } else {
+        format!(r#" font-family="{}, {FONT}""#, names.join(", "))
+    }
+}
+
 fn draw_prim(out: &mut String, prim: &Prim) {
     let _ = match prim {
         Prim::Circle {
@@ -1028,15 +1161,23 @@ fn draw_prim(out: &mut String, prim: &Prim) {
 }
 
 /// 按扩展名判断图片类型。不认识的不嵌入。
-fn mime(entry: &str) -> Option<&'static str> {
-    let extension = entry.rsplit_once('.')?.1.to_ascii_lowercase();
-    Some(match extension.as_str() {
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "gif" => "image/gif",
-        "webp" => "image/webp",
-        "svg" => "image/svg+xml",
-        _ => return None,
+/// 按内容认图片格式，认不出再看后缀。真实文件里有后缀写成 png 的 JPEG。
+fn mime(entry: &str, bytes: &[u8]) -> Option<&'static str> {
+    let head = &bytes[..bytes.len().min(512)];
+    Some(match head {
+        _ if head.starts_with(b"\x89PNG") => "image/png",
+        _ if head.starts_with(b"\xff\xd8\xff") => "image/jpeg",
+        _ if head.starts_with(b"GIF8") => "image/gif",
+        _ if head.starts_with(b"RIFF") && head.get(8..12) == Some(b"WEBP") => "image/webp",
+        _ if raster::looks_like_svg(bytes) => "image/svg+xml",
+        _ => match entry.rsplit_once('.')?.1.to_ascii_lowercase().as_str() {
+            "png" => "image/png",
+            "jpg" | "jpeg" => "image/jpeg",
+            "gif" => "image/gif",
+            "webp" => "image/webp",
+            "svg" => "image/svg+xml",
+            _ => return None,
+        },
     })
 }
 
@@ -1061,6 +1202,12 @@ pub fn base64(bytes: &[u8]) -> String {
     out
 }
 
+/// XML 1.0 不允许的字符：除制表、换行、回车以外的控制字符，以及两个「非字符」。
+/// 标题里混进一个，整张图、整份 Office 文件就打不开。
+pub(crate) fn xml_allows(c: char) -> bool {
+    !matches!(c, '\u{fffe}' | '\u{ffff}') && (c >= ' ' || matches!(c, '\t' | '\n' | '\r'))
+}
+
 fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
@@ -1069,8 +1216,8 @@ fn escape(text: &str) -> String {
             '<' => out.push_str("&lt;"),
             '>' => out.push_str("&gt;"),
             '"' => out.push_str("&quot;"),
-            // XML 1.0 不允许除制表、换行、回车以外的控制字符。
-            c if c < ' ' && c != '\t' => {}
+            '\n' | '\r' => {}
+            c if !xml_allows(c) => {}
             c => out.push(c),
         }
     }

@@ -10,10 +10,9 @@
 //! 坐标约定（与 mm_export::adorn 一致）：关系线/外框按布局坐标；专区 position/size
 //! 按布局坐标系解读（未经原版确认，与导出裁切同一约定）。
 
-use mm_layout::{Color, Placed, Rect, SheetLayout};
+use mm_layout::{Color, Rect, SheetLayout};
 use mm_model::{Document, TopicKey};
 use serde_json::{Value, json};
-use std::collections::HashMap;
 
 // ================================ 几何层 ================================
 
@@ -570,179 +569,34 @@ pub struct BoundaryGeo {
     pub body: Rect,
     /// 手柄：起点侧与终点侧（左右生长时上下两端；按父主题子主题排列方向）。
     pub handles: Option<((f32, f32), (f32, f32))>,
-    /// 描边颜色/宽度/虚线与填充（与 mm_export::adorn 同规则，
-    /// docs/observed/03 §282 字段名）。
-    pub stroke: Color,
-    pub stroke_width: f32,
-    pub dashed: bool,
-    pub fill: Option<(Color, f32)>,
-    /// 标题文本与左下角（体上边外侧），None 表示无标题。
-    pub title: Option<(f32, f32, String)>,
-    pub title_color: Color,
-    pub title_size: f32,
-    pub radius: f32,
+    /// 排好的外框，画的时候用。
+    pub look: mm_layout::Boundary,
 }
 
 /// 解析外框范围字符串 `(s,e)`。
 pub fn parse_boundary_range(range: &str) -> Option<(usize, usize)> {
-    let inner = range.strip_prefix('(')?.strip_suffix(')')?;
-    let (s, e) = inner.split_once(',')?;
-    let s = s.trim().parse::<usize>().ok()?;
-    let e = e.trim().parse::<usize>().ok()?;
-    (s <= e).then_some((s, e))
+    mm_layout::parse_range(range)
 }
 
-/// 节点子树在布局先序序列里的结束下标（不含）。
-fn subtree_end(nodes: &[Placed], i: usize) -> usize {
-    let depth = nodes[i].depth;
-    let mut j = i + 1;
-    while j < nodes.len() && nodes[j].depth > depth {
-        j += 1;
-    }
-    j
-}
-
-/// 节点子树的包围盒。
-fn branch_union(nodes: &[Placed], i: usize) -> Rect {
-    let end = subtree_end(nodes, i);
-    let mut acc: Option<Rect> = None;
-    for node in &nodes[i..end] {
-        acc = Some(match acc {
-            Some(a) => union_rect(a, node.rect),
-            None => node.rect,
-        });
-    }
-    acc.unwrap_or(nodes[i].rect)
-}
-
-fn union_rect(a: Rect, b: Rect) -> Rect {
-    let x = a.x.min(b.x);
-    let y = a.y.min(b.y);
-    Rect {
-        x,
-        y,
-        w: a.right().max(b.right()) - x,
-        h: a.bottom().max(b.bottom()) - y,
-    }
-}
-
-/// 画布上全部外框的几何（范围不合法或子主题被折叠的跳过，与导出一致）。
-pub fn sheet_boundaries(doc: &Document, layout: &SheetLayout) -> Vec<BoundaryGeo> {
-    let mut at: HashMap<TopicKey, usize> = HashMap::with_capacity(layout.nodes.len());
-    for (i, node) in layout.nodes.iter().enumerate() {
-        at.insert(node.topic, i);
-    }
-    let mut out = Vec::new();
-    let mut stack: Vec<TopicKey> = layout
-        .nodes
-        .first()
-        .map(|n| vec![n.topic])
-        .unwrap_or_default();
-    let mut done = std::collections::HashSet::new();
-    // 画布「显示外框标题」关掉时不画标题（与导出一致）。
-    let show_titles = layout.nodes.first().is_none_or(|root| {
-        doc.sheets()
-            .iter()
-            .find(|s| s.root == root.topic)
-            .and_then(|s| s.extra.get("showBoundaryTitle"))
-            .and_then(Value::as_bool)
-            != Some(false)
-    });
-    while let Some(key) = stack.pop() {
-        let Some(topic) = doc.topic(key) else {
-            continue;
-        };
-        for &child in topic.children() {
-            stack.push(child);
-        }
-        let Some(&pi) = at.get(&key) else { continue };
-        let Some(items) = topic.extra.get("boundaries").and_then(Value::as_array) else {
-            continue;
-        };
-        for item in items {
-            let file_id = item
-                .get("id")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_string();
-            if !file_id.is_empty() && !done.insert(file_id.clone()) {
-                continue;
-            }
-            let range_str = item.get("range").and_then(Value::as_str).unwrap_or("");
-            let inner = if range_str == "master" {
-                Some(branch_union(&layout.nodes, pi))
-            } else if let Some((s, e)) = parse_boundary_range(range_str) {
-                let children = topic.children();
-                if e >= children.len() {
-                    None
-                } else {
-                    let mut acc: Option<Rect> = None;
-                    let mut ok = true;
-                    for &child in &children[s..=e] {
-                        match at.get(&child) {
-                            Some(&ci) => {
-                                let u = branch_union(&layout.nodes, ci);
-                                acc = Some(match acc {
-                                    Some(a) => union_rect(a, u),
-                                    None => u,
-                                });
-                            }
-                            None => {
-                                ok = false;
-                                break;
-                            }
-                        }
-                    }
-                    if ok { acc } else { None }
-                }
-            } else {
-                None
-            };
-            let Some(inner) = inner else { continue };
-            // 样式与体外扩：与 mm_export::adorn 共用 mm_style::ElementStyle，
-            // 默认线宽 2、外扩 9 + 线宽。
-            let style = mm_layout::ElementStyle::of(item);
-            let line_width = style.line_width.unwrap_or(2.0);
-            let line_color = style.line_color.unwrap_or(Color::rgb(0x76, 0x7c, 0x88));
-            let dashed = style.dashed();
-            let fill = style.fill.map(|c| (c, style.fill_opacity.unwrap_or(1.0)));
-            let pad = 9.0 + line_width;
-            let body = Rect {
-                x: inner.x - pad,
-                y: inner.y - pad,
-                w: inner.w + pad * 2.0,
-                h: inner.h + pad * 2.0,
-            };
+/// 画布上全部外框和它们的拖动手柄。
+pub fn sheet_boundaries(layout: &SheetLayout) -> Vec<BoundaryGeo> {
+    layout
+        .boundaries
+        .iter()
+        .map(|b| {
             // 手柄位置：范围上下两端的外框边中点（左右生长的思维导图，
             // 子主题竖排，拖动手柄在框的上下边中央；推断，未经原版确认）。
-            let handles = parse_boundary_range(range_str).map(|_| {
-                let cx = body.x + body.w / 2.0;
-                ((cx, body.y), (cx, body.bottom()))
-            });
-            // 标题坐在体上边外侧：左下角 = (体左 + 15 + lw, 体上 - 4)。
-            let title = item
-                .get("title")
-                .and_then(Value::as_str)
-                .filter(|t| !t.is_empty() && show_titles)
-                .map(|t| (body.x + 15.0 + line_width, body.y - 4.0, t.to_string()));
-            out.push(BoundaryGeo {
-                file_id,
-                parent: key,
-                range: parse_boundary_range(range_str),
-                body,
-                handles,
-                stroke: line_color,
-                stroke_width: line_width.max(0.5),
-                dashed,
-                fill,
-                title,
-                title_color: style.text_color.unwrap_or(Color::rgb(0x33, 0x33, 0x33)),
-                title_size: style.font_size.unwrap_or(14.0),
-                radius: style.boundary_radius(line_width, body.w, body.h),
-            });
-        }
-    }
-    out
+            let cx = b.body.x + b.body.w / 2.0;
+            BoundaryGeo {
+                file_id: b.id.clone(),
+                parent: b.parent,
+                range: b.range,
+                body: b.body,
+                handles: b.range.map(|_| ((cx, b.body.y), (cx, b.body.bottom()))),
+                look: b.clone(),
+            }
+        })
+        .collect()
 }
 
 /// 外框范围手柄命中：返回 (宿主题, 外框 id, 是否起点手柄)。
@@ -767,6 +621,49 @@ pub fn boundary_handle_at(
         }
     }
     None
+}
+
+/// 点中的外框：里层的后画，所以从后往前找。标题牌也算。
+pub fn boundary_at(boundaries: &[BoundaryGeo], x: f32, y: f32) -> Option<&BoundaryGeo> {
+    boundaries.iter().rev().find(|b| {
+        rect_contains(&b.body, x, y)
+            || b.look
+                .title
+                .as_ref()
+                .is_some_and(|t| rect_contains(&t.rect, x, y))
+    })
+}
+
+/// 点中的联系：线（折线按拐点算）或标题。
+pub fn relationship_at(layout: &SheetLayout, p: (f32, f32), tol: f32) -> Option<String> {
+    let near = |r: &mm_layout::Relationship| match &r.bends {
+        Some(bends) => bends
+            .windows(2)
+            .any(|w| segment_distance(p, w[0], w[1]) <= tol),
+        None => {
+            let [end1, ctrl1, ctrl2, end2] = r.points;
+            RelGeo {
+                end1,
+                ctrl1,
+                ctrl2,
+                end2,
+                stroke: r.stroke,
+                width: r.width,
+            }
+            .hit(p, tol)
+        }
+    };
+    layout
+        .relationships
+        .iter()
+        .rev()
+        .find(|r| {
+            near(r)
+                || r.title
+                    .as_ref()
+                    .is_some_and(|(_, rect)| rect_contains(rect, p.0, p.1))
+        })
+        .map(|r| r.id.clone())
 }
 
 /// 外框范围拖动换算：把指针位置映射为最近的兄弟下标（竖排按 y 中线距离）。
@@ -827,35 +724,90 @@ pub fn paint_underlay(
     for z in sheet_zones(doc, sheet) {
         paint_zone(painter, &z, &point, zoom, false);
     }
-    // 外框体：按样式描边/填充（与 SVG 导出同规则），在专区之上、节点之下。
+    // 外框在专区之上、节点之下，外层的先画。
     for b in boundaries {
-        let rect = egui::Rect::from_min_max(
-            point(b.body.x, b.body.y),
-            point(b.body.right(), b.body.bottom()),
+        paint_boundary(painter, &b.look, &point, zoom);
+    }
+}
+
+fn paint_boundary(
+    painter: &egui::Painter,
+    b: &mm_layout::Boundary,
+    point: &impl Fn(f32, f32) -> Pos2,
+    zoom: f32,
+) {
+    let to_rect = |r: Rect| egui::Rect::from_min_max(point(r.x, r.y), point(r.right(), r.bottom()));
+    let rect = to_rect(b.body);
+    let radius = b.radius * zoom;
+    if let Some(figure) = &b.figure {
+        crate::canvas::paint_figure(
+            painter,
+            figure,
+            |(x, y)| point(x, y),
+            b.fill
+                .map_or(egui::Color32::TRANSPARENT, |(c, a)| with_alpha(c32(c), a)),
+            Stroke::new((b.width * zoom).min(40.0), c32(b.stroke)),
+            b.pattern,
         );
-        let radius = b.radius * zoom;
-        if let Some((color, opacity)) = b.fill {
-            painter.rect_filled(rect, radius, with_alpha(c32(color), opacity));
-        }
-        let stroke = Stroke::new((b.stroke_width * zoom).clamp(0.6, 8.0), c32(b.stroke));
-        if b.dashed {
-            paint_dashed_round_rect(painter, rect, radius, stroke);
-        } else {
-            painter.rect_stroke(rect, radius, stroke, egui::StrokeKind::Inside);
-        }
-        if let Some((tx, ty, text)) = &b.title {
-            let font = b.title_size * zoom;
-            if font >= 4.0 {
-                painter.text(
-                    point(*tx, *ty),
-                    egui::Align2::LEFT_BOTTOM,
-                    text,
-                    egui::FontId::proportional(font),
-                    c32(b.title_color),
-                );
+    } else if let Some((color, opacity)) = b.fill {
+        painter.rect_filled(rect, radius, with_alpha(c32(color), opacity));
+    }
+    if b.width > 0.0 && b.figure.is_none() {
+        let stroke = Stroke::new((b.width * zoom).clamp(0.6, 40.0), c32(b.stroke));
+        match b.pattern {
+            mm_layout::LinePattern::None => {}
+            mm_layout::LinePattern::Solid => {
+                painter.rect_stroke(rect, radius, stroke, egui::StrokeKind::Middle);
+            }
+            pattern => {
+                let outline = round_rect_outline(rect, radius);
+                painter.extend(crate::canvas::patterned(&outline, pattern, stroke));
             }
         }
     }
+    let Some(title) = &b.title else { return };
+    let rect = to_rect(title.rect);
+    painter.rect_filled(rect, 5.0 * zoom, c32(b.stroke));
+    let font = title.size * zoom;
+    if font >= 4.0 {
+        let (x, y) = title.text_at();
+        crate::topic_text::canvas_text(
+            painter,
+            point(x, y),
+            egui::Align2::LEFT_CENTER,
+            &title.text,
+            egui::FontId::proportional(font),
+            c32(title.color),
+        );
+    }
+}
+
+/// 圆角矩形的闭合轮廓，供虚线沿着走。
+fn round_rect_outline(rect: egui::Rect, radius: f32) -> Vec<Pos2> {
+    const STEPS: usize = 6;
+    let r = radius
+        .min(rect.width() / 2.0)
+        .min(rect.height() / 2.0)
+        .max(0.0);
+    let inner = rect.shrink(r);
+    let quarter = std::f32::consts::FRAC_PI_2;
+    let mut out = Vec::with_capacity(4 * (STEPS + 1) + 1);
+    for (i, c) in [
+        inner.left_top(),
+        inner.right_top(),
+        inner.right_bottom(),
+        inner.left_bottom(),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for step in 0..=STEPS {
+            let a = quarter * (i as f32 + 2.0 + step as f32 / STEPS as f32);
+            out.push(c + egui::vec2(a.cos(), a.sin()) * r);
+        }
+    }
+    out.extend(out.first().copied());
+    out
 }
 
 fn paint_zone(
@@ -889,7 +841,8 @@ fn paint_zone(
         painter.rect_filled(title_rect, 3.0 * zoom, with_alpha(c32(z.stroke), 0.85));
         let font = 14.0 * zoom;
         if font >= 4.0 {
-            painter.text(
+            crate::topic_text::canvas_text(
+                painter,
                 title_rect.center(),
                 egui::Align2::CENTER_CENTER,
                 text,
@@ -944,6 +897,10 @@ pub struct OverlayState<'a> {
     pub boundaries: &'a [BoundaryGeo],
     /// 选中的专区 id，画缩放手柄。
     pub zone_selection: Option<&'a str>,
+    /// 选中的外框 id，描一圈强调色。
+    pub boundary_selection: Option<&'a str>,
+    /// 选中的关系线，一直显示控制点。
+    pub rel_selection: &'a [String],
     /// 要画的关系线（id 与几何）。
     pub rels: &'a [(String, RelGeo)],
     /// 正在拖动的控制点：(关系线 id, 控制点 "0"/"1", 指针的文档坐标)。
@@ -968,6 +925,8 @@ pub fn paint_overlay(
     let OverlayState {
         boundaries,
         zone_selection,
+        boundary_selection,
+        rel_selection,
         rels,
         live_rel,
         drag_preview,
@@ -990,30 +949,30 @@ pub fn paint_overlay(
         let p2 = point(g.ctrl2.0, g.ctrl2.1);
         let p3 = point(g.end2.0, g.end2.1);
         let stroke = Stroke::new((g.width * zoom).clamp(0.6, 8.0), c32(g.stroke));
-        if route.dashed {
-            let points: Vec<_> = (0..=48)
-                .map(|i| {
-                    let (x, y) = g.point_at(i as f32 / 48.);
-                    point(x, y)
-                })
-                .collect();
-            painter.extend(egui::Shape::dashed_line(
-                &points,
-                stroke,
-                (7. * zoom).max(2.),
-                (4. * zoom).max(1.),
-            ));
-        } else {
+        let live = live_rel.is_some_and(|(key, _, _)| key == id);
+        let bends = route.bends.as_ref().filter(|_| !live);
+        if bends.is_none() && route.pattern == mm_layout::LinePattern::Solid {
             painter.add(egui::epaint::CubicBezierShape::from_points_stroke(
                 [p0, p1, p2, p3],
                 false,
                 Color32::TRANSPARENT,
                 stroke,
             ));
+        } else if route.pattern != mm_layout::LinePattern::None {
+            let points: Vec<_> = match bends {
+                Some(bends) => bends.iter().map(|&(x, y)| point(x, y)).collect(),
+                None => (0..=48)
+                    .map(|i| {
+                        let (x, y) = g.point_at(i as f32 / 48.);
+                        point(x, y)
+                    })
+                    .collect(),
+            };
+            painter.extend(crate::canvas::patterned(&points, route.pattern, stroke));
         }
-        for triangle in &route.arrows {
+        for part in &route.arrows {
             painter.add(egui::Shape::convex_polygon(
-                triangle.map(|(x, y)| point(x, y)).to_vec(),
+                part.iter().map(|&(x, y)| point(x, y)).collect(),
                 c32(g.stroke),
                 Stroke::NONE,
             ));
@@ -1023,9 +982,10 @@ pub fn paint_overlay(
             painter.rect_filled(
                 egui::Rect::from_center_size(at, egui::vec2(rect.w, rect.h) * zoom),
                 5. * zoom,
-                Color32::WHITE,
+                c32(layout.background),
             );
-            painter.text(
+            crate::topic_text::canvas_text(
+                painter,
                 at,
                 egui::Align2::CENTER_CENTER,
                 title,
@@ -1037,7 +997,7 @@ pub fn paint_overlay(
             let delta = (p - point(0., 0.)) / zoom;
             g.hit((delta.x, delta.y), 7. / zoom) || p.distance(p1) < 12. || p.distance(p2) < 12.
         });
-        if !hovering && !live_rel.is_some_and(|(key, _, _)| key == id) {
+        if !hovering && !rel_selection.contains(id) && !live {
             continue;
         }
         for ctrl in [g.ctrl1, g.ctrl2] {
@@ -1054,6 +1014,18 @@ pub fn paint_overlay(
             );
         }
     }
+    // 选中的外框。
+    for b in boundaries {
+        if boundary_selection == Some(b.file_id.as_str()) {
+            let r = b.body;
+            painter.rect_stroke(
+                egui::Rect::from_min_max(point(r.x, r.y), point(r.right(), r.bottom())).expand(3.0),
+                4.0,
+                Stroke::new(1.5, Color32::from_rgb(0x2f, 0x7b, 0xf6)),
+                egui::StrokeKind::Outside,
+            );
+        }
+    }
     // 外框范围手柄。
     for b in boundaries {
         let Some((start, end)) = b.handles else {
@@ -1065,7 +1037,7 @@ pub fn paint_overlay(
                 c,
                 (BOUNDARY_HANDLE_RADIUS * 0.8 * zoom).max(2.5),
                 Color32::WHITE,
-                Stroke::new(1.2, c32(b.stroke)),
+                Stroke::new(1.2, c32(b.look.stroke)),
             );
         }
     }

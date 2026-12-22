@@ -45,8 +45,9 @@ fn opt_u64(args: &Args, name: &str) -> Result<Option<u64>, CommandError> {
         None => Ok(None),
         Some(v) => v
             .as_u64()
-            .map(Some)
-            .ok_or_else(|| CommandError::BadArgs(format!("{name} 必须是非负整数"))),
+            .ok_or_else(|| CommandError::BadArgs(format!("{name} 必须是非负整数")))
+            .and_then(super::task::within_calendar)
+            .map(Some),
     }
 }
 
@@ -460,14 +461,17 @@ pub(super) fn quick_edit_duration(
         if computed < 0 {
             return Err(CommandError::BadArgs("调整后的任务时长不能为负数".into()));
         }
-        u64::try_from(computed).map_err(|_| CommandError::BadArgs("任务时长超出范围".into()))?
+        u64::try_from(computed)
+            .map_err(|_| CommandError::BadArgs("任务时长超出范围".into()))
+            .and_then(super::task::within_calendar)?
     };
 
     map.insert("duration".into(), json!(next_dur));
     if let Some(start) = map.get("start").and_then(Value::as_u64) {
         let new_due = start
             .checked_add(next_dur)
-            .ok_or_else(|| CommandError::BadArgs("截止时间溢出".into()))?;
+            .ok_or_else(|| CommandError::BadArgs("截止时间溢出".into()))
+            .and_then(super::task::within_calendar)?;
         map.insert("due".into(), json!(new_due));
     }
 
@@ -510,21 +514,25 @@ pub(super) fn quick_edit_start(session: &mut Session, args: &Args) -> Result<Val
         if computed < 0 {
             return Err(CommandError::BadArgs("平移后的开始时间不能为负数".into()));
         }
-        u64::try_from(computed).map_err(|_| CommandError::BadArgs("开始时间超出范围".into()))?
+        u64::try_from(computed)
+            .map_err(|_| CommandError::BadArgs("开始时间超出范围".into()))
+            .and_then(super::task::within_calendar)?
     };
 
     map.insert("start".into(), json!(next_start));
     if let Some(dur) = map.get("duration").and_then(Value::as_u64) {
         let new_due = next_start
             .checked_add(dur)
-            .ok_or_else(|| CommandError::BadArgs("截止时间溢出".into()))?;
+            .ok_or_else(|| CommandError::BadArgs("截止时间溢出".into()))
+            .and_then(super::task::within_calendar)?;
         map.insert("due".into(), json!(new_due));
     } else if let (Some(prev_s), Some(prev_d)) = (old_start, map.get("due").and_then(Value::as_u64))
     {
         let span = prev_d.saturating_sub(prev_s);
         let new_due = next_start
             .checked_add(span)
-            .ok_or_else(|| CommandError::BadArgs("截止时间溢出".into()))?;
+            .ok_or_else(|| CommandError::BadArgs("截止时间溢出".into()))
+            .and_then(super::task::within_calendar)?;
         map.insert("due".into(), json!(new_due));
     }
 
@@ -844,12 +852,12 @@ pub(super) fn export_pdf(session: &mut Session, args: &Args) -> Result<Value, Co
     let title = session.doc().sheets()[sheet_idx]
         .title
         .clone()
-        .unwrap_or_else(|| "甘特图".to_string());
+        .unwrap_or_else(|| session.export_word("画布").to_string());
     // 真实甘特图渲染：与 gantt.exportImage 同一幅时间轴图（任务条+依赖箭头+日期刻度），
     // 栅格化成 JPEG 装进 PDF——不再是纯文字页。
     let tasks = super::tools_ext::collect_gantt_tasks(session, sheet_idx);
     let task_count = tasks.len();
-    let (svg, _, _) = mm_export::render_gantt_svg(&title, &tasks);
+    let (svg, _, _) = mm_export::render_gantt_svg(&title, &tasks, &session.gantt_words());
     let (jpeg, width, height) = mm_export::svg_to_raster(&svg, mm_export::RasterFormat::Jpeg)
         .map_err(CommandError::BadArgs)?;
     let page = PdfImagePage {

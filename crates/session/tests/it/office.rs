@@ -176,3 +176,131 @@ fn export_task_calendar_writes_valid_ics_for_tasks() {
         .is_err()
     );
 }
+
+/// 标题里混进 XML 不收的字符（多半是从别处粘贴来的）时，每种格式都要照样导得出、打得开。
+#[test]
+fn characters_xml_forbids_do_not_break_any_export() {
+    let dir = TempDir::new("odd-chars");
+    let mut s = Session::blank();
+    let r = root(&mut s, 0);
+    let a = add(&mut s, &r, "前\u{fffe}\u{ffff}\u{1}后");
+    ok(&mut s, "insert.task", json!({"topic": a, "progress": 10}));
+    for (id, name) in [
+        ("file.export.svg", "a.svg"),
+        ("export.png", "a.png"),
+        ("export.pdf", "a.pdf"),
+        ("export.word", "a.docx"),
+        ("export.excel", "a.xlsx"),
+        ("export.powerpoint", "a.pptx"),
+        ("export.taskExcel", "b.xlsx"),
+        ("export.webPage", "a.html"),
+    ] {
+        let path = dir.path(name);
+        ok(&mut s, id, json!({"path": path}));
+        let bytes = std::fs::read(&path).unwrap();
+        let texts: Vec<Vec<u8>> = if bytes.starts_with(b"PK") {
+            let zip = mm_format_xmind::salvage_zip_entries(&bytes).unwrap();
+            zip.entries.into_values().collect()
+        } else {
+            vec![bytes]
+        };
+        for text in texts {
+            if let Ok(text) = std::str::from_utf8(&text) {
+                assert!(!text.contains(['\u{fffe}', '\u{ffff}', '\u{1}']), "{name}");
+            }
+        }
+    }
+}
+
+/// 日历文件按标准写：每行不超过 75 字节、折行不切断文字、每条都有生成时刻；说明跟着界面语言。
+#[test]
+fn task_calendar_folds_long_lines_and_speaks_the_users_language() {
+    let dir = TempDir::new("ics-lines");
+    let mut s = Session::blank();
+    ok(&mut s, "pref.language", json!({"language": "en"}));
+    let r = root(&mut s, 0);
+    let title = "很长的任务名😀".repeat(20);
+    let a = add(&mut s, &r, &title);
+    ok(
+        &mut s,
+        "insert.task",
+        json!({"topic": a, "progress": 10, "assignees": ["Ann"]}),
+    );
+    let path = dir.path("t.ics");
+    ok(&mut s, "export.taskCalendar", json!({"path": path}));
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.split("\r\n").all(|line| line.len() <= 75), "{text}");
+    let whole = text.replace("\r\n ", "");
+    assert!(whole.contains(&format!("SUMMARY:{title}\r\n")));
+    assert!(whole.contains("Assignees: Ann"), "{whole}");
+    assert!(whole.contains("\r\nDTSTAMP:2"));
+}
+
+fn first_child(s: &Session) -> String {
+    let doc = s.doc();
+    let root = doc.topic(doc.sheets()[0].root).unwrap();
+    doc.topic(root.children()[0]).unwrap().id.to_string()
+}
+
+/// 覆盖 TextBundle 要换掉整个文件夹，换错了就是删用户的东西。
+#[test]
+fn overwriting_a_textbundle_never_deletes_an_ordinary_folder() {
+    let dir = TempDir::new("textbundle-folder");
+    let mut s = launch_plan();
+    let topic = first_child(&s);
+    for name in ["照片", "照片.textbundle"] {
+        let folder = dir.path(name);
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(format!("{folder}/珍贵.jpg"), b"photo").unwrap();
+        for (command, args) in [
+            (
+                "export.branch",
+                json!({"topic": topic, "format": "textbundle", "path": folder, "overwrite": true}),
+            ),
+            (
+                "export.textBundle",
+                json!({"path": folder, "overwrite": true}),
+            ),
+        ] {
+            assert!(run(&mut s, command, args).is_err(), "{command} {name}");
+            assert_eq!(
+                std::fs::read(format!("{folder}/珍贵.jpg")).unwrap(),
+                b"photo",
+                "{command} 动了普通文件夹"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_branch_textbundle_has_one_title_and_keeps_its_files() {
+    let dir = TempDir::new("textbundle-branch");
+    let mut s = launch_plan();
+    let topic = first_child(&s);
+    let file = dir.path("附件.txt");
+    std::fs::write(&file, b"attached").unwrap();
+    ok(
+        &mut s,
+        "insert.attachment",
+        json!({"topic": topic, "path": file}),
+    );
+    for name in ["b.textbundle", "b.textbundle", "b.textpack"] {
+        let path = dir.path(name);
+        let v = ok(
+            &mut s,
+            "export.branch",
+            json!({"topic": topic, "path": path, "overwrite": true}),
+        );
+        assert_eq!(v["assetsCount"], 1, "{name}");
+    }
+    let bundle = dir.path("b.textbundle");
+    let text = std::fs::read_to_string(format!("{bundle}/text.md")).unwrap();
+    let headings = text.lines().filter(|l| l.starts_with("# ")).count();
+    assert_eq!(headings, 1, "{text}");
+    assert_eq!(
+        std::fs::read_dir(format!("{bundle}/assets"))
+            .unwrap()
+            .count(),
+        1
+    );
+}

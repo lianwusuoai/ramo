@@ -181,12 +181,13 @@ fn p1_350_351_sheet_copy_paste_remaps_relationships_zones_layers_and_pins() {
         order,
         &vec![json!(ids["根"]), new_zone["id"].clone(), json!(ids["自由"])]
     );
-    // 关系端点与专区引用的主题在副本中重新获得 pinned 保护：删除被拒绝
-    let err = run(&mut s, "topic.delete", json!({"topic": ids["乙"]})).unwrap_err();
-    assert!(
-        matches!(err, CommandError::Model(_) | CommandError::BadArgs(_)),
-        "被关系线引用的新主题删除必须被拒绝，实际：{err}"
-    );
+    // 关系端点在副本中重新获得引用标记；删除它只清掉副本里的关系线。
+    let key_b = s.doc().find(&ids["乙"]).unwrap();
+    assert!(s.doc().topic(key_b).unwrap().pinned);
+    let result = ok(&mut s, "topic.delete", json!({"topic": ids["乙"]}));
+    assert_eq!(result["removedRelationships"], 1);
+    assert_eq!(s.doc().sheets()[0].extra["relationships"][0]["id"], "rel1");
+    ok(&mut s, "edit.undo", json!({}));
     // 撤销整步恢复，重做复原
     let before = 2usize;
     assert_eq!(s.doc().sheets().len(), before);
@@ -344,24 +345,20 @@ fn p1_174_drag_move_to_floating_rejects_invalid_cases() {
         {"id":"locked","boundaries":[{"id":"bd","range":"(0,0)"}],"children":{"attached":[{"id":"lk"}]}}
     ]}}"#,
     );
-    // 被引用保护的主题不能拖出（Detach 拒绝 pinned）
-    assert!(
-        run(
+    // 被引用的主题拖出后还在文档里，引用不变；外框覆盖的最后一个主题拖出后外框消失。
+    let before = s.doc().clone();
+    for topic in ["pinned", "lk"] {
+        ok(
             &mut s,
             "topic.move",
-            json!({"topic":"pinned","floating":true,"x":1.0,"y":1.0})
-        )
-        .is_err()
-    );
-    // 外框锁住的父主题下子主题不能拖出（范围错位）
-    assert!(
-        run(
-            &mut s,
-            "topic.move",
-            json!({"topic":"lk","floating":true,"x":1.0,"y":1.0})
-        )
-        .is_err()
-    );
+            json!({"topic":topic,"floating":true,"x":1.0,"y":1.0}),
+        );
+    }
+    assert_eq!(field(&s, "ref", "href"), Some(json!("xmind:#pinned")));
+    assert_eq!(field(&s, "locked", "boundaries"), None);
+    ok(&mut s, "edit.undo", json!({}));
+    ok(&mut s, "edit.undo", json!({}));
+    assert!(s.doc().content_eq(&before));
     // 中心主题不能拖出
     assert!(
         run(
@@ -805,284 +802,9 @@ fn p1_137_keep_text_only_still_refuses_unknown_shapes_atomically() {
 
 // ---------- #143 edit.spellCheck 建议/学习/忽略/系统词典 ----------
 
-#[test]
-fn p1_143_spellcheck_learn_ignore_and_suggestions() {
-    let dir = TempDir::new("p1-143-spell");
-    let prefs_path = dir.path("cfg/preferences.json");
-    let mut s = Session::blank();
-    s.load_preferences(std::path::PathBuf::from(&prefs_path))
-        .unwrap();
-    let r = root(&mut s, 0);
-    ok(
-        &mut s,
-        "topic.setTitle",
-        json!({"topic": r, "title": "teh wrods heer"}),
-    );
-
-    // 基本扫描：teh 拼写错误必须带建议候选
-    let v = ok(&mut s, "edit.spellCheck", json!({}));
-    let issues = v["issues"].as_array().unwrap();
-    let teh = issues
-        .iter()
-        .find(|i| i["word"] == "teh")
-        .expect("teh 必须检出");
-    assert_eq!(teh["suggestion"], "the");
-    let candidates: Vec<&str> = teh["suggestions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(Value::as_str)
-        .collect();
-    assert!(candidates.contains(&"the"), "候选列表必须含正确拼写");
-    // 系统词典如实回报：有则给路径，无则说明原因，绝不假装
-    let sysdict = &v["systemDictionary"];
-    if sysdict["available"] == true {
-        assert!(sysdict["path"].as_str().is_some());
-    } else {
-        assert!(sysdict["reason"].as_str().unwrap().len() > 10);
-    }
-    // 学习拼写：learn 后持久化，跨重启不再提示且可作候选来源
-    ok(
-        &mut s,
-        "edit.spellCheck",
-        json!({"action": "learn", "word": "wrods"}),
-    );
-    let v2 = ok(&mut s, "edit.spellCheck", json!({}));
-    assert!(
-        !v2["issues"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|i| i["word"] == "wrods"),
-        "学习后不再标记"
-    );
-    drop(s);
-    // 全新会话（模拟重启）：学习词持久化保留
-    let mut s2 = Session::blank();
-    s2.load_preferences(std::path::PathBuf::from(&prefs_path))
-        .unwrap();
-    let r2k = root(&mut s2, 0);
-    ok(
-        &mut s2,
-        "topic.setTitle",
-        json!({"topic": r2k, "title": "wrods tehy"}),
-    );
-    let v3 = ok(&mut s2, "edit.spellCheck", json!({}));
-    assert!(
-        !v3["issues"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|i| i["word"] == "wrods"),
-        "跨重启学习词生效"
-    );
-    // 忽略：ignore 后不提示
-    ok(
-        &mut s2,
-        "edit.spellCheck",
-        json!({"action": "ignore", "word": "tehy"}),
-    );
-    let v4 = ok(&mut s2, "edit.spellCheck", json!({}));
-    assert!(
-        !v4["issues"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|i| i["word"] == "tehy"),
-        "忽略后不提示"
-    );
-    // 学习词表参与候选：learn 过的正确词成为相近错词的候选
-    ok(
-        &mut s2,
-        "edit.spellCheck",
-        json!({"action": "learn", "word": "hello"}),
-    );
-    ok(
-        &mut s2,
-        "topic.setTitle",
-        json!({"topic": r2k, "title": "helo"}),
-    );
-    let v5 = ok(&mut s2, "edit.spellCheck", json!({}));
-    let helo = v5["issues"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|i| i["word"] == "helo");
-    if let Some(h) = helo {
-        let sug: Vec<&str> = h["suggestions"]
-            .as_array()
-            .map(|a| a.iter().filter_map(Value::as_str).collect())
-            .unwrap_or_default();
-        assert!(sug.contains(&"hello"), "学习词必须参与候选生成：{sug:?}");
-    } else {
-        // 编辑距离 1 的学习词未被检出是行为缺口，直接失败
-        panic!("helo 应检出为疑似拼写错误并给出 hello 候选");
-    }
-    // 非法输入拒绝
-    assert!(
-        run(
-            &mut s2,
-            "edit.spellCheck",
-            json!({"action":"learn","word":"two words"})
-        )
-        .is_err()
-    );
-    assert!(
-        run(
-            &mut s2,
-            "edit.spellCheck",
-            json!({"action":"learn","word":""})
-        )
-        .is_err()
-    );
-}
-
 // ---------- #144 edit.dictation 插入路径正确 ----------
 
-#[test]
-fn p1_144_dictation_insert_paths_and_honest_system_reporting() {
-    let mut s = Session::blank();
-    let r = root(&mut s, 0);
-    ok(
-        &mut s,
-        "topic.setTitle",
-        json!({"topic": r, "title": "初稿"}),
-    );
-    // append/replace/child/note 四条插入路径都可撤销
-    let v = ok(
-        &mut s,
-        "edit.dictation",
-        json!({"topic": r, "text": "补充内容", "mode": "append"}),
-    );
-    assert_eq!(v["text"], "初稿 补充内容");
-    // 系统集成如实回报：headless 下必须标注不可用，不得声称已接通系统能力
-    assert_eq!(
-        v["systemIntegration"]["dictationService"],
-        "unavailable-headless"
-    );
-    assert_eq!(
-        v["systemIntegration"]["emojiViewer"],
-        "unavailable-headless"
-    );
-    ok(&mut s, "edit.undo", json!({}));
-    assert_eq!(
-        s.doc().topic(s.doc().sheets()[0].root).unwrap().title_str(),
-        "初稿"
-    );
-    ok(
-        &mut s,
-        "edit.dictation",
-        json!({"topic": r, "text": "整段替换", "mode": "replace"}),
-    );
-    assert_eq!(
-        s.doc().topic(s.doc().sheets()[0].root).unwrap().title_str(),
-        "整段替换"
-    );
-    ok(&mut s, "edit.undo", json!({}));
-    // 表情符号文本经同一插入路径（系统表情检视器输入的字符就是普通文本）
-    ok(
-        &mut s,
-        "edit.dictation",
-        json!({"topic": r, "text": "😀", "mode": "append"}),
-    );
-    assert_eq!(
-        s.doc().topic(s.doc().sheets()[0].root).unwrap().title_str(),
-        "初稿 😀"
-    );
-    // 空文本拒绝且无修改
-    let before = s.doc().clone();
-    assert!(run(&mut s, "edit.dictation", json!({"topic": r, "text": "  "})).is_err());
-    assert!(s.doc().content_eq(&before));
-}
-
 // ---------- #145 edit.writingTools AI 语义改写与诚实降级 ----------
-
-#[test]
-fn p1_145_writing_tools_full_modes_and_degraded_honesty() {
-    let mut s = Session::blank();
-    let r = root(&mut s, 0);
-    ok(
-        &mut s,
-        "topic.setTitle",
-        json!({"topic": r, "title": "teh quick brown fox"}),
-    );
-    // 未配置 AI：proofread/concise 规则降级并明确标注 degraded
-    let v = ok(
-        &mut s,
-        "edit.writingTools",
-        json!({"topic": r, "mode": "proofread"}),
-    );
-    assert_eq!(v["degraded"], true, "未配置 AI 时必须明确降级标注");
-    assert!(v["notice"].as_str().unwrap().contains("ai.provider"));
-    assert_eq!(v["text"], "the quick brown fox");
-    // 语义独占模式在未配置 AI 时明确拒绝而不是规则冒充
-    for mode in [
-        "rewrite",
-        "friendly",
-        "professional",
-        "summary",
-        "keyPoints",
-        "list",
-        "table",
-        "compose",
-    ] {
-        let err = run(
-            &mut s,
-            "edit.writingTools",
-            json!({"topic": r, "mode": mode}),
-        );
-        assert!(err.is_err(), "{mode} 未配置 AI 必须拒绝");
-        let msg = format!("{:?}", err.unwrap_err());
-        assert!(
-            msg.contains("ai.provider") || msg.contains("AI"),
-            "{mode} 错误必须指引配置：{msg}"
-        );
-    }
-    ok(&mut s, "edit.undo", json!({}));
-    // 配置 command 协议的本地 AI 替身：真实走 AI 路径，语义改写生效且可撤销
-    let shim = TempDir::new("p1-145-ai");
-    let shim_path = shim.path("fake-ai-reply.json");
-    std::fs::write(&shim_path, "{\"text\":\"改写后的正式文本\"}\n").unwrap();
-    ok(
-        &mut s,
-        "ai.provider",
-        json!({
-            "action": "configure",
-            "protocol": "command",
-            "command": fake_process(),
-            "args": ["emit-file", shim_path]
-        }),
-    );
-    let v2 = ok(
-        &mut s,
-        "edit.writingTools",
-        json!({"topic": r, "mode": "professional"}),
-    );
-    assert_eq!(v2["degraded"], false);
-    assert_eq!(v2["text"], "改写后的正式文本");
-    assert_eq!(v2["ai"]["protocol"], "command");
-    assert_eq!(
-        s.doc().topic(s.doc().sheets()[0].root).unwrap().title_str(),
-        "改写后的正式文本"
-    );
-    ok(&mut s, "edit.undo", json!({}));
-    assert_eq!(
-        s.doc().topic(s.doc().sheets()[0].root).unwrap().title_str(),
-        "teh quick brown fox"
-    );
-    // 空模型返回必须拒绝且不修改
-    std::fs::write(&shim_path, "").unwrap();
-    let before = s.doc().clone();
-    assert!(
-        run(
-            &mut s,
-            "edit.writingTools",
-            json!({"topic": r, "mode": "rewrite"})
-        )
-        .is_err()
-    );
-    assert!(s.doc().content_eq(&before));
-}
 
 // ---------- #146 edit.autofill 系统语义与序列模式并存 ----------
 

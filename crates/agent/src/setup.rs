@@ -273,6 +273,8 @@ fn merge_toml(existing: &str, mm: &Path, attach: bool) -> String {
     for line in existing.lines() {
         let trimmed = line.trim();
         if trimmed.starts_with('[') {
+            // 表头后面可以带注释。认不出来就会再加一段，整份配置都读不了。
+            let trimmed = trimmed.split('#').next().unwrap_or(trimmed).trim_end();
             if trimmed == header {
                 skipping = true;
                 if !replaced {
@@ -317,6 +319,8 @@ pub fn write(client: Client, env: &Env, mm: &Path, attach: bool) -> Result<Writt
             client.name()
         )
     })?;
+    // 配置可能是指向别处的软链接（例如用仓库管理的 dotfiles），改它指向的那个文件。
+    let target = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
     let existing = match std::fs::read_to_string(&path) {
         Ok(text) => Some(text),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
@@ -330,20 +334,27 @@ pub fn write(client: Client, env: &Env, mm: &Path, attach: bool) -> Result<Writt
         std::fs::create_dir_all(dir).map_err(|e| format!("建不了 {}：{e}", dir.display()))?;
     }
     let backup = match &existing {
-        Some(text) => {
+        Some(_) => {
             let backup = path.with_extension(format!(
                 "{}.ramo-backup",
                 path.extension().and_then(|e| e.to_str()).unwrap_or("cfg")
             ));
-            std::fs::write(&backup, text)
+            // 连同权限一起复制：配置里可能有别的服务的密钥，备份不能变成人人可读。
+            std::fs::copy(&target, &backup)
                 .map_err(|e| format!("写不了备份 {}：{e}", backup.display()))?;
             Some(backup)
         }
         None => None,
     };
-    let temp = path.with_extension("ramo-tmp");
-    std::fs::write(&temp, &merged).map_err(|e| format!("写不了 {}：{e}", temp.display()))?;
-    std::fs::rename(&temp, &path).map_err(|e| {
+    let temp = target.with_extension("ramo-tmp");
+    let staged = match &existing {
+        Some(_) => std::fs::copy(&target, &temp).map(drop),
+        None => Ok(()),
+    };
+    staged
+        .and_then(|()| std::fs::write(&temp, &merged))
+        .map_err(|e| format!("写不了 {}：{e}", temp.display()))?;
+    std::fs::rename(&temp, &target).map_err(|e| {
         let _ = std::fs::remove_file(&temp);
         format!("替换 {} 失败：{e}", path.display())
     })?;
@@ -432,6 +443,10 @@ mod tests {
             merge(Client::Codex, Some(&merged), &mm(), true).unwrap(),
             merged
         );
+        let commented = "[mcp_servers.mindmap] # 导图\ncommand = \"old\"\n";
+        let merged = merge(Client::Codex, Some(commented), &mm(), true).unwrap();
+        assert_eq!(merged.matches("[mcp_servers.mindmap]").count(), 1);
+        assert!(!merged.contains("old"));
         let fresh = merge(Client::Codex, None, &mm(), false).unwrap();
         assert_eq!(
             fresh,
@@ -508,6 +523,34 @@ mod tests {
                 .backup
                 .is_none()
         );
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn writing_keeps_links_and_private_permissions() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let mut bytes = [0u8; 8];
+        getrandom::fill(&mut bytes).unwrap();
+        let name: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+        let home = std::env::temp_dir().join(format!("mm-setup-{name}"));
+        let env = Env {
+            home: Some(home.clone()),
+            ..Env::default()
+        };
+        let path = Client::Cursor.config_path(&env).unwrap();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let real = home.join("dotfiles.json");
+        std::fs::write(&real, r#"{"token":"x"}"#).unwrap();
+        std::fs::set_permissions(&real, PermissionsExt::from_mode(0o600)).unwrap();
+        symlink(&real, &path).unwrap();
+        let backup = write(Client::Cursor, &env, &mm(), false).unwrap().backup;
+        assert!(path.symlink_metadata().unwrap().is_symlink());
+        assert!(std::fs::read_to_string(&real).unwrap().contains("mindmap"));
+        for file in [real, backup.unwrap()] {
+            let mode = file.metadata().unwrap().permissions().mode();
+            assert_eq!(mode & 0o077, 0, "{}", file.display());
+        }
         let _ = std::fs::remove_dir_all(&home);
     }
 }

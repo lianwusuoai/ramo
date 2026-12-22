@@ -112,15 +112,100 @@ pub const VIA: &[(&str, &str)] = &[
     ("numbering.roman", "numbering.setPattern"),
 ];
 
+/// 决定不做的清单项和原因。以 `.` 结尾的匹配整个前缀。
+///
+/// 这些功能要有服务端，或者和「免费、离线、开源」冲突。以前有只在本机模拟的实现，
+/// 0.17 删除。
+const DROPPED: &[(&str, &str)] = &[
+    ("cloud.", "没有云服务"),
+    ("file.saveLocation", "没有云服务"),
+    ("share.", "没有分享和协作服务"),
+    ("pref.shareItems", "没有分享和协作服务"),
+    ("account.", "离线软件不需要账号"),
+    ("app.enterLicense", "免费开源，不需要授权"),
+    ("app.licenseInfo", "免费开源，不需要授权"),
+    ("app.subscriptionInfo", "没有订阅"),
+    ("app.upgrade", "没有付费版本"),
+    ("app.rateUs", "没有应用商店页面"),
+    ("ai.credits", "没有付费额度"),
+    (
+        "pref.autoUpdate",
+        "没有签名证书，不自动安装；改为自动检查并提示（pref.updateReminder）",
+    ),
+    ("pref.usageStats", "不收集使用数据"),
+    ("help.", "依赖外部服务"),
+    ("window.mergeAll", "结果是模拟的"),
+    ("edit.dictation", "没有接系统听写"),
+    ("edit.writingTools", "没有接系统写作工具"),
+];
+
+/// 决定不做的清单项的原因；要做的返回 `None`。
+pub fn dropped(item: &str) -> Option<&'static str> {
+    DROPPED
+        .iter()
+        .find(|(key, _)| match key.ends_with('.') {
+            true => item.starts_with(key),
+            false => item == *key,
+        })
+        .map(|(_, reason)| *reason)
+}
+
 const SCRIPTING: &str = "脚本与 Agent";
 
 /// 额外实现的本机和脚本功能，不作为原版功能对等的依据。
 const ENGINE_ONLY: &[(&str, &str, &str)] = &[
     (
+        "app.setDefaultApp",
+        "设为 .xmind 默认打开程序",
+        "Set as default app for .xmind",
+    ),
+    (
         "file.localHistory",
         "本机自动保存历史、差异和副本恢复",
         "Local save history",
     ),
+    (
+        "file.convertLegacy",
+        "旧版 XML 文件转成可编辑副本",
+        "Convert legacy file to editable copy",
+    ),
+    (
+        "file.diskState",
+        "查看原文件有没有在别处被改过",
+        "Check file on disk",
+    ),
+    ("file.reload", "重新载入原文件", "Reload from disk"),
+    ("pref.autoSave", "自动存回原文件", "Auto save to file"),
+    (
+        "home.searchContent",
+        "在所有导图里搜内容",
+        "Search all maps",
+    ),
+    ("export.webPage", "导出可展开折叠的网页", "Export web page"),
+    ("review.start", "复习模式：遮住答案", "Start review"),
+    ("review.reveal", "复习模式：揭开答案", "Reveal answer"),
+    ("review.grade", "复习模式：记住或没记住", "Grade answer"),
+    ("review.stop", "复习模式：结束", "End review"),
+    ("edit.learnWord", "记住一个词", "Learn spelling"),
+    ("edit.fixSpelling", "改正拼错的词", "Fix spelling"),
+    ("home.quickNote", "记进快速记录本", "Quick note"),
+    (
+        "pref.quickHotkey",
+        "快速记录的全局快捷键",
+        "Quick note hotkey",
+    ),
+    ("kanban.open", "看板", "Kanban board"),
+    ("kanban.move", "看板：移动卡片", "Move card"),
+    ("kanban.add", "看板：加任务", "Add card"),
+    ("sync.clone", "同一主题放多处并保持同步", "Synced topic"),
+    ("sync.unlink", "取消同步", "Stop syncing"),
+    ("sync.places", "同步主题放在哪几处", "Synced places"),
+    ("numbers.set", "填花费和工时", "Set cost and hours"),
+    ("numbers.display", "花费工时的显示", "Cost display"),
+    ("numbers.report", "花费工时汇总", "Cost report"),
+    ("rules.add", "加一条变色规则", "Add color rule"),
+    ("rules.remove", "删变色规则", "Remove color rule"),
+    ("rules.list", "变色规则列表", "List color rules"),
     ("doc.stats", "文档概况", "Document stats"),
     ("doc.outline", "读取大纲", "Read outline"),
     ("doc.search", "按文字查找主题", "Search topics"),
@@ -137,6 +222,25 @@ const ENGINE_ONLY: &[(&str, &str, &str)] = &[
         "Configure Open AI Provider",
     ),
 ];
+
+/// 界面上也有的本机扩展；其余只给脚本和 Agent 用。
+fn local(id: &str) -> bool {
+    [
+        "file.",
+        "pref.",
+        "home.",
+        "export.",
+        "review.",
+        "sync.",
+        "numbers.",
+        "rules.",
+        "kanban.",
+        "edit.learnWord",
+        "edit.fixSpelling",
+    ]
+    .iter()
+    .any(|p| id.starts_with(p))
+}
 
 /// 实现某个清单项的命令 ID。
 pub fn command_for(item: &str) -> &str {
@@ -183,7 +287,7 @@ pub fn items() -> &'static [Item] {
             })
             .collect();
         items.extend(ENGINE_ONLY.iter().map(|(id, title, english)| Item {
-            group: if *id == "file.localHistory" {
+            group: if local(id) {
                 "Ramo 本机扩展"
             } else {
                 SCRIPTING
@@ -192,7 +296,7 @@ pub fn items() -> &'static [Item] {
             title,
             english,
             tier: Tier::NotApplicable,
-            tier_note: if *id == "file.localHistory" {
+            tier_note: if local(id) {
                 "本机扩展"
             } else {
                 "原版没有"
@@ -221,6 +325,13 @@ mod tests {
                 item.id.contains('.') && !item.id.contains(' ') && !item.title.is_empty(),
                 "清单项不完整：{}",
                 item.id
+            );
+        }
+        for (key, _) in DROPPED {
+            assert!(
+                seen.iter()
+                    .any(|id| id == key || (key.ends_with('.') && id.starts_with(key))),
+                "DROPPED 里的 {key} 不在清单里"
             );
         }
         for (from, _) in VIA {

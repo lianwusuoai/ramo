@@ -511,6 +511,7 @@ pub(crate) fn plan(
 
     let mut rects = Vec::new();
     let mut out_cells = Vec::new();
+    let split = unmerged(doc, root_key);
     for c in solved {
         let rect = Rect {
             x: origin.0 + c.x,
@@ -542,17 +543,89 @@ pub(crate) fn plan(
             if let Some(members) = members.filter(|m| m.len() > 1) {
                 let (pad, padv) = pad_of(central, CellKind::Content);
                 let (_, minor) = crate::spacing(&tree.nodes[0].style);
-                let mut cursor = if horizontal {
-                    rect.x + pad
+                // 拆成小格时，多出来的地方平分给每个主题的两侧，小格铺满整格。
+                let spare = if split {
+                    let gaps = (pad * 2.0 + 1.0) * (members.len() - 1) as f32;
+                    let taken: f32 = members
+                        .iter()
+                        .map(|&m| {
+                            if horizontal {
+                                branch(m).0
+                            } else {
+                                tree.nodes[m].rect.h
+                            }
+                        })
+                        .sum();
+                    let whole = if horizontal {
+                        c.w - pad * 2.0
+                    } else {
+                        c.h - padv * 2.0
+                    };
+                    ((whole - taken - gaps) / members.len() as f32 / 2.0).max(0.0)
                 } else {
-                    rect.y + padv
+                    0.0
                 };
+                let mut cursor = spare
+                    + if horizontal {
+                        rect.x + pad
+                    } else {
+                        rect.y + padv
+                    };
+                if split {
+                    out_cells.pop();
+                }
+                let mut edge = if horizontal { rect.x } else { rect.y };
                 for &m in members {
                     let size = branch(m);
                     let node_size = (tree.nodes[m].rect.w, tree.nodes[m].rect.h);
                     // 竖直堆叠间距 26 与 content_size 的测量口径一致；
                     // 水平堆叠（按列矩阵）的分支宽已经含进列宽。
-                    let step = 26.0f32.max(minor);
+                    let gap = member_gap(doc, root_key, central);
+                    let step = if split {
+                        gap + spare * 2.0
+                    } else {
+                        gap.max(minor)
+                    };
+                    if split {
+                        let last = members.last() == Some(&m);
+                        let part = if horizontal {
+                            let end = if last {
+                                rect.right()
+                            } else {
+                                cursor + size.0 + step / 2.0
+                            };
+                            Rect {
+                                x: edge,
+                                w: end - edge,
+                                ..rect
+                            }
+                        } else {
+                            let end = if last {
+                                rect.bottom()
+                            } else {
+                                cursor + node_size.1 + step / 2.0
+                            };
+                            Rect {
+                                y: edge,
+                                h: end - edge,
+                                ..rect
+                            }
+                        };
+                        edge = if horizontal {
+                            part.right()
+                        } else {
+                            part.bottom()
+                        };
+                        out_cells.push(TableCell {
+                            node: Some(m),
+                            rect: part,
+                            col_span: 1,
+                            row_span: 1,
+                            kind: c.cell.kind,
+                            text: None,
+                            style: None,
+                        });
+                    }
                     let placed_rect = if horizontal {
                         let r = Rect {
                             x: cursor,
@@ -628,6 +701,23 @@ pub(crate) fn parse(class: &str) -> Option<Structure> {
         "grid.brainstorming.root" => Structure::GridBrainstorming,
         _ => return None,
     })
+}
+
+/// 矩阵「更多边框」：同一格里的主题各占一个小格（docs/format/05 §9.4）。
+fn unmerged(doc: &Document, root: TopicKey) -> bool {
+    extended_text(doc, root, "matrix-cell-merging") == Some("unmerged")
+}
+
+/// 同一格里相邻主题的间距。
+fn member_gap(doc: &Document, root: TopicKey, central: bool) -> f32 {
+    if unmerged(doc, root) {
+        // 上一个小格的下边距 + 一条线 + 下一个小格的上边距。
+        pad_of(central, CellKind::Content).1 * 2.0 + 1.0
+    } else {
+        // 与格内 logic 列一致（major = 主分支档 26 或孙级 6，统一取 26 保守值，
+        // 避免行高不足溢出格子）。
+        26.0
+    }
 }
 
 /// 矩阵的文档上下文：避免 build_matrix 参数过多。
@@ -709,12 +799,15 @@ fn build_matrix(
     };
     // 内容格尺寸：宽 = 成员分支盒宽最大值 + 左右 pad；高 = Σ成员盒高 + 上下 pad
     // （按列矩阵横向排时宽高互换口径，见文件头简化说明）。
+    let gap = member_gap(doc, root_key, central);
     let content_size = |members: &[usize], horizontal: bool| {
         if members.is_empty() {
             return (cp * 2.0, cpv * 2.0);
         }
         if horizontal {
-            let w: f32 = members.iter().map(|&m| branch(m).0).sum::<f32>() + cp * 2.0;
+            let w: f32 = members.iter().map(|&m| branch(m).0).sum::<f32>()
+                + gap * members.len().saturating_sub(1) as f32
+                + cp * 2.0;
             let h: f32 = members
                 .iter()
                 .map(|&m| tree.nodes[m].rect.h)
@@ -722,9 +815,6 @@ fn build_matrix(
                 + cpv * 2.0;
             (w, h)
         } else {
-            // 竖直堆叠的间距与格内 logic 列一致（major = 主分支档 26 或孙级 6，
-            // 统一取 26 保守值，避免行高不足溢出格子）。
-            let gap = 26.0f32;
             let w: f32 = members.iter().map(|&m| branch(m).0).fold(0.0, f32::max) + cp * 2.0;
             let h: f32 = members.iter().map(|&m| tree.nodes[m].rect.h).sum::<f32>()
                 + gap * members.len().saturating_sub(1) as f32

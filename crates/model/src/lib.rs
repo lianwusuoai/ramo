@@ -6,10 +6,12 @@
 //! 文档只能通过 [`Document::apply`] 修改。每个 [`Op`] 成功后返回它的逆操作，
 //! 撤销、重做、Agent 编辑和将来的协作都建立在这一组操作上。
 
+mod arrange;
 mod check;
 mod error;
 mod ops;
 
+pub use arrange::{Arrangement, Removal};
 pub use error::ModelError;
 pub use ops::Op;
 
@@ -56,11 +58,12 @@ pub struct Topic {
     /// 这棵子树使用的结构名称，由布局层解释。
     pub structure: Option<String>,
     pub extra: Extra,
-    /// 子项顺序被 `extra` 里的数据依赖，结构性修改会被拒绝。由格式层设置。
+    /// 子项里有看不懂的数据，没法安全地增删移，结构性修改会被拒绝。由格式层设置。
+    /// 看得懂的概要、外框不在此列，它们的范围会跟着调整。
     pub order_locked: bool,
     /// 原文件显式保存的空 children 对象或空分组。仅控制写回形状，不创建虚拟子主题。
     pub empty_child_groups: Option<Box<[String]>>,
-    /// 被本软件还不会维护的数据引用，删除会被拒绝。由格式层设置。
+    /// 被别处引用（关系线端点、主题链接等），要先清掉引用才能删除。由格式层设置。
     pub pinned: bool,
     parent: Option<TopicKey>,
     slot: Slot,
@@ -118,11 +121,22 @@ pub struct Document {
     revision: u64,
     last_title: Option<TopicKey>,
     last_branch: Option<TopicKey>,
+    /// 包内图片的原始尺寸，只记主题没写宽高的那些。排版要用，不写回文件。
+    image_sizes: HashMap<String, (f32, f32)>,
 }
 
 impl Document {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// `src` 是主题 `image.src` 的原文。
+    pub fn image_size(&self, src: &str) -> Option<(f32, f32)> {
+        self.image_sizes.get(src).copied()
+    }
+
+    pub fn set_image_size(&mut self, src: String, size: (f32, f32)) {
+        self.image_sizes.insert(src, size);
     }
 
     /// 每成功应用一次操作加一。后台任务用它判断结果是否过期。
@@ -209,7 +223,9 @@ impl Document {
         }
         let mut stack = Vec::new();
         for (a, b) in self.sheets.iter().zip(&other.sheets) {
-            if a.id != b.id || a.title != b.title || a.extra != b.extra {
+            // 名字已经有了，附加数据里那份类型不对的旧值不会写进文件。
+            let stale = |key: &str| key == "title" && a.title.is_some();
+            if a.id != b.id || a.title != b.title || !same_extra(&a.extra, &b.extra, stale) {
                 return false;
             }
             stack.push((a.root, b.root));
@@ -218,11 +234,18 @@ impl Document {
             let (Some(a), Some(b)) = (self.topic(ka), other.topic(kb)) else {
                 return false;
             };
+            // 同样的规则见写文件处：模型里有值，就盖住附加数据里类型不对的旧值。
+            let stale = |key: &str| match key {
+                "title" => a.title.is_some(),
+                "structureClass" => a.structure.is_some(),
+                "branch" => a.folded,
+                _ => false,
+            };
             if a.id != b.id
                 || a.title != b.title
                 || a.folded != b.folded
                 || a.structure != b.structure
-                || a.extra != b.extra
+                || !same_extra(&a.extra, &b.extra, stale)
                 || a.children.len() != b.children.len()
             {
                 return false;
@@ -400,5 +423,16 @@ impl Iterator for Walk<'_> {
             self.stack.extend(topic.children.iter().rev());
         }
         Some(key)
+    }
+}
+
+/// 附加数据是否相同，不看被盖住、不会写进文件的键。
+fn same_extra(a: &Extra, b: &Extra, stale: impl Fn(&str) -> bool) -> bool {
+    a == b || {
+        let kept = |m: &Extra| m.keys().filter(|k| !stale(k)).count();
+        kept(a) == kept(b)
+            && a.iter()
+                .filter(|(k, _)| !stale(k))
+                .all(|(k, v)| b.get(k) == Some(v))
     }
 }

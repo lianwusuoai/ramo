@@ -353,38 +353,6 @@ fn decode_base64(input: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
-fn xml_unescape(s: &str) -> String {
-    s.replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&amp;", "&")
-        .replace("&quot;", "\"")
-        .replace("&apos;", "'")
-}
-
-/// 抽取标签文本（word w:t 等扁平文本抽取场景使用；导图结构解析已改走真实解析器）。
-fn extract_xml_tag_texts(xml: &str, tag: &str) -> Vec<String> {
-    let open = format!("<{tag}");
-    let close = format!("</{tag}>");
-    let mut out = Vec::new();
-    let mut rest = xml;
-    while let Some(pos) = rest.find(&open) {
-        let after_open = &rest[pos + open.len()..];
-        let Some(gt) = after_open.find('>') else {
-            break;
-        };
-        let body = &after_open[gt + 1..];
-        let Some(end) = body.find(&close) else {
-            break;
-        };
-        let text = xml_unescape(body[..end].trim());
-        if !text.is_empty() {
-            out.push(text);
-        }
-        rest = &body[end + close.len()..];
-    }
-    out
-}
-
 /// 若输入是 zip 包，按候选名逐个找内容条目；非 zip 或没找到返回 None。
 fn unwrap_zip_entry(bytes: &[u8], candidates: &[&str]) -> Option<Vec<u8>> {
     if !bytes.starts_with(b"PK\x03\x04") {
@@ -618,6 +586,52 @@ pub(super) fn import_other_mindmap(
 
 /// 显式栈保留 JSON 导图（MindMeister `.mind` / Lighten / 通用树形 JSON）的真实多层父子层级。
 /// 显式栈解析嵌套 XML 导图（MindManager `.mmap` `<Topic>`、iThoughts `.itmz` `<topic>`、MindMaster `<Shape>`）保留真实层级。
+fn is_image_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    ["png", "jpg", "jpeg", "gif", "webp", "svg"]
+        .iter()
+        .any(|ext| lower.ends_with(&format!(".{ext}")))
+}
+
+/// 把主题标题和备注里指向 `assets/` 的图片、链接取出来，返回它们在 `assets/` 下的路径。
+/// 引用换成它的说明文字；备注里整行只是一个引用的，那一行去掉。
+fn take_assets(node: &mut mm_import::Node) -> Vec<String> {
+    let mut found = Vec::new();
+    // 返回换好的文字，以及引用之外还有没有别的内容。
+    let mut take = |text: &str| -> (String, bool) {
+        let (mut out, mut other) = (String::new(), false);
+        let mut rest = text;
+        while let Some(middle) = rest.find("](assets/") {
+            let tail = &rest[middle + "](assets/".len()..];
+            let (Some(open), Some(end)) = (rest[..middle].rfind('['), tail.find(')')) else {
+                break;
+            };
+            found.push(tail[..end].to_owned());
+            let before = &rest[..open];
+            let before = before.strip_suffix('!').unwrap_or(before);
+            other |= !before.trim().is_empty();
+            out.push_str(before);
+            out.push_str(&rest[open + 1..middle]);
+            rest = &tail[end + 1..];
+        }
+        other |= !rest.trim().is_empty();
+        out.push_str(rest);
+        (out, other)
+    };
+    node.title = take(&node.title).0;
+    if let Some(note) = &node.note {
+        let lines: Vec<String> = note
+            .lines()
+            .map(|line| (line.is_empty(), take(line)))
+            .filter(|(blank, (_, other))| *blank || *other)
+            .map(|(_, (text, _))| text)
+            .collect();
+        let text = lines.join("\n").trim().to_owned();
+        node.note = (!text.is_empty()).then_some(text);
+    }
+    found
+}
+
 /// 3. `import.textBundle`：导入 TextBundle（.textbundle 目录或 .textpack 压缩包），同步打包 `assets/` 资源并绑定主题引用。
 pub(super) fn import_text_bundle(
     session: &mut Session,
@@ -697,7 +711,8 @@ pub(super) fn import_text_bundle(
             })?
     };
 
-    let outline = mm_import::markdown(&md_bytes, &stem)?;
+    let mut outline = mm_import::markdown(&md_bytes, &stem)?;
+    let referenced: Vec<Vec<String>> = outline.nodes.iter_mut().map(take_assets).collect();
     let sheet_title = text(args, "title")
         .map(str::to_string)
         .or_else(|| outline.title.clone())
@@ -720,48 +735,19 @@ pub(super) fn import_text_bundle(
             imported_assets += 1;
         }
         if let Some(sheet_obj) = session.doc().sheets().get(sheet_idx) {
+            // 主题按先序建立，和解析结果的顺序一样。
             let topic_keys: Vec<TopicKey> = session.doc().walk(sheet_obj.root).collect();
-            for key in topic_keys {
-                let Some(t) = session.doc().topic(key) else {
-                    continue;
-                };
-                let title_text = t.title.clone().unwrap_or_default();
-                let href_val = t
-                    .extra
-                    .get("href")
-                    .and_then(Value::as_str)
-                    .map(str::to_string);
-                let target_asset = href_val
-                    .as_deref()
-                    .and_then(|h| h.strip_prefix("assets/"))
-                    .map(str::to_string)
-                    .or_else(|| {
-                        let start = title_text.find("(assets/")?;
-                        let after = &title_text[start + "(assets/".len()..];
-                        let end = after.find(')')?;
-                        Some(after[..end].to_string())
-                    });
-                if let Some(asset_name) = target_asset
-                    && let Some(xap_uri) = staged_uris.get(&asset_name)
-                {
-                    let lower = asset_name.to_ascii_lowercase();
-                    let is_img = lower.ends_with(".png")
-                        || lower.ends_with(".jpg")
-                        || lower.ends_with(".jpeg")
-                        || lower.ends_with(".gif")
-                        || lower.ends_with(".webp")
-                        || lower.ends_with(".svg");
-                    if is_img {
-                        let _ = set_field(
-                            session,
-                            Owner::Topic(key),
-                            "image",
-                            Some(json!({ "src": xap_uri })),
-                        )?;
+            for (key, names) in topic_keys.into_iter().zip(referenced) {
+                for name in names {
+                    let Some(uri) = staged_uris.get(&name) else {
+                        continue;
+                    };
+                    let (field, value) = if is_image_name(&name) {
+                        ("image", json!({ "src": uri }))
                     } else {
-                        let _ =
-                            set_field(session, Owner::Topic(key), "href", Some(json!(xap_uri)))?;
-                    }
+                        ("href", json!(uri))
+                    };
+                    set_field(session, Owner::Topic(key), field, Some(value))?;
                 }
             }
         }
@@ -772,108 +758,7 @@ pub(super) fn import_text_bundle(
     Ok(res)
 }
 
-/// DOCX 段落分类结果。
-struct DocxPara {
-    depth: usize,
-    text: String,
-    /// 段落位于表格单元格内（附所属表格序号，从 0 计）。
-    in_table: Option<usize>,
-}
-
-fn parse_docx_paragraphs(xml: &str) -> Vec<DocxPara> {
-    // P1 #44：表格边界感知——<w:tbl>…</w:tbl> 内的段落标记 in_table，
-    // 层级映射时按表格/行组织而不是按普通段落平铺。
-    let mut paragraphs = Vec::new();
-    let mut rest = xml;
-    let mut table_index: Option<usize> = None;
-    let mut table_counter = 0usize;
-    while let Some(p_start) = rest.find("<w:p") {
-        // 判断当前段落是否在表格内：比较最近的 <w:tbl> 与 </w:tbl> 位置
-        // 注意 <w:tblPr/<w:tblGrid 也以 <w:tbl 开头，必须精确匹配标签边界
-        let before = &rest[..p_start];
-        let opens = before.matches("<w:tbl>").count() + before.matches("<w:tbl ").count();
-        let closes = before.matches("</w:tbl>").count();
-        if opens > closes {
-            if table_index.is_none() {
-                table_index = Some(table_counter);
-            }
-        } else if table_index.is_some() {
-            table_index = None;
-            table_counter += 1;
-        }
-        let after = &rest[p_start + 4..];
-        let Some(p_end) = after.find("</w:p>") else {
-            break;
-        };
-        let block = &after[..p_end];
-        let mut level: Option<usize> = None;
-        if let Some(style_pos) = block.find("w:pStyle") {
-            let style_slice = &block[style_pos..];
-            if let Some(val_pos) = style_slice.find("w:val=\"") {
-                let v_after = &style_slice[val_pos + 7..];
-                if let Some(q) = v_after.find('"') {
-                    let style_name = v_after[..q].trim();
-                    if style_name.eq_ignore_ascii_case("title") {
-                        level = Some(0);
-                    } else if let Some(num) = style_name
-                        .strip_prefix("Heading")
-                        .or_else(|| style_name.strip_prefix("heading"))
-                        .map(str::trim)
-                        .and_then(|n| n.parse::<usize>().ok())
-                    {
-                        // Heading1 -> depth 0，Heading2 -> depth 1，...
-                        level = Some(num.saturating_sub(1).min(8));
-                    }
-                }
-            }
-        }
-        if level.is_none()
-            && let Some(ilvl_pos) = block.find("w:ilvl")
-        {
-            let slice = &block[ilvl_pos..];
-            if let Some(val_pos) = slice.find("w:val=\"") {
-                let v_after = &slice[val_pos + 7..];
-                if let Some(q) = v_after.find('"')
-                    && let Ok(n) = v_after[..q].trim().parse::<usize>()
-                {
-                    level = Some((n + 1).min(8));
-                }
-            }
-        }
-        if level.is_none()
-            && let Some(ind_pos) = block.find("w:ind")
-        {
-            let slice = &block[ind_pos..];
-            if let Some(left_pos) = slice.find("w:left=\"") {
-                let v_after = &slice[left_pos + 8..];
-                if let Some(q) = v_after.find('"')
-                    && let Ok(twips) = v_after[..q].trim().parse::<u32>()
-                {
-                    level = Some(((twips + 180) / 360).min(12) as usize);
-                }
-            }
-        }
-        let texts = extract_xml_tag_texts(block, "w:t");
-        let joined = texts.join("");
-        let trimmed = joined.trim();
-        if !trimmed.is_empty() {
-            paragraphs.push(DocxPara {
-                depth: level.unwrap_or(1),
-                text: trimmed.to_string(),
-                in_table: table_index,
-            });
-        }
-        rest = &after[p_end + 6..];
-    }
-    paragraphs
-}
-
-/// 4. `import.word`：导入 Word（.docx）文档为新画布。
-///
-/// 层级映射（P1 #44）：不用 markdown 中转（会丢层级），直接按段落深度显式栈建树——
-/// depth 0（Title/Heading1）为顶层；更深段落挂在最近一次更浅段落之下；
-/// 与导出缩进（每级 360 twips）保持精确往返。表格单元格组织为「表格N」主题、
-/// 每行一个子主题（单元格以「 ｜ 」连接），并如实统计表格数与单元格数。
+/// 4. `import.word`：导入 Word（.docx）文档为新画布。对应规则见 `mm_import::word`。
 pub(super) fn import_word(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
     let path_str =
         text(args, "path").ok_or_else(|| CommandError::BadArgs("缺少 path 参数".into()))?;
@@ -893,133 +778,28 @@ pub(super) fn import_word(session: &mut Session, args: &Args) -> Result<Value, C
         .to_string();
 
     let raw = read_bounded(path)?;
-    let opened = mm_format_xmind::open(raw)?;
-    let doc_xml_bytes = opened
-        .package
+    let package = mm_format_xmind::open(raw)?.package;
+    let document = package
         .entry_bytes("word/document.xml")?
         .ok_or_else(|| CommandError::BadArgs("DOCX 中缺少 word/document.xml".into()))?;
-    let xml = String::from_utf8(doc_xml_bytes)
-        .map_err(|_| CommandError::BadArgs("word/document.xml 不是有效 UTF-8".into()))?;
-    let paragraphs = parse_docx_paragraphs(&xml);
-    if paragraphs.is_empty() {
-        return Err(CommandError::BadArgs(
-            "Word 文档中没有可导入的段落文本".into(),
-        ));
-    }
-
-    // 直接建树：detached 主题 + 显式深度栈
-    let mut keys: Vec<TopicKey> = Vec::new();
-    let mut root_key: Option<TopicKey> = None;
-    let mut depth_stack: Vec<(usize, TopicKey)> = Vec::new();
-    let table_cells = paragraphs.iter().filter(|p| p.in_table.is_some()).count();
-
-    // 第一遍：按表格重组 —— 表格内段落按表格序号分组，替换为表格主题结构。
-    // 简化策略（如实汇报）：表格段落不进入段落树，而是每个表格生成一个
-    // 「表格 N」主题（挂在最近的非表格主题下），其下每行一个子主题。
-    let mut normal_paras: Vec<&DocxPara> = Vec::new();
-    let mut tables: std::collections::BTreeMap<usize, Vec<&DocxPara>> =
-        std::collections::BTreeMap::new();
-    // 表格插入位置：记录表格在段落流中首次出现的位置（挂到该位置前的最近主题）
-    let mut table_insert_after: std::collections::BTreeMap<usize, usize> =
-        std::collections::BTreeMap::new();
-    for (i, para) in paragraphs.iter().enumerate() {
-        match para.in_table {
-            Some(t) => {
-                tables.entry(t).or_default().push(para);
-                table_insert_after.entry(t).or_insert(i);
-            }
-            None => normal_paras.push(para),
-        }
-    }
-    let table_count = tables.len();
-
-    // 建段落树：深度栈 + 直接 link；根主题在创建时就带结构与 extra
-    let make_root = |session: &mut Session, title: String| -> Result<TopicKey, CommandError> {
-        let mut topic = Topic::new(String::new(), Some(title));
-        topic.structure = Some(DEFAULT_STRUCTURE.into());
-        topic.extra = root_topic_extra();
-        session.new_detached(topic)
-    };
-
-    for para in &normal_paras {
-        let is_root_candidate = para.depth == 0 && root_key.is_none();
-        if is_root_candidate {
-            let rk = make_root(session, para.text.clone())?;
-            root_key = Some(rk);
-            keys.push(rk);
-            depth_stack.push((0, rk));
-            continue;
-        }
-        let topic = Topic::new(String::new(), Some(para.text.clone()));
-        let key = session.new_detached(topic)?;
-        while depth_stack.last().is_some_and(|(d, _)| *d >= para.depth) {
-            depth_stack.pop();
-        }
-        if root_key.is_none() {
-            // 还没有顶层段落：以文件名建根
-            let rk = make_root(session, stem.clone())?;
-            root_key = Some(rk);
-            keys.push(rk);
-            depth_stack.push((0, rk));
-        }
-        let parent = depth_stack
-            .last()
-            .map(|(_, k)| *k)
-            .or(root_key)
-            .ok_or_else(|| CommandError::Internal("根主题缺失".into()))?;
-        session.link_detached(parent, key)?;
-        keys.push(key);
-        depth_stack.push((para.depth, key));
-    }
-
-    let Some(root) = root_key else {
-        return Err(CommandError::BadArgs(
-            "Word 文档中没有可导入的段落文本".into(),
-        ));
-    };
-
-    // 表格主题：每表一个「表格 N」主题挂在根下，单元格按文档顺序展为其子项。
-    // 行边界（w:tr）未解析如实汇报（见输出 tableNote）。
-    for (t_idx, cell_paras) in &tables {
-        let topic = Topic::new(String::new(), Some(format!("表格 {}", t_idx + 1)));
-        let table_key = session.new_detached(topic)?;
-        session.link_detached(root, table_key)?;
-        keys.push(table_key);
-        for cell in cell_paras {
-            let topic = Topic::new(String::new(), Some(cell.text.clone()));
-            let key = session.new_detached(topic)?;
-            session.link_detached(table_key, key)?;
-            keys.push(key);
-        }
-    }
-
-    let sheet_title = text(args, "title")
-        .map(str::to_string)
-        .unwrap_or_else(|| stem.clone());
-    let id = session.fresh_id();
-    let idx = session.doc().sheets().len();
-    session.apply(Op::InsertSheet {
-        index: idx,
-        sheet: Box::new(Sheet {
-            id: id.clone(),
-            title: Some(sheet_title),
-            root,
-            extra: sheet_extra(),
-        }),
-    })?;
-    Ok(json!({
-        "sheet": id,
-        "sheetIndex": idx,
-        "rootTopic": id_of(session, root),
-        "topics": keys.len(),
-        "tables": table_count,
-        "tableCells": table_cells,
-        "tableNote": if table_count > 0 {
-            "表格行边界（w:tr）未解析：单元格按文档顺序全部展开为表格主题的子项，行分组未经原版确认"
-        } else {
-            ""
+    let styles = package.entry_bytes("word/styles.xml")?;
+    let links = package.entry_bytes("word/_rels/document.xml.rels")?;
+    let read = mm_import::word(
+        &mm_import::WordParts {
+            document: &document,
+            styles: styles.as_deref(),
+            links: links.as_deref(),
         },
-    }))
+        &stem,
+        session.export_word("表格"),
+    )?;
+    let sheet_title = text(args, "title").map_or(stem, str::to_string);
+    let mut result = insert_outline_sheet(session, &read.outline, sheet_title)?;
+    if let Some(map) = result.as_object_mut() {
+        map.insert("tables".into(), json!(read.tables));
+        map.insert("tableCells".into(), json!(read.cells));
+    }
+    Ok(result)
 }
 
 /// 5. `import.customTheme`：导入 `.xtheme` 自定义风格，并可选应用到指定画布（可撤销）。
@@ -1552,6 +1332,7 @@ pub(super) fn paste_content(session: &mut Session, args: &Args) -> Result<Value,
     }
 
     let mut image_packaged = false;
+    let mut size = None;
     let mut image_note = "";
     if let Some(src) = image_src.filter(|s| !s.trim().is_empty()) {
         let target = if let Some(first_id) = created_ids.first()
@@ -1563,7 +1344,7 @@ pub(super) fn paste_content(session: &mut Session, args: &Args) -> Result<Value,
                 .doc()
                 .topic(parent_key)
                 .map_or(0, |t| t.children().len());
-            let (k, id) = session.new_topic("粘贴图片".into())?;
+            let (k, id) = session.new_topic(String::new())?;
             session.apply(Op::Attach {
                 topic: k,
                 parent: parent_key,
@@ -1583,6 +1364,7 @@ pub(super) fn paste_content(session: &mut Session, args: &Args) -> Result<Value,
             let bytes = decode_base64(payload)
                 .ok_or_else(|| CommandError::BadArgs("图像 data URI 的 base64 无效".into()))?;
             let hint = format!("paste-{}", format_part.trim());
+            size = super::media_elements::detect_image_dimensions(&bytes);
             let (_entry, xap) = session.stage_resource(bytes, Some(&hint));
             final_src = xap;
             image_packaged = true;
@@ -1595,6 +1377,7 @@ pub(super) fn paste_content(session: &mut Session, args: &Args) -> Result<Value,
             if src_path.is_file() {
                 let bytes = read_bounded(src_path)?;
                 let hint = src_path.file_name().and_then(|n| n.to_str());
+                size = super::media_elements::detect_image_dimensions(&bytes);
                 let (_entry, xap) = session.stage_resource(bytes, hint);
                 final_src = xap;
                 image_packaged = true;
@@ -1602,12 +1385,14 @@ pub(super) fn paste_content(session: &mut Session, args: &Args) -> Result<Value,
                 image_note = "图像既不是 data URI 也不是存在的本地文件：保持原样引用，未打包";
             }
         }
-        set_field(
-            session,
-            Owner::Topic(target),
-            "image",
-            Some(json!({ "src": final_src })),
-        )?;
+        let mut image = json!({ "src": final_src });
+        // 记下显示尺寸，太宽的截图等比缩到 400。
+        if let Some((w, h)) = size.filter(|&(w, h)| w > 0 && h > 0) {
+            let scale = (400.0 / w as f64).min(1.0);
+            image["width"] = json!((w as f64 * scale).round().max(1.0) as u64);
+            image["height"] = json!((h as f64 * scale).round().max(1.0) as u64);
+        }
+        set_field(session, Owner::Topic(target), "image", Some(image))?;
     }
 
     if created_ids.is_empty() {

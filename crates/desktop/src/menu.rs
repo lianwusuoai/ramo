@@ -101,9 +101,20 @@ impl Action {
             Action::ClearRecent => "file.clearRecent",
             Action::OpenHome => "file.openHome",
             Action::OpenRecent => "file.openRecent",
+            Action::SearchMaps => "home.searchContent",
+            Action::StartReview => "review.start",
+            Action::ColorRules => "rules.list",
+            Action::SpellCheck => "edit.spellCheck",
+            Action::QuickNote => "app.openQuickEntry",
+            Action::Record => "insert.audioNote",
+            Action::Kanban => "kanban.open",
+            Action::Totals => "numbers.report",
+            Action::NextPlace => "sync.places",
             Action::Open | Action::OpenPath(_) => "file.open",
             Action::Save => "file.save",
             Action::SaveAs => "file.saveAs",
+            Action::OpenLink => "link.open",
+            Action::FetchPreview => "link.refresh",
             Action::RemoveAttachment => "attachment.remove",
             Action::SaveAttachment => "export.saveAttachment",
             Action::PreviewImage => "image.preview",
@@ -213,9 +224,19 @@ impl Action {
             Action::Run(id) | Action::RunWith(id, _) => id,
             Action::AgentReview => "ai.agent.review",
             Action::LocalHistory => "file.localHistory",
-            Action::SwitchSheet(_) => {
-                return None;
-            }
+            Action::SetPassword => "file.setPassword",
+            Action::Print => "print.map",
+            Action::MapShot => "tools.mapShot",
+            Action::Gantt => "gantt.open",
+            Action::CheckUpdates => "app.checkForUpdates",
+            Action::DefaultApp => "app.setDefaultApp",
+            Action::SwitchSheet(_)
+            | Action::FindCommand
+            | Action::Welcome
+            | Action::FromXmind
+            | Action::ReleaseNotes
+            | Action::ReportProblem
+            | Action::ConnectAgents => return None,
             // W8：纯窗口交互动作，不对应引擎命令。
             Action::ZoneTool => {
                 return None;
@@ -355,6 +376,9 @@ impl App {
                 .and_then(|t| t.extra.get(field))
                 .is_some_and(|v| !v.is_null() && v.as_array().is_none_or(|a| !a.is_empty()))
         };
+        let web_link = topic
+            .and_then(|t| t.extra.get("href")?.as_str())
+            .is_some_and(|u| u.starts_with("https://") || u.starts_with("http://"));
         let has_todo = topic
             .and_then(|t| t.extra.get("extensions"))
             .and_then(serde_json::Value::as_array)
@@ -384,6 +408,10 @@ impl App {
         let outliner = self.session.view().outliner;
         let has_image = has("image");
         let edit_zone = editable && has_zones;
+        let matrix = edit_topic
+            && topic
+                .and_then(|t| t.structure.as_deref())
+                .is_some_and(|s| s.starts_with("org.xmind.ui.spreadsheet"));
         let can_note = edit_topic;
         // ⌘1…⌘7 标记优先级（与原版一致）。
         let priorities: Vec<MenuItem> = [
@@ -441,6 +469,13 @@ impl App {
                     entry("打开…", Action::Open, key(CMD, Key::O), true, true),
                     entry("最近打开…", Action::OpenRecent, None, true, false),
                     entry(
+                        "搜索所有导图…",
+                        Action::SearchMaps,
+                        key(CMD | SHIFT, Key::F),
+                        true,
+                        true,
+                    ),
+                    entry(
                         "打开主页",
                         Action::OpenHome,
                         key(
@@ -478,6 +513,7 @@ impl App {
                         self.session.path().is_some(),
                         true,
                     ),
+                    entry("设置密码…", Action::SetPassword, None, editable, false),
                     run("文件属性…", "file.properties", true),
                     run("关闭文件", "file.closeFile", true),
                     entry(
@@ -509,6 +545,7 @@ impl App {
                             entry("导出 Markdown…", Action::ExportMarkdown, None, true, true),
                             entry("导出 OPML…", Action::ExportOpml, None, true, true),
                             run("导出 TextBundle…", "export.textBundle", true),
+                            run("导出网页（可展开折叠）…", "export.webPage", true),
                             MenuItem::Separator,
                             run("导出选中分支…", "export.branch", selected),
                             run("导出专区…", "export.zone", has_zones),
@@ -524,6 +561,54 @@ impl App {
                             run("方程图片另存为…", "export.saveEquation", has_image),
                             run("语音备注另存为…", "export.saveAudio", selected),
                         ],
+                    ),
+                    // 实验档的命令只能放在写明「试用」的子菜单里，见 tiers.rs。
+                    MenuItem::Submenu(
+                        "更多导入（试用）",
+                        vec![
+                            run("Word 文档…", "import.word", editable),
+                            run("其他思维导图软件…", "import.otherMindMap", editable),
+                            run("合并其他 .xmind 文件…", "tools.mergeFiles", editable),
+                            run("模板文件…", "import.template", editable),
+                            run("风格文件…", "import.customTheme", editable),
+                        ],
+                    ),
+                    MenuItem::Submenu(
+                        "更多导出（试用）",
+                        vec![
+                            run("导出 Word…", "export.word", true),
+                            run("导出 Excel…", "export.excel", true),
+                            run("导出 PowerPoint…", "export.powerpoint", true),
+                            run("任务导出为 Excel…", "export.taskExcel", true),
+                            run("任务导出为日历…", "export.taskCalendar", true),
+                            run("导出风格文件…", "export.customTheme", true),
+                        ],
+                    ),
+                    // 打码规则只认得常见写法，发出去之前要自己看一遍，所以也标试用。
+                    MenuItem::Submenu(
+                        "隐私打码（试用）",
+                        vec![
+                            with(
+                                "打码副本：邮箱、电话和数字…",
+                                "tools.dataMasking",
+                                r#"{"level":"sensitive"}"#,
+                                editable,
+                            ),
+                            with(
+                                "打码副本：全部文字…",
+                                "tools.dataMasking",
+                                r#"{"level":"strict"}"#,
+                                editable,
+                            ),
+                        ],
+                    ),
+                    entry("打印…", Action::Print, key(CMD, Key::P), true, false),
+                    entry(
+                        "截图分享…",
+                        Action::MapShot,
+                        key(CMD | SHIFT, Key::P),
+                        true,
+                        false,
                     ),
                     entry(
                         "拷贝画布为图片",
@@ -593,6 +678,14 @@ impl App {
                     ),
                     run("自定义快捷键…", "pref.shortcuts", true),
                     run("项目日历…", "pref.calendars", true),
+                    entry("检查更新…", Action::CheckUpdates, None, true, true),
+                    entry(
+                        "默认用千枝打开 .xmind…",
+                        Action::DefaultApp,
+                        None,
+                        true,
+                        true,
+                    ),
                     entry("关于千枝 · Ramo", Action::About, None, true, true),
                     entry("退出", Action::Quit, key(CMD, Key::Q), true, true),
                 ],
@@ -635,6 +728,28 @@ impl App {
                         key(CMD, Key::V),
                         edit_topic && self.session.has_copied_topics(),
                         false,
+                    ),
+                    run(
+                        "粘贴为同步主题",
+                        "sync.clone",
+                        edit_topic && self.session.can_paste_synced(),
+                    ),
+                    MenuItem::Submenu(
+                        "同步主题",
+                        vec![
+                            entry(
+                                "去下一处",
+                                Action::NextPlace,
+                                None,
+                                self.selected_synced(),
+                                false,
+                            ),
+                            run(
+                                "这一份不再同步",
+                                "sync.unlink",
+                                edit_topic && self.selected_synced(),
+                            ),
+                        ],
                     ),
                     entry(
                         "复制主题",
@@ -685,7 +800,7 @@ impl App {
                         "删除",
                         Action::Delete,
                         key(NONE, Key::Backspace),
-                        edit_topic,
+                        edit_topic || (editable && self.element_deletable()),
                         false,
                     ),
                     entry(
@@ -693,6 +808,14 @@ impl App {
                         Action::DeleteSingle,
                         key(CMD, Key::Backspace),
                         edit_topic,
+                        false,
+                    ),
+                    entry("打开链接或附件", Action::OpenLink, None, has("href"), false),
+                    entry(
+                        "获取网页预览",
+                        Action::FetchPreview,
+                        None,
+                        edit_topic && web_link,
                         false,
                     ),
                     MenuItem::Submenu(
@@ -825,6 +948,7 @@ impl App {
                         true,
                     ),
                     entry("查找与替换…", Action::Find, key(CMD, Key::F), true, true),
+                    entry("检查拼写…", Action::SpellCheck, None, true, true),
                     run("自动填充…", "edit.autofill", edit_topic),
                     MenuItem::Separator,
                     entry(
@@ -961,6 +1085,13 @@ impl App {
                         edit_topic,
                     ),
                     run("附件…", "insert.attachment", edit_topic),
+                    entry(
+                        "录音",
+                        Action::Record,
+                        None,
+                        edit_topic && self.recording.is_none(),
+                        false,
+                    ),
                     run("语音备注…", "insert.audioNote", edit_topic),
                     run("贴纸…", "insert.sticker", edit_topic),
                     run("插画…", "insert.illustration", edit_topic),
@@ -980,6 +1111,7 @@ impl App {
                             run("移除任务", "task.remove", edit_topic && has_todo),
                         ],
                     ),
+                    run("花费和工时…", "numbers.set", edit_topic),
                     run_key(
                         "待办",
                         "insert.todo",
@@ -1267,6 +1399,21 @@ impl App {
                         true,
                     ),
                     entry("适应窗口", Action::FitScreen, None, true, true),
+                    entry(
+                        "甘特图",
+                        Action::Gantt,
+                        key(CMD | Modifiers::ALT, Key::G),
+                        self.session.view().zen.is_none(),
+                        false,
+                    ),
+                    entry("快速记录", Action::QuickNote, None, true, true),
+                    entry(
+                        "看板",
+                        Action::Kanban,
+                        None,
+                        self.session.view().zen.is_none(),
+                        false,
+                    ),
                     MenuItem::Submenu("显示到第几级", levels),
                     run("过滤…", "view.filter", on_map),
                     with("清除过滤", "view.filter", r#"{"clear":true}"#, on_map),
@@ -1442,11 +1589,24 @@ impl App {
                     MenuItem::Submenu(
                         "演说设置",
                         vec![
+                            with(
+                                "风格和版式…",
+                                "view.formatPanel.pitch",
+                                r#"{"enabled":true}"#,
+                                true,
+                            ),
                             run("幻灯片预览", "pitch.preview", true),
                             run("演说者视图", "pitch.presenterView", true),
                             run("结尾总结页", "pitch.summarySlide", true),
                             run("此主题单独成页", "pitch.topicSlide", selected),
                         ],
+                    ),
+                    entry(
+                        "复习模式（遮住答案）",
+                        Action::StartReview,
+                        None,
+                        on_map && self.session.view().zen.is_none(),
+                        false,
                     ),
                     entry(
                         "专注模式",
@@ -1572,6 +1732,44 @@ impl App {
                             run("只删除专区", "zone.deleteOnly", edit_zone),
                         ],
                     ),
+                    entry("按条件变色…", Action::ColorRules, None, editable, false),
+                    entry("花费和工时汇总…", Action::Totals, None, true, false),
+                    run("花费和工时的显示…", "numbers.display", editable),
+                    // 都是开关：再点一次就关掉。
+                    MenuItem::Submenu(
+                        "画面效果（试用）",
+                        vec![
+                            run("手绘风格", "map.handDrawn", editable),
+                            run("同级主题一样长", "map.uniformLength", editable),
+                            run("紧凑排版", "map.compact", editable),
+                            run("主分支线条渐细", "map.taperedLine", editable),
+                            run("主分支可以随意摆放", "map.freeBranch", editable),
+                            run("主题可以叠放", "map.topicOverlap", editable),
+                            run("自由主题自动上色", "map.autoColorFloating", editable),
+                            MenuItem::Separator,
+                            run("显示外框标题", "map.showBoundaryTitle", editable),
+                            run("显示联系标题", "map.showRelTitle", editable),
+                            run("联系线颜色跟随主题", "map.relLineFollowTopic", editable),
+                            MenuItem::Separator,
+                            with("方格背景", "map.texture", r#"{"style":"grid"}"#, editable),
+                            with("圆点背景", "map.texture", r#"{"style":"dots"}"#, editable),
+                            with("去掉背景", "map.texture", r#"{"style":"none"}"#, editable),
+                            with("画布水印…", "map.watermark", r#"{"kind":"text"}"#, editable),
+                            MenuItem::Separator,
+                            with(
+                                "矩阵：每个主题单独成格",
+                                "style.matrix.borders",
+                                r#"{"value":"unmerged"}"#,
+                                matrix,
+                            ),
+                            with(
+                                "矩阵：同类主题合成一格",
+                                "style.matrix.borders",
+                                r#"{"value":"merged"}"#,
+                                matrix,
+                            ),
+                        ],
+                    ),
                     run("画布大纲文本", "doc.outline", true),
                     run("主题详情", "topic.get", selected),
                     run("拷贝画面缩略图", "doc.preview", true),
@@ -1584,6 +1782,25 @@ impl App {
                         editable && several_sheets,
                         true,
                     ),
+                ],
+            },
+            Menu {
+                title: "帮助",
+                items: vec![
+                    entry(
+                        "查找功能…",
+                        Action::FindCommand,
+                        key(CMD | SHIFT, Key::K),
+                        true,
+                        true,
+                    ),
+                    MenuItem::Separator,
+                    entry("入门导图", Action::Welcome, None, true, true),
+                    entry("从 Xmind 换过来", Action::FromXmind, None, true, true),
+                    entry("更新说明", Action::ReleaseNotes, None, true, true),
+                    MenuItem::Separator,
+                    entry("接入 AI 助手…", Action::ConnectAgents, None, true, true),
+                    entry("报告问题…", Action::ReportProblem, None, true, true),
                 ],
             },
         ]

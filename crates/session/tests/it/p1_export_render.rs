@@ -9,7 +9,7 @@ fn layout0(s: &Session) -> mm_layout::SheetLayout {
     mm_layout::layout_sheet(
         s.doc(),
         0,
-        &mm_layout::EstimateMeasurer,
+        &mm_export::FontMeasurer,
         &mm_layout::Metrics::default(),
     )
     .unwrap()
@@ -371,13 +371,11 @@ fn p1_263_legend_geometry_shared_and_whole_sheet_only() {
         json!({ "topic": t1, "marker": "priority-2" }),
     );
     // 不可见时没有图例框。
-    assert!(
-        mm_layout::legend_layout(s.doc(), 0, &layout0(&s), &mm_layout::EstimateMeasurer).is_none()
-    );
+    assert!(mm_layout::legend_layout(s.doc(), 0, &layout0(&s), &mm_export::FontMeasurer).is_none());
     ok(&mut s, "marker.legend", json!({ "enabled": true }));
 
     let whole = layout0(&s);
-    let legend = mm_layout::legend_layout(s.doc(), 0, &whole, &mm_layout::EstimateMeasurer)
+    let legend = mm_layout::legend_layout(s.doc(), 0, &whole, &mm_export::FontMeasurer)
         .expect("整张画布的布局应给出图例");
     let ids: Vec<&str> = legend.rows.iter().map(|r| r.marker_id.as_str()).collect();
     assert_eq!(ids, vec!["priority-2"]);
@@ -390,12 +388,12 @@ fn p1_263_legend_geometry_shared_and_whole_sheet_only() {
         s.doc(),
         0,
         Some(branch_key),
-        &mm_layout::EstimateMeasurer,
+        &mm_export::FontMeasurer,
         &mm_layout::Metrics::default(),
     )
     .unwrap();
     assert!(
-        mm_layout::legend_layout(s.doc(), 0, &branch, &mm_layout::EstimateMeasurer).is_none(),
+        mm_layout::legend_layout(s.doc(), 0, &branch, &mm_export::FontMeasurer).is_none(),
         "分支为根的布局不画整张画布的图例"
     );
 }

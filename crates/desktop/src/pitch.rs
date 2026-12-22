@@ -1,5 +1,6 @@
 use super::{App, egui, json};
-use crate::i18n::{message, tr};
+use crate::i18n::tr;
+use crate::pitch_slide;
 
 fn pitch_key(ctx: &egui::Context) -> Option<&'static str> {
     ctx.input_mut(|i| {
@@ -41,24 +42,43 @@ fn pitch_key(ctx: &egui::Context) -> Option<&'static str> {
 impl App {
     /// 渲染演说窗口
     pub(super) fn pitch_window(&mut self, ctx: &egui::Context) {
-        let pitch = match self.session.view().pitch {
-            Some(ref p) => p,
-            None => return,
+        if self.session.view().pitch.is_none() {
+            self.pitch_since = None;
+            return;
+        }
+        let since = *self.pitch_since.get_or_insert_with(std::time::Instant::now);
+        // 图片按需解码；演说窗口盖住画布时画布不会替它排。
+        let side = crate::image_loader::side_for(1600.0);
+        let current = |app: &Self| {
+            let pitch = app.session.view().pitch.as_ref()?;
+            pitch.slides.get(pitch.index)?.image.clone()
         };
-
-        let full_screen = pitch.full_screen;
-        let total = pitch.slides.len();
-        let index = pitch.index;
+        let entry = current(self);
+        if let Some(entry) = &entry {
+            self.images.want(entry, side);
+            let package = self.session.package();
+            self.images
+                .dispatch(ctx, |entry| package.entry_bytes(entry).ok().flatten());
+        }
+        let options = &self.session.view().pitch_options;
+        let Some(pitch) = &self.session.view().pitch else {
+            return;
+        };
+        let image = entry
+            .as_deref()
+            .and_then(|entry| self.images.best(entry, side));
+        let (index, total) = (pitch.index, pitch.slides.len());
         let slide = &pitch.slides[index];
-        let parent_title: Option<String> = slide
+        let parent = slide
             .parent
-            .and_then(|pi| pitch.slides.get(pi).map(|s| s.title.clone()));
+            .and_then(|p| pitch.slides.get(p))
+            .map(|p| p.title.as_str());
 
         let builder = egui::ViewportBuilder::default()
             .with_title(tr("演说"))
             .with_inner_size([960.0, 540.0])
             .with_min_inner_size([400.0, 260.0])
-            .with_fullscreen(full_screen);
+            .with_fullscreen(pitch.full_screen);
 
         let action = ctx.show_viewport_immediate(
             egui::ViewportId::from_hash_of("pitch"),
@@ -68,75 +88,69 @@ impl App {
                 let mut end = class != egui::ViewportClass::EmbeddedWindow
                     && ui.input(|i| i.viewport().close_requested());
                 egui::CentralPanel::default()
-                    .frame(egui::Frame::new().fill(egui::Color32::from_rgb(20, 20, 40)))
+                    .frame(egui::Frame::new().fill(egui::Color32::BLACK))
                     .show(ui, |ui| {
-                        ui.vertical_centered(|ui| {
-                            ui.horizontal_wrapped(|ui| {
-                                if ui.button(tr("下一步")).clicked() {
-                                    action = Some("pitch.next");
-                                }
-                                if ui.button(tr("上一步")).clicked() {
-                                    action = Some("pitch.prev");
-                                }
-                                if ui.button(tr("快捷键")).clicked() {
-                                    action = Some("pitch.showShortcuts");
-                                }
-                                if ui.button(tr("跳过分支")).clicked() {
-                                    action = Some("pitch.skipBranch");
-                                }
-                                if ui.button(tr("返回上级")).clicked() {
-                                    action = Some("pitch.backParent");
-                                }
-                                if ui.selectable_label(pitch.animation, tr("动效")).clicked() {
-                                    action = Some("pitch.toggleAnimation");
-                                }
-                                end |= ui.button(tr("退出演说")).clicked();
-                            });
-                            // 页码（高对比度）
-                            ui.label(
-                                egui::RichText::new(format!("{}/{}", index + 1, total))
-                                    .color(egui::Color32::YELLOW)
-                                    .size(18.0),
+                        let area = ui.max_rect();
+                        // 点一下画面也前进。先登记，按钮盖在它上面。
+                        if ui
+                            .interact(area, ui.scope_id().with("page"), egui::Sense::click())
+                            .clicked()
+                        {
+                            action = action.or(Some("pitch.next"));
+                        }
+                        ui.scope(|ui| {
+                            fade(ui, index, pitch.animation);
+                            pitch_slide::draw(
+                                ui,
+                                area,
+                                options,
+                                slide,
+                                pitch.revealed,
+                                parent,
+                                image,
                             );
-
-                            egui::ScrollArea::vertical()
-                                .id_salt((index, pitch.shortcuts))
-                                .show(ui, |ui| {
+                        });
+                        // 全屏时开场几秒后、鼠标停下就收起按钮，不挡画面。
+                        let still = ui.input(|i| i.pointer.time_since_last_movement());
+                        let settled = still > 2.5 && since.elapsed().as_secs_f32() > 4.0;
+                        if pitch.full_screen && !pitch.shortcuts && settled {
+                            return;
+                        }
+                        ui.ctx()
+                            .request_repaint_after(std::time::Duration::from_secs(3));
+                        egui::Area::new(ui.scope_id().with("bar"))
+                            .anchor(egui::Align2::CENTER_BOTTOM, [0.0, -12.0])
+                            .show(ui.ctx(), |ui| {
+                                egui::Frame::popup(ui.style()).show(ui, |ui| {
                                     if pitch.shortcuts {
                                         for (key, desc) in mm_session::commands::pitch_keys() {
-                                            ui.label(
-                                                egui::RichText::new(format!(
-                                                    "{}  {}",
-                                                    tr(key),
-                                                    tr(desc)
-                                                ))
-                                                .color(egui::Color32::WHITE),
-                                            );
+                                            ui.label(format!("{}  {}", tr(key), tr(desc)));
                                         }
+                                        ui.separator();
                                     }
-                                    fade(ui, index, pitch.animation);
-                                    // 父主题
-                                    if let Some(ref pt) = parent_title {
-                                        ui.label(
-                                            egui::RichText::new(message("父主题：{}", &[&pt]))
-                                                .color(egui::Color32::GRAY)
-                                                .size(14.0),
-                                        );
-                                    }
-
-                                    ui.add_space(40.0);
-
-                                    // 可滚动居中白色大标题
-
-                                    ui.vertical_centered(|ui| {
-                                        ui.label(
-                                            egui::RichText::new(&slide.title)
-                                                .color(egui::Color32::WHITE)
-                                                .size(48.0),
-                                        );
+                                    ui.horizontal_wrapped(|ui| {
+                                        for (label, command) in [
+                                            ("上一步", "pitch.prev"),
+                                            ("下一步", "pitch.next"),
+                                            ("跳过分支", "pitch.skipBranch"),
+                                            ("返回上级", "pitch.backParent"),
+                                            ("快捷键", "pitch.showShortcuts"),
+                                        ] {
+                                            if ui.button(tr(label)).clicked() {
+                                                action = Some(command);
+                                            }
+                                        }
+                                        if ui
+                                            .selectable_label(pitch.animation, tr("动效"))
+                                            .clicked()
+                                        {
+                                            action = Some("pitch.toggleAnimation");
+                                        }
+                                        ui.label(format!("{}/{}", index + 1, total));
+                                        end |= ui.button(tr("退出演说")).clicked();
                                     });
                                 });
-                        });
+                            });
                     });
                 if end { Some("pitch.exit") } else { action }
             },

@@ -1,40 +1,82 @@
-//! 把桌面端打成 macOS 应用包（`.app`）。
+//! 把桌面端打成各系统的安装包。只能在对应的系统上生成，产物放进 `target/release/` 下。
 //!
-//! 只做本机试用的包：临时签名，没有公证，不能直接分发给别人。
-//! 包名与程序名一致，避免 macOS 在进程名等位置显示早期内部名称。
+//! - macOS：应用包 `Ramo.app`。只有临时签名，没有公证。加 `--universal` 时同时支持
+//!   苹果芯片和 Intel。`Info.plist` 声明能打开 `.xmind`，但处理级别是 Alternate（备选）：
+//!   只出现在「打开方式」里，不会抢走系统给 `.xmind` 设的默认应用。
+//! - Windows：用 Inno Setup 按 `packaging/ramo.iss` 生成安装程序，没有签名。
+//! - Linux：`.deb` 安装包，和解压就能用的 `.tar.gz`。
 //!
-//! 图标从 `crates/desktop/assets/icon.svg` 现场生成（见 `icon.rs`）。
-//! `Info.plist` 声明能打开 `.xmind`，但处理级别是 Alternate（备选）：
-//! 只出现在「打开方式」里，不会抢走系统给 `.xmind` 设的默认应用。
+//! 图标从 `crates/desktop/assets/icon.svg` 生成（见 `icon.rs`）。
 
 use crate::Result;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const APP_NAME: &str = "Ramo";
 const BUNDLE_ID: &str = "io.github.wang5333.ramo";
 
-pub fn run(root: &Path) -> Result<()> {
-    if !cfg!(target_os = "macos") {
-        return Err("应用包目前只支持在 macOS 上生成".into());
+pub fn run(root: &Path, args: &[String]) -> Result<()> {
+    if cfg!(target_os = "macos") {
+        macos(root, args.iter().any(|a| a == "--universal"))
+    } else if cfg!(windows) {
+        windows(root)
+    } else {
+        linux(root)
     }
+}
+
+fn build(root: &Path, extra: &[&str]) -> Result<()> {
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
     let status = Command::new(cargo)
-        .args(["build", "--release", "--locked", "--package", "mm-desktop"])
+        .args(["build", "--release", "--locked"])
+        .args(["--package", "mm-desktop", "--package", "mm-cli"])
+        .args(extra)
         .current_dir(root)
         .status()?;
     if !status.success() {
-        return Err("桌面端没有编译通过".into());
+        return Err("没有编译通过".into());
     }
+    Ok(())
+}
 
-    let app = root.join(format!("target/release/macos/{APP_NAME}.app"));
+/// 运行一个打包工具，失败就停。
+fn tool(command: &mut Command, what: &str) -> Result<()> {
+    match command.status() {
+        Ok(status) if status.success() => Ok(()),
+        Ok(status) => Err(format!("{what} 失败：{status}").into()),
+        Err(e) => Err(format!("{what} 跑不起来：{e}").into()),
+    }
+}
+
+/// 编译产物的目录。设过 `CARGO_TARGET_DIR` 就用它。
+fn target(root: &Path) -> PathBuf {
+    std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| root.join("target"), PathBuf::from)
+}
+
+fn macos(root: &Path, universal: bool) -> Result<()> {
+    const ARCHES: [&str; 2] = ["aarch64-apple-darwin", "x86_64-apple-darwin"];
+    let out = target(root).join("release");
+    let app = out.join(format!("macos/{APP_NAME}.app"));
     let contents = app.join("Contents");
     let macos = contents.join("MacOS");
     std::fs::create_dir_all(&macos)?;
-    std::fs::copy(
-        root.join("target/release").join(APP_NAME),
-        macos.join(APP_NAME),
-    )?;
+    if universal {
+        for arch in ARCHES {
+            build(root, &["--target", arch])?;
+        }
+        // 两种芯片的程序合成一个文件，系统自己挑能跑的那半。
+        for (name, to) in [(APP_NAME, macos.join(APP_NAME)), ("mm", out.join("mm"))] {
+            let mut lipo = Command::new("lipo");
+            lipo.args(["-create", "-output"]).arg(to);
+            for arch in ARCHES {
+                lipo.arg(target(root).join(arch).join("release").join(name));
+            }
+            tool(&mut lipo, "合并两种芯片的程序（lipo）")?;
+        }
+    } else {
+        build(root, &[])?;
+        std::fs::copy(out.join(APP_NAME), macos.join(APP_NAME))?;
+    }
     std::fs::write(contents.join("Info.plist"), info_plist())?;
     let resources = contents.join("Resources");
     std::fs::create_dir_all(&resources)?;
@@ -51,6 +93,117 @@ pub fn run(root: &Path) -> Result<()> {
         println!("  ⚠ 临时签名没有成功，首次打开可能被系统拦下");
     }
     Ok(())
+}
+
+fn windows(root: &Path) -> Result<()> {
+    build(root, &[])?;
+    let installed = std::env::var_os("ProgramFiles(x86)")
+        .map(|dir| PathBuf::from(dir).join("Inno Setup 6/ISCC.exe"))
+        .filter(|path| path.exists());
+    let release = target(root).join("release");
+    tool(
+        Command::new(installed.unwrap_or_else(|| "ISCC.exe".into()))
+            .arg("/Qp")
+            .arg(format!("/DVersion={}", mm_session::display_version()))
+            .arg(format!("/DRelease={}", release.display()))
+            .arg(root.join("packaging/ramo.iss")),
+        "生成安装程序（Inno Setup 6）",
+    )?;
+    println!("✓ 已生成 {}", release.join("Ramo-setup.exe").display());
+    Ok(())
+}
+
+fn linux(root: &Path) -> Result<()> {
+    build(root, &[])?;
+    let release = target(root).join("release");
+    // 每次从空目录开始，免得旧文件混进包里。这个目录只有这里会写。
+    let stage = release.join("linux/ramo");
+    if stage.exists() {
+        std::fs::remove_dir_all(&stage)?;
+    }
+    let put = |from: PathBuf, to: &str| -> Result<()> {
+        let to = stage.join(to);
+        if let Some(dir) = to.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::copy(&from, &to).map_err(|e| format!("{}：{e}", from.display()))?;
+        Ok(())
+    };
+    put(release.join(APP_NAME), "usr/bin/ramo")?;
+    put(release.join("mm"), "usr/lib/ramo/mm")?;
+    put(
+        root.join("packaging/ramo.desktop"),
+        "usr/share/applications/ramo.desktop",
+    )?;
+    put(
+        root.join("packaging/ramo.xml"),
+        "usr/share/mime/packages/ramo.xml",
+    )?;
+    put(root.join("LICENSE-MIT"), "usr/share/doc/ramo/copyright")?;
+    for size in [32, 64, 128, 256, 512] {
+        put(
+            root.join(format!("crates/desktop/assets/icon-{size}.png")),
+            &format!("usr/share/icons/hicolor/{size}x{size}/apps/ramo.png"),
+        )?;
+    }
+    let version = mm_session::display_version();
+    let arch = match std::env::consts::ARCH {
+        "x86_64" => "amd64",
+        "aarch64" => "arm64",
+        other => other,
+    };
+    // 用户的权限掩码可能很严，包里的目录和文件要让所有人读得到。
+    tool(
+        Command::new("chmod")
+            .args(["-R", "u=rwX,go=rX"])
+            .arg(&stage),
+        "设置权限",
+    )?;
+    let tarball = release.join(format!("Ramo-{version}-linux-{arch}.tar.gz"));
+    tool(
+        Command::new("tar")
+            .args(["--owner=0", "--group=0", "-czf"])
+            .arg(&tarball)
+            .arg("-C")
+            .arg(release.join("linux"))
+            .arg("ramo"),
+        "打 tar.gz",
+    )?;
+    println!("✓ 已生成 {}", tarball.display());
+
+    // 控制信息不进 tar.gz，所以打完 tar 再写。
+    std::fs::create_dir_all(stage.join("DEBIAN"))?;
+    std::fs::write(stage.join("DEBIAN/control"), deb_control(version, arch))?;
+    tool(
+        Command::new("chmod")
+            .args(["-R", "u=rwX,go=rX"])
+            .arg(stage.join("DEBIAN")),
+        "设置权限",
+    )?;
+    let deb = release.join(format!("Ramo-{version}-linux-{arch}.deb"));
+    tool(
+        Command::new("dpkg-deb")
+            .args(["--root-owner-group", "--build"])
+            .arg(&stage)
+            .arg(&deb),
+        "打 deb",
+    )?;
+    println!("✓ 已生成 {}", deb.display());
+    Ok(())
+}
+
+fn deb_control(version: &str, arch: &str) -> String {
+    // 图形驱动和窗口库是运行时才去找的，编译器看不出来，要自己写明。
+    format!(
+        "Package: ramo\nVersion: {version}\nArchitecture: {arch}\n\
+         Maintainer: Ramo <noreply@github.com>\nSection: editors\nPriority: optional\n\
+         Depends: libc6 (>= 2.35), libgcc-s1, libx11-6, libx11-xcb1, libxcursor1, libxi6, \
+         libxkbcommon-x11-0, libvulkan1 | libegl1\n\
+         Recommends: xdg-desktop-portal, mesa-vulkan-drivers, fonts-noto-cjk\n\
+         Homepage: https://github.com/wang5333/ramo\n\
+         Description: Mind maps that open and save .xmind files\n \
+         Free and open source. Works offline.\n"
+    )
 }
 
 fn info_plist() -> String {
@@ -80,6 +233,7 @@ fn info_plist() -> String {
   <key>CFBundleGetInfoString</key><string>{APP_NAME} {release}</string>
   <key>LSMinimumSystemVersion</key><string>12.0</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSMicrophoneUsageDescription</key><string>Record audio notes on topics. 给主题录语音备注。</string>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleIconFile</key><string>{APP_NAME}</string>
   <key>CFBundleDocumentTypes</key>
@@ -114,5 +268,27 @@ mod tests {
         assert!(
             plist.contains("<key>CFBundleIdentifier</key><string>io.github.wang5333.ramo</string>")
         );
+    }
+
+    /// 装好的入口、自己登记的入口和文件类型要对得上，不然双击 .xmind 找不到程序。
+    #[test]
+    fn linux_package_entries_match_what_the_app_registers() {
+        let desktop = include_str!("../../packaging/ramo.desktop");
+        let types = include_str!("../../packaging/ramo.xml");
+        let app = include_str!("../../crates/session/src/commands/default_app.rs");
+        let kind = "application/vnd.xmind.workbook";
+        assert!(desktop.contains(&format!("MimeType={kind};")));
+        assert!(types.contains(kind) && app.contains(kind));
+        assert!(deb_control("0.17", "amd64").ends_with('\n'));
+    }
+
+    /// 安装程序和「设为默认」用同一个文件类型名，装过再设不会留下两份登记。
+    #[test]
+    fn windows_installer_uses_the_same_file_type_as_the_app() {
+        let setup = include_str!("../../packaging/ramo.iss");
+        let app = include_str!("../../crates/session/src/commands/default_app.rs");
+        assert!(setup.contains("Ramo.xmind") && app.contains("Ramo.xmind"));
+        assert!(setup.starts_with('\u{feff}'), "没有 BOM 时中文会乱码");
+        assert!(include_str!("../../packaging/chinese.isl").starts_with('\u{feff}'));
     }
 }

@@ -117,10 +117,16 @@ impl Txn {
                 (Op::Attach { topic, parent, .. }, _) => {
                     format!("新增  {} › {}", name(*parent), name(*topic))
                 }
-                (Op::Detach { topic }, _) => format!("移除  {}", name(*topic)),
+                (Op::InsertParent { topic, new }, _) => {
+                    format!("新增  {} › {}", name(*new), name(*topic))
+                }
+                (Op::Detach { topic } | Op::Dissolve { topic }, _) => {
+                    format!("移除  {}", name(*topic))
+                }
                 (Op::Move { topic, parent, .. }, _) => {
                     format!("移动  {} → {}", name(*topic), name(*parent))
                 }
+                (Op::Float { topic }, _) => format!("移出  {}", name(*topic)),
                 (Op::SetFolded { topic, folded }, _) => format!(
                     "{}  {}",
                     if *folded { "折叠" } else { "展开" },

@@ -4,7 +4,6 @@ use mm_session::{Access, CommandError, Session, commands};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
-mod account_help_ext;
 mod advanced_style;
 mod agent_ops;
 mod ai_account_ext;
@@ -14,29 +13,38 @@ mod app_ext;
 mod boundary;
 mod clipboard;
 mod cloud_ai_ext;
-mod cloud_ext;
 mod element_style;
 mod elements;
 mod export_edit_ext;
 mod file_ops;
 mod find_replace;
 mod gantt;
+mod hostile;
 mod import_ext;
+mod kanban;
+mod legacy_copy;
+mod library;
 mod link_image;
 mod map_format;
 mod media_elements;
 mod prefs_ext;
 mod print_ext;
+mod quick_spelling;
 mod relationship;
 mod resources;
 mod rich_elements;
-mod share_ext;
+mod save_safety;
 mod sheet_fields;
 mod structure;
+mod structure_edits;
 mod structure_ext;
 mod style;
+mod sweep;
+mod sync;
 mod task;
 mod theme_ext;
+mod theme_objects;
+mod title_layout;
 mod tools_ext;
 mod topic_edit;
 mod transfer;
@@ -624,7 +632,11 @@ fn read_only_file_refuses_edits_but_can_be_copied() {
     let source = fixture("legacy-xml-only.xmind");
     let mut s = Session::open(&source).unwrap();
     assert!(matches!(s.access(), Access::ReadOnly(_)));
-    assert_eq!(ok(&mut s, "doc.stats", json!({}))["readable"], false);
+    assert_eq!(
+        ok(&mut s, "doc.stats", json!({}))["readable"],
+        true,
+        "旧版文件能看不能改"
+    );
 
     assert_eq!(
         run(&mut s, "sheet.add", json!({})).unwrap_err().code(),
@@ -642,29 +654,38 @@ fn read_only_file_refuses_edits_but_can_be_copied() {
 }
 
 #[test]
-fn protected_structures_are_refused_with_an_explanation() {
+fn special_structures_are_announced_and_unknown_ones_refused_with_an_explanation() {
     let mut s = Session::open(&fixture("unknown-fields.xmind")).unwrap();
     let notices = ok(&mut s, "doc.stats", json!({}))["notices"].to_string();
-    for code in ["pinned", "order-locked", "aux-topics"] {
+    for code in ["pinned", "aux-topics"] {
         assert!(notices.contains(code), "打开时应提示 {code}");
     }
-
-    let venue = id(&mut s, "场地");
-    let refused = run(
-        &mut s,
-        "topic.addChild",
-        json!({ "parent": venue, "title": "灯光" }),
-    );
-    assert!(refused.unwrap_err().to_string().contains("概要"));
+    assert!(!notices.contains("order-locked"), "看得懂的概要不锁顺序");
 
     let demo = id(&mut s, "演示");
-    let refused = run(&mut s, "topic.delete", json!({ "topic": demo }));
-    assert!(refused.unwrap_err().to_string().contains("关系线"));
-    assert!(!s.is_dirty());
-
     let info = ok(&mut s, "topic.get", json!({ "topic": demo }));
     assert_eq!(info["referenced"], true);
     assert_eq!(info["preservedFields"], json!(["image"]));
+
+    // 看不懂的范围、看不懂的引用仍然拒绝，并说明原因。
+    let mut s = from_content(
+        r#"[{"id":"s","mystery":{"points":["b"]},"rootTopic":{"id":"r","title":"根",
+            "children":{"attached":[
+              {"id":"a","title":"甲","boundaries":[{"id":"x","range":"某种新写法"}],
+               "children":{"attached":[{"id":"a1","title":"子"}]}},
+              {"id":"b","title":"乙"}]}}}]"#,
+    );
+    let notices = ok(&mut s, "doc.stats", json!({}))["notices"].to_string();
+    assert!(notices.contains("order-locked"));
+    for (command, args, reason) in [
+        ("topic.addChild", json!({"parent": "a"}), "无法识别"),
+        ("topic.delete", json!({"topic": "a1"}), "无法识别"),
+        ("topic.delete", json!({"topic": "b"}), "引用"),
+    ] {
+        let refused = run(&mut s, command, args).unwrap_err().to_string();
+        assert!(refused.contains(reason), "{command}: {refused}");
+    }
+    assert!(!s.is_dirty());
 }
 
 #[test]
@@ -1221,7 +1242,7 @@ fn switch_representation_alternates_without_history() {
 }
 
 #[test]
-fn outline_create_inserts_after_anchor_and_respects_order_locks() {
+fn outline_create_inserts_after_anchor_also_inside_a_summarised_branch() {
     let mut s = Session::blank();
     let r = root(&mut s, 0);
     let a = ok(
@@ -1241,13 +1262,17 @@ fn outline_create_inserts_after_anchor_and_respects_order_locks() {
     ok(&mut s, "edit.undo", json!({}));
     assert_eq!(ok(&mut s, "doc.outline", json!({})), before);
     let mut s = Session::open(&fixture("unknown-fields.xmind")).unwrap();
-    let locked = id(&mut s, "投影");
-    assert!(run(&mut s, "outline.createTopic", json!({"topic":locked})).is_err());
-    assert!(!s.is_dirty());
+    let projector = id(&mut s, "投影");
+    ok(
+        &mut s,
+        "outline.createTopic",
+        json!({"topic":projector,"title":"灯光"}),
+    );
+    assert!(tree(&mut s, 0).contains("投影\n    灯光"));
 }
 
 #[test]
-fn outline_delete_restores_whole_branch_and_protects_references() {
+fn outline_delete_restores_whole_branch_and_its_references() {
     let mut s = Session::blank();
     let r = root(&mut s, 0);
     let a = add(&mut s, &r, "甲");
@@ -1260,9 +1285,12 @@ fn outline_delete_restores_whole_branch_and_protects_references() {
     ok(&mut s, "edit.undo", json!({}));
     assert_eq!(ok(&mut s, "doc.outline", json!({})), before);
     let mut s = Session::open(&fixture("unknown-fields.xmind")).unwrap();
-    let locked = id(&mut s, "演示");
-    assert!(run(&mut s, "outline.quickDelete", json!({"topic":locked})).is_err());
-    assert!(!s.is_dirty());
+    let before = s.doc().clone();
+    let demo = id(&mut s, "演示");
+    let result = ok(&mut s, "outline.quickDelete", json!({"topic":demo}));
+    assert_eq!(result["removedRelationships"], 1);
+    ok(&mut s, "edit.undo", json!({}));
+    assert!(s.doc().content_eq(&before));
 }
 
 #[test]
@@ -2482,14 +2510,18 @@ fn add_button_and_undo_redo() {
 }
 
 #[test]
-fn add_button_protected_parent() {
+fn add_button_under_a_parent_with_a_summary_keeps_its_range() {
     let mut s = Session::open(&fixture("unknown-fields.xmind")).unwrap();
-    let gid = id(&mut s, "场地");
-    assert!(!gid.is_empty());
-    let r = run(&mut s, "topic.addByButton", json!({"parent": gid}));
-    assert!(r.is_err());
-    assert!(r.unwrap_err().to_string().contains("概要"));
-    assert!(!s.is_dirty());
+    let venue = id(&mut s, "场地");
+    let before = s.doc().clone();
+    ok(&mut s, "topic.addByButton", json!({"parent": venue}));
+    assert_eq!(
+        field(&s, &venue, "summaries").unwrap()[0]["range"],
+        "(0,0)",
+        "加在末尾的主题不在概要范围里"
+    );
+    ok(&mut s, "edit.undo", json!({}));
+    assert!(s.doc().content_eq(&before));
 }
 
 mod button_preferences {
@@ -2586,7 +2618,7 @@ mod button_preferences {
     fn failed_save_preserves_memory_and_file() {
         let dir = TempDir::new("button-limit");
         let path = dir.0.join("prefs.json");
-        let source = json!({"extra":"a".repeat(65520)}).to_string();
+        let source = json!({"extra":"a".repeat(4 * 1024 * 1024 - 16)}).to_string();
         std::fs::write(&path, &source).unwrap();
         let mut s = Session::blank();
         s.load_preferences(path.clone()).unwrap();
@@ -3758,4 +3790,37 @@ fn omit_title_is_distinct_from_a_blank_title_and_is_undoable() {
             .as_deref(),
         Some("")
     );
+}
+
+/// 删联系和外框：主题都在，连在外框上的联系一起走，一步撤销全部还原。
+#[test]
+fn lines_and_frames_can_be_deleted_and_undone() {
+    let mut s = from_content(
+        r#"[{"id":"s","class":"sheet","title":"画布",
+        "rootTopic":{"id":"r","class":"topic","title":"中心",
+          "boundaries":[{"id":"frame","range":"(0,0)"}],
+          "children":{"attached":[{"id":"a","title":"甲"},{"id":"b","title":"乙"}]}},
+        "relationships":[{"id":"line","end1Id":"a","end2Id":"b"},
+          {"id":"to-frame","end1Id":"frame","end2Id":"b"}]}]"#,
+    );
+    let state = |s: &Session| {
+        let lines = s.doc().sheets()[0].extra["relationships"].clone();
+        (lines, field(s, "r", "boundaries"))
+    };
+    let before = state(&s);
+    let topics = tree(&mut s, 0);
+
+    ok(&mut s, "rel.delete", json!({"relationship": "line"}));
+    assert_eq!(state(&s).0.as_array().unwrap().len(), 1);
+    assert!(run(&mut s, "rel.delete", json!({"relationship": "line"})).is_err());
+    ok(&mut s, "edit.undo", json!({}));
+    assert_eq!(state(&s), before);
+
+    let args = json!({"topic": "r", "boundary": "frame"});
+    let result = ok(&mut s, "boundary.delete", args);
+    assert_eq!(result["removedRelationships"], 1);
+    assert_eq!(state(&s).1, None);
+    assert_eq!(tree(&mut s, 0), topics, "主题不受影响");
+    ok(&mut s, "edit.undo", json!({}));
+    assert_eq!(state(&s), before);
 }

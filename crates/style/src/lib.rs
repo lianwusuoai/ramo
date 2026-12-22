@@ -13,17 +13,19 @@
 mod color;
 mod element;
 mod fallback;
+pub mod numbers;
+pub mod rules;
 mod theme;
 pub use theme::builtin as builtin_theme;
 
 pub use color::Color;
-pub use element::ElementStyle;
+pub use element::{ElementStyle, Elements};
 
 use mm_model::{Document, Slot, TopicKey};
 use serde_json::Value;
 use std::collections::HashMap;
 
-/// 主题的外形。还不会画的形状归入 [`Shape::Other`]，按圆角矩形画。
+/// 主题的外形。不认识的形状归入 [`Shape::Other`]，按圆角矩形画。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shape {
     Rect,
@@ -36,6 +38,8 @@ pub enum Shape {
     Diamond,
     Hexagon,
     Parallelogram,
+    /// 流程图、括号、云朵等，轮廓见 `mm_layout::figure`。
+    Glyph(Glyph),
     Other,
 }
 
@@ -44,13 +48,101 @@ impl Shape {
         match id.strip_prefix("org.xmind.topicShape.").unwrap_or(id) {
             "rect" => Shape::Rect,
             "roundedRect" => Shape::RoundedRect,
-            "underline" | "doubleunderline" => Shape::Underline,
-            "ellipse" | "circle" => Shape::Ellipse,
+            "underline" => Shape::Underline,
+            "ellipse" => Shape::Ellipse,
             "ellipserect" | "ellipticrectangle" => Shape::Pill,
             "diamond" => Shape::Diamond,
             "hexagon" | "roundedhexagon" => Shape::Hexagon,
-            "parallelogram" => Shape::Parallelogram,
-            _ => Shape::Other,
+            "parallelogram" | "data" => Shape::Parallelogram,
+            "decision" | "decision.compact" => Shape::Diamond,
+            // `.compact` 是同一形状的紧凑版，轮廓不变。
+            id => Glyph::parse(id.strip_suffix(".compact").unwrap_or(id))
+                .map_or(Shape::Other, Shape::Glyph),
+        }
+    }
+}
+
+macro_rules! glyphs {
+    ($($name:ident: $($id:literal)|+),+ $(,)?) => {
+        /// 有自己轮廓的主题形状，后面是文件里的写法。
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum Glyph {
+            $(#[doc = concat!($("`", $id, "` "),+)] $name),+
+        }
+
+        impl Glyph {
+            pub const ALL: &'static [Glyph] = &[$(Glyph::$name),+];
+
+            fn parse(id: &str) -> Option<Glyph> {
+                Some(match id {
+                    $($($id)|+ => Glyph::$name,)+
+                    _ => return None,
+                })
+            }
+        }
+    };
+}
+
+glyphs! {
+    Circle: "circle" | "onPageReference",
+    DoubleCircle: "circle.double",
+    Stack: "stack" | "shadowCard",
+    Card: "card",
+    CutCorner: "singlebreakangle",
+    DoubleUnderline: "doubleunderline",
+    SquareBracket: "squareBracket",
+    RoundBracket: "roundBracket",
+    CurlyBracket: "curlyBracket",
+    CornerQuote: "squareQuote",
+    BookQuote: "singleBookQuote",
+    DoubleBookQuote: "doubleBookQuote",
+    DoubleQuote: "doubleQuote",
+    Waterdrop: "waterdrop",
+    Star: "star",
+    CutDiamond: "cutdiamond",
+    Shield: "shield",
+    ArrowLeft: "fatLeftArrow",
+    ArrowRight: "fatRightArrow",
+    Label: "label",
+    Bookmark: "bookmark",
+    Cloud: "simpleCloud" | "cloud" | "newcloud",
+    Heart: "heart",
+    ManualInput: "manualInput",
+    Subprocess: "predefinedProcess",
+    Trapezoid: "trapezoid",
+    TrapezoidDown: "trapezoid.inverse" | "manualOperation",
+    Database: "database",
+    Document: "document",
+    Documents: "multiDocument",
+    Delay: "delay",
+    OffPage: "offPageReference",
+    Flag: "flag",
+}
+
+/// 主题底色怎么铺（`fill-pattern`）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FillPattern {
+    #[default]
+    Solid,
+    /// 手绘纯色：底色照铺，边描成手绘的。
+    Sketch,
+    Hachure,
+    HachureLeft,
+    HachureThin,
+    Crossing,
+    CrossingThin,
+}
+
+impl FillPattern {
+    fn parse(value: &str) -> FillPattern {
+        match value {
+            "solid-hand-drawn" => FillPattern::Sketch,
+            "hachure" => FillPattern::Hachure,
+            "hachure-left-hand" => FillPattern::HachureLeft,
+            "hachure-thin" => FillPattern::HachureThin,
+            "crossing" => FillPattern::Crossing,
+            "crossing-thin" => FillPattern::CrossingThin,
+            _ => FillPattern::Solid,
         }
     }
 }
@@ -79,7 +171,8 @@ impl LineClass {
 
 /// 分支线的线样式（`line-pattern`）。
 ///
-/// 手绘线（`handdrawn-solid`、`handdrawn-dash`）暂按对应的直线样式画，不做抖动。
+/// 手绘线（`handdrawn-solid`、`handdrawn-dash`）的虚实和对应的直线一样，抖动另由
+/// `line_sketch`、`border_sketch` 表示。
 /// 虚实长度按线宽比例取，原版的具体长度未经原版确认。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum LinePattern {
@@ -106,6 +199,11 @@ impl LinePattern {
         }
     }
 
+    /// 是不是手绘线。
+    pub fn is_sketch(value: &str) -> bool {
+        value.starts_with("handdrawn-")
+    }
+
     /// 按线宽算出的「画、空、画、空……」长度。实线和不画线返回空。
     /// 圆点线的「画」长度为 0，配合圆头线帽画成圆点。
     pub fn dashes(self, width: f32) -> Vec<f32> {
@@ -118,6 +216,21 @@ impl LinePattern {
             LinePattern::DashDotDot => vec![4.0 * u, 2.0 * u, u, 2.0 * u, u, 2.0 * u],
             LinePattern::RoundDot => vec![0.0, 2.5 * u],
         }
+    }
+}
+
+/// 字重换成 CSS 数值。不认识的写法返回 `None`。
+pub fn font_weight(value: &str) -> Option<u16> {
+    let value = value.trim();
+    match value.to_ascii_lowercase().as_str() {
+        "normal" => Some(400),
+        "bold" | "bolder" => Some(700),
+        "lighter" => Some(300),
+        _ => value
+            .parse::<f32>()
+            .ok()
+            .filter(|w| (1.0..=1000.0).contains(w))
+            .map(|w| w as u16),
     }
 }
 
@@ -207,9 +320,16 @@ pub struct TopicStyle {
     pub fill: Option<Color>,
     pub border_color: Option<Color>,
     pub border_width: f32,
+    /// 边框的线样式。
+    pub border_pattern: LinePattern,
+    pub border_sketch: bool,
+    pub fill_pattern: FillPattern,
     pub text_color: Color,
     pub font_size: f32,
+    /// 字重不低于 600。
     pub bold: bool,
+    /// CSS 字重，没写时为 400。
+    pub weight: u16,
     pub italic: bool,
     pub underline: bool,
     pub strike: bool,
@@ -219,6 +339,8 @@ pub struct TopicStyle {
     pub line_width: f32,
     /// 从父主题连到本主题的分支线的线样式，没设置时沿用父主题的（未经原版确认）。
     pub line_pattern: LinePattern,
+    /// 这条分支线是手绘的。
+    pub line_sketch: bool,
     /// 本主题连向子主题的线怎么走。
     pub line_class: LineClass,
     /// 字体（fo:font-family，主题自己、画布样式或画布主题里写的）；`None` 用默认字体。
@@ -234,6 +356,17 @@ pub struct TopicStyle {
     /// 画布处于紧凑模式（compactLayoutModeLevel 为 "Second"，docs/format/05 §1.3），
     /// 间距和内边距查紧凑表。
     pub compact: bool,
+}
+
+impl TopicStyle {
+    /// 下划线式主题底下那条线的颜色和粗细，就是它的边框（docs/format/03 §5.5.1）。
+    /// 边框关掉时没有线，宽度为 0。
+    pub fn underline_stroke(&self) -> (Color, f32) {
+        match self.border_color {
+            Some(color) => (color, self.border_width),
+            None => (self.line_color, 0.0),
+        }
+    }
 }
 
 /// 一张画布上全部主题的外观。
@@ -312,6 +445,43 @@ const INHERIT_WHEN_MISSING: &[&str] = &[
 const SHEET_WIDE_KEYS: &[&str] = &["line-width", "line-pattern", "fo:font-family"];
 
 impl<'a> Cascade<'a> {
+    /// 一张画布的层叠来源和画布底色。
+    fn of(entry: &'a mm_model::Sheet) -> (Cascade<'a>, Color) {
+        let file_theme = entry.extra.get("theme").filter(|t| t.is_object());
+        let theme = file_theme.unwrap_or(&theme::BUILTIN);
+        let mut cascade = Cascade {
+            theme,
+            map: properties(theme.get("map")),
+            sheet_style: properties(entry.extra.get("style")),
+            multi_colors: Vec::new(),
+            has_color_theme: theme.get("colorThemeId").is_some_and(|id| !id.is_null()),
+            text_candidates: Vec::new(),
+            compact: entry
+                .extra
+                .get("compactLayoutModeLevel")
+                .and_then(Value::as_str)
+                == Some("Second"),
+        };
+        let colors = |key: &str| -> Vec<Color> {
+            cascade
+                .map_value(key)
+                .map(|list| list.split_whitespace().filter_map(Color::parse).collect())
+                .unwrap_or_default()
+        };
+        let (multi, list) = (colors("multi-line-colors"), colors("color-list"));
+        cascade.text_candidates = match (list.is_empty(), multi.is_empty()) {
+            (false, _) => list,
+            (true, false) => multi.clone(),
+            (true, true) => vec![Color::WHITE, Color::BLACK],
+        };
+        cascade.multi_colors = multi;
+        let background = cascade
+            .map_value("svg:fill")
+            .and_then(|v| Color::parse(&v))
+            .unwrap_or(Color::WHITE);
+        (cascade, background)
+    }
+
     /// 画布属性：画布自己的 style 优先，其次 theme.map。
     fn map_value(&self, key: &str) -> Option<String> {
         self.sheet_style
@@ -415,40 +585,10 @@ pub fn resolve_branch(
             k = doc.topic(k)?.parent()?;
         }
     }
-    let builtin = theme::builtin();
+    let (cascade, background) = Cascade::of(entry);
     let file_theme = entry.extra.get("theme").filter(|t| t.is_object());
-    let theme = file_theme.unwrap_or(&builtin);
-    let mut cascade = Cascade {
-        theme,
-        map: properties(theme.get("map")),
-        sheet_style: properties(entry.extra.get("style")),
-        multi_colors: Vec::new(),
-        has_color_theme: theme.get("colorThemeId").is_some_and(|id| !id.is_null()),
-        text_candidates: Vec::new(),
-        compact: entry
-            .extra
-            .get("compactLayoutModeLevel")
-            .and_then(Value::as_str)
-            == Some("Second"),
-    };
-    let colors = |key: &str| -> Vec<Color> {
-        cascade
-            .map_value(key)
-            .map(|list| list.split_whitespace().filter_map(Color::parse).collect())
-            .unwrap_or_default()
-    };
-    let (multi, list) = (colors("multi-line-colors"), colors("color-list"));
-    cascade.text_candidates = match (list.is_empty(), multi.is_empty()) {
-        (false, _) => list,
-        (true, false) => multi.clone(),
-        (true, true) => vec![Color::WHITE, Color::BLACK],
-    };
-    cascade.multi_colors = multi;
-    let background = cascade
-        .map_value("svg:fill")
-        .and_then(|v| Color::parse(&v))
-        .unwrap_or(Color::WHITE);
 
+    let rules = rules::Rules::of(doc, sheet);
     let mut topics: HashMap<TopicKey, TopicStyle> = HashMap::new();
     let mut defaults = HashMap::new();
     let mut stack = vec![Pending {
@@ -488,6 +628,10 @@ pub fn resolve_branch(
                 resolve()
             }
         };
+        let mut style = style;
+        if let Some(rules) = &rules {
+            rules.paint(item.key, topic, item.depth, &mut style);
+        }
         topics.insert(item.key, style);
 
         let next = path.pop();
@@ -622,6 +766,12 @@ fn compute(
         .map(LinePattern::parse)
         .or(parent.map(|p| p.line_pattern))
         .unwrap_or(LinePattern::Solid);
+    let line_sketch = line_pattern_raw
+        .as_deref()
+        .filter(|_| !inherited(&line_pattern_raw))
+        .map(LinePattern::is_sketch)
+        .or(parent.map(|p| p.line_sketch))
+        .unwrap_or(false);
     let line_class = get("line-class")
         .map(|id| LineClass::parse(&id))
         .unwrap_or(LineClass::RoundedElbow);
@@ -663,7 +813,13 @@ fn compute(
         Some(value) => Color::parse(value),
         None => Some(Color::WHITE),
     }
-    .filter(|_| get("fill-pattern").as_deref() != Some("none") && shape != Shape::Underline);
+    .filter(|_| {
+        get("fill-pattern").as_deref() != Some("none")
+            && !matches!(
+                shape,
+                Shape::Underline | Shape::Glyph(Glyph::DoubleUnderline)
+            )
+    });
     // 自由主题跟随配色（floatingTopicAutoColor）时，没自己写填充的用分到的配色填充
     // （未经原版确认）。
     let fill = match item.palette {
@@ -690,8 +846,14 @@ fn compute(
         Some(value) => length(value).unwrap_or(1.0),
         None => 1.0,
     };
-    let border_color = border_color
-        .filter(|_| border_width > 0.0 && get("border-line-pattern").as_deref() != Some("none"));
+    let border_pattern_raw = get("border-line-pattern");
+    let (border_pattern, border_sketch) = match border_pattern_raw.as_deref() {
+        Some("inherited") => (line_pattern, line_sketch),
+        Some(value) => (LinePattern::parse(value), LinePattern::is_sketch(value)),
+        None => (LinePattern::Solid, false),
+    };
+    let border_color =
+        border_color.filter(|_| border_width > 0.0 && border_pattern != LinePattern::None);
 
     let text_raw = get("fo:color");
     let text_color = match text_raw.as_deref() {
@@ -723,13 +885,19 @@ fn compute(
         fill,
         border_color,
         border_width,
+        border_pattern,
+        border_sketch,
+        fill_pattern: get("fill-pattern")
+            .map(|v| FillPattern::parse(&v))
+            .unwrap_or_default(),
         text_color,
         font_size: get("fo:font-size")
             .as_deref()
             .and_then(length)
             .filter(|size| *size > 0.0)
             .unwrap_or(12.0),
-        bold: weight == "bold" || length(&weight).is_some_and(|w| w >= 600.0),
+        bold: font_weight(&weight).is_some_and(|w| w >= 600),
+        weight: font_weight(&weight).unwrap_or(400),
         italic: get("fo:font-style").as_deref() == Some("italic"),
         underline: decoration.contains("underline"),
         strike: decoration.contains("line-through"),
@@ -741,6 +909,7 @@ fn compute(
         line_color,
         line_width,
         line_pattern,
+        line_sketch,
         line_class,
         font_family: get("fo:font-family").filter(|f| !f.is_empty() && f != "inherited"),
         cjk_font: cascade

@@ -81,12 +81,12 @@ pub(crate) fn build(root: Value) -> Result<Built, String> {
     note(
         "pinned",
         pinned,
-        "个主题被关系线、链接等数据引用，暂不能删除",
+        "个主题被关系线、链接等数据引用，删除时会一并清掉这些引用",
     );
     note(
         "order-locked",
         stats.order_locked,
-        "个主题带有概要或外框，它们的子主题暂不能增删和调整顺序",
+        "个主题的子主题里有无法识别的数据，不能增删和调整顺序",
     );
     note(
         "aux-topics",
@@ -142,10 +142,6 @@ fn alloc_topic(
     if topic.folded {
         map.shift_remove("branch");
     }
-    // 概要和外框用「第几个到第几个子主题」表示范围，子主题一动范围就错位。
-    topic.order_locked = ["summaries", "boundaries"]
-        .iter()
-        .any(|key| matches!(map.get(*key), Some(Value::Array(items)) if !items.is_empty()));
 
     let mut groups = Vec::new();
     match map.get("children") {
@@ -168,14 +164,19 @@ fn alloc_topic(
             stats.opaque_children += 1;
         }
     }
-    if topic.order_locked {
-        stats.order_locked += 1;
-    }
     if matches!(slot, Slot::Aux(_)) {
         stats.aux_topics += 1;
     }
 
     topic.extra = map;
+    // 概要和外框用「第几个到第几个子主题」表示范围，子主题一动就要跟着调整；
+    // 范围写法看不懂就调整不了，只能锁住顺序。
+    if !topic.ranges_understood() {
+        topic.order_locked = true;
+    }
+    if topic.order_locked {
+        stats.order_locked += 1;
+    }
     let key = doc.alloc(topic).map_err(|e| e.to_string())?;
     for (kind, list) in groups {
         let Value::Array(items) = list else { continue };

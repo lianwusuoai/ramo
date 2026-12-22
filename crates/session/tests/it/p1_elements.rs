@@ -40,7 +40,7 @@ fn zip_entry(bytes: &[u8], want: &str) -> Option<Vec<u8>> {
 }
 
 /// 最小 zlib/deflate 解压（仅覆盖 zip 里常见的定长/动态 Huffman 块，测试自用）。
-fn inflate(raw: &[u8]) -> Vec<u8> {
+pub fn inflate(raw: &[u8]) -> Vec<u8> {
     // 跳过 zlib 头（2 字节）或裸 deflate。zip 的 method 8 是裸 deflate。
     struct Bits<'a> {
         data: &'a [u8],

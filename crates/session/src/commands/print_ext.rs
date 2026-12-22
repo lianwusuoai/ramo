@@ -1,5 +1,5 @@
-//! 应用评价与打印系统命令（Module 12）：
-//! `app.rateUs`、`print.map`、`print.printer`、`print.pageSize`、`print.scale`、
+//! 打印命令（Module 12）：
+//! `print.map`、`print.printer`、`print.pageSize`、`print.scale`、
 //! `print.split`、`print.background`、`print.monochrome`、`print.branch`、`print.zone`
 
 use super::{Args, flag, index, required_topic, sheet, text, write_export};
@@ -12,7 +12,6 @@ use std::path::Path;
 use std::process::Command;
 
 pub(super) const PRINT_CONFIG_KEY: &str = "printConfig";
-const RATE_US_KEY: &str = "appRateUs";
 
 const PAGE_SIZES: &[&str] = &["A3", "A4", "A5", "Letter", "Legal", "Tabloid", "B5"];
 const ORIENTATIONS: &[&str] = &["portrait", "landscape"];
@@ -227,11 +226,12 @@ pub(crate) fn spool_pdf(
     bytes: &[u8],
     printer: Option<&str>,
     copies: u64,
+    duplex: &str,
     title: &str,
 ) -> Result<Value, CommandError> {
     #[cfg(target_os = "windows")]
     {
-        let _ = (bytes, printer, copies, title);
+        let _ = (bytes, printer, copies, duplex, title);
         Err(CommandError::BadArgs(
             "windows 暂不支持打印队列提交（macOS/Unix 经 lp 提交）".into(),
         ))
@@ -260,6 +260,7 @@ pub(crate) fn spool_pdf(
         let mut cmd = Command::new("lp");
         cmd.arg("-n").arg(copies.max(1).to_string());
         cmd.arg("-t").arg(title);
+        cmd.args(sides(duplex));
         if let Some(name) = printer.filter(|p| *p != "System Default") {
             cmd.arg("-d").arg(name);
         }
@@ -280,6 +281,17 @@ pub(crate) fn spool_pdf(
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
         Err(CommandError::BadArgs(format!("lp 拒绝打印作业：{stderr}")))
     }
+}
+
+/// 双面打印交给打印系统的标准选项。
+#[cfg(not(target_os = "windows"))]
+fn sides(duplex: &str) -> [&'static str; 2] {
+    let value = match duplex {
+        "longEdge" => "sides=two-sided-long-edge",
+        "shortEdge" => "sides=two-sided-short-edge",
+        _ => "sides=one-sided",
+    };
+    ["-o", value]
 }
 
 /// 打印临时文件名用的时间戳序号（只有非 Windows 的 lp 提交路径用到）。
@@ -310,7 +322,8 @@ fn maybe_spool(
         Some(printer.to_string())
     };
     let copies = cfg.get("copies").and_then(Value::as_u64).unwrap_or(1);
-    let receipt = spool_pdf(&bytes, printer.as_deref(), copies, job_title)?;
+    let duplex = cfg.get("duplex").and_then(Value::as_str).unwrap_or("none");
+    let receipt = spool_pdf(&bytes, printer.as_deref(), copies, duplex, job_title)?;
     Ok(Some(receipt))
 }
 
@@ -334,28 +347,6 @@ fn maybe_write_pdf(
         pdf_from_jpegs(pages).ok_or_else(|| CommandError::BadArgs("没有可打印的页面".into()))?;
     write_export(path, &bytes, overwrite)?;
     Ok(Some((path_str.to_string(), bytes.len())))
-}
-
-/// 1. `app.rateUs`：评价应用（记录星级、评语或稍后提醒状态）。
-pub(super) fn app_rate_us(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
-    let rating = index(args, "rating");
-    if let Some(r) = rating
-        && !(1..=5).contains(&r)
-    {
-        return Err(CommandError::BadArgs("rating 必须是 1 到 5 的整数".into()));
-    }
-    let comment = text(args, "comment").map(str::trim).unwrap_or("");
-    let dismissed = flag(args, "dismiss").unwrap_or(false);
-    let submitted = rating.is_some();
-    let state = json!({
-        "submitted": submitted,
-        "rating": rating,
-        "comment": comment,
-        "dismissed": dismissed,
-        "storeUrl": "https://apps.apple.com/",
-    });
-    session.set_preference(RATE_US_KEY, state.clone())?;
-    Ok(state)
 }
 
 /// 2. `print.map`：打印当前画布或当前文件全部画布（可选输出为 .pdf）。
@@ -685,7 +676,7 @@ pub(super) fn print_gantt(session: &mut Session, args: &Args) -> Result<Value, C
     let title = page.title.as_deref().unwrap_or("画布").to_string();
     let tasks = super::tools_ext::collect_gantt_tasks(session, sheet_idx);
     let task_count = tasks.len();
-    let (svg, _, _) = mm_export::render_gantt_svg(&title, &tasks);
+    let (svg, _, _) = mm_export::render_gantt_svg(&title, &tasks, &session.gantt_words());
 
     let overwrite = flag(args, "overwrite") == Some(true);
     let (jpeg, width, height) = mm_export::svg_to_raster(&svg, mm_export::RasterFormat::Jpeg)

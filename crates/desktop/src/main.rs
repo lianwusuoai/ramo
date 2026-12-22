@@ -53,9 +53,11 @@ impl eframe::App for Shell {
                 self.app.perform(action);
             }
         }
+        self.app.sync_quick_hotkey(&ctx);
         self.app.ui(ui);
         if let Some(drafts) = &mut self.recovery {
             if self.app.should_quit() || self.app.should_close_window() {
+                self.app.clean_copies();
                 if let Err(e) = drafts.finish() {
                     eprintln!("无法清理本次临时草稿 {e}");
                 }
@@ -130,10 +132,26 @@ impl eframe::App for Shell {
 }
 
 fn main() -> eframe::Result {
+    let args: Vec<_> = std::env::args_os().collect();
+    if let Some(served) = mm_desktop::help::serve_agent_if_asked(&args) {
+        if let Err(e) = served {
+            eprintln!("MCP 服务中断：{e}");
+        }
+        return Ok(());
+    }
     let mut app = App::default();
     app.use_system_language();
     if let Some(path) = endpoint_file().filter(|path| path.is_absolute()) {
         app.load_preferences(path.with_file_name("preferences.json"));
+    }
+    // 小窗不算「打开过新版本」，更新说明留给主窗口。
+    if args.iter().any(|a| a == "--quick") {
+        return mm_desktop::quick::run_alone(app, tr("快速记录"));
+    }
+    if let Some(path) = endpoint_file().filter(|path| path.is_absolute()) {
+        let crash = path.with_file_name("crash.log");
+        mm_desktop::help::log_crashes(crash.clone());
+        app.greet(Some(crash));
     }
     // 命令行和 Windows 的文件关联（双击、「打开方式」）把文件路径放在参数里，在这里打开。
     // macOS 上双击文件、拖到程序坞图标或 `open -a` 发来的是「打开文件」事件而不是参数，
@@ -206,9 +224,11 @@ fn main() -> eframe::Result {
                 app.use_native_menu(menu.is_some());
                 menu
             };
+            App::sweep_old_copies();
+            app.auto_check_updates();
             let (recovery, draft_error) = match endpoint_file()
                 .filter(|p| p.is_absolute())
-                .map(|p| mm_session::recovery::Recovery::open(p.with_file_name("Recovery")))
+                .map(|p| mm_session::recovery::Recovery::open_window(p.with_file_name("Recovery")))
             {
                 Some(Ok(r)) => (Some(r), None),
                 _ => (

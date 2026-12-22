@@ -1,6 +1,6 @@
 //! 高级偏好设置、日历管理与自定义快捷键命令（Module 10）：
-//! `pref.quickEntryAtLogin`、`pref.autoUpdate`、`pref.usageStats`、`pref.lastTheme`、
-//! `pref.cjkFont`、`pref.shareItems`、`pref.calendars`、`pref.shortcuts`、
+//! `pref.quickEntryAtLogin`、`pref.lastTheme`、
+//! `pref.cjkFont`、`pref.calendars`、`pref.shortcuts`、
 //! `pref.watermark`、`pref.themeChangeAction`
 
 use super::{Args, flag, text};
@@ -9,7 +9,6 @@ use serde_json::{Map, Value, json};
 
 const CALENDARS_KEY: &str = "projectCalendars";
 const SHORTCUTS_KEY: &str = "customShortcuts";
-const SHARE_ITEMS_KEY: &str = "shareItems";
 
 fn toggle_bool_pref(
     session: &mut Session,
@@ -34,14 +33,9 @@ pub(super) fn pref_quick_entry_at_login(
     toggle_bool_pref(session, args, "quickEntryAtLogin", false)
 }
 
-/// 2. `pref.autoUpdate`：自动安装更新。
-pub(super) fn pref_auto_update(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
-    toggle_bool_pref(session, args, "autoUpdate", true)
-}
-
-/// 3. `pref.usageStats`：自动发送使用统计。
-pub(super) fn pref_usage_stats(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
-    toggle_bool_pref(session, args, "usageStats", false)
+/// `pref.quickHotkey`：全局快捷键叫出快速记录。登记由窗口做，这里只记开关。
+pub(super) fn pref_quick_hotkey(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
+    toggle_bool_pref(session, args, "quickHotkey", false)
 }
 
 /// 4. `pref.lastTheme`：新建空白导图使用上次的骨架和配色。
@@ -58,67 +52,6 @@ pub(super) fn pref_cjk_font(session: &mut Session, args: &Args) -> Result<Value,
     };
     session.set_preference("cjkFont", val.clone())?;
     Ok(json!({ "font": val }))
-}
-
-/// 6. `pref.shareItems`：配置分享菜单项显示/隐藏与印象笔记连接状态。
-pub(super) fn pref_share_items(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
-    let mut cfg = session
-        .preference(SHARE_ITEMS_KEY)
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_else(|| {
-            let mut m = Map::new();
-            m.insert(
-                "items".into(),
-                json!(["copyLink", "exportImage", "email", "evernote"]),
-            );
-            m.insert("evernoteConnected".into(), json!(false));
-            m
-        });
-
-    if let Some(items_val) = args.get("items") {
-        let arr = items_val
-            .as_array()
-            .ok_or_else(|| CommandError::BadArgs("items 必须是字符串数组".into()))?;
-        let mut clean = Vec::with_capacity(arr.len());
-        for v in arr {
-            let s = v
-                .as_str()
-                .ok_or_else(|| CommandError::BadArgs("items 元素必须是字符串".into()))?
-                .trim();
-            if !s.is_empty() && !clean.iter().any(|x| x == s) {
-                clean.push(s.to_string());
-            }
-        }
-        cfg.insert("items".into(), json!(clean));
-    }
-
-    if let Some(toggle_name) = text(args, "toggle") {
-        let mut list: Vec<String> = cfg
-            .get("items")
-            .and_then(Value::as_array)
-            .map(|a| {
-                a.iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_string)
-                    .collect()
-            })
-            .unwrap_or_default();
-        if let Some(pos) = list.iter().position(|x| x == toggle_name) {
-            list.remove(pos);
-        } else {
-            list.push(toggle_name.to_string());
-        }
-        cfg.insert("items".into(), json!(list));
-    }
-
-    if let Some(ev) = flag(args, "evernoteConnected") {
-        cfg.insert("evernoteConnected".into(), json!(ev));
-    }
-
-    let out = Value::Object(cfg);
-    session.set_preference(SHARE_ITEMS_KEY, out.clone())?;
-    Ok(out)
 }
 
 fn load_calendars(session: &Session) -> Vec<Value> {

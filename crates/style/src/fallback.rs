@@ -93,6 +93,8 @@ const EXPIRED: Row = &[
 const BOUNDARY: Row = &[
     ("shape-class", "org.xmind.boundaryShape.roundedRect"),
     ("svg:fill", "#00897B"),
+    // 不在兜底主题表里，出自最底层常量（docs/format/03 §5.5.3）。
+    ("svg:opacity", "0.2"),
     ("line-color", "#00897B"),
     ("line-width", "2"),
     ("line-pattern", "dash"),

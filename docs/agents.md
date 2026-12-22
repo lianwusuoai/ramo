@@ -11,7 +11,7 @@
 
 两种方式给 Agent 的工具完全一样：
 
-- `mindmap_commands`：列出命令（ID、名称、参数），可以用 `filter` 缩小范围。只读。
+- `mindmap_commands`：不带参数时返回按功能分组的命令 ID；带 `filter`（组名、命令 ID 或名称里的字）时返回匹配命令的名称、说明和参数。`all: true` 返回全部说明，有几百 KB，一般不需要。只读。
 - `mindmap_run`：按顺序执行一组命令。默认一条失败就停下，返回每条的结果。
   传 `atomic: true` 时整组交给 `edit.batch` 在一个事务里执行：任何一条失败全部回滚，成功后在窗口里撤销一次就整组还原。后面的命令可用 `{"$ref": "0.id"}` 引用前面结果里的字段，例如先建主题再给它加子主题。整组只接受修改和查询命令，打开、保存、导出、撤销、`ai.*` 要单独执行。
 - `mindmap_view`：把当前画布或一个分支渲染成 PNG（MCP 图片内容），能看图的 Agent 可以检查排版和配色。只读，背后是 `doc.preview` 命令，按导出用的估算字宽排版。
@@ -26,7 +26,8 @@
 
 不是每条命令都是正式功能，档位见 [第一版范围](release-v1-scope.md)：
 
-- **隐藏**（云、分享、账号、授权、更新、帮助等）：`mindmap_commands` 不列出，`mindmap_run` 调用时返回错误码 `unavailable-in-v1`。
+- **冻结**（内置 AI，`ai.agent.review` 除外）：`mindmap_commands` 不列出，`mindmap_run` 调用时返回错误码 `unavailable-in-v1`。
+- 云、分享、账号、授权等没有服务端的命令已经删除，调用时返回「没有这个命令」。
 - **实验**和**只写字段**：照常执行，列出和返回时带 `tier`（`experimental` / `fieldOnly`）和 `tierNote`。Agent 用到它们时应把 `tierNote` 里的限制告诉用户。
 - `mm commands`、`mm run` 遵守同样的规则；开发者调试时可设环境变量 `MINDMAP_DEV_ALL_COMMANDS=1` 放行全部命令。
 

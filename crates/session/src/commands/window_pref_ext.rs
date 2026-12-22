@@ -1,5 +1,5 @@
 //! 窗口管理、快捷输入窗口入口与通用偏好设置命令（Module 9）：
-//! `window.tile`、`window.mergeAll`、`window.switch`、`window.tabMenu`、
+//! `window.tile`、`window.switch`、`window.tabMenu`、
 //! `app.openQuickEntry`、`pref.toolbarEffect`、`pref.language`、`pref.weekStart`、
 //! `pref.autoOpenAgent`、`pref.spellCheck`
 
@@ -55,17 +55,6 @@ pub(super) fn window_tile(session: &mut Session, args: &Args) -> Result<Value, C
     }))
 }
 
-/// 2. `window.mergeAll`：合并所有窗口为标签页并显示标签栏。
-pub(super) fn window_merge_all(session: &mut Session, _args: &Args) -> Result<Value, CommandError> {
-    session.tab_bar = Some(true);
-    Ok(json!({
-        "merged": true,
-        "tabBarVisible": session.tab_bar_visible(),
-        "tabs": session.tabs().count(),
-        "active": session.tab_index(),
-    }))
-}
-
 /// 3. `window.switch`：按序号或方向（next/prev）切换窗口/标签页。
 pub(super) fn window_switch(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
     let count = session.tabs().count();
@@ -103,6 +92,12 @@ pub(super) fn window_tab_menu(session: &mut Session, args: &Args) -> Result<Valu
     let action = text(args, "action")
         .ok_or_else(|| CommandError::BadArgs("缺少标签页动作 action".into()))?;
     let discard = flag(args, "discardChanges") == Some(true);
+    // 先认动作再切标签页，不认识的动作什么也不改。
+    if !matches!(action, "close" | "closeOthers" | "moveToNewWindow") {
+        return Err(CommandError::BadArgs(format!(
+            "action 仅支持 close/closeOthers/moveToNewWindow，收到 {action}"
+        )));
+    }
     if let Some(target_idx) = index(args, "index") {
         session.activate_tab(target_idx)?;
     }
@@ -164,15 +159,12 @@ pub(super) fn window_tab_menu(session: &mut Session, args: &Args) -> Result<Valu
                 "active": session.tab_index(),
             }))
         }
-        "moveToNewWindow" => Ok(json!({
+        _ => Ok(json!({
             "action": "moveToNewWindow",
             "detachedIndex": session.tab_index(),
             "tabs": session.tabs().count(),
             "windowRequested": true,
         })),
-        other => Err(CommandError::BadArgs(format!(
-            "action 仅支持 close/closeOthers/moveToNewWindow，收到 {other}"
-        ))),
     }
 }
 

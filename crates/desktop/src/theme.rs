@@ -212,6 +212,7 @@ pub(crate) fn install(ctx: &egui::Context) {
         return;
     }
     ctx.data_mut(|d| d.insert_temp(id, true));
+    crate::fonts::install(ctx);
     let motion = if mm_platform::reduce_motion() {
         0.0
     } else {

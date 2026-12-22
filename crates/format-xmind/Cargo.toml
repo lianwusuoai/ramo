@@ -13,6 +13,7 @@ serde_json.workspace = true
 sha2.workspace = true
 getrandom = "0.4"
 zip.workspace = true
+roxmltree.workspace = true
 mm-model.workspace = true
 
 [lints]

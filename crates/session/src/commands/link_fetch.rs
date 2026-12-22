@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const MAX_HTML_BYTES: usize = 1024 * 1024;
 const MAX_BINARY_BYTES: usize = 512 * 1024;
@@ -44,6 +44,20 @@ impl HttpResponse {
     }
 }
 
+/// 空格、换行和非 ASCII 字符按 URL 规则转义。换行原样发出去的话，
+/// 文件里的一个链接就能往请求里塞进别的内容。
+fn escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for b in text.bytes() {
+        if b.is_ascii_graphic() {
+            out.push(char::from(b));
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
 fn parse_url(url: &str) -> Result<(bool, String, u16, String), CommandError> {
     let (https, rest) = if let Some(r) = url.strip_prefix("https://") {
         (true, r)
@@ -54,10 +68,14 @@ fn parse_url(url: &str) -> Result<(bool, String, u16, String), CommandError> {
             "仅支持 http:// 或 https:// 网址，收到 {url}"
         )));
     };
-    let (authority, path) = match rest.find('/') {
+    // 井号后面的部分只给浏览器用，不发给服务器。
+    let rest = rest.split('#').next().unwrap_or(rest);
+    let (authority, path) = match rest.find(['/', '?']) {
         Some(idx) => (&rest[..idx], &rest[idx..]),
         None => (rest, "/"),
     };
+    let slash = if path.starts_with('?') { "/" } else { "" };
+    let path = format!("{slash}{}", escape(path));
     let (host, port) = match authority.rsplit_once(':') {
         Some((h, p)) if !h.contains(']') || authority.contains("]:") => {
             let port_num = p
@@ -70,10 +88,10 @@ fn parse_url(url: &str) -> Result<(bool, String, u16, String), CommandError> {
             if https { 443 } else { 80 },
         ),
     };
-    if host.is_empty() {
+    if host.is_empty() || host.contains(|c: char| c.is_whitespace() || c.is_control()) {
         return Err(CommandError::BadArgs(format!("网址缺少主机：{url}")));
     }
-    Ok((https, host, port, path.to_string()))
+    Ok((https, host, port, path))
 }
 
 /// 真实 HTTP GET，最多跟随 `MAX_REDIRECTS` 次 3xx 重定向。
@@ -127,7 +145,7 @@ fn plain_http_get(
         format!("{host}:{port}")
     };
     let request = format!(
-        "GET {path} HTTP/1.1\r\nHost: {authority}\r\nUser-Agent: mindmap-rs/0.1\r\nAccept: text/html,application/json,image/*,*/*;q=0.5\r\nConnection: close\r\n\r\n"
+        "GET {path} HTTP/1.1\r\nHost: {authority}\r\nUser-Agent: Ramo\r\nAccept: text/html,application/json,image/*,*/*;q=0.5\r\nConnection: close\r\n\r\n"
     );
     stream
         .write_all(request.as_bytes())
@@ -136,7 +154,12 @@ fn plain_http_get(
 
     let mut raw = Vec::new();
     let mut buf = [0u8; 8192];
+    // 单次读取的超时管不住一点一点往外挤的服务器，另外限制总时长。
+    let started = Instant::now();
     loop {
+        if started.elapsed() > timeout {
+            return Err(CommandError::Io("读取 HTTP 响应超时".into()));
+        }
         match stream.read(&mut buf) {
             Ok(0) => break,
             Ok(n) => {
@@ -233,10 +256,19 @@ fn decode_chunked(mut data: &[u8]) -> Result<Vec<u8>, CommandError> {
 fn https_get_curl(url: &str, timeout_ms: u64) -> Result<HttpResponse, CommandError> {
     const MARKER: &str = "\n__MM_HTTP_META__";
     let max_time_secs = timeout_ms.max(500).div_ceil(1000).max(1);
-    let writeout = format!("{MARKER}%{{http_code}} %{{content_type}} %{{url_effective}}");
-    let child = Command::new("curl")
+    let writeout = format!("{MARKER}%{{http_code}}\n%{{content_type}}\n%{{redirect_url}}");
+    let mut curl = Command::new("curl");
+    #[cfg(target_os = "windows")]
+    {
+        // 不要闪出一个黑色的命令行窗口（CREATE_NO_WINDOW）。
+        use std::os::windows::process::CommandExt;
+        curl.creation_flags(0x0800_0000);
+    }
+    let child = curl
         .args([
             "-sS",
+            // 网址里的 {} 和 [] 就是普通字符，不要展开成多个网址。
+            "-g",
             "--max-time",
             &max_time_secs.to_string(),
             "-w",
@@ -262,28 +294,31 @@ fn https_get_curl(url: &str, timeout_ms: u64) -> Result<HttpResponse, CommandErr
         .rposition(|w| w == MARKER.as_bytes())
         .ok_or_else(|| CommandError::Io("curl 输出缺少状态标记".into()))?;
     let meta = String::from_utf8_lossy(&stdout[split + MARKER.len()..]).into_owned();
-    let mut parts = meta.split_whitespace();
+    let mut parts = meta.lines();
     let status = parts
         .next()
-        .and_then(|s| s.parse::<u16>().ok())
+        .and_then(|s| s.trim().parse::<u16>().ok())
         .unwrap_or(0);
     let content_type = parts
         .next()
-        .map(|s| {
-            s.split(';')
-                .next()
-                .unwrap_or("")
-                .trim()
-                .to_ascii_lowercase()
-        })
+        .and_then(|s| s.split(';').next())
+        .map(|s| s.trim().to_ascii_lowercase())
         .unwrap_or_default();
+    // 跳转目标由 curl 算成完整网址，跟不跟、跟几次由 `http_get` 统一管。
+    let headers = parts
+        .next()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| ("location".to_string(), s.to_string()))
+        .into_iter()
+        .collect();
     // curl 已自动解 chunked/gzip（未启用压缩时即为原始正文）。
     Ok(HttpResponse {
         url: url.to_string(),
         status,
         content_type,
         body: stdout[..split].to_vec(),
-        headers: Vec::new(),
+        headers,
     })
 }
 
@@ -309,6 +344,7 @@ pub(crate) fn resolve_url(base: &str, link: &str) -> String {
     if let Some(abs) = link.strip_prefix('/') {
         return format!("{scheme}://{authority}/{abs}");
     }
+    let path = path.split('?').next().unwrap_or("/");
     if link.starts_with('?') || link.starts_with('#') {
         return format!("{scheme}://{authority}{path}{link}");
     }
@@ -593,6 +629,36 @@ pub(crate) fn fetch_oembed(endpoint: &str, timeout_ms: u64) -> Result<Value, Com
         .map_err(|e| CommandError::BadArgs(format!("oEmbed 响应不是合法 JSON：{e}")))
 }
 
+/// 一个网页的预览内容：文字信息，加上下载好的预览图和站点图标。
+pub struct FetchedPage {
+    /// 主题上写的网址，用来确认抓到的还是这条链接。
+    pub url: String,
+    pub(crate) meta: Value,
+    /// 网页没写是 `None`，写了但没下载成功是 `Some(None)`。
+    pub(crate) image: Option<Option<Vec<u8>>>,
+    pub(crate) favicon: Option<Option<Vec<u8>>>,
+}
+
+/// 抓一个网页的预览内容。会等网络，窗口里要放到后台线程调用。
+pub fn fetch_page(url: &str) -> Result<FetchedPage, CommandError> {
+    const TIMEOUT: u64 = 10_000;
+    let meta = fetch_link_metadata(url, TIMEOUT)?;
+    let picture = |field: &str, kind: &str| {
+        let from = meta.get(field)?.as_str().filter(|u| !u.is_empty())?;
+        Some(
+            fetch_binary(from, TIMEOUT, kind)
+                .ok()
+                .map(|(bytes, _)| bytes),
+        )
+    };
+    Ok(FetchedPage {
+        url: url.into(),
+        image: picture("imageUrl", "链接预览图"),
+        favicon: picture("faviconUrl", "站点图标"),
+        meta,
+    })
+}
+
 /// 抓取真实链接预览元数据。目标不可达、非 2xx 或正文不是 HTML 时明确报错。
 pub(crate) fn fetch_link_metadata(url: &str, timeout_ms: u64) -> Result<Value, CommandError> {
     let resp = http_get(url, timeout_ms)?;
@@ -664,6 +730,24 @@ mod tests {
         assert_eq!(
             resolve_url(base, "https://other.com/y.png"),
             "https://other.com/y.png"
+        );
+    }
+
+    #[test]
+    fn unusual_urls_are_requested_correctly_and_cannot_inject_headers() {
+        let path = |url: &str| parse_url(url).unwrap().3;
+        assert_eq!(path("http://a.com?q=1"), "/?q=1");
+        assert_eq!(path("http://a.com/b#part"), "/b");
+        assert_eq!(path("http://a.com/图 1"), "/%E5%9B%BE%201");
+        assert_eq!(path("http://a.com/x\r\nEvil: 1"), "/x%0D%0AEvil:%201");
+        assert!(parse_url("http://a.com\r\nEvil: 1/").is_err());
+        assert_eq!(
+            resolve_url("http://a.com/dir/p?from=/x/y", "?q=2"),
+            "http://a.com/dir/p?q=2"
+        );
+        assert_eq!(
+            resolve_url("http://a.com/dir/p?from=/x/y", "b.png"),
+            "http://a.com/dir/b.png"
         );
     }
 

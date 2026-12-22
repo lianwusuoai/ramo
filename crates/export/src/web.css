@@ -1,0 +1,29 @@
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;font-family:system-ui,'PingFang SC','Microsoft YaHei',sans-serif}
+nav{display:flex;gap:6px;align-items:center;padding:8px;border-bottom:1px solid #0002;overflow-x:auto;flex:none}
+nav input{width:180px;padding:5px 8px;border:1px solid #0003;border-radius:6px;font:inherit}
+nav button{padding:4px 10px;border:1px solid #0003;border-radius:6px;background:#fff;font:inherit;white-space:nowrap;cursor:pointer}
+nav button.on{background:#222;color:#fff}
+main{flex:1;overflow:auto;cursor:grab}
+main[hidden]{display:none}
+.map{position:relative;display:inline-block;min-width:100%;padding:48px}
+.map svg{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
+ul{list-style:none;margin:0;padding:0}
+.tree{margin-bottom:40px}
+li{display:flex;align-items:center;position:relative}
+li>ul{margin-left:44px}
+.t{position:relative;max-width:360px;margin:6px 0;padding:6px 12px;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere;flex:none}
+.t img{display:block;max-width:100%;margin:0 auto 4px}
+.t a{color:inherit}
+.label{display:inline-block;margin-left:6px;padding:0 6px;border-radius:4px;background:#0001;font-size:11px;font-style:normal}
+.note{display:inline-block;margin-left:6px;font-size:13px;font-weight:400;vertical-align:top}
+.note summary{list-style:none;cursor:pointer;opacity:.6}
+.note[open]{display:block;margin:4px 0 0}
+.note p{margin:4px 0 0;padding:6px 8px;background:#fff;color:#222;border-radius:6px;white-space:pre-wrap;text-align:left}
+.fold{width:20px;height:20px;margin-left:6px;margin-right:-26px;padding:0;border:1px solid #0004;border-radius:50%;background:#fff;color:#333;font-size:10px;cursor:pointer;opacity:.35;z-index:1;flex:none}
+.fold:hover,.folded>.fold{opacity:1}
+.folded>ul{display:none}
+.hit{outline:3px solid #f5a623}
+.rel{position:absolute;font-size:12px;color:#666;background:#fffc;transform:translate(-50%,-50%)}
+@media print{nav,.fold{display:none}main{overflow:visible}}

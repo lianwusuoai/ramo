@@ -83,7 +83,27 @@ fn slots(dir: &Path) -> Result<Vec<Version>, CommandError> {
     Ok(versions)
 }
 
+/// 自动存回很频繁，隔这么久才另留一个版本。手动保存每次都留。
+const QUIET_GAP: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+fn recent(at: u128) -> bool {
+    let now = std::time::SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    now >= at && now - at < QUIET_GAP.as_nanos()
+}
+
 impl Session {
+    /// 这个文件在本机留了几个历史版本。它们都是没加密的，设密码时要告诉用户。
+    pub fn plain_versions(&self) -> usize {
+        let count = || {
+            let dir = directory(&self.prefs_dir()?, self.path()?, false).ok()?;
+            Some(slots(&dir).ok()?.len())
+        };
+        count().unwrap_or_default()
+    }
+
     pub(crate) fn archive_before_save(
         &self,
         path: &Path,
@@ -97,6 +117,9 @@ impl Session {
         }
         let dir = directory(&prefs, path, true)?;
         let versions = slots(&dir)?;
+        if self.quiet_save && versions.first().is_some_and(|v| recent(v.at)) {
+            return Ok(());
+        }
         let free = (0..SLOTS).find(|&s| versions.iter().all(|v| v.slot != s));
         let slot = free
             .or_else(|| versions.last().map(|v| v.slot))
@@ -203,6 +226,15 @@ pub(crate) fn run(session: &mut Session, args: &Args) -> Result<Value, CommandEr
     let (Some(prefs), Some(path)) = (session.prefs_dir(), session.path()) else {
         return Err(CommandError::BadArgs("请先在桌面端保存文档".into()));
     };
+    let action = args.get("action").and_then(Value::as_str).unwrap_or("list");
+    if action == "clear" {
+        let dir = directory(&prefs, path, false)?;
+        let versions = slots(&dir)?;
+        for v in &versions {
+            fs::remove_file(dir.join(format!("{}.version", v.slot)))?;
+        }
+        return Ok(json!({"cleared": versions.len()}));
+    }
     if session.protected() || !session.is_readable() {
         return Err(CommandError::BadArgs(
             "受保护或不可读文档无法启用本地历史".into(),
@@ -210,7 +242,6 @@ pub(crate) fn run(session: &mut Session, args: &Args) -> Result<Value, CommandEr
     }
     let dir = directory(&prefs, path, false)?;
     let versions = slots(&dir)?;
-    let action = args.get("action").and_then(Value::as_str).unwrap_or("list");
     if action == "list" {
         let list: Vec<_> = versions
             .iter()
@@ -261,7 +292,7 @@ pub(crate) fn run(session: &mut Session, args: &Args) -> Result<Value, CommandEr
             Ok(json!({"restored":true,"tab":session.tab_index()}))
         }
         _ => Err(CommandError::BadArgs(
-            "action 只能是 list、compare 或 copy".into(),
+            "action 只能是 list、compare、copy 或 clear".into(),
         )),
     }
 }

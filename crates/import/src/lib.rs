@@ -16,6 +16,7 @@ mod mindnode;
 mod opml;
 mod plist_xml;
 mod tree_json;
+mod word;
 mod xml;
 
 pub use freemind::parse as freemind;
@@ -24,6 +25,7 @@ pub use mindmanager::parse as mindmanager;
 pub use mindnode::parse as mindnode;
 pub use opml::parse as opml;
 pub use tree_json::parse as tree_json;
+pub use word::{WordOutline, WordParts, parse as word};
 
 use std::collections::BTreeMap;
 use std::fmt;

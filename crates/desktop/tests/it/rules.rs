@@ -1,0 +1,91 @@
+//! 同步主题、按条件变色、花费工时的窗口入口。
+
+use super::*;
+use serde_json::json;
+
+fn run(h: &mut Harness<'_, App>, id: &str, args: serde_json::Value) -> serde_json::Value {
+    let out = h
+        .state_mut()
+        .run_for_agent(id, args.as_object().unwrap())
+        .unwrap();
+    h.run();
+    out
+}
+
+fn blank() -> (Harness<'static, App>, String, String) {
+    let mut h = harness_with(App::new(
+        Session::blank_seeded(9),
+        Box::new(FakeDialogs::default()),
+    ));
+    let root = root_id(&h);
+    let mut ids = ["供应风险", "普通"].map(|title| {
+        run(
+            &mut h,
+            "topic.addChild",
+            json!({"parent": root, "title": title}),
+        )["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    });
+    let b = std::mem::take(&mut ids[1]);
+    (h, std::mem::take(&mut ids[0]), b)
+}
+
+#[test]
+fn a_rule_added_in_the_window_colors_topics_and_can_be_deleted() {
+    let (mut h, _, _) = blank();
+    h.state_mut().perform(Action::ColorRules);
+    h.run();
+    h.get_by_label("添加规则").click();
+    h.run();
+    h.get_by_label_contains("请填这个条件要比的文字");
+    h.get_by_role(egui::accesskit::Role::TextInput).focus();
+    h.run();
+    h.event(egui::Event::Text("风险".into()));
+    h.run();
+    h.get_by_label("添加规则").click();
+    h.run();
+    h.get_by_label("标题包含 风险");
+    h.get_by_label("1 个主题");
+    assert_eq!(
+        run(&mut h, "rules.list", json!({}))["rules"][0]["topics"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    h.get_by_label("删除 标题包含 风险").click();
+    h.run();
+    assert!(h.query_by_label("标题包含 风险").is_none());
+    h.get_by_label("关闭").click();
+    h.run();
+    assert!(h.query_by_label("添加规则").is_none());
+}
+
+#[test]
+fn a_copied_topic_pastes_as_synced_and_the_menu_jumps_between_places() {
+    let (mut h, a, b) = blank();
+    run(&mut h, "edit.copy", json!({"topic": a}));
+    let twin = run(&mut h, "sync.clone", json!({"parent": b}))["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    run(&mut h, "numbers.set", json!({"topic": &twin, "cost": 30}));
+    h.state_mut().select(Some(&a));
+    h.run();
+    h.state_mut().perform(Action::NextPlace);
+    h.run();
+    assert_eq!(h.state().selected(), Some(twin.as_str()));
+    h.state_mut().perform(Action::Totals);
+    h.run();
+    h.get_by_label("花费和工时汇总");
+    assert_eq!(
+        h.get_all_by_label("30").count(),
+        6,
+        "两份各一行，中心主题只算一次"
+    );
+    h.key_press(egui::Key::Escape);
+    h.run();
+    assert!(h.query_by_label("花费和工时汇总").is_none());
+}

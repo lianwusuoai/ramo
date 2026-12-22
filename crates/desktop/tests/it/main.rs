@@ -32,6 +32,8 @@ fn harness_with(app: App) -> Harness<'static, App> {
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1000.0, 700.0))
         .with_step_dt(1.0 / 60.0)
+        // 后台线程解码图片时会多刷新几帧，默认的 4 步偶尔不够；停不下来的刷新照样会超限报错。
+        .with_max_steps(120)
         .with_theme(egui::Theme::Light)
         .with_context_setup(|ctx| {
             ctx.set_theme(egui::Theme::Light);
@@ -658,7 +660,10 @@ fn every_menu_item_maps_to_a_registered_command_or_a_window_action() {
     let harness = harness();
     let menus = harness.state().menus();
     let titles: Vec<&str> = menus.iter().map(|m| m.title).collect();
-    assert_eq!(titles, ["文件", "编辑", "插入", "格式", "视图", "画布"]);
+    assert_eq!(
+        titles,
+        ["文件", "编辑", "插入", "格式", "视图", "画布", "帮助"]
+    );
     let window_only = [
         Action::ZoomIn,
         Action::ZoomOut,
@@ -668,6 +673,13 @@ fn every_menu_item_maps_to_a_registered_command_or_a_window_action() {
         Action::TogglePanel,
         // W8：专区创建工具是纯窗口交互（激活画布拖拽手势），同缩放类一样不进引擎。
         Action::ZoneTool,
+        // 只打开说明窗口或帮人找到别的功能，不碰文档。
+        Action::FindCommand,
+        Action::Welcome,
+        Action::FromXmind,
+        Action::ReleaseNotes,
+        Action::ReportProblem,
+        Action::ConnectAgents,
     ];
     let mut shortcuts = Vec::new();
     for menu in &menus {
@@ -3018,7 +3030,7 @@ fn add_button_misses_outside() {
 }
 
 #[test]
-fn add_button_does_not_capture_clicks_for_locked_parent() {
+fn add_button_works_on_a_parent_with_a_summary() {
     let mut h = harness();
     h.state_mut().perform(Action::OpenPath(
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -3030,10 +3042,11 @@ fn add_button_does_not_capture_clicks_for_locked_parent() {
     h.run();
     let rect = h.state().topic_screen_rect(&venue).unwrap();
     click_at(&mut h, rect.right_top() + egui::vec2(12., -12.));
-    assert_eq!(h.state().selected(), None);
-    assert!(!h.state().is_editing());
-    assert!(!h.state().session().is_dirty());
-    assert!(!h.state().session().can_undo());
+    assert!(h.state().is_editing(), "新主题应直接进入编辑");
+    let key = doc(&h).find(&venue).unwrap();
+    let parent = doc(&h).topic(key).unwrap();
+    assert_eq!(parent.children().len(), 2);
+    assert_eq!(parent.extra["summaries"][0]["range"], "(0,0)");
 }
 
 #[test]
@@ -3546,20 +3559,79 @@ fn copy_event_not_stolen_during_edit() {
     );
 }
 
+/// 系统剪贴板里还是自己复制的那段文字时，用窗口内的完整快照。
 #[test]
-fn desktop_paste_uses_internal_snapshot_only() {
+fn desktop_paste_uses_internal_snapshot_for_own_text() {
     let mut h = harness();
     build_small_tree(&mut h);
     h.event(egui::Event::Copy);
     h.run();
     let a = id_by_title(&h, "A");
     h.state_mut().select(Some(&a));
-    // 此时内部剪贴板已有 B
 
-    h.event(egui::Event::Paste("外部".into()));
+    h.event(egui::Event::Paste("B".into()));
     h.run();
 
     assert_eq!(children_of(&h, "A"), vec!["A1", "B"]);
+}
+
+/// 从别的软件复制了新内容，粘贴的就是新内容，按缩进分层。
+#[test]
+fn desktop_paste_takes_text_from_other_apps() {
+    let mut h = harness();
+    build_small_tree(&mut h);
+    h.event(egui::Event::Copy);
+    h.run();
+    let a = id_by_title(&h, "A");
+    h.state_mut().select(Some(&a));
+
+    h.event(egui::Event::Paste("外部\n\t下一层".into()));
+    h.run();
+
+    assert_eq!(children_of(&h, "A"), vec!["A1", "外部"]);
+    assert_eq!(children_of(&h, "外部"), vec!["下一层"]);
+    h.state_mut().perform(Action::Undo);
+    assert_eq!(children_of(&h, "A"), vec!["A1"]);
+}
+
+#[test]
+fn desktop_pastes_a_screenshot_as_a_picture_topic() {
+    let mut h = harness();
+    build_small_tree(&mut h);
+    let a = id_by_title(&h, "A");
+    h.state_mut().select(Some(&a));
+    let shot = egui::ColorImage::filled([800, 200], egui::Color32::from_rgb(10, 200, 30));
+    h.event(egui::Event::PasteImage(std::sync::Arc::new(shot)));
+    h.run();
+
+    let doc = doc(&h);
+    let kids = doc.topic(doc.find(&a).unwrap()).unwrap().children();
+    let image = &doc.topic(*kids.last().unwrap()).unwrap().extra["image"];
+    assert!(image["src"].as_str().unwrap().starts_with("xap:resources/"));
+    assert_eq!(
+        (image["width"].as_u64(), image["height"].as_u64()),
+        (Some(400), Some(100))
+    );
+}
+
+#[test]
+fn desktop_copy_offers_an_indented_outline_to_other_apps() {
+    let mut h = harness();
+    build_small_tree(&mut h);
+    let a = id_by_title(&h, "A");
+    h.state_mut().select(Some(&a));
+    h.event(egui::Event::Copy);
+    h.step();
+    let copied = h
+        .output()
+        .platform_output
+        .commands
+        .iter()
+        .find_map(|c| match c {
+            egui::OutputCommand::CopyText(text) => Some(text.clone()),
+            _ => None,
+        });
+    assert_eq!(copied.as_deref(), Some("A\n\tA1"));
 }
 
 #[test]
@@ -5016,7 +5088,7 @@ fn desktop_legacy_warning_banner() {
     let mut h = harness();
     let sample = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../corpus/real/xmindparser-xmind8-pro-legacy.xmind");
-    let full_warning = "旧版 XML 文件只允许原样另存。转换为新版格式后，旧版 8 可能无法打开。";
+    let full_warning = "旧版 XML 文件只能查看和原样另存。可以转换成新版格式的副本来编辑，旧版 8 可能打不开这个副本。";
 
     // 打开旧版文件，横幅应显示完整警告
     h.state_mut().perform(Action::OpenPath(sample));
@@ -5032,6 +5104,15 @@ fn desktop_legacy_warning_banner() {
     h.state_mut().perform(Action::PrevTab);
     h.run();
     h.get_by_label(full_warning);
+
+    // 点按钮后在新标签页里得到可编辑的副本
+    h.get_by_label("转换为可编辑副本").click();
+    h.run();
+    assert!(h.query_by_label(full_warning).is_none());
+    assert_eq!(h.state().session().tabs().count(), 3);
+    assert!(h.state().session().path().is_none());
+    assert_eq!(h.state().session().access(), &mm_session::Access::Editable);
+    assert!(titles(&h).len() > 5);
 }
 
 struct Reveal(std::sync::Arc<std::sync::Mutex<Vec<PathBuf>>>);
@@ -5270,14 +5351,22 @@ fn zen_popovers_without_selection() {
     assert!(!h.state().session().is_dirty());
 }
 
+mod chaos;
 mod entries;
 mod entries_bc;
+mod guard;
+mod help;
+mod kanban;
+mod library;
+mod quick;
+mod rules;
 
 mod pitch;
 
 mod raster;
 
 mod relzone;
+mod smooth;
 
 /// W8：菜单动作常量（Action 是 pub 枚举，测试直接构造）。
 pub(crate) fn zone_tool_action() -> Action {
@@ -5553,4 +5642,57 @@ fn language_switch_keeps_menu_actions_shortcuts_and_document() {
         assert_eq!(doc(&h).revision(), revision);
         assert!(h.state().session().is_dirty());
     }
+}
+
+/// 点主题右侧的链接图标交给系统浏览器；点主题链接跳过去。
+#[test]
+fn clicking_the_link_icon_opens_it() {
+    let mut h = harness();
+    build_small_tree(&mut h);
+    let (a, b) = (id_by_title(&h, "A"), id_by_title(&h, "B"));
+    let click_icon = |h: &mut Harness<'_, App>, id: &str| -> Vec<String> {
+        h.run();
+        let state = h.state();
+        let layout = state.layout().unwrap();
+        let key = doc(h).find(id).unwrap();
+        let node = layout.nodes.iter().find(|n| n.topic == key).unwrap();
+        let icon = node.markers.last().unwrap();
+        let zoom = state.view().zoom;
+        let at = state.topic_screen_rect(id).unwrap().min
+            + egui::vec2(icon.x + icon.size / 2.0, icon.y + icon.size / 2.0) * zoom;
+        h.hover_at(at);
+        pointer(h, at, true);
+        h.run();
+        pointer(h, at, false);
+        // 打开网址的指令只出现在一帧的输出里，逐帧收集。
+        let mut opened = Vec::new();
+        for _ in 0..4 {
+            h.step();
+            for c in &h.output().platform_output.commands {
+                if let egui::OutputCommand::OpenUrl(u) = c {
+                    opened.push(u.url.clone());
+                }
+            }
+        }
+        opened
+    };
+    h.state_mut()
+        .run_for_agent(
+            "insert.webLink",
+            serde_json::json!({"topic": a, "url": "https://example.com/x"})
+                .as_object()
+                .unwrap(),
+        )
+        .unwrap();
+    assert_eq!(click_icon(&mut h, &a), ["https://example.com/x"]);
+    h.state_mut()
+        .run_for_agent(
+            "insert.topicLink",
+            serde_json::json!({"topic": a, "target": b})
+                .as_object()
+                .unwrap(),
+        )
+        .unwrap();
+    assert!(click_icon(&mut h, &a).is_empty());
+    assert_eq!(h.state().selected(), Some(b.as_str()));
 }

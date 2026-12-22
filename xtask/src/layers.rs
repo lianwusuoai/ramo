@@ -33,18 +33,26 @@ pub const LAYERS: &[Layer] = &[
     // unsafe 的 crate（2026-12-18 老板决定，`cargo xtask unsafe` 守住边界）。
     // objc2、objc2-foundation：MIT，只在 macOS 上编译，调用系统的 Foundation，
     // 版本与 eframe/rfd 已带进来的相同，不带别的原生库。
+    // windows：MIT OR Apache-2.0，只在 Windows 上编译，wgpu 已在用同一版本。
     Layer {
         package: "mm-platform",
         level: 0,
-        external: &["objc2", "objc2-foundation"],
+        external: &["objc2", "objc2-foundation", "windows"],
     },
     // L1：文件格式、样式计算；L2：布局
     Layer {
         package: "mm-format-xmind",
         level: 1,
-        external: &["serde", "serde_json", "sha2", "getrandom", "zip"],
+        external: &[
+            "serde",
+            "serde_json",
+            "sha2",
+            "getrandom",
+            "zip",
+            "roxmltree",
+        ],
     },
-    // roxmltree：OPML、FreeMind 导入用的只读 XML 解析，MIT OR Apache-2.0，纯 Rust。
+    // roxmltree：OPML、FreeMind 导入和旧版 .xmind 转换用的只读 XML 解析，MIT OR Apache-2.0，纯 Rust。
     Layer {
         package: "mm-import",
         level: 1,
@@ -62,17 +70,20 @@ pub const LAYERS: &[Layer] = &[
     },
     // L3：导出。resvg 和 image（MIT 或 Apache-2.0）用已有纯 Rust 功能集渲染和编解码图片。
     // zip 与 mm-format-xmind 用的是同一个（见 workspace.dependencies），写 docx/xlsx/pptx 包。
+    // krilla：写矢量 PDF 并嵌入字体子集，MIT OR Apache-2.0，纯 Rust。
     Layer {
         package: "mm-export",
         level: 3,
-        external: &["serde_json", "resvg", "image", "zip"],
+        // skrifa：按真实字体量字，MIT OR Apache-2.0，resvg 已在用。
+        external: &["serde_json", "resvg", "skrifa", "image", "zip", "krilla"],
     },
     // L4：引擎（命令注册表、事务、保存）
     Layer {
         package: "mm-session",
         level: 4,
         // time：按系统本地日期划分专注时长，MIT OR Apache-2.0，仅调用系统时间接口。
-        external: &["serde_json", "time", "image"],
+        // xattr：保存时保留原文件的扩展属性，MIT OR Apache-2.0，只在 Unix 上编译。
+        external: &["serde_json", "time", "image", "xattr"],
     },
     // L5：给 AI Agent 的接口（MCP 服务、连到窗口的通道）
     // getrandom：生成连接口令，MIT OR Apache-2.0。
@@ -95,6 +106,7 @@ pub const LAYERS: &[Layer] = &[
         // muda：macOS 顶部菜单栏，Apache-2.0 OR MIT，只在 macOS 上编译；它新带进来的
         // crossbeam-channel、crossbeam-utils、keyboard-types 都是 MIT OR Apache-2.0，
         // 原生部分只用系统的 AppKit（经 objc2，eframe 已在用），不带别的原生库。
+        // fontique：按名字和字重找系统字体，Apache-2.0 OR MIT，egui_system_font_provider 已在用。
         external: &[
             "eframe",
             "rfd",
@@ -103,7 +115,12 @@ pub const LAYERS: &[Layer] = &[
             "egui_kittest",
             "sys-locale",
             "egui_system_font_provider",
+            "fontique",
+            // arboard：系统剪贴板的图片和文件，MIT OR Apache-2.0，eframe 已在用。
+            "arboard",
             "image",
+            // winit：窗口，Apache-2.0，eframe 已在用；只为在 Linux 上打开它的 X11 支持。
+            "winit",
         ],
     },
     // 工具

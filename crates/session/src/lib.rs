@@ -5,19 +5,27 @@
 //! 撤销历史，要么文档保持原样。
 
 mod ai_provider;
+mod auto_save;
 pub(crate) mod cloud_store;
-pub(crate) mod collab_store;
 pub mod commands;
 mod error;
 mod focus;
 mod history;
 mod ids;
+pub use auto_save::{AutoSaved, DiskState};
+pub mod library;
 mod local_history;
+pub mod pinyin;
 mod preferences;
+mod preview;
 pub mod recovery;
+pub mod spelling;
 mod store;
 pub mod tiers;
+pub use preferences::Launch;
 use preferences::Preferences;
+
+pub use preview::{Preview, PreviewJob};
 
 pub use commands::{Args, CommandSpec, Effect, ParamKind, ParamSpec};
 pub use error::CommandError;
@@ -31,6 +39,11 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+
+/// 1970-01-01 起的天数换成年月日。
+pub fn civil_date(day: i64) -> (i64, u32, u32) {
+    mm_export::gantt_civil_from_days(day)
+}
 
 /// 对外版本号省略为零的补丁位，命令和文件元数据仍保留完整的语义化版本号。
 pub fn display_version() -> &'static str {
@@ -59,6 +72,7 @@ pub struct ViewState {
     /// 专注时保存进入前的全屏状态。
     pub zen: Option<bool>,
     pub pitch: Option<commands::Pitch>,
+    pub review: Option<commands::Review>,
     pub pitch_options: commands::PitchOptions,
     pub zen_style: &'static str,
     pub zen_keys: bool,
@@ -71,6 +85,8 @@ pub struct ViewState {
     pub smart_guideline: bool,
     pub sheet_bar: bool,
     pub gantt_open: bool,
+    /// 打开着的看板按什么分列。
+    pub kanban: Option<&'static str>,
     pub gantt_columns: Vec<&'static str>,
 }
 impl ViewState {
@@ -109,6 +125,7 @@ impl Default for ViewState {
             full_screen: false,
             zen: None,
             pitch: None,
+            review: None,
             pitch_options: commands::PitchOptions::default(),
             zen_style: "original",
             zen_keys: false,
@@ -121,6 +138,7 @@ impl Default for ViewState {
             smart_guideline: true,
             sheet_bar: true,
             gantt_open: false,
+            kanban: None,
             gantt_columns: vec!["title", "start", "due", "duration", "progress", "assignees"],
         }
     }
@@ -160,8 +178,11 @@ pub struct Session {
     recent: Vec<String>,
     prefs: Preferences,
     document_token: Arc<()>,
+    preview: preview::PreviewCache,
     sheet_clipboard: Option<Arc<SheetClipboard>>,
     topic_clipboard: Option<Arc<TopicClipboard>>,
+    sync: commands::sync::Notes,
+    speller: spelling::Speller,
     marker_clipboard: Option<String>,
     style_clipboard: Option<serde_json::Map<String, Value>>,
     toolbar_text: bool,
@@ -175,16 +196,65 @@ pub struct Session {
     path: Option<PathBuf>,
     history: History,
     saved_state: u64,
+    /// 还没有保存位置时，另存对话框里建议的文件名。
+    suggested_name: Option<String>,
     ids: IdSource,
     txn: Option<Txn>,
     agent_origin: bool,
     encryption_password: Option<String>,
+    /// 这份文档用过的密码。撤销改密码后，要能找回撤销后的那一个。
+    known_passwords: Vec<String>,
     encryption_hint: Option<String>,
     encryption_removed: bool,
     pub(crate) file_cache: Vec<commands::file_ops::CacheEntry>,
     pub(crate) version_history: Vec<commands::file_ops::VersionEntry>,
     pub(crate) custom_themes: Vec<Value>,
+    /// 正在自动存回：历史版本攒得稀一些，免得几分钟就把旧版本挤掉。
+    quiet_save: bool,
     ephemeral_cloud_dir: Option<Arc<EphemeralDir>>,
+    /// 窗口在后台抓好、等着写进主题的网页预览。
+    fetched_page: Option<commands::FetchedPage>,
+}
+
+/// 主题图片没写宽高时，记下原图尺寸供排版用。
+fn sized(mut doc: Document, package: &Package) -> Document {
+    let mut sources = std::collections::BTreeSet::new();
+    let mut stack: Vec<_> = doc.sheets().iter().map(|s| s.root).collect();
+    while let Some(key) = stack.pop() {
+        let Some(topic) = doc.topic(key) else {
+            continue;
+        };
+        stack.extend(topic.children());
+        stack.extend(topic.aux().iter().flat_map(|g| g.items.iter()));
+        if let Some(image) = topic.extra.get("image")
+            && (image.get("width").is_none() || image.get("height").is_none())
+            && let Some(src) = image.get("src").and_then(|v| v.as_str())
+        {
+            sources.insert(src.to_string());
+        }
+        // 网页卡片缓存的预览图。
+        for card in topic
+            .extra
+            .get("extensions")
+            .and_then(|v| v.as_array())
+            .into_iter()
+            .flatten()
+        {
+            if let Some(src) = card.pointer("/content/imageUrl").and_then(|v| v.as_str()) {
+                sources.insert(src.to_string());
+            }
+        }
+    }
+    for src in sources {
+        let size = src
+            .strip_prefix("xap:")
+            .and_then(|entry| package.entry_bytes(entry).ok().flatten())
+            .and_then(|bytes| mm_export::image_natural_size(&bytes));
+        if let Some(size) = size {
+            doc.set_image_size(src, size);
+        }
+    }
+    doc
 }
 
 impl Session {
@@ -229,12 +299,15 @@ impl Session {
             path: None,
             history: History::default(),
             saved_state: 0,
+            suggested_name: None,
             ids,
             txn: None,
             agent_origin: false,
             encryption_password: None,
+            known_passwords: Vec::new(),
             encryption_hint: None,
             encryption_removed: false,
+            fetched_page: None,
             inactive: Vec::new(),
             active: 0,
             tab_bar: None,
@@ -242,14 +315,18 @@ impl Session {
             prefs: Preferences::default(),
             toolbar_text: false,
             document_token: Arc::new(()),
+            preview: preview::PreviewCache::default(),
             sheet_clipboard: None,
             topic_clipboard: None,
+            sync: Default::default(),
+            speller: Default::default(),
             marker_clipboard: None,
             style_clipboard: None,
             file_cache: Vec::new(),
             version_history: Vec::new(),
             custom_themes: Vec::new(),
             ephemeral_cloud_dir: None,
+            quiet_save: false,
         }
     }
 
@@ -322,18 +399,21 @@ impl Session {
             readable: document.is_some(),
             view: ViewState::default(),
             zoom: 1.0,
-            doc: document.unwrap_or_default(),
+            doc: sized(document.unwrap_or_default(), &package),
             package,
             diagnostics,
             path: None,
             history: History::default(),
             saved_state: 0,
+            suggested_name: None,
             ids: IdSource::from_clock(),
             txn: None,
             agent_origin: false,
             encryption_password: is_enc.then(|| password.to_string()),
+            known_passwords: Vec::new(),
             encryption_hint: hint,
             encryption_removed: false,
+            fetched_page: None,
             inactive: Vec::new(),
             active: 0,
             tab_bar: None,
@@ -341,14 +421,18 @@ impl Session {
             prefs: Preferences::default(),
             toolbar_text: false,
             document_token: Arc::new(()),
+            preview: preview::PreviewCache::default(),
             sheet_clipboard: None,
             topic_clipboard: None,
+            sync: Default::default(),
+            speller: Default::default(),
             marker_clipboard: None,
             style_clipboard: None,
             file_cache: Vec::new(),
             version_history: Vec::new(),
             custom_themes: Vec::new(),
             ephemeral_cloud_dir: None,
+            quiet_save: false,
         })
     }
 
@@ -362,18 +446,21 @@ impl Session {
             readable: document.is_some(),
             view: ViewState::default(),
             zoom: 1.0,
-            doc: document.unwrap_or_default(),
+            doc: sized(document.unwrap_or_default(), &package),
             package,
             diagnostics,
             path: None,
             history: History::default(),
             saved_state: 0,
+            suggested_name: None,
             ids: IdSource::from_clock(),
             txn: None,
             agent_origin: false,
             encryption_password: None,
+            known_passwords: Vec::new(),
             encryption_hint: None,
             encryption_removed: false,
+            fetched_page: None,
             inactive: Vec::new(),
             active: 0,
             tab_bar: None,
@@ -381,14 +468,18 @@ impl Session {
             prefs: Preferences::default(),
             toolbar_text: false,
             document_token: Arc::new(()),
+            preview: preview::PreviewCache::default(),
             sheet_clipboard: None,
             topic_clipboard: None,
+            sync: Default::default(),
+            speller: Default::default(),
             marker_clipboard: None,
             style_clipboard: None,
             file_cache: Vec::new(),
             version_history: Vec::new(),
             custom_themes: Vec::new(),
             ephemeral_cloud_dir: None,
+            quiet_save: false,
         })
     }
 
@@ -534,6 +625,7 @@ impl Session {
         // 剪切写入快照后，事务结束时的引用检查仍可能拒绝删除。
         let previous_marker = self.marker_clipboard.clone();
         let previous_clipboard = self.topic_clipboard.clone();
+        let password = self.password_record().cloned();
         self.txn = Some(Txn::default());
         let result = match (layout, commands::alignment::mode(id)) {
             (Some(layout), _) if id == "map.balance" => {
@@ -544,6 +636,13 @@ impl Session {
             }
             _ => (spec.run)(self, args),
         };
+        let result = result.and_then(|value| {
+            commands::sync::follow(self)?;
+            if id != "file.setPassword" {
+                commands::file_ops::keep_password_record(self, password)?;
+            }
+            Ok(value)
+        });
         // 专区 autoFitContent 持续重算（P1 #208）：命令成功且事务内已有修改时，
         // 把 autoFit 专区的几何适配并入同一事务，撤销时与成员修改原子还原。
         // 失败不升级：重算只是布局几何刷新，排版临时失败不应拖垮原命令。
@@ -663,7 +762,12 @@ impl Session {
         bytes: Vec<u8>,
         hint_name: Option<&str>,
     ) -> (String, String) {
-        self.package.stage_resource(bytes, hint_name)
+        let size = mm_export::image_natural_size(&bytes);
+        let staged = self.package.stage_resource(bytes, hint_name);
+        if let Some(size) = size {
+            self.doc.set_image_size(staged.1.clone(), size);
+        }
+        staged
     }
 
     /// 显式按条目路径暂存包内资源（供 `file.repairOpen` 恢复受损包内完好资源使用）。
@@ -681,7 +785,8 @@ impl Session {
         password: Option<String>,
         hint: Option<String>,
     ) {
-        self.encryption_password = password;
+        let old = std::mem::replace(&mut self.encryption_password, password);
+        self.known_passwords.extend(old);
         self.encryption_hint = hint;
         self.encryption_removed = false;
     }
@@ -694,7 +799,7 @@ impl Session {
         self.encryption_password.as_deref()
     }
 
-    /// 显式设置持久化云端仓库目录（供 CLI / 桌面端持久化云端数据与版本历史）。
+    /// 设置本机的持久化目录（版本历史、最近打开列表）。
     pub fn set_cloud_store_root(&mut self, dir: PathBuf) -> Result<(), CommandError> {
         let s = dir.display().to_string();
         let _ = cloud_store::resolve_store_dir(self, Some(&s))?;
@@ -714,43 +819,55 @@ impl Session {
         dir
     }
 
-    pub(crate) fn mark_saved_clean(&mut self) {
-        self.saved_state = self.history.state();
-    }
-
     pub(crate) fn set_path_for_restore(&mut self, path: PathBuf) {
         self.path = Some(path);
     }
 
-    pub(crate) fn doc_mut_for_merge(&mut self) -> &mut Document {
-        &mut self.doc
-    }
-
     /// 判断当前文档状态是否应以真实加密格式保存，并返回 `(明文口令, 可选提示)`。
     /// 与撤销/重做联动：若 `file.setPassword` 被撤销则自动返回 `None`，重做后自动恢复。
-    pub(crate) fn active_encryption(&self) -> Option<(String, Option<String>)> {
-        let doc_pw_ext = self
-            .doc
-            .sheets()
-            .first()
-            .and_then(|s| s.extra.get("extensions"))
-            .and_then(Value::as_array)
-            .and_then(|arr| {
-                arr.iter().find(|e| {
+    /// 交来后台抓好的网页预览，下一次 `link.refresh` 用它，不再自己联网。
+    pub fn offer_page(&mut self, page: commands::FetchedPage) {
+        self.fetched_page = Some(page);
+    }
+
+    /// 文档里的密码记录。画布会改序、会删，所以不能只看第一张。
+    pub(crate) fn password_record(&self) -> Option<&serde_json::Map<String, Value>> {
+        self.doc.sheets().iter().find_map(|sheet| {
+            sheet
+                .extra
+                .get("extensions")?
+                .as_array()?
+                .iter()
+                .find(|e| {
                     e.get("provider").and_then(Value::as_str) == Some("org.xmind.ui.password")
-                })
-            });
-        let doc_hint = doc_pw_ext
-            .and_then(|e| e.pointer("/content/hint"))
+                })?
+                .get("content")?
+                .as_object()
+        })
+    }
+
+    pub fn active_encryption(&self) -> Option<(String, Option<String>)> {
+        let record = self.password_record();
+        let hint = record
+            .and_then(|r| r.get("hint"))
             .and_then(Value::as_str)
             .map(str::to_string);
-        let should_encrypt =
-            doc_pw_ext.is_some() || (self.package.is_encrypted() && !self.encryption_removed);
-        if !should_encrypt {
+        if record.is_none() && (!self.package.is_encrypted() || self.encryption_removed) {
             return None;
         }
-        let pw = self.encryption_password.as_ref()?.clone();
-        let hint = doc_hint.or_else(|| self.encryption_hint.clone());
+        let latest = self.encryption_password.as_ref()?;
+        let known = || self.known_passwords.iter().chain([latest]);
+        let pw = match record {
+            // 改密码可以撤销，记录里的摘要对得上哪个密码就用哪个。
+            Some(record) => known()
+                .rev()
+                .find(|pw| commands::file_ops::verify_password_meta(record, pw))
+                .unwrap_or(latest),
+            // 没有记录说明设密码那一步撤销了，回到打开文件时的密码。
+            None => known().next().unwrap_or(latest),
+        }
+        .clone();
+        let hint = hint.or_else(|| self.encryption_hint.clone());
         Some((pw, hint))
     }
 
@@ -761,7 +878,7 @@ impl Session {
     ///   等）改成对应的新 ID，指向子树外的引用保持不变。原版复制粘贴时也会改写被
     ///   复制范围内的 `xmind:#` 目标（docs/format/02 §11.1）。
     /// - 主题自身样式 `style.id` 换新，避免两个样式对象同 ID（未经原版确认）。
-    /// - 子树里有子项顺序被锁定的主题（外框、概要、看不懂的子项）时拒绝：
+    /// - 外框和概要的条目 ID 同样换新。子树里有看不懂的子项时拒绝：
     ///   这些数据里还有本软件不认识的 ID，复制后会重复。
     pub(crate) fn copy_subtree(&mut self, root: TopicKey) -> Result<TopicKey, CommandError> {
         let originals: Vec<TopicKey> = self.doc.walk(root).collect();
@@ -774,7 +891,7 @@ impl Session {
                 .ok_or(mm_model::ModelError::NoSuchTopic)?;
             if topic.order_locked {
                 return Err(CommandError::BadArgs(format!(
-                    "主题 {} 带有外框、概要或无法识别的子项，暂不支持复制",
+                    "主题 {} 的子主题里有无法识别的数据，不能复制",
                     topic.id
                 )));
             }
@@ -1122,6 +1239,19 @@ impl Session {
         self.topic_clipboard.is_some()
     }
 
+    /// 最近拷贝的主题，还在这份文档里才有。
+    pub(crate) fn copied_topic(&self) -> Option<TopicKey> {
+        let clip = self.topic_clipboard.as_ref()?;
+        let key = *clip.roots.first()?;
+        (Arc::ptr_eq(&clip.source, &self.document_token) && self.doc.is_live(key)).then_some(key)
+    }
+
+    /// 能不能「粘贴为同步主题」。
+    pub fn can_paste_synced(&self) -> bool {
+        self.copied_topic()
+            .is_some_and(|k| self.doc.topic(k).is_some_and(|t| t.parent().is_some()))
+    }
+
     fn inherit_window_settings(&mut self, mut next: Session) -> Session {
         next.view.maximized = self.view.maximized;
         next.view.zen = self.view.zen.take();
@@ -1184,6 +1314,33 @@ impl Session {
         Ok(())
     }
     /// 仅替换当前文档内容，保留标签结构不变。
+    /// 当前是早期 XML 文件时，在新标签页里打开它的可编辑副本。原文件和原标签页都不动。
+    /// 返回没有转换的内容：名称 → 出现次数。
+    pub(crate) fn open_legacy_copy(
+        &mut self,
+    ) -> Result<std::collections::BTreeMap<String, usize>, CommandError> {
+        let source = self.package.source().unwrap_or_default();
+        let converted = mm_format_xmind::convert_legacy(source)?;
+        let mut copy = self.new_blank();
+        copy.doc = sized(converted.document, &converted.package);
+        copy.package = converted.package;
+        copy.saved_state = u64::MAX; // 还没存过盘，关闭前要提醒。
+        copy.suggested_name = self
+            .path()
+            .and_then(Path::file_stem)
+            .map(|stem| format!("{}-2.xmind", stem.to_string_lossy()));
+        let tabs = self.take_tabs(copy);
+        self.active = tabs.len();
+        self.inactive = tabs;
+        self.apply_default_zoom();
+        Ok(converted.skipped)
+    }
+
+    /// 还没有保存位置时建议的文件名。
+    pub fn suggested_name(&self) -> Option<&str> {
+        self.suggested_name.as_deref()
+    }
+
     pub(crate) fn replace_with(&mut self, other: Session) {
         let old_inactive = std::mem::take(&mut self.inactive);
         let old_active = self.active;
@@ -1441,7 +1598,7 @@ impl Session {
                     (bytes, reopened)
                 }
                 None => {
-                    let preview = commands::thumbnail(self);
+                    let preview = self.preview_for_save();
                     let bytes = self
                         .package
                         .write_with_thumbnail(&self.doc, preview.as_deref())?;

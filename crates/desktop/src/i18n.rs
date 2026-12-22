@@ -33,8 +33,26 @@ static TEXT: LazyLock<HashMap<&'static str, Row>> = LazyLock::new(|| {
         .collect()
 });
 
+/// 引擎的错误说明只翻了繁体和英文，其余语言显示英文。
+const ENGINE_CATALOG: &str = include_str!("../locales/engine.tsv");
+static ENGINE_TEXT: LazyLock<HashMap<&'static str, [&'static str; 2]>> = LazyLock::new(|| {
+    ENGINE_CATALOG
+        .lines()
+        .skip(1)
+        .filter_map(|line| {
+            let mut cells = line.split('\t');
+            Some((cells.next()?, [cells.next()?, cells.next()?]))
+        })
+        .collect()
+});
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Language(usize);
+impl Language {
+    pub(crate) fn code(self) -> &'static str {
+        LANGUAGES[self.0].0
+    }
+}
 
 fn resolve(locale: &str) -> Language {
     let normalized = locale
@@ -86,7 +104,11 @@ pub fn tr(key: &str) -> &str {
     if language.0 == 0 {
         return key;
     }
-    TEXT.get(key).map_or(key, |row| row[language.0])
+    if let Some(row) = TEXT.get(key) {
+        return row[language.0];
+    }
+    let engine = |row: &[&'static str; 2]| if language.0 == 1 { row[0] } else { row[1] };
+    ENGINE_TEXT.get(key).map_or(key, engine)
 }
 
 /// 从模板依次取占位符。插入的文件名或标题即使包含大括号也不会被再次解释。
@@ -107,6 +129,93 @@ pub fn message(key: &str, values: &[&dyn Display]) -> String {
     }
     output.push_str(rest);
     output
+}
+
+/// 引擎给出的错误说明。引擎不分语言、只写中文，这里按词表里的模板反查回来：
+/// 编号、路径等变量原样填进译文，冒号后面套着的原因再查一层。词表里没有的保持原文。
+pub(crate) fn explain(text: &str) -> String {
+    if source_language() {
+        return text.to_owned();
+    }
+    if TEXT.contains_key(text) || ENGINE_TEXT.contains_key(text) {
+        return tr(text).to_owned();
+    }
+    let matched = TEMPLATES
+        .iter()
+        .filter_map(|t| Some((t, t.capture(text)?)))
+        // 外层说明以固定文字开头，先认外层，里面的原因再单独查。
+        .max_by_key(|(t, _)| (t.pieces.first().map_or(0, |p| p.len()), t.literal));
+    if let Some((template, values)) = matched {
+        let values: Vec<String> = values
+            .into_iter()
+            .zip(&template.names)
+            .map(|(value, name)| match *name {
+                "e" | "reason" | "error" | "source" | "what" | "err" => explain(value),
+                _ => value.to_owned(),
+            })
+            .collect();
+        let values: Vec<&dyn Display> = values.iter().map(|v| v as &dyn Display).collect();
+        return message(template.key, &values);
+    }
+    // 只读原因可能有好几条，用「；」连着。
+    if text.contains('；') {
+        let parts: Vec<String> = text.split('；').map(explain).collect();
+        return parts.join("; ");
+    }
+    text.to_owned()
+}
+
+struct Template {
+    key: &'static str,
+    /// 占位符之间的固定文字，比 `names` 多一段。
+    pieces: Vec<&'static str>,
+    names: Vec<&'static str>,
+    literal: usize,
+}
+
+static TEMPLATES: LazyLock<Vec<Template>> = LazyLock::new(|| {
+    let keys = TEXT.keys().chain(ENGINE_TEXT.keys());
+    keys.filter_map(|key| Template::parse(key)).collect()
+});
+
+impl Template {
+    fn parse(key: &'static str) -> Option<Self> {
+        let mut parts = key.split('{');
+        let mut pieces = vec![parts.next()?];
+        let mut names = Vec::new();
+        for part in parts {
+            let (name, after) = part.split_once('}')?;
+            names.push(name);
+            pieces.push(after);
+        }
+        let literal = pieces.iter().map(|p| p.chars().count()).sum();
+        // 固定文字太少的模板什么都能套上，不参与反查。
+        (!names.is_empty() && literal >= 4).then_some(Self {
+            key,
+            pieces,
+            names,
+            literal,
+        })
+    }
+
+    fn capture<'a>(&self, text: &'a str) -> Option<Vec<&'a str>> {
+        let (first, rest) = self.pieces.split_first()?;
+        let (last, middle) = rest.split_last()?;
+        let mut text = text.strip_prefix(first)?.strip_suffix(last)?;
+        let mut values = Vec::with_capacity(self.names.len());
+        for piece in middle {
+            let (value, after) = text.split_once(piece)?;
+            values.push(value);
+            text = after;
+        }
+        values.push(text);
+        let numeric = |name: &str| matches!(name, "n" | "limit");
+        let fits = values
+            .iter()
+            .zip(&self.names)
+            .all(|(v, name)| !numeric(name) || v.bytes().all(|b| b.is_ascii_digit()));
+        fits.then_some(values)
+    }
 }
 
 impl App {
@@ -207,5 +316,83 @@ mod tests {
             message("文件 {} · {}{}", &[&1, &"{name} 文件", &"*"]),
             "文件 1 · {name} 文件*"
         );
+    }
+    /// 占位符按顺序填，译文里的个数和顺序必须和原文一致，否则数值会填错地方。
+    #[test]
+    fn engine_catalog_is_complete_and_keeps_argument_order() {
+        let fields = |s: &str| -> Vec<String> {
+            s.split('{')
+                .skip(1)
+                .filter_map(|part| part.split_once('}'))
+                .map(|(name, _)| name.to_owned())
+                .collect()
+        };
+        assert_eq!(ENGINE_CATALOG.lines().count(), ENGINE_TEXT.len() + 1);
+        for (key, row) in ENGINE_TEXT.iter() {
+            assert!(!TEXT.contains_key(key), "两张词表重复：{key}");
+            for cell in row {
+                assert_eq!(fields(cell), fields(key), "{cell}");
+            }
+            let cjk = |c: char| ('\u{4e00}'..='\u{9fff}').contains(&c);
+            assert!(!row[1].chars().any(cjk), "{}", row[1]);
+        }
+        let _scope = LanguageScope(CURRENT.replace(Language(5)));
+        assert_eq!(
+            explain("行号 9 越界，当前共有 3 个任务"),
+            "Row 9 is out of range. There are 3 tasks"
+        );
+        assert_eq!(
+            explain("#12 不是有效的颜色（#RRGGBB 或 #RRGGBBAA）"),
+            "#12 is not a valid color (#RRGGBB or #RRGGBBAA)"
+        );
+    }
+    #[test]
+    fn engine_refusals_are_explained_in_every_language() {
+        use mm_model::ModelError as M;
+        use mm_session::CommandError as C;
+        let cjk = |s: &str| s.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c));
+        let id = || "3f2a-主题".to_owned();
+        let errors = [
+            C::Model(M::NoSuchTopic),
+            C::Model(M::NotLive),
+            C::Model(M::IsRoot),
+            C::Model(M::WouldCycle),
+            C::Model(M::OrderLocked(id())),
+            C::Model(M::Pinned(id())),
+            C::Model(M::NotAttached),
+            C::Model(M::SummaryLeftEmpty(id())),
+            C::Model(M::CalloutExists(id())),
+            C::Model(M::NoSuchSheet),
+            C::Model(M::LastSheet),
+            C::Model(M::TooManyTopics),
+            C::ReadOnly("文件包里没有 content.json".into()),
+            C::ReadOnly("2 个主题的 ID 重复或缺失".into()),
+            C::Io("No space left on device".into()),
+            C::Conflict(id()),
+            C::NothingToUndo,
+            C::NothingToRedo,
+            C::VerifyFailed,
+            C::Import("文件不是 UTF-8 编码的文本，目前只支持 UTF-8".into()),
+            C::BadArgs("请先拷贝主题".into()),
+            C::BadArgs(format!("找不到链接目标 {}", id())),
+        ];
+        for (language, (code, _)) in LANGUAGES.iter().enumerate() {
+            let _scope = LanguageScope(CURRENT.replace(Language(language)));
+            for error in &errors {
+                let original = error.to_string();
+                let shown = explain(&original);
+                if language == 0 {
+                    assert_eq!(shown, original);
+                    continue;
+                }
+                assert_eq!(shown.contains(&id()), original.contains(&id()), "{shown}");
+                if !matches!(*code, "zh-TW" | "ja") {
+                    assert!(!cjk(&shown.replace(&id(), "")), "{code}: {shown}");
+                }
+            }
+            // 词表里没有的说明原样显示；标题碰巧和词条同名也不翻译。
+            assert_eq!(explain("某种没登记的说明"), "某种没登记的说明");
+            assert!(language < 2 || explain("找不到链接目标 概要").contains("概要"));
+        }
     }
 }

@@ -29,6 +29,15 @@ fn open_filter(id: &str) -> Option<(&'static str, &'static [&'static str])> {
         "import.opml" => ("OPML", &["opml", "xml"]),
         "import.freeMind" => ("FreeMind", &["mm"]),
         "import.textBundle" => ("TextBundle", &["textbundle", "textpack"]),
+        "import.word" => ("Word", &["docx"]),
+        "import.otherMindMap" => (
+            tr("思维导图"),
+            &[
+                "mmap", "mindnode", "emmx", "itmz", "mind", "lighten", "mm", "opml",
+            ],
+        ),
+        "import.template" => (tr("模板"), &["xmt", "xmind"]),
+        "import.customTheme" => (tr("风格"), &["xtheme", "json"]),
         _ => return None,
     })
 }
@@ -46,8 +55,14 @@ fn folder_param(id: &str) -> Option<&'static str> {
 fn save_target(id: &str, format: Option<&str>) -> Option<(String, String)> {
     let ext = match id {
         "export.pdf" => "pdf".to_string(),
+        "export.webPage" => "html".to_string(),
         "export.textBundle" => "textpack".to_string(),
-        "file.saveSheetAs" => "xmind".to_string(),
+        "export.word" => "docx".to_string(),
+        "export.excel" | "export.taskExcel" => "xlsx".to_string(),
+        "export.powerpoint" => "pptx".to_string(),
+        "export.taskCalendar" => "ics".to_string(),
+        "export.customTheme" => "xtheme".to_string(),
+        "file.saveSheetAs" | "tools.dataMasking" => "xmind".to_string(),
         "outline.exportPrint" => "pdf".to_string(),
         "export.saveEquation" => "png".to_string(),
         "export.saveAudio" => "m4a".to_string(),
@@ -62,9 +77,12 @@ fn save_target(id: &str, format: Option<&str>) -> Option<(String, String)> {
         "export.branch" => tr("分支"),
         "export.zone" => tr("专区"),
         "file.saveSheetAs" => tr("画布"),
+        "tools.dataMasking" => tr("打码副本"),
         "outline.exportPrint" => tr("大纲"),
         "export.saveEquation" => tr("方程"),
         "export.saveAudio" => tr("语音备注"),
+        "export.taskExcel" | "export.taskCalendar" => tr("任务"),
+        "export.customTheme" => tr("风格"),
         "file.openAttachment" => tr("附件"),
         _ => tr("导图"),
     };
@@ -92,6 +110,9 @@ fn form_first(id: &str) -> bool {
             | "file.newFromLibrary"
             | "file.securityPrompt"
             | "view.filter"
+            | "map.watermark"
+            | "numbers.set"
+            | "numbers.display"
             | "text.fontWeight"
             | "style.borderWidth"
             | "style.borderPattern"
@@ -209,6 +230,9 @@ fn choices(id: &str, param: &str) -> Option<&'static [(&'static str, &'static st
             ("branchAlignedRight", "分支对齐（右）"),
             ("branchAlignedLeft", "分支对齐（左）"),
         ],
+        ("map.watermark", "density") => {
+            &[("sparse", "稀疏"), ("normal", "普通"), ("dense", "密集")]
+        }
         ("structure.timeline", "variant") => &[
             ("horizontal", "水平"),
             ("horizontalUp", "水平向上"),
@@ -428,6 +452,13 @@ fn field_name(param: &ParamSpec) -> &'static str {
         "kind" => tr("元素"),
         "html" => "HTML",
         "display" => tr("显示方式"),
+        "fontFamily" => tr("字体"),
+        "cost" => tr("花费"),
+        "hours" => tr("工时（小时）"),
+        "currency" => tr("货币符号"),
+        "fontSize" => tr("字号"),
+        "rotation" => tr("旋转角度"),
+        "density" => tr("疏密"),
         "discardFormatting" => tr("丢掉格式"),
         _ => {
             if crate::i18n::source_language() {
@@ -480,6 +511,22 @@ impl Form {
 }
 
 /// 把 base64 文本解成字节。只接受标准字母表；遇到别的字符返回 `None`。
+/// 命令结果 `dataUrl` 里的 PNG，解码成界面能用的图。
+pub(crate) fn data_url_image(result: &Value) -> Option<egui::ColorImage> {
+    let data = result
+        .get("dataUrl")?
+        .as_str()?
+        .strip_prefix("data:image/png;base64,")?;
+    let rgba = image::load_from_memory(&base64_decode(data)?)
+        .ok()?
+        .to_rgba8();
+    let size = [rgba.width() as usize, rgba.height() as usize];
+    Some(egui::ColorImage::from_rgba_unmultiplied(
+        size,
+        rgba.as_raw(),
+    ))
+}
+
 pub(super) fn base64_decode(text: &str) -> Option<Vec<u8>> {
     fn sextet(c: u8) -> Option<u32> {
         Some(match c {
@@ -605,7 +652,9 @@ impl App {
                 }
                 // 可选的主题参数（结构、自动填充等）默认作用在选中的主题上；
                 // 安全检查按填的网址查，不替用户缩小范围。
-                ("topic", ParamKind::Topic) if param.required || id != "file.securityPrompt" => {
+                ("topic", ParamKind::Topic)
+                    if param.required || !matches!(id, "file.securityPrompt" | "sync.clone") =>
+                {
                     if let Some(id) = self.selected_id() {
                         args.insert("topic".into(), json!(id));
                     }
@@ -648,7 +697,14 @@ impl App {
             return;
         }
         if !form_first(id) {
-            if let Some(param) = folder_param(id) {
+            if id == "tools.mergeFiles" {
+                let files = self.dialogs.open_files("Xmind", &["xmind"]);
+                if files.is_empty() {
+                    return;
+                }
+                let paths: Vec<String> = files.iter().map(|p| p.display().to_string()).collect();
+                args.insert("paths".into(), json!(paths));
+            } else if let Some(param) = folder_param(id) {
                 match self.dialogs.pick_folder() {
                     Some(path) => {
                         args.insert(param.into(), json!(path.display().to_string()));
@@ -682,6 +738,17 @@ impl App {
         }
     }
 
+    /// 花费、工时已经填过的，表单里先写上。
+    fn known_number(&self, id: &str, name: &str) -> Option<String> {
+        let own = mm_layout::numbers::own(&self.selected_topic()?.extra);
+        match (id, name) {
+            ("numbers.set", "cost") => own.cost,
+            ("numbers.set", "hours") => own.hours,
+            _ => None,
+        }
+        .map(|n| n.to_string())
+    }
+
     fn open_form(&mut self, id: &'static str, params: &'static [ParamSpec], fixed: Args) {
         let title = self
             .menus()
@@ -694,11 +761,14 @@ impl App {
             .iter()
             .filter(|p| !fixed.contains_key(p.name))
             .filter(|p| !matches!(p.name, "sheet" | "overwrite"))
+            // 窗口里只做文字水印。
+            .filter(|p| id != "map.watermark" || p.name != "src")
             .map(|spec| {
                 let text = choices(id, spec.name)
                     .and_then(|c| c.first())
                     .filter(|_| spec.required)
                     .map(|(v, _)| (*v).to_string())
+                    .or_else(|| self.known_number(id, spec.name))
                     .unwrap_or_default();
                 Field {
                     spec,
@@ -759,6 +829,9 @@ impl App {
                 }
                 self.status = Some(tr("已添加联系").into());
             }
+            "tools.mergeFiles" => {
+                self.status = Some(tr("已合并，内容在新的画布里").into());
+            }
             "export.copyAsImage" => self.copy_result_image(&result),
             "doc.preview" => {
                 // 预览返回裸 base64，补上前缀后与「拷贝为图片」走同一条路。
@@ -789,20 +862,9 @@ impl App {
 
     /// 拷贝为图片：命令给出 PNG 数据，交给窗口写进系统剪贴板（跨平台）。
     fn copy_result_image(&mut self, result: &Value) {
-        let decoded = result
-            .get("dataUrl")
-            .and_then(Value::as_str)
-            .and_then(|url| url.strip_prefix("data:image/png;base64,"))
-            .and_then(base64_decode)
-            .and_then(|bytes| image::load_from_memory(&bytes).ok());
-        match decoded {
-            Some(img) => {
-                let rgba = img.to_rgba8();
-                let size = [rgba.width() as usize, rgba.height() as usize];
-                self.copy_image = Some(egui::ColorImage::from_rgba_unmultiplied(
-                    size,
-                    rgba.as_raw(),
-                ));
+        match data_url_image(result) {
+            Some(image) => {
+                self.copy_image = Some(image);
                 self.status = Some(tr("已拷贝为图片").into());
             }
             None => self.status = Some(tr("没有得到可拷贝的 PNG 图片").into()),
@@ -1575,7 +1637,17 @@ fn date_millis(text: &str) -> Option<i64> {
     if parts.next().is_some() || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
         return None;
     }
-    Some(days_from_civil(year, month, day) * 86_400_000)
+    let days = days_from_civil(year, month, day);
+    // 2 月 30 日这样的日子会算到下个月去；次月 1 日减去本月 1 日才是本月天数。
+    let next = if month == 12 {
+        (year + 1, 1)
+    } else {
+        (year, month + 1)
+    };
+    if !(1970..=9999).contains(&year) || days >= days_from_civil(next.0, next.1, 1) {
+        return None;
+    }
+    Some(days * 86_400_000)
 }
 
 /// 任务表单里的日期按「年-月-日」填、时长按天填，提交前换成命令要的毫秒数。
@@ -1650,6 +1722,10 @@ mod tests {
         assert_eq!(date_millis("2024-02-29"), Some(1_709_164_800_000));
         assert_eq!(date_millis("2024-13-01"), None);
         assert_eq!(date_millis("明天"), None);
+        // 没有这一天的不能悄悄算成下个月。
+        assert_eq!(date_millis("2027-02-29"), None);
+        assert_eq!(date_millis("2026-04-31"), None);
+        assert!(date_millis("2026-12-31").is_some());
     }
 
     #[test]

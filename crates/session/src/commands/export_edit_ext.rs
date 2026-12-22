@@ -1,11 +1,12 @@
 //! 导出扩展与文本编辑工具命令：图片导出内容/品牌/按主分支拆分/去水印、
-//! 分支导出、专区导出、复制为图片、拼写检查、听写与写作工具。
+//! 分支导出、专区导出、复制为图片。
 
 use super::{Args, flag, id_of, required_topic, sheet, text, topic, write_export};
 use crate::{CommandError, Session};
+use mm_export::FontMeasurer;
 use mm_export::RasterFormat;
-use mm_layout::{EstimateMeasurer, Metrics, layout_branch, layout_sheet};
-use mm_model::{Op, TopicKey};
+use mm_layout::{Metrics, layout_branch, layout_sheet};
+use mm_model::TopicKey;
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -240,26 +241,31 @@ pub(super) fn export_branch(session: &mut Session, args: &Args) -> Result<Value,
                 session.package().entry_bytes(name).ok().flatten()
             };
             let overlays = super::export_helpers::export_overlays(session, sheet_idx, false);
-            let (jpeg, width, height, _) = mm_export::rasterize_full(
-                &session.view().raster,
-                None,
-                RasterFormat::Jpeg,
-                &mm_export::SceneInput {
-                    doc: session.doc(),
-                    layout: &layout,
-                    image: &image,
-                    adornments: Some(&adornments),
-                    overlays: &overlays,
-                },
-            )
-            .map_err(CommandError::BadArgs)?;
-            let page = mm_export::PdfImagePage {
-                jpeg,
-                width,
-                height,
+            let options = &session.view().raster;
+            let scene = mm_export::SceneInput {
+                doc: session.doc(),
+                layout: &layout,
+                image: &image,
+                adornments: Some(&adornments),
+                overlays: &overlays,
             };
-            let bytes = mm_export::pdf_from_jpegs(&[page])
-                .ok_or_else(|| CommandError::BadArgs("无法生成分支 PDF".into()))?;
+            // 圆角和阴影是位图效果，选了它们就整页用图片。
+            let bytes = if options.shadow || options.radius > 0 {
+                let (jpeg, width, height, _) =
+                    mm_export::rasterize_full(options, None, RasterFormat::Jpeg, &scene)
+                        .map_err(CommandError::BadArgs)?;
+                mm_export::pdf_from_jpegs(&[mm_export::PdfImagePage {
+                    jpeg,
+                    width,
+                    height,
+                }])
+                .ok_or_else(|| CommandError::BadArgs("无法生成分支 PDF".into()))?
+            } else {
+                mm_export::framed_svg(options, &scene)
+                    .and_then(|(svg, _)| mm_export::pdf_from_svgs(&[svg], options.scale))
+                    .map_err(CommandError::BadArgs)?
+                    .0
+            };
             write_export(path, &bytes, overwrite)?;
             Ok(json!({
                 "topic": id_of(session, key),
@@ -317,145 +323,16 @@ pub(super) fn export_branch(session: &mut Session, args: &Args) -> Result<Value,
             }))
         }
         "textbundle" | "textpack" => {
-            // 分支 TextBundle/TextPack：Markdown 目录结构（无图片资源——分支渲染图不进包，
-            // 与全图导出行为一致）。
-            let title = session
-                .doc()
-                .topic(key)
-                .map(|t| t.title_str().to_string())
-                .unwrap_or_else(|| "分支".into());
-            let result = mm_export::markdown(session.doc(), key);
-            let md = format!("# {title}\n\n{}", result.text);
-            if format == "textbundle" {
-                write_textbundle_dir(path, &md, overwrite)?;
-            } else {
-                write_textpack_zip(path, &md, overwrite)?;
-            }
-            Ok(json!({
-                "topic": id_of(session, key),
-                "sheetIndex": sheet_idx,
-                "format": format,
-                "path": path.display().to_string(),
-                "topics": result.topics,
-            }))
+            let mut v = super::transfer::write_textbundle(session, key, path, overwrite)?;
+            v["topic"] = json!(id_of(session, key));
+            v["sheetIndex"] = json!(sheet_idx);
+            v["format"] = json!(format);
+            Ok(v)
         }
         other => Err(CommandError::BadArgs(format!(
             "不支持的分支导出格式 {other}"
         ))),
     }
-}
-
-/// TextBundle 目录写入（text.md + info.json）。
-fn write_textbundle_dir(path: &Path, markdown: &str, overwrite: bool) -> Result<(), CommandError> {
-    if path.exists() {
-        if !overwrite {
-            return Err(CommandError::BadArgs(format!(
-                "{} 已存在；确认覆盖请加 overwrite: true",
-                path.display()
-            )));
-        }
-        if path.is_dir() {
-            std::fs::remove_dir_all(path)?;
-        } else {
-            std::fs::remove_file(path)?;
-        }
-    }
-    std::fs::create_dir_all(path)?;
-    std::fs::write(path.join("text.md"), markdown)?;
-    std::fs::write(
-        path.join("info.json"),
-        r#"{"type":"net.daringfireball.markdown","version":2,"transient":false}"#,
-    )?;
-    Ok(())
-}
-
-/// TextPack：textbundle 目录的 zip 打包（Stored，与 mm-export 的包内读法配套）。
-fn write_textpack_zip(path: &Path, markdown: &str, overwrite: bool) -> Result<(), CommandError> {
-    if path.exists() && !overwrite {
-        return Err(CommandError::BadArgs(format!(
-            "{} 已存在；确认覆盖请加 overwrite: true",
-            path.display()
-        )));
-    }
-    let files = [
-        ("text.md".to_string(), markdown.as_bytes().to_vec()),
-        (
-            "info.json".to_string(),
-            br#"{"type":"net.daringfireball.markdown","version":2,"transient":false}"#.to_vec(),
-        ),
-    ];
-    let bytes = zip_stored(&files);
-    write_export(path, &bytes, overwrite)
-}
-
-/// 最小 Stored zip 打包（本地文件头 + 中央目录），与 mm-export 的 zip_package 同源写法。
-fn zip_stored(files: &[(String, Vec<u8>)]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(4096);
-    let mut central = Vec::with_capacity(1024);
-    for (name, data) in files {
-        let offset = out.len() as u32;
-        let crc = crc32(data);
-        let name_bytes = name.as_bytes();
-        // 本地文件头
-        out.extend_from_slice(&[0x50, 0x4B, 0x03, 0x04]);
-        out.extend_from_slice(&20u16.to_le_bytes());
-        out.extend_from_slice(&0u16.to_le_bytes());
-        out.extend_from_slice(&0u16.to_le_bytes()); // Stored
-        out.extend_from_slice(&0u16.to_le_bytes());
-        out.extend_from_slice(&0u16.to_le_bytes());
-        out.extend_from_slice(&crc.to_le_bytes());
-        out.extend_from_slice(&(data.len() as u32).to_le_bytes());
-        out.extend_from_slice(&(data.len() as u32).to_le_bytes());
-        out.extend_from_slice(&(name_bytes.len() as u16).to_le_bytes());
-        out.extend_from_slice(&0u16.to_le_bytes());
-        out.extend_from_slice(name_bytes);
-        out.extend_from_slice(data);
-        // 中央目录
-        central.extend_from_slice(&[0x50, 0x4B, 0x01, 0x02]);
-        central.extend_from_slice(&20u16.to_le_bytes());
-        central.extend_from_slice(&20u16.to_le_bytes());
-        central.extend_from_slice(&0u16.to_le_bytes());
-        central.extend_from_slice(&0u16.to_le_bytes());
-        central.extend_from_slice(&0u16.to_le_bytes());
-        central.extend_from_slice(&0u16.to_le_bytes());
-        central.extend_from_slice(&crc.to_le_bytes());
-        central.extend_from_slice(&(data.len() as u32).to_le_bytes());
-        central.extend_from_slice(&(data.len() as u32).to_le_bytes());
-        central.extend_from_slice(&(name_bytes.len() as u16).to_le_bytes());
-        central.extend_from_slice(&0u16.to_le_bytes());
-        central.extend_from_slice(&0u16.to_le_bytes());
-        central.extend_from_slice(&0u16.to_le_bytes());
-        central.extend_from_slice(&0u16.to_le_bytes());
-        central.extend_from_slice(&0u32.to_le_bytes());
-        central.extend_from_slice(&offset.to_le_bytes());
-        central.extend_from_slice(name_bytes);
-    }
-    let cd_offset = out.len() as u32;
-    out.extend_from_slice(&central);
-    out.extend_from_slice(&[0x50, 0x4B, 0x05, 0x06]);
-    out.extend_from_slice(&0u16.to_le_bytes());
-    out.extend_from_slice(&0u16.to_le_bytes());
-    out.extend_from_slice(&(files.len() as u16).to_le_bytes());
-    out.extend_from_slice(&(files.len() as u16).to_le_bytes());
-    out.extend_from_slice(&(central.len() as u32).to_le_bytes());
-    out.extend_from_slice(&cd_offset.to_le_bytes());
-    out.extend_from_slice(&0u16.to_le_bytes());
-    out
-}
-
-fn crc32(data: &[u8]) -> u32 {
-    let mut crc: u32 = 0xFFFF_FFFF;
-    for &b in data {
-        crc ^= u32::from(b);
-        for _ in 0..8 {
-            crc = if crc & 1 != 0 {
-                (crc >> 1) ^ 0xEDB8_8320
-            } else {
-                crc >> 1
-            };
-        }
-    }
-    !crc
 }
 
 // ---- 6. export.zone ----
@@ -650,15 +527,8 @@ fn export_zone_document(
             overlays,
             zone_rect,
         );
-        let (jpeg, width, height) =
-            mm_export::svg_to_raster(&svg, RasterFormat::Jpeg).map_err(CommandError::BadArgs)?;
-        let page = mm_export::PdfImagePage {
-            jpeg,
-            width,
-            height,
-        };
-        let bytes = mm_export::pdf_from_jpegs(&[page])
-            .ok_or_else(|| CommandError::BadArgs("无法生成专区 PDF".into()))?;
+        let (width, height) = mm_export::svg_zone_size(zone_rect);
+        let (bytes, _) = mm_export::pdf_from_svgs(&[svg], 1).map_err(CommandError::BadArgs)?;
         write_export(path, &bytes, overwrite)?;
         return Ok(json!({
             "zone": zone_id,
@@ -667,8 +537,8 @@ fn export_zone_document(
             "format": "pdf",
             "path": path.display().to_string(),
             "items": item_count,
-            "width": width,
-            "height": height,
+            "width": width.ceil() as u32,
+            "height": height.ceil() as u32,
             "bytes": bytes.len(),
         }));
     }
@@ -781,15 +651,10 @@ pub(super) fn copy_as_image(session: &mut Session, args: &Args) -> Result<Value,
             session.doc(),
             sheet_idx,
             Some(k),
-            &EstimateMeasurer,
+            &FontMeasurer,
             &Metrics::default(),
         ),
-        None => layout_sheet(
-            session.doc(),
-            sheet_idx,
-            &EstimateMeasurer,
-            &Metrics::default(),
-        ),
+        None => layout_sheet(session.doc(), sheet_idx, &FontMeasurer, &Metrics::default()),
     }
     .ok_or_else(|| CommandError::Internal("画布无法排版".into()))?;
 
@@ -960,350 +825,9 @@ fn write_image_clipboard(
 
 // ---- 8. edit.spellCheck ----
 
-const COMMON_TYPOS: &[(&str, &str)] = &[
-    ("teh", "the"),
-    ("recieve", "receive"),
-    ("seperate", "separate"),
-    ("occured", "occurred"),
-    ("untill", "until"),
-    ("definately", "definitely"),
-    ("wierd", "weird"),
-    ("acheive", "achieve"),
-    ("beleive", "believe"),
-    ("calender", "calendar"),
-    ("commitee", "committee"),
-    ("enviroment", "environment"),
-    ("goverment", "government"),
-    ("independant", "independent"),
-    ("managment", "management"),
-    ("neccessary", "necessary"),
-    ("occurence", "occurrence"),
-    ("publically", "publicly"),
-    ("recomend", "recommend"),
-    ("refered", "referred"),
-    ("succesful", "successful"),
-    ("tommorow", "tomorrow"),
-];
-
-pub(super) fn spell_check(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
-    let target_topic = topic(session, args, "topic")?;
-    let sheet_idx = match target_topic {
-        Some(k) => session
-            .doc()
-            .sheet_of(k)
-            .ok_or_else(|| CommandError::BadArgs("主题不在当前文档中".into()))?,
-        None => sheet(session, args)?,
-    };
-    let auto_fix = flag(args, "fix") == Some(true);
-    let keys: Vec<TopicKey> = match target_topic {
-        Some(k) => vec![k],
-        None => {
-            let root = session.doc().sheets()[sheet_idx].root;
-            session.doc().walk(root).collect()
-        }
-    };
-
-    let mut issues = Vec::new();
-    let mut updates: Vec<(TopicKey, String)> = Vec::new();
-
-    for key in keys {
-        let Some(node) = session.doc().topic(key) else {
-            continue;
-        };
-        let title = node.title_str().to_string();
-        let topic_id = node.id.clone();
-        let (found, fixed) = check_and_fix_text(&title);
-        for issue in found {
-            issues.push(json!({
-                "topic": topic_id,
-                "word": issue.word,
-                "suggestion": issue.suggestion,
-                "reason": issue.reason,
-            }));
-        }
-        if auto_fix && fixed != title {
-            updates.push((key, fixed));
-        }
-    }
-
-    let fixed_count = updates.len();
-    for (key, new_title) in updates {
-        session.apply(Op::SetTitle {
-            topic: key,
-            title: Some(new_title),
-        })?;
-    }
-
-    Ok(json!({
-        "sheetIndex": sheet_idx,
-        "issueCount": issues.len(),
-        "fixed": fixed_count,
-        "issues": issues,
-    }))
-}
-
-struct SpellIssue {
-    word: String,
-    suggestion: String,
-    reason: &'static str,
-}
-
-fn check_and_fix_text(input: &str) -> (Vec<SpellIssue>, String) {
-    let mut issues = Vec::new();
-    let mut out_tokens = Vec::new();
-    let mut prev_lower: Option<String> = None;
-
-    for raw in input.split_whitespace() {
-        let trimmed = raw.trim_matches(|c: char| !c.is_alphanumeric() && c != '\'');
-        let lower = trimmed.to_ascii_lowercase();
-
-        if let Some(prev) = &prev_lower
-            && !lower.is_empty()
-            && *prev == lower
-        {
-            issues.push(SpellIssue {
-                word: raw.to_string(),
-                suggestion: String::new(),
-                reason: "repeatedWord",
-            });
-            continue;
-        }
-
-        if let Some((_, replacement)) = COMMON_TYPOS.iter().find(|(typo, _)| *typo == lower) {
-            let cased = match_case(trimmed, replacement);
-            let replaced = raw.replacen(trimmed, &cased, 1);
-            issues.push(SpellIssue {
-                word: trimmed.to_string(),
-                suggestion: cased,
-                reason: "misspelling",
-            });
-            out_tokens.push(replaced);
-        } else {
-            out_tokens.push(raw.to_string());
-        }
-        prev_lower = if lower.is_empty() { None } else { Some(lower) };
-    }
-
-    (issues, out_tokens.join(" "))
-}
-
-fn match_case(original: &str, replacement: &str) -> String {
-    if original.chars().all(|c| c.is_uppercase()) && original.len() > 1 {
-        replacement.to_uppercase()
-    } else if original.chars().next().is_some_and(|c| c.is_uppercase()) {
-        let mut chars = replacement.chars();
-        match chars.next() {
-            Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
-            None => String::new(),
-        }
-    } else {
-        replacement.to_string()
-    }
-}
-
 // ---- 9. edit.dictation ----
 
-pub(super) fn dictation(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
-    let key = required_topic(session, args, "topic")?;
-    let spoken = text(args, "text")
-        .ok_or_else(|| CommandError::BadArgs("缺少听写文本 text".into()))?
-        .trim();
-    if spoken.is_empty() {
-        return Err(CommandError::BadArgs("听写文本不能为空".into()));
-    }
-    let mode = text(args, "mode").unwrap_or("append");
-
-    match mode {
-        "append" => {
-            let current = session
-                .doc()
-                .topic(key)
-                .map(|t| t.title_str().to_string())
-                .unwrap_or_default();
-            let updated = if current.trim().is_empty() {
-                spoken.to_string()
-            } else {
-                format!("{current} {spoken}")
-            };
-            session.apply(Op::SetTitle {
-                topic: key,
-                title: Some(updated.clone()),
-            })?;
-            Ok(json!({
-                "topic": id_of(session, key),
-                "mode": "append",
-                "text": updated,
-            }))
-        }
-        "replace" => {
-            session.apply(Op::SetTitle {
-                topic: key,
-                title: Some(spoken.to_string()),
-            })?;
-            Ok(json!({
-                "topic": id_of(session, key),
-                "mode": "replace",
-                "text": spoken,
-            }))
-        }
-        "child" => {
-            let len = session.doc().topic(key).map_or(0, |t| t.children().len());
-            let (child_key, child_id) = session.new_topic(spoken.to_string())?;
-            session.apply(Op::Attach {
-                topic: child_key,
-                parent: key,
-                index: len,
-            })?;
-            Ok(json!({
-                "topic": id_of(session, key),
-                "created": child_id,
-                "mode": "child",
-                "text": spoken,
-            }))
-        }
-        "note" => {
-            let existing = session
-                .doc()
-                .topic(key)
-                .and_then(|t| t.extra.get("notes"))
-                .and_then(|n| n.pointer("/plain/content"))
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_string();
-            let updated = if existing.trim().is_empty() {
-                spoken.to_string()
-            } else {
-                format!("{existing}\n{spoken}")
-            };
-            session.apply(Op::SetTopicField {
-                topic: key,
-                key: "notes".into(),
-                value: Some(json!({ "plain": { "content": updated } })),
-                position: None,
-            })?;
-            Ok(json!({
-                "topic": id_of(session, key),
-                "mode": "note",
-                "text": updated,
-            }))
-        }
-        other => Err(CommandError::BadArgs(format!(
-            "mode 应为 append、replace、child 或 note，收到 {other}"
-        ))),
-    }
-}
-
 // ---- 10. edit.writingTools ----
-
-pub(super) fn writing_tools(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
-    let key = required_topic(session, args, "topic")?;
-    let mode = text(args, "mode").ok_or_else(|| CommandError::BadArgs("缺少 mode 参数".into()))?;
-    let target = text(args, "target").unwrap_or("title");
-    if target != "title" && target != "note" {
-        return Err(CommandError::BadArgs(format!(
-            "target 应为 title 或 note，收到 {target}"
-        )));
-    }
-
-    let original = if target == "title" {
-        session
-            .doc()
-            .topic(key)
-            .map(|t| t.title_str().to_string())
-            .unwrap_or_default()
-    } else {
-        session
-            .doc()
-            .topic(key)
-            .and_then(|t| t.extra.get("notes"))
-            .and_then(|n| n.pointer("/plain/content"))
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string()
-    };
-
-    let transformed = apply_writing_tool(&original, mode)?;
-    let changed = transformed != original;
-
-    if changed {
-        if target == "title" {
-            session.apply(Op::SetTitle {
-                topic: key,
-                title: Some(transformed.clone()),
-            })?;
-        } else {
-            session.apply(Op::SetTopicField {
-                topic: key,
-                key: "notes".into(),
-                value: Some(json!({ "plain": { "content": transformed } })),
-                position: None,
-            })?;
-        }
-    }
-
-    Ok(json!({
-        "topic": id_of(session, key),
-        "target": target,
-        "mode": mode,
-        "changed": changed,
-        "text": transformed,
-    }))
-}
-
-fn apply_writing_tool(input: &str, mode: &str) -> Result<String, CommandError> {
-    match mode {
-        "proofread" => {
-            let (_, fixed) = check_and_fix_text(input);
-            Ok(fixed)
-        }
-        "concise" => {
-            let trimmed = input.split_whitespace().collect::<Vec<_>>().join(" ");
-            let filler = ["very ", "really ", "actually ", "basically ", "just "];
-            let mut out = trimmed;
-            for word in filler {
-                out = out.replace(word, "");
-            }
-            Ok(out.trim().to_string())
-        }
-        "titleCase" => {
-            let words: Vec<String> = input
-                .split_whitespace()
-                .map(|w| {
-                    let mut chars = w.chars();
-                    match chars.next() {
-                        Some(first) => {
-                            first.to_uppercase().collect::<String>()
-                                + &chars.as_str().to_lowercase()
-                        }
-                        None => String::new(),
-                    }
-                })
-                .collect();
-            Ok(words.join(" "))
-        }
-        "upper" => Ok(input.to_uppercase()),
-        "lower" => Ok(input.to_lowercase()),
-        "bullets" => {
-            let lines: Vec<String> = input
-                .lines()
-                .map(str::trim)
-                .filter(|l| !l.is_empty())
-                .map(|l| {
-                    if l.starts_with("- ") || l.starts_with("* ") {
-                        l.to_string()
-                    } else {
-                        format!("- {l}")
-                    }
-                })
-                .collect();
-            Ok(lines.join("\n"))
-        }
-        "trim" => Ok(input.split_whitespace().collect::<Vec<_>>().join(" ")),
-        other => Err(CommandError::BadArgs(format!(
-            "未知写作工具模式 {other}，支持 proofread/concise/titleCase/upper/lower/bullets/trim"
-        ))),
-    }
-}
 
 // ---- 内部辅助 ----
 
@@ -1441,7 +965,7 @@ fn sanitize_filename(raw: &str, fallback_index: usize) -> String {
     }
 }
 
-fn encode_base64(input: &[u8]) -> String {
+pub(super) fn encode_base64(input: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
     for chunk in input.chunks(3) {

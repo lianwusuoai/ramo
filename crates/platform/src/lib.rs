@@ -4,10 +4,16 @@
 //! 每段 unsafe 都要写 `// SAFETY:` 说明；其余 crate 仍是 `unsafe_code = "forbid"`，
 //! `cargo xtask unsafe`（在 gate 里）检查别处没有出现 unsafe。
 //!
-//! 目前只有一件事：接住 macOS 的「打开文件」事件（双击 `.xmind`、拖到程序坞图标、
-//! `open -a`），把文件路径交给调用方。其他系统上这些路径走启动参数，这里什么也不做。
+//! 目前有这几件事：
+//! - 接住 macOS 的「打开文件」事件（双击 `.xmind`、拖到程序坞图标、`open -a`），把文件
+//!   路径交给调用方。其他系统上这些路径走启动参数，这里什么也不做。
+//! - 系统词典的拼写检查（[`spelling`]）、麦克风录音（[`recorder`]）、全局快捷键（[`hotkey`]）。
 
 use std::path::PathBuf;
+
+pub mod hotkey;
+pub mod recorder;
+pub mod spelling;
 
 #[cfg(target_os = "macos")]
 mod macos;

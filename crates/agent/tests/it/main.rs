@@ -83,7 +83,8 @@ fn handshake_announces_tools_and_keeps_the_clients_protocol_version() {
 fn an_agent_can_discover_commands_then_build_and_read_a_map() {
     let mut server = Server::new(Session::blank_seeded(1));
 
-    let (all, _) = call(&mut server, "mindmap_commands", json!({}));
+    let (directory, _) = call(&mut server, "mindmap_commands", json!({}));
+    let (all, _) = call(&mut server, "mindmap_commands", json!({"all": true}));
     // 第一版隐藏档位的命令（云、分享、账号等，见 docs/release-v1-scope.md）不列给 Agent，
     // 其余每条登记的命令 Agent 都看得到。
     let visible = mm_session::commands::registry()
@@ -94,6 +95,29 @@ fn an_agent_can_discover_commands_then_build_and_read_a_map() {
         all["count"].as_u64().unwrap() as usize,
         visible,
         "除第一版隐藏的命令外，每条登记的命令 Agent 都看得到"
+    );
+    // 默认只给分组目录：一条不少，但要小到不占满 Agent 的上下文。
+    let listed: std::collections::BTreeSet<String> = directory["groups"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .flat_map(|(group, names)| {
+            let names = names.as_str().unwrap().split(' ');
+            names.map(move |name| format!("{group}{name}"))
+        })
+        .collect();
+    let complete = all["commands"].as_array().unwrap().iter();
+    assert_eq!(
+        listed,
+        complete
+            .map(|c| c["id"].as_str().unwrap().to_string())
+            .collect()
+    );
+    assert_eq!(directory["count"].as_u64().unwrap() as usize, visible);
+    let (short, long) = (directory.to_string().len(), all.to_string().len());
+    assert!(
+        short < 12_000 && short * 20 < long,
+        "目录 {short} 字节，全部 {long} 字节"
     );
     let (found, _) = call(
         &mut server,
@@ -173,6 +197,17 @@ fn protocol_errors_use_json_rpc_error_codes() {
         json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "没有"}}),
     );
     assert_eq!(reply["error"]["code"], -32602);
+}
+
+#[test]
+fn a_badly_encoded_line_does_not_stop_the_server() {
+    let mut server = Server::new(Session::blank_seeded(1));
+    let mut input = b"\xff\xfe\r\n".to_vec();
+    input.extend_from_slice(br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#);
+    let mut output = Vec::new();
+    server.serve(input.as_slice(), &mut output).unwrap();
+    let text = String::from_utf8(output).unwrap();
+    assert!(text.lines().last().unwrap().contains("\"result\""));
 }
 
 #[test]
@@ -334,14 +369,23 @@ fn v1_tiers_hide_unavailable_commands_and_annotate_experimental_ones() {
 
     let (cloud, _) = call(&mut server, "mindmap_commands", json!({"filter": "cloud."}));
     assert_eq!(cloud["count"], 0, "云命令第一版不提供，不应列出：{cloud}");
-    let (ai, _) = call(
+    let (ai, _) = call(&mut server, "mindmap_commands", json!({"filter": "ai."}));
+    let ids: Vec<&str> = ai["commands"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|c| c["id"].as_str())
+        .filter(|id| id.starts_with("ai."))
+        .collect();
+    assert_eq!(ids, ["ai.agent.review"], "内置 AI 已冻结，只留审阅撤回");
+    let (texture, _) = call(
         &mut server,
         "mindmap_commands",
-        json!({"filter": "ai.explain"}),
+        json!({"filter": "map.texture"}),
     );
-    assert_eq!(ai["commands"][0]["tier"], "experimental");
+    assert_eq!(texture["commands"][0]["tier"], "experimental");
     assert!(
-        ai["commands"][0]["tierNote"]
+        texture["commands"][0]["tierNote"]
             .as_str()
             .unwrap()
             .contains("实验")
@@ -359,7 +403,7 @@ fn v1_tiers_hide_unavailable_commands_and_annotate_experimental_ones() {
     let (refused, failed) = call(
         &mut server,
         "mindmap_run",
-        json!({"commands": [{"id": "file.new"}, {"id": "account.signIn"}, {"id": "doc.outline"}]}),
+        json!({"commands": [{"id": "file.new"}, {"id": "ai.createWithAI"}, {"id": "doc.outline"}]}),
     );
     assert!(failed);
     assert_eq!(refused["results"][1]["error"]["code"], "unavailable-in-v1");
@@ -368,7 +412,7 @@ fn v1_tiers_hide_unavailable_commands_and_annotate_experimental_ones() {
     let (noted, failed) = call(
         &mut server,
         "mindmap_run",
-        json!({"commands": [{"id": "doc.outline"}, {"id": "map.handDrawn", "args": {"enabled": true}}]}),
+        json!({"commands": [{"id": "doc.outline"}, {"id": "map.flexibleFloating", "args": {"enabled": true}}]}),
     );
     assert!(!failed, "{noted}");
     assert!(noted["results"][0].get("tier").is_none());

@@ -41,30 +41,8 @@ fn ai_illustration_and_remove_background_with_undo_redo() {
 }
 
 #[test]
-fn ai_credits_map_refine_and_reorganize() {
+fn ai_map_refine_and_reorganize() {
     let mut s = Session::blank();
-    // 审计依据：原版点数体系不适用于开放模型——本地余额不得自行增加；
-    // 未配置用量查询端点时如实报告未知，purchase/consume 一律明确拒绝。
-    let st = ok(&mut s, "ai.credits", json!({}));
-    assert!(st["balance"].is_null(), "不得虚构本地余额");
-    assert_eq!(st["usageConfigured"], false);
-    assert!(
-        run(
-            &mut s,
-            "ai.credits",
-            json!({ "action": "purchase", "amount": 500 })
-        )
-        .is_err()
-    );
-    assert!(
-        run(
-            &mut s,
-            "ai.credits",
-            json!({ "action": "consume", "amount": 50 })
-        )
-        .is_err()
-    );
-
     let r = root(&mut s, 0);
     add(&mut s, &r, "  Gamma   Topic  ");
     add(&mut s, &r, "Alpha");
@@ -90,7 +68,7 @@ fn ai_credits_map_refine_and_reorganize() {
 }
 
 #[test]
-fn ai_thinking_mcp_cli_and_account_signin_signout() {
+fn ai_thinking_mcp_and_cli() {
     let mut s = Session::blank();
     let r = root(&mut s, 0);
     let t1 = ok(
@@ -131,27 +109,6 @@ fn ai_thinking_mcp_cli_and_account_signin_signout() {
     assert_eq!(cli["verified"], true);
     let cli_off = ok(&mut s, "ai.cli", json!({ "action": "uninstall" }));
     assert_eq!(cli_off["installed"], false);
-
-    let signed_in = ok(
-        &mut s,
-        "account.signIn",
-        json!({ "method": "email", "email": "user@example.com", "name": "测试用户" }),
-    );
-    assert_eq!(signed_in["signedIn"], true);
-    assert_eq!(signed_in["name"], "测试用户");
-
-    let signed_out = ok(&mut s, "account.signOut", json!({}));
-    assert_eq!(signed_out["signedIn"], false);
-    assert_eq!(signed_out["wasSignedIn"], true);
-
-    assert!(
-        run(
-            &mut s,
-            "account.signIn",
-            json!({ "method": "email", "email": "bad-email" })
-        )
-        .is_err()
-    );
 
     let mut ro = Session::open(&fixture("legacy-xml-only.xmind")).unwrap();
     for (cmd, args) in [

@@ -27,60 +27,72 @@ pub use map_format::{
 mod edit_ext;
 mod export_edit_ext;
 mod export_helpers;
+mod export_words;
 mod fields;
 pub(crate) mod file_ops;
 mod find_replace;
 mod gantt;
 mod import_ext;
+mod kanban;
+mod library;
+mod numbers;
+mod quick_note;
+mod review;
+mod spelling;
+pub(crate) mod sync;
+mod web_page;
+pub use review::Review;
 mod link_fetch;
 mod link_image;
 mod map_format;
 mod office;
 mod raster;
-pub(crate) use raster::thumbnail;
+pub(crate) use raster::{render_thumbnail, thumbnail_supported};
 mod relationship;
+mod removal;
 mod resources;
 mod rich_elements;
 pub use resources::{attachment_entry, display_image_bytes, topic_image_entry};
 mod palette;
+pub use link_fetch::{FetchedPage, fetch_page};
 pub use palette::PALETTES;
+pub use updates::latest_release;
 mod pdf;
 mod pitch;
-pub use pitch::{Pitch, PitchOptions};
+pub use pitch::{Pitch, PitchOptions, Slide};
 mod selection;
 mod sheet_fields;
 pub(super) mod structure;
 pub use structure::auto_balance;
 // zone.autoFit 持续重算尾钩（P1 #208，供 Session::run_internal 事务收尾调用）。
 pub(crate) use zone::autofit_continuous_pass;
-mod account_help_ext;
 mod ai_account_ext;
 mod ai_ops_ext;
 pub(crate) mod cloud_ai_ext;
-mod cloud_ext;
+mod default_app;
 mod media_elements;
 mod notes_ext;
 mod prefs_ext;
 mod print_ext;
-// print.gantt/print.watermark 已按 P1 规格重定向到 print_ext 的新实现，
-// share_ext 里的原函数按规则保持不动，遗留为死代码，模块级豁免。
-mod share_ext;
 mod structure_ext;
 mod style;
 mod task;
 mod task_calc;
 mod task_ext;
+mod templates;
 mod theme_ext;
 mod tools_ext;
 mod topic_edit;
 mod transfer;
+mod updates;
 mod view_select_ext;
 mod window_pref_ext;
 mod zone;
 
 use crate::{CommandError, Session, store};
+use mm_export::FontMeasurer;
 use mm_format_xmind::Access;
-use mm_layout::{EstimateMeasurer, Metrics};
+use mm_layout::Metrics;
 use mm_model::{Op, Slot, TopicKey};
 use serde_json::{Map, Value, json};
 use std::path::Path;
@@ -831,6 +843,20 @@ static REGISTRY: &[CommandSpec] = &[
         },
     },
     CommandSpec {
+        id: "app.checkForUpdates",
+        title: "联网查询一次有没有新版本，只查询，不下载也不安装",
+        effect: Effect::Query,
+        params: &[],
+        run: updates::check,
+    },
+    CommandSpec {
+        id: "app.setDefaultApp",
+        title: "把千枝登记为 .xmind 文件的打开程序（系统只许用户自己选时返回做法）",
+        effect: Effect::File,
+        params: &[],
+        run: default_app::set_default_app,
+    },
+    CommandSpec {
         id: "app.about",
         title: "关于千枝 · Ramo，返回名称、版本、操作系统和处理器架构",
         effect: Effect::Query,
@@ -928,10 +954,7 @@ static REGISTRY: &[CommandSpec] = &[
                 .pitch
                 .as_mut()
                 .ok_or_else(|| CommandError::BadArgs("请先开始演说".into()))?;
-            let last = pitch.slides.len().saturating_sub(1);
-            if pitch.index < last {
-                pitch.index += 1;
-            }
+            pitch.go(true);
             Ok(pitch.status())
         },
     },
@@ -946,7 +969,7 @@ static REGISTRY: &[CommandSpec] = &[
                 .pitch
                 .as_mut()
                 .ok_or_else(|| CommandError::BadArgs("请先开始演说".into()))?;
-            pitch.index = pitch.index.saturating_sub(1);
+            pitch.go(false);
             Ok(pitch.status())
         },
     },
@@ -991,7 +1014,7 @@ static REGISTRY: &[CommandSpec] = &[
             let start = pitch.index + 1;
             for i in start..pitch.slides.len() {
                 if pitch.slides[i].depth <= cur_depth {
-                    pitch.index = i;
+                    pitch.show(i);
                     break;
                 }
             }
@@ -1010,7 +1033,7 @@ static REGISTRY: &[CommandSpec] = &[
                 .as_mut()
                 .ok_or_else(|| CommandError::BadArgs("请先开始演说".into()))?;
             if let Some(parent) = pitch.slides[pitch.index].parent {
-                pitch.index = parent;
+                pitch.show(parent);
             }
 
             Ok(pitch.status())
@@ -1040,7 +1063,7 @@ static REGISTRY: &[CommandSpec] = &[
     },
     CommandSpec {
         id: "pitch.aspectRatio",
-        title: "设置演说模式画幅比例（auto/16:9/4:3/9:16/1:1）",
+        title: "设置演说模式画幅比例（auto/16:9/4:3/9:16/3:4/1:1）",
         effect: Effect::View,
         params: &[req("ratio", ParamKind::Text, "画幅比例")],
         run: pitch::aspect_ratio,
@@ -1082,7 +1105,7 @@ static REGISTRY: &[CommandSpec] = &[
     },
     CommandSpec {
         id: "pitch.delivery",
-        title: "设置演说展示节奏（allAtOnce/byBranch/byTopic）",
+        title: "设置演说展示节奏（allAtOnce 一次全出，byBranch 下级逐条出现，byTopic 每出一条先讲完它那一支）",
         effect: Effect::View,
         params: &[req("mode", ParamKind::Text, "展示节奏模式")],
         run: pitch::delivery,
@@ -1106,7 +1129,7 @@ static REGISTRY: &[CommandSpec] = &[
     },
     CommandSpec {
         id: "pitch.branding",
-        title: "开启或关闭演说品牌标识，并可选设置自定义标识文字",
+        title: "演说页角落的落款文字；没填文字就不显示",
         effect: Effect::View,
         params: &[
             ENABLED,
@@ -1375,6 +1398,20 @@ static REGISTRY: &[CommandSpec] = &[
         run: file_open,
     },
     CommandSpec {
+        id: "file.diskState",
+        title: "查看原文件有没有在别处被改过：state 为 same、changed、missing 或 null（还没保存过）",
+        effect: Effect::Query,
+        params: &[],
+        run: crate::auto_save::disk,
+    },
+    CommandSpec {
+        id: "file.reload",
+        title: "从磁盘重新载入当前文件，撤销记录会清空。有未保存的修改时要传 discardChanges:true",
+        effect: Effect::File,
+        params: &[DISCARD],
+        run: crate::auto_save::reload,
+    },
+    CommandSpec {
         id: "file.openHome",
         title: "打开本地主页（本窗口本次运行，无窗口返回最近文件路径）",
         effect: Effect::View,
@@ -1393,6 +1430,281 @@ static REGISTRY: &[CommandSpec] = &[
                 "grid": grid,
             }))
         },
+    },
+    CommandSpec {
+        id: "home.searchContent",
+        title: "在所有导图里搜内容：标题、笔记、标签、网址。返回 hits（文件、画布、主题 ID、片段）、匹配总数 total、看过的文件数 files 和打不开的文件 unreadable",
+        effect: Effect::View,
+        params: &[
+            req(
+                "query",
+                ParamKind::Text,
+                "要找的文字，空格隔开的几个词要都出现，标题也认拼音首字母",
+            ),
+            opt(
+                "folder",
+                ParamKind::Path,
+                "只在这个文件夹（含子文件夹）里找，默认找打开的、最近的文件和记住的文件夹",
+            ),
+            opt(
+                "remember",
+                ParamKind::Path,
+                "记住这个文件夹，以后默认也找它，空串取消",
+            ),
+            opt("limit", ParamKind::Index, "最多返回多少处，默认 100"),
+        ],
+        run: library::search_content,
+    },
+    CommandSpec {
+        id: "sync.clone",
+        title: "把一个主题再放一份到别处并保持同步：以后改任何一份的内容或下级，别处都跟着变。样式和折叠各管各的",
+        effect: Effect::Edit,
+        params: &[
+            opt(
+                "topic",
+                ParamKind::Topic,
+                "要放多份的主题，默认是刚拷贝的那个",
+            ),
+            req("parent", ParamKind::Topic, "放到哪个主题下面"),
+        ],
+        run: sync::clone,
+    },
+    CommandSpec {
+        id: "sync.unlink",
+        title: "让这一份同步主题不再跟随别处，内容留着",
+        effect: Effect::Edit,
+        params: &[TOPIC],
+        run: sync::unlink,
+    },
+    CommandSpec {
+        id: "sync.places",
+        title: "这个同步主题放在哪几处，返回 topics 和下一处 next",
+        effect: Effect::Query,
+        params: &[TOPIC],
+        run: sync::places,
+    },
+    CommandSpec {
+        id: "numbers.set",
+        title: "给主题填花费和工时，上级自动显示合计",
+        effect: Effect::Edit,
+        params: &[
+            req("topic", ParamKind::TopicSelection, "主题 ID，或一组 ID"),
+            opt("cost", ParamKind::Number, "花费，可以是负数（收入）"),
+            opt("hours", ParamKind::Number, "工时，单位小时"),
+            opt("clear", ParamKind::Bool, "清掉这个主题填的数"),
+        ],
+        run: numbers::set,
+    },
+    CommandSpec {
+        id: "numbers.display",
+        title: "画布上显示不显示花费工时，用什么货币符号",
+        effect: Effect::Edit,
+        params: &[
+            SHEET,
+            ENABLED,
+            opt("currency", ParamKind::Text, "货币符号，最多 5 个字，默认 ¥"),
+        ],
+        run: numbers::display,
+    },
+    CommandSpec {
+        id: "numbers.report",
+        title: "花费和工时汇总：每个主题自己的数和连下级的合计",
+        effect: Effect::Query,
+        params: &[SHEET],
+        run: numbers::report,
+    },
+    CommandSpec {
+        id: "rules.add",
+        title: "加一条变色规则：条件成立的主题自动变色，不成立就变回来。从上到下，先对上的生效",
+        effect: Effect::Edit,
+        params: &[
+            SHEET,
+            req(
+                "when",
+                ParamKind::Text,
+                "条件：titleContains 标题包含、label 有标签、marker 有标记、done 已完成、notDone 未完成、overdue 已逾期、dueWithin 几天内到期、progressBelow 进度低于百分之几、priorityAtMost 优先级不低于几、costOver 花费超过、hoursOver 工时超过、level 第几层",
+            ),
+            opt("value", ParamKind::Text, "条件要比的文字或数字"),
+            opt("fill", ParamKind::Text, "填充色 #RRGGBB"),
+            opt(
+                "textColor",
+                ParamKind::Text,
+                "文字颜色，默认按填充色挑看得清的",
+            ),
+            opt("borderColor", ParamKind::Text, "边框颜色"),
+            opt("index", ParamKind::Index, "插到第几条，从 0 开始，默认最后"),
+        ],
+        run: numbers::add_rule,
+    },
+    CommandSpec {
+        id: "rules.remove",
+        title: "删掉变色规则",
+        effect: Effect::Edit,
+        params: &[
+            SHEET,
+            opt(
+                "index",
+                ParamKind::Index,
+                "删第几条，从 0 开始，省略则全部删掉",
+            ),
+        ],
+        run: numbers::remove_rule,
+    },
+    CommandSpec {
+        id: "rules.list",
+        title: "列出变色规则，和每条现在对上了哪些主题",
+        effect: Effect::Query,
+        params: &[SHEET],
+        run: numbers::list_rules,
+    },
+    CommandSpec {
+        id: "kanban.open",
+        title: "打开或关闭看板：把画布上的任务按状态、优先级或标签分列，返回各列的卡片",
+        effect: Effect::View,
+        params: &[
+            SHEET,
+            ENABLED,
+            opt(
+                "by",
+                ParamKind::Text,
+                "分列方式：status 状态、priority 优先级、label 标签，默认沿用上次或 status",
+            ),
+        ],
+        run: kanban::open,
+    },
+    CommandSpec {
+        id: "kanban.move",
+        title: "把任务移到看板的另一列，也就是改它的状态、优先级或标签",
+        effect: Effect::Edit,
+        params: &[
+            TOPIC,
+            req(
+                "column",
+                ParamKind::Text,
+                "状态 todo/doing/done/cancelled，优先级 1-9 或 none，或标签名",
+            ),
+            opt(
+                "by",
+                ParamKind::Text,
+                "status/priority/label，默认当前看板的分列方式",
+            ),
+            opt(
+                "from",
+                ParamKind::Text,
+                "按标签分列时，原来那一列的标签，会被换掉",
+            ),
+        ],
+        run: kanban::shift,
+    },
+    CommandSpec {
+        id: "kanban.add",
+        title: "在看板的一列里加一个任务，默认挂在中心主题下面",
+        effect: Effect::Edit,
+        params: &[
+            SHEET,
+            req("title", ParamKind::Text, "任务名称"),
+            opt("column", ParamKind::Text, "放进哪一列，写法同 kanban.move"),
+            opt("by", ParamKind::Text, "status/priority/label"),
+            opt("parent", ParamKind::Topic, "挂在哪个主题下面"),
+        ],
+        run: kanban::add,
+    },
+    CommandSpec {
+        id: "edit.spellCheck",
+        title: "用系统词典查拼写：查一段文字、一个主题或整张画布的标题和笔记，返回拼错的词；available 为 false 表示这台电脑没有词典",
+        effect: Effect::Query,
+        params: &[
+            opt("topic", ParamKind::Topic, "只查这个主题"),
+            SHEET,
+            opt("text", ParamKind::Text, "只查这段文字"),
+        ],
+        run: spelling::check,
+    },
+    CommandSpec {
+        id: "edit.learnWord",
+        title: "记住一个词，以后不算拼错",
+        effect: Effect::View,
+        params: &[
+            req("word", ParamKind::Text, "要记住的词"),
+            opt("forget", ParamKind::Bool, "true 表示忘掉它"),
+        ],
+        run: spelling::learn,
+    },
+    CommandSpec {
+        id: "edit.fixSpelling",
+        title: "把主题标题里拼错的词换成对的",
+        effect: Effect::Edit,
+        params: &[
+            TOPIC,
+            req("word", ParamKind::Text, "拼错的词"),
+            req("with", ParamKind::Text, "换成什么"),
+        ],
+        run: spelling::fix,
+    },
+    CommandSpec {
+        id: "home.quickNote",
+        title: "把一段话记进快速记录本（单独一份导图，按日期分组，一行一个主题），不改正在编辑的导图",
+        effect: Effect::File,
+        params: &[
+            req("text", ParamKind::Text, "要记的内容，一行一个主题"),
+            opt(
+                "path",
+                ParamKind::Path,
+                "记录本放在哪，会记住；默认在「文稿」文件夹",
+            ),
+        ],
+        run: quick_note::quick_note,
+    },
+    CommandSpec {
+        id: "pref.quickHotkey",
+        title: "开关全局快捷键：千枝在后台时也能叫出快速记录小窗（macOS ⌃⌥N，Windows Ctrl+Alt+空格），默认关",
+        effect: Effect::View,
+        params: &[ENABLED],
+        run: prefs_ext::pref_quick_hotkey,
+    },
+    CommandSpec {
+        id: "review.start",
+        title: "开始复习：遮住下级主题的字，一个个回想。返回进度",
+        effect: Effect::View,
+        params: &[
+            SHEET,
+            opt(
+                "topic",
+                ParamKind::Topic,
+                "只复习这个主题下面的，默认整张画布",
+            ),
+            opt("missedOnly", ParamKind::Bool, "只重来上一轮没记住的"),
+        ],
+        run: review::start,
+    },
+    CommandSpec {
+        id: "review.reveal",
+        title: "复习时揭开答案",
+        effect: Effect::View,
+        params: &[opt(
+            "topic",
+            ParamKind::Topic,
+            "揭开哪个主题，默认正在想的那个",
+        )],
+        run: review::reveal,
+    },
+    CommandSpec {
+        id: "review.grade",
+        title: "复习时记下这个主题有没有记住，并到下一个",
+        effect: Effect::View,
+        params: &[req(
+            "remembered",
+            ParamKind::Bool,
+            "true 记住了，false 没记住",
+        )],
+        run: review::grade,
+    },
+    CommandSpec {
+        id: "review.stop",
+        title: "结束复习，恢复显示全部文字",
+        effect: Effect::View,
+        params: &[],
+        run: review::stop,
     },
     CommandSpec {
         id: "home.search",
@@ -1432,6 +1744,24 @@ static REGISTRY: &[CommandSpec] = &[
         },
     },
     CommandSpec {
+        id: "file.convertLegacy",
+        title: "把当前的旧版 XML 文件转成可编辑副本，在新标签页打开；原文件不变",
+        effect: Effect::File,
+        params: &[],
+        run: |s, _args| {
+            if s.generation() != crate::Generation::LegacyXml {
+                return Err(CommandError::BadArgs("当前文件不是旧版 XML 格式".into()));
+            }
+            let skipped = s.open_legacy_copy()?;
+            let mut stats = doc_stats(s, &Args::new())?;
+            if let Some(stats) = stats.as_object_mut() {
+                stats.insert("skipped".into(), json!(skipped));
+                stats.insert("suggestedName".into(), json!(s.suggested_name()));
+            }
+            Ok(stats)
+        },
+    },
+    CommandSpec {
         id: "file.legacyWarning",
         title: "查询是否为旧版 XML 并返回兼容警告",
         effect: Effect::Query,
@@ -1440,7 +1770,7 @@ static REGISTRY: &[CommandSpec] = &[
             if s.generation() == crate::Generation::LegacyXml {
                 Ok(json!({
                     "legacy": true,
-                    "warning": "旧版 XML 文件只允许原样另存。转换为新版格式后，旧版 8 可能无法打开。"
+                    "warning": "旧版 XML 文件只能查看和原样另存。可以转换成新版格式的副本来编辑，旧版 8 可能打不开这个副本。"
                 }))
             } else {
                 Ok(json!({
@@ -1836,6 +2166,23 @@ static REGISTRY: &[CommandSpec] = &[
         run: file_export_svg,
     },
     CommandSpec {
+        id: "export.webPage",
+        title: "导出为单个网页文件（.html）：能展开折叠、搜索、缩放，用任何浏览器离线打开",
+        effect: Effect::File,
+        params: &[
+            req("path", ParamKind::Path, "保存位置"),
+            SHEET,
+            opt(
+                "scope",
+                ParamKind::Text,
+                "allSheets 全部画布（默认）或 currentSheet 当前画布",
+            ),
+            opt("includeNotes", ParamKind::Bool, "带上笔记，默认带"),
+            OVERWRITE,
+        ],
+        run: web_page::export,
+    },
+    CommandSpec {
         id: "export.markdown",
         title: "导出 Markdown",
         effect: Effect::File,
@@ -2116,6 +2463,24 @@ static REGISTRY: &[CommandSpec] = &[
         run: boundary::resize,
     },
     CommandSpec {
+        id: "boundary.delete",
+        title: "删除一个外框，被框住的主题不变；连在这个外框上的联系一起删除",
+        effect: Effect::Edit,
+        params: &[
+            req(
+                "topic",
+                ParamKind::Topic,
+                "外框所在的主题 ID（外框记在父主题上）",
+            ),
+            req(
+                "boundary",
+                ParamKind::Text,
+                "外框 ID，boundary.add 的返回值",
+            ),
+        ],
+        run: removal::boundary,
+    },
+    CommandSpec {
         id: "rel.add",
         title: "在两个主题之间插入一条联系（关系线），返回联系 ID",
         effect: Effect::Edit,
@@ -2125,6 +2490,24 @@ static REGISTRY: &[CommandSpec] = &[
             "恰好两个同一画布上的主题 ID：第一个是起点 end1，第二个是终点 end2",
         )],
         run: relationship::add,
+    },
+    CommandSpec {
+        id: "rel.delete",
+        title: "删除一条联系，两端的主题不变",
+        effect: Effect::Edit,
+        params: &[
+            opt(
+                "sheet",
+                ParamKind::Sheet,
+                "画布 ID 或序号，窗口默认当前画布，无窗口默认第一张",
+            ),
+            req(
+                "relationship",
+                ParamKind::Text,
+                "select.relationships 返回的联系 ID",
+            ),
+        ],
+        run: removal::relationship,
     },
     CommandSpec {
         id: "rel.resetPoints",
@@ -3869,6 +4252,23 @@ static REGISTRY: &[CommandSpec] = &[
         },
     },
     CommandSpec {
+        id: "pref.updateReminder",
+        title: "桌面启动时自动检查有没有新版本，默认打开，每天最多一次，只提示不下载。省略 enabled 则切换；填 skip 则不再提示那一版，不改开关",
+        effect: Effect::View,
+        params: &[
+            ENABLED,
+            opt("skip", ParamKind::Text, "不再提示的版本号，如 0.17"),
+        ],
+        run: updates::reminder,
+    },
+    CommandSpec {
+        id: "pref.autoSave",
+        title: "自动存回原文件，默认关闭。打开后窗口里停手几秒就保存有修改的文件，原文件在别处被改过时不覆盖。省略 enabled 则切换",
+        effect: Effect::View,
+        params: &[ENABLED],
+        run: crate::auto_save::preference,
+    },
+    CommandSpec {
         id: "pref.guideline",
         title: "始终显示智能辅助线，省略 enabled 则切换。开启时覆盖各标签页开关，关闭后恢复各页设置。桌面持久保存，独立会话仅本次有效",
         effect: Effect::View,
@@ -4090,12 +4490,13 @@ static REGISTRY: &[CommandSpec] = &[
                 "例外规则对象数组 [{date, working, repeat?}]",
             ),
             opt("name", ParamKind::Text, "日历名称，空串清除"),
-            opt("importIcs", ParamKind::Text, "从 .ics 文件导入非工作日事件"),
+            opt("importIcs", ParamKind::Path, "从 .ics 文件导入非工作日事件"),
             opt(
                 "exportIcs",
-                ParamKind::Text,
+                ParamKind::Path,
                 "把非工作日例外保存为 .ics 文件",
             ),
+            OVERWRITE,
         ],
         run: task_ext::task_working_days,
     },
@@ -4618,17 +5019,6 @@ static REGISTRY: &[CommandSpec] = &[
         run: file_ops::new_from_library,
     },
     CommandSpec {
-        id: "file.saveLocation",
-        title: "查询或设置默认保存位置（local 本机 / cloud 云端）、本机默认目录及云端持久化目录",
-        effect: Effect::View,
-        params: &[
-            opt("location", ParamKind::Text, "local 或 cloud"),
-            opt("directory", ParamKind::Path, "本机默认保存目录，空串清除"),
-            opt("storeDir", ParamKind::Path, "可选云端持久化仓库目录"),
-        ],
-        run: file_ops::save_location,
-    },
-    CommandSpec {
         id: "file.fileCache",
         title: "管理本地文件缓存快照（支持磁盘持久化与崩溃恢复：list/snapshot/autoBackup/restore/clear）",
         effect: Effect::File,
@@ -4683,13 +5073,13 @@ static REGISTRY: &[CommandSpec] = &[
     },
     CommandSpec {
         id: "file.localHistory",
-        title: "查看本机保存历史、比较主题差异或恢复到新的未保存标签页",
+        title: "查看本机保存历史、比较主题差异、恢复到新的未保存标签页或清除历史",
         effect: Effect::File,
         params: &[
             opt(
                 "action",
                 ParamKind::Text,
-                "list（默认）列出版本，compare 比较当前内容，copy 恢复为副本",
+                "list（默认）列出版本，compare 比较当前内容，copy 恢复为副本，clear 删除这个文件的全部历史版本（删了找不回，要先得到用户同意）",
             ),
             opt(
                 "version",
@@ -4960,53 +5350,6 @@ static REGISTRY: &[CommandSpec] = &[
             ),
         ],
         run: export_edit_ext::copy_as_image,
-    },
-    CommandSpec {
-        id: "edit.spellCheck",
-        title: "拼写检查：扫描建议（编辑距离候选）、学习拼写与忽略持久化、系统词典如实回报；传 fix=true 自动修正（可撤销）",
-        effect: Effect::Edit,
-        params: &[
-            opt(
-                "topic",
-                ParamKind::Topic,
-                "可选单个主题 ID，省略检查整张画布",
-            ),
-            opt("fix", ParamKind::Bool, "true 自动修正发现的问题"),
-            opt(
-                "action",
-                ParamKind::Text,
-                "check（默认）/learn/ignore/resetLearning",
-            ),
-            opt("word", ParamKind::Text, "learn/ignore：目标单词"),
-            SHEET,
-        ],
-        run: edit_ext::spell_check,
-    },
-    CommandSpec {
-        id: "edit.dictation",
-        title: "将听写文本写入主题（append/replace/child/note，可撤销）",
-        effect: Effect::Edit,
-        params: &[
-            TOPIC,
-            req("text", ParamKind::Text, "听写文本内容"),
-            opt("mode", ParamKind::Text, "append（默认）/replace/child/note"),
-        ],
-        run: edit_ext::dictation,
-    },
-    CommandSpec {
-        id: "edit.writingTools",
-        title: "对主题标题或笔记应用写作工具转换（proofread/concise/titleCase/upper/lower/bullets/trim）",
-        effect: Effect::Edit,
-        params: &[
-            TOPIC,
-            req(
-                "mode",
-                ParamKind::Text,
-                "proofread/concise/titleCase/upper/lower/bullets/trim",
-            ),
-            opt("target", ParamKind::Text, "title（默认）或 note"),
-        ],
-        run: edit_ext::writing_tools,
     },
     CommandSpec {
         id: "edit.autofill",
@@ -5313,7 +5656,6 @@ static REGISTRY: &[CommandSpec] = &[
             opt("frame", ParamKind::Text, "none/small/medium/large"),
             opt("aspectRatio", ParamKind::Text, "auto/1:1/4:3/16:9/3:4/9:16"),
             opt("shadow", ParamKind::Bool, "是否启用阴影，默认 true"),
-            opt("copy", ParamKind::Bool, "是否标记为复制到剪贴板"),
             OVERWRITE,
         ],
         run: tools_ext::map_shot,
@@ -5717,13 +6059,6 @@ static REGISTRY: &[CommandSpec] = &[
         run: window_pref_ext::window_tile,
     },
     CommandSpec {
-        id: "window.mergeAll",
-        title: "合并所有窗口为标签页并显示标签页栏",
-        effect: Effect::View,
-        params: &[],
-        run: window_pref_ext::window_merge_all,
-    },
-    CommandSpec {
         id: "window.switch",
         title: "按序号或方向（next/prev）切换窗口/标签页",
         effect: Effect::View,
@@ -5806,20 +6141,6 @@ static REGISTRY: &[CommandSpec] = &[
         run: prefs_ext::pref_quick_entry_at_login,
     },
     CommandSpec {
-        id: "pref.autoUpdate",
-        title: "设置是否自动安装应用更新",
-        effect: Effect::View,
-        params: &[ENABLED],
-        run: prefs_ext::pref_auto_update,
-    },
-    CommandSpec {
-        id: "pref.usageStats",
-        title: "设置是否自动发送使用统计",
-        effect: Effect::View,
-        params: &[ENABLED],
-        run: prefs_ext::pref_usage_stats,
-    },
-    CommandSpec {
         id: "pref.lastTheme",
         title: "设置新建空白导图是否使用上次的骨架和配色",
         effect: Effect::View,
@@ -5832,17 +6153,6 @@ static REGISTRY: &[CommandSpec] = &[
         effect: Effect::View,
         params: &[opt("font", ParamKind::Text, "字体名称，空串清除")],
         run: prefs_ext::pref_cjk_font,
-    },
-    CommandSpec {
-        id: "pref.shareItems",
-        title: "设置分享菜单项显示/隐藏及印象笔记连接状态",
-        effect: Effect::View,
-        params: &[
-            opt("items", ParamKind::Json, "启用的分享项字符串数组"),
-            opt("toggle", ParamKind::Text, "切换单个分享项的显隐"),
-            opt("evernoteConnected", ParamKind::Bool, "印象笔记连接状态"),
-        ],
-        run: prefs_ext::pref_share_items,
     },
     CommandSpec {
         id: "pref.calendars",
@@ -5892,81 +6202,6 @@ static REGISTRY: &[CommandSpec] = &[
         run: prefs_ext::pref_theme_change_action,
     },
     CommandSpec {
-        id: "app.upgrade",
-        title: "打开或配置升级与购买窗口状态（free/pro/proPlus/team）",
-        effect: Effect::View,
-        params: &[
-            ENABLED,
-            opt("plan", ParamKind::Text, "free/pro/proPlus/team，默认 pro"),
-            opt(
-                "billing",
-                ParamKind::Text,
-                "monthly/yearly/lifetime，默认 yearly",
-            ),
-        ],
-        run: app_ext::app_upgrade,
-    },
-    CommandSpec {
-        id: "app.subscriptionInfo",
-        title: "查询当前订阅方案与权益信息",
-        effect: Effect::Query,
-        params: &[],
-        run: app_ext::app_subscription_info,
-    },
-    CommandSpec {
-        id: "app.licenseInfo",
-        title: "查询当前授权序列号与激活状态",
-        effect: Effect::Query,
-        params: &[],
-        run: app_ext::app_license_info,
-    },
-    CommandSpec {
-        id: "app.enterLicense",
-        title: "输入或移除授权序列号（支持 HMAC-SHA256 离线验签与自托管 HTTP 验签）",
-        effect: Effect::View,
-        params: &[
-            opt(
-                "key",
-                ParamKind::Text,
-                "授权序列号（MM-<PLAN>-<SERIAL>-<HMAC> 支持密码学验签）",
-            ),
-            opt(
-                "plan",
-                ParamKind::Text,
-                "授权方案：pro（默认）/proPlus/team",
-            ),
-            opt("holder", ParamKind::Text, "可选授权持有人"),
-            opt("remove", ParamKind::Bool, "true 移除当前授权"),
-            opt(
-                "requireVerified",
-                ParamKind::Bool,
-                "true 时强制要求验签通过",
-            ),
-            opt("secretEnv", ParamKind::Text, "可选离线验签密钥环境变量名"),
-            opt("endpoint", ParamKind::Text, "可选自托管 HTTP 验签端点"),
-        ],
-        run: app_ext::app_enter_license,
-    },
-    CommandSpec {
-        id: "app.checkForUpdates",
-        title: "检查应用更新（支持真实更新清单 URL/文件 SemVer 比较与失败检测）",
-        effect: Effect::View,
-        params: &[
-            opt("channel", ParamKind::Text, "stable（默认）或 beta"),
-            opt(
-                "manifestUrl",
-                ParamKind::Text,
-                "可选远端更新清单 HTTP/HTTPS URL",
-            ),
-            opt(
-                "manifestPath",
-                ParamKind::Path,
-                "可选本地更新清单 JSON 路径",
-            ),
-        ],
-        run: app_ext::app_check_for_updates,
-    },
-    CommandSpec {
         id: "app.hide",
         title: "隐藏当前应用窗口",
         effect: Effect::View,
@@ -6000,17 +6235,6 @@ static REGISTRY: &[CommandSpec] = &[
         effect: Effect::View,
         params: &[DISCARD],
         run: app_ext::app_close_all_windows,
-    },
-    CommandSpec {
-        id: "app.rateUs",
-        title: "提交应用星级评价与评语，或记录稍后提醒状态",
-        effect: Effect::View,
-        params: &[
-            opt("rating", ParamKind::Index, "评分 1–5"),
-            opt("comment", ParamKind::Text, "评价内容"),
-            opt("dismiss", ParamKind::Bool, "true 稍后提醒/不再提示"),
-        ],
-        run: print_ext::app_rate_us,
     },
     CommandSpec {
         id: "print.map",
@@ -6150,130 +6374,6 @@ static REGISTRY: &[CommandSpec] = &[
             opt("text", ParamKind::Text, "水印文字"),
         ],
         run: print_ext::print_watermark,
-    },
-    CommandSpec {
-        id: "share.collaborate",
-        title: "上传完整导图包并开启或加入持久化云端协作会话",
-        effect: Effect::View,
-        params: &[
-            opt("action", ParamKind::Text, "start（默认）/join/open"),
-            opt("cloudId", ParamKind::Text, "协作会话 ID"),
-            opt("actor", ParamKind::Text, "当前操作人邮箱"),
-            opt("emails", ParamKind::Json, "协作者邮箱字符串数组"),
-            opt("role", ParamKind::Text, "editor 或 viewer（默认）"),
-            opt("storeDir", ParamKind::Path, "可选共享协作持久化目录"),
-            DISCARD,
-        ],
-        run: share_ext::share_collaborate,
-    },
-    CommandSpec {
-        id: "share.email",
-        title: "导出真实导图附件并生成标准 RFC-5322 MIME 邮件草稿（.eml）",
-        effect: Effect::View,
-        params: &[
-            req("to", ParamKind::Text, "收件人邮箱"),
-            opt("subject", ParamKind::Text, "邮件主题"),
-            opt("body", ParamKind::Text, "邮件正文"),
-            opt("format", ParamKind::Text, "xmind（默认）/pdf/png/markdown"),
-            opt("attachmentPath", ParamKind::Path, "可选附件输出路径"),
-            opt("emlPath", ParamKind::Path, "可选 .eml 邮件草稿输出路径"),
-            opt("storeDir", ParamKind::Path, "可选持久化目录"),
-        ],
-        run: share_ext::share_email,
-    },
-    CommandSpec {
-        id: "share.customizeMenu",
-        title: "自定义分享菜单显示或隐藏的分享项",
-        effect: Effect::View,
-        params: &[
-            opt("items", ParamKind::Json, "完整启用的分享项数组"),
-            opt("toggle", ParamKind::Text, "切换单个分享项"),
-            opt("reset", ParamKind::Bool, "true 恢复默认菜单"),
-        ],
-        run: share_ext::share_customize_menu,
-    },
-    CommandSpec {
-        id: "share.gallery",
-        title: "投稿当前导图至图库、查询状态或撤回投稿",
-        effect: Effect::View,
-        params: &[
-            opt("action", ParamKind::Text, "submit（默认）/withdraw/status"),
-            opt("title", ParamKind::Text, "投稿标题"),
-            opt("category", ParamKind::Text, "投稿分类"),
-            opt("description", ParamKind::Text, "投稿简介"),
-        ],
-        run: share_ext::share_gallery,
-    },
-    CommandSpec {
-        id: "share.social",
-        title: "分享到社交平台（facebook/x/pinterest/evernote/biggerplate/blog）",
-        effect: Effect::View,
-        params: &[
-            req(
-                "platform",
-                ParamKind::Text,
-                "facebook/x/pinterest/evernote/biggerplate/blog",
-            ),
-            opt("message", ParamKind::Text, "附言内容"),
-        ],
-        run: share_ext::share_social,
-    },
-    CommandSpec {
-        id: "share.publicLink",
-        title: "生成、吊销或校验访问公开/私密分享链接（含口令哈希、有效期与下载权限控制）",
-        effect: Effect::View,
-        params: &[
-            opt("action", ParamKind::Text, "set（默认）/resolve"),
-            opt("visibility", ParamKind::Text, "public（默认）/private/off"),
-            opt("allowDownload", ParamKind::Bool, "是否允许下载"),
-            opt("password", ParamKind::Text, "访问密码"),
-            opt("expiresInDays", ParamKind::Index, "有效天数"),
-            opt("token", ParamKind::Text, "action=resolve 时的链接令牌"),
-            opt("url", ParamKind::Text, "action=resolve 时的链接地址"),
-            opt("cloudId", ParamKind::Text, "协作会话 ID"),
-            opt(
-                "nowMs",
-                ParamKind::Index,
-                "可选当前时间戳（毫秒，供过期校验）",
-            ),
-            opt(
-                "downloadPath",
-                ParamKind::Path,
-                "action=resolve 时下载到的本地路径",
-            ),
-            OVERWRITE,
-            opt("storeDir", ParamKind::Path, "可选共享协作持久化目录"),
-        ],
-        run: share_ext::share_public_link,
-    },
-    CommandSpec {
-        id: "share.embedLink",
-        title: "生成可嵌入网页的 iframe 分享代码",
-        effect: Effect::View,
-        params: &[
-            opt("width", ParamKind::Index, "宽度 200–3840，默认 800"),
-            opt("height", ParamKind::Index, "高度 200–2160，默认 600"),
-            opt("interactive", ParamKind::Bool, "是否允许交互，默认 true"),
-        ],
-        run: share_ext::share_embed_link,
-    },
-    CommandSpec {
-        id: "share.publish",
-        title: "发布静态网页快照、物理撤回取消发布或校验托管访问",
-        effect: Effect::View,
-        params: &[
-            opt("action", ParamKind::Text, "publish（默认）/fetch"),
-            opt(
-                "published",
-                ParamKind::Bool,
-                "true 发布，false 取消发布，省略切换",
-            ),
-            opt("allowEdit", ParamKind::Bool, "是否允许网络编辑"),
-            opt("allowComment", ParamKind::Bool, "是否允许评论"),
-            opt("slug", ParamKind::Text, "自定义访问短名"),
-            opt("storeDir", ParamKind::Path, "可选托管存储目录"),
-        ],
-        run: share_ext::share_publish,
     },
     CommandSpec {
         id: "style.rel.shape",
@@ -6508,258 +6608,6 @@ static REGISTRY: &[CommandSpec] = &[
         effect: Effect::Query,
         params: &[TOPIC],
         run: topic_get,
-    },
-    CommandSpec {
-        id: "share.invite",
-        title: "邀请协作者或由接收方列出/接受/拒绝邀请（send/list/accept/decline）",
-        effect: Effect::View,
-        params: &[
-            req("email", ParamKind::Text, "协作者邮箱"),
-            opt(
-                "action",
-                ParamKind::Text,
-                "send（默认）/list/accept/decline",
-            ),
-            opt("cloudId", ParamKind::Text, "协作会话 ID"),
-            opt("role", ParamKind::Text, "角色：editor/viewer，默认 viewer"),
-            opt("message", ParamKind::Text, "可选邀请附言"),
-            opt("storeDir", ParamKind::Path, "可选共享协作持久化目录"),
-        ],
-        run: cloud_ext::share_invite,
-    },
-    CommandSpec {
-        id: "share.manageAccess",
-        title: "管理访问权限与跨会话鉴权（list/setRole/remove/transferOwner/check）",
-        effect: Effect::View,
-        params: &[
-            opt(
-                "action",
-                ParamKind::Text,
-                "操作：list/setRole/remove/transferOwner/check",
-            ),
-            opt("cloudId", ParamKind::Text, "协作会话 ID"),
-            opt("actor", ParamKind::Text, "执行管理动作的操作人邮箱"),
-            opt("email", ParamKind::Text, "目标协作者邮箱"),
-            opt("role", ParamKind::Text, "新角色：owner/editor/viewer"),
-            opt(
-                "permission",
-                ParamKind::Text,
-                "check 时的权限类型：read/write/admin",
-            ),
-            opt("storeDir", ParamKind::Path, "可选共享协作持久化目录"),
-        ],
-        run: cloud_ext::share_manage_access,
-    },
-    CommandSpec {
-        id: "share.realtime",
-        title: "实时协作开关、跨端 push/pull 同步与冲突检测/合并及光标心跳",
-        effect: Effect::View,
-        params: &[
-            opt(
-                "action",
-                ParamKind::Text,
-                "toggle（默认）/status/push/pull/cursor",
-            ),
-            opt("cloudId", ParamKind::Text, "协作会话 ID"),
-            opt("actor", ParamKind::Text, "当前协作者邮箱"),
-            opt("baseRevision", ParamKind::Index, "push 时的本地基线版本号"),
-            opt("topic", ParamKind::Text, "cursor 时停留的主题 ID"),
-            opt("enabled", ParamKind::Bool, "是否启用实时协作，省略时切换"),
-            opt("showCursors", ParamKind::Bool, "是否显示协作者光标"),
-            opt("presence", ParamKind::Bool, "是否显示在线状态"),
-            opt("storeDir", ParamKind::Path, "可选共享协作持久化目录"),
-            DISCARD,
-        ],
-        run: cloud_ext::share_realtime,
-    },
-    CommandSpec {
-        id: "share.followView",
-        title: "跟随或取消跟随协作者视角",
-        effect: Effect::View,
-        params: &[
-            opt("enabled", ParamKind::Bool, "是否开启跟随，默认 true"),
-            opt("collaborator", ParamKind::Text, "被跟随协作者邮箱"),
-            opt("email", ParamKind::Text, "被跟随协作者邮箱别名"),
-        ],
-        run: cloud_ext::share_follow_view,
-    },
-    CommandSpec {
-        id: "share.report",
-        title: "举报云端内容",
-        effect: Effect::View,
-        params: &[
-            opt(
-                "reason",
-                ParamKind::Text,
-                "原因：spam/copyright/abuse/inappropriate/other",
-            ),
-            opt("detail", ParamKind::Text, "补充说明"),
-            opt("targetId", ParamKind::Text, "被举报资源标识"),
-        ],
-        run: cloud_ext::share_report,
-    },
-    CommandSpec {
-        id: "cloud.saveToCloud",
-        title: "保存当前完整导图包到云端持久化存储或自托管服务（我的导图 / 团队空间）",
-        effect: Effect::View,
-        params: &[
-            opt("space", ParamKind::Text, "空间：myWorks/team，默认 myWorks"),
-            opt("folder", ParamKind::Text, "目标文件夹，默认 /"),
-            opt("title", ParamKind::Text, "云端文件名"),
-            opt("teamId", ParamKind::Text, "团队空间 ID"),
-            opt("storeDir", ParamKind::Path, "可选云端持久化仓库目录"),
-        ],
-        run: cloud_ext::cloud_save_to_cloud,
-    },
-    CommandSpec {
-        id: "cloud.uploadLocal",
-        title: "读取完整字节并上传本地文件到团队空间（校验 SHA-256）",
-        effect: Effect::View,
-        params: &[
-            req("teamId", ParamKind::Text, "目标团队 ID"),
-            opt("path", ParamKind::Path, "本地文件路径"),
-            opt("title", ParamKind::Text, "上传后的文件名"),
-            opt("folder", ParamKind::Text, "目标文件夹，默认 /"),
-            opt("storeDir", ParamKind::Path, "可选云端持久化仓库目录"),
-        ],
-        run: cloud_ext::cloud_upload_local,
-    },
-    CommandSpec {
-        id: "cloud.myWorks",
-        title: "我的导图（云端文件列表、文件夹、搜索、排序、下载与打开恢复）",
-        effect: Effect::View,
-        params: &[
-            opt(
-                "action",
-                ParamKind::Text,
-                "操作：list/search/createFolder/download/open",
-            ),
-            opt("folder", ParamKind::Text, "筛选或新建文件夹名"),
-            opt("query", ParamKind::Text, "搜索关键词"),
-            opt("sort", ParamKind::Text, "排序：name/updated/sheets"),
-            opt("order", ParamKind::Text, "排序方向：asc/desc"),
-            opt("fileId", ParamKind::Text, "download/open 时的云端文件 ID"),
-            opt("path", ParamKind::Path, "download 时的本地输出路径"),
-            OVERWRITE,
-            DISCARD,
-            opt("storeDir", ParamKind::Path, "可选云端持久化仓库目录"),
-        ],
-        run: cloud_ext::cloud_my_works,
-    },
-    CommandSpec {
-        id: "cloud.starred",
-        title: "收藏/取消收藏云端导图或列出收藏",
-        effect: Effect::View,
-        params: &[
-            opt("action", ParamKind::Text, "操作：list/add/remove/toggle"),
-            opt("fileId", ParamKind::Text, "云端文件 ID"),
-        ],
-        run: cloud_ext::cloud_starred,
-    },
-    CommandSpec {
-        id: "cloud.trash",
-        title: "云端回收站（list/move/restore/delete/empty，校验实体与垃圾回收）",
-        effect: Effect::View,
-        params: &[
-            opt(
-                "action",
-                ParamKind::Text,
-                "操作：list/move/restore/delete/empty",
-            ),
-            opt("fileId", ParamKind::Text, "云端文件 ID"),
-            opt("storeDir", ParamKind::Path, "可选云端持久化仓库目录"),
-        ],
-        run: cloud_ext::cloud_trash,
-    },
-    CommandSpec {
-        id: "cloud.sharedWithMe",
-        title: "与我分享的云端导图（list/add/accept/remove）",
-        effect: Effect::View,
-        params: &[
-            opt("action", ParamKind::Text, "操作：list/add/accept/remove"),
-            opt("id", ParamKind::Text, "分享项 ID"),
-            opt("title", ParamKind::Text, "导图标题"),
-            opt("owner", ParamKind::Text, "所有者邮箱"),
-            opt("role", ParamKind::Text, "角色：editor/viewer"),
-        ],
-        run: cloud_ai_ext::cloud_shared_with_me,
-    },
-    CommandSpec {
-        id: "cloud.team",
-        title: "团队与空间管理（list/createTeam/createSpace/inviteMember）",
-        effect: Effect::View,
-        params: &[
-            opt(
-                "action",
-                ParamKind::Text,
-                "操作：list/createTeam/createSpace/inviteMember",
-            ),
-            opt("name", ParamKind::Text, "团队名称"),
-            opt("teamId", ParamKind::Text, "团队 ID"),
-            opt("space", ParamKind::Text, "空间名称"),
-            opt("email", ParamKind::Text, "成员邮箱"),
-            opt("role", ParamKind::Text, "成员角色：admin/member/guest"),
-        ],
-        run: cloud_ai_ext::cloud_team,
-    },
-    CommandSpec {
-        id: "cloud.moveFile",
-        title: "移动或重命名云端文件与文件夹",
-        effect: Effect::View,
-        params: &[
-            opt("fileId", ParamKind::Text, "云端文件 ID"),
-            opt("title", ParamKind::Text, "新文件名"),
-            opt("folder", ParamKind::Text, "目标文件夹"),
-            opt("fromFolder", ParamKind::Text, "原文件夹路径"),
-            opt("toFolder", ParamKind::Text, "新文件夹路径"),
-        ],
-        run: cloud_ai_ext::cloud_move_file,
-    },
-    CommandSpec {
-        id: "cloud.multiSheetUpload",
-        title: "上传多画布导图（支持超过 3 张画布真实拆包或整包上传并读回校验）",
-        effect: Effect::View,
-        params: &[
-            opt("mode", ParamKind::Text, "上传模式：split（默认）/combined"),
-            opt("chunkSize", ParamKind::Index, "每包最大画布数，默认 3"),
-            opt("space", ParamKind::Text, "空间：myWorks/team"),
-            opt("title", ParamKind::Text, "上传标题"),
-            opt("storeDir", ParamKind::Path, "可选云端持久化仓库目录"),
-        ],
-        run: cloud_ai_ext::cloud_multi_sheet_upload,
-    },
-    CommandSpec {
-        id: "cloud.comments",
-        title: "管理主题评论（list/add/edit/delete，支持撤销重做与只读拒绝）",
-        effect: Effect::Edit,
-        params: &[
-            TOPIC,
-            opt("action", ParamKind::Text, "操作：list/add/edit/delete"),
-            opt("commentId", ParamKind::Text, "评论 ID"),
-            opt("content", ParamKind::Text, "评论内容"),
-            opt("author", ParamKind::Text, "评论作者"),
-        ],
-        run: cloud_ai_ext::cloud_comments,
-    },
-    CommandSpec {
-        id: "cloud.syncStatus",
-        title: "查询云端连接状态、配置后端、离线切换、重连并冲刷待同步队列",
-        effect: Effect::View,
-        params: &[
-            opt(
-                "action",
-                ParamKind::Text,
-                "操作：status/offline/reconnect/sync/configure",
-            ),
-            opt("storeDir", ParamKind::Path, "持久化云端仓库目录"),
-            opt(
-                "endpoint",
-                ParamKind::Text,
-                "自托管 HTTP/HTTPS 同步端点 URL",
-            ),
-            opt("tokenEnv", ParamKind::Text, "认证令牌环境变量名"),
-        ],
-        run: cloud_ai_ext::cloud_sync_status,
     },
     CommandSpec {
         id: "ai.agent",
@@ -7055,20 +6903,6 @@ static REGISTRY: &[CommandSpec] = &[
         run: ai_account_ext::ai_illustration,
     },
     CommandSpec {
-        id: "ai.credits",
-        title: "AI 用量查看：如实展示自选服务真实用量或明确未知（本软件不绑定计费点数，purchase/consume 一律拒绝）",
-        effect: Effect::View,
-        params: &[
-            opt("action", ParamKind::Text, "操作：status"),
-            opt(
-                "amount",
-                ParamKind::Index,
-                "兼容参数（purchase/consume 一律拒绝）",
-            ),
-        ],
-        run: ai_account_ext::ai_credits,
-    },
-    CommandSpec {
         id: "ai.mapRefine",
         title: "导图精修：语义修改建议默认预览、确认后经命令事务写入（whitespace 为机械规范化路径）",
         effect: Effect::Edit,
@@ -7161,120 +6995,6 @@ static REGISTRY: &[CommandSpec] = &[
             opt("targetDir", ParamKind::Path, "安装目录或使用包输出目录"),
         ],
         run: ai_account_ext::ai_cli,
-    },
-    CommandSpec {
-        id: "account.signIn",
-        title: "账号注册/登录（支持本地加盐哈希凭据库校验与自托管 HTTP 认证）",
-        effect: Effect::View,
-        params: &[
-            opt("action", ParamKind::Text, "login（默认）/register"),
-            opt(
-                "method",
-                ParamKind::Text,
-                "方式：email/phone/account/google/apple",
-            ),
-            opt("identifier", ParamKind::Text, "账号/手机号/邮箱"),
-            opt("email", ParamKind::Text, "邮箱地址"),
-            opt(
-                "password",
-                ParamKind::Text,
-                "登录或注册密码（绝不明文存储）",
-            ),
-            opt("name", ParamKind::Text, "显示名称"),
-            opt("endpoint", ParamKind::Text, "可选自托管 HTTP 身份认证端点"),
-            opt(
-                "requireVerified",
-                ParamKind::Bool,
-                "true 时禁止未验证本地名片",
-            ),
-            opt("storeDir", ParamKind::Path, "可选本地凭据库目录"),
-        ],
-        run: ai_account_ext::account_sign_in,
-    },
-    CommandSpec {
-        id: "account.signOut",
-        title: "登出当前账号",
-        effect: Effect::View,
-        params: &[],
-        run: ai_account_ext::account_sign_out,
-    },
-    CommandSpec {
-        id: "account.profile",
-        title: "查看或更新当前账户资料",
-        effect: Effect::View,
-        params: &[
-            opt("name", ParamKind::Text, "新显示名称"),
-            opt("avatar", ParamKind::Text, "头像资源 URI"),
-        ],
-        run: account_help_ext::account_profile,
-    },
-    CommandSpec {
-        id: "account.giftCard",
-        title: "兑换礼品卡",
-        effect: Effect::View,
-        params: &[req("code", ParamKind::Text, "礼品卡卡密（至少 8 位）")],
-        run: account_help_ext::account_gift_card,
-    },
-    CommandSpec {
-        id: "account.coupon",
-        title: "应用、查询或清除优惠码",
-        effect: Effect::View,
-        params: &[
-            opt("action", ParamKind::Text, "操作：apply/list/clear"),
-            opt("code", ParamKind::Text, "优惠码"),
-        ],
-        run: account_help_ext::account_coupon,
-    },
-    CommandSpec {
-        id: "help.news",
-        title: "查看产品资讯并支持标记已读",
-        effect: Effect::View,
-        params: &[opt("markRead", ParamKind::Bool, "是否标记为已读")],
-        run: account_help_ext::help_news,
-    },
-    CommandSpec {
-        id: "help.userGuide",
-        title: "浏览或检索使用指南章节",
-        effect: Effect::View,
-        params: &[opt("topic", ParamKind::Text, "筛选关键词")],
-        run: account_help_ext::help_user_guide,
-    },
-    CommandSpec {
-        id: "help.feedback",
-        title: "生成脱敏诊断草稿包，并支持用户确认后向自托管端点真实送达",
-        effect: Effect::View,
-        params: &[
-            req("message", ParamKind::Text, "反馈正文"),
-            opt(
-                "category",
-                ParamKind::Text,
-                "分类：general/bug/feature/performance",
-            ),
-            opt(
-                "includeDiagnostics",
-                ParamKind::Bool,
-                "是否附带脱敏诊断数据，默认 true",
-            ),
-            opt("outputPath", ParamKind::Path, "可选诊断草稿 JSON 输出路径"),
-            opt("endpoint", ParamKind::Text, "可选自托管 HTTP 反馈接收端点"),
-            opt("confirmSend", ParamKind::Bool, "true 确认发送至 endpoint"),
-            opt("storeDir", ParamKind::Path, "可选持久化目录"),
-        ],
-        run: account_help_ext::help_feedback,
-    },
-    CommandSpec {
-        id: "help.whatsNew",
-        title: "查看最近更新介绍",
-        effect: Effect::View,
-        params: &[],
-        run: account_help_ext::help_whats_new,
-    },
-    CommandSpec {
-        id: "help.discord",
-        title: "获取 Discord 社区入口与频道信息",
-        effect: Effect::View,
-        params: &[],
-        run: account_help_ext::help_discord,
     },
 ];
 
@@ -7380,96 +7100,12 @@ fn file_open(session: &mut Session, args: &Args) -> Result<Value, CommandError> 
     doc_stats(session, &Args::new())
 }
 
-fn safe_file_stem(raw: &str) -> String {
-    let cleaned: String = raw
-        .trim()
-        .chars()
-        .map(|c| {
-            if c == '/'
-                || c == '\\'
-                || c == ':'
-                || c == '*'
-                || c == '?'
-                || c == '"'
-                || c == '<'
-                || c == '>'
-                || c == '|'
-                || c.is_control()
-            {
-                '_'
-            } else {
-                c
-            }
-        })
-        .collect();
-    let trimmed = cleaned.trim_matches(|c| c == '.' || c == ' ');
-    if trimmed.is_empty() {
-        "未命名导图".to_string()
-    } else {
-        trimmed.chars().take(64).collect()
-    }
-}
-
 fn file_save(session: &mut Session, _: &Args) -> Result<Value, CommandError> {
-    let save_loc = session
-        .preference("saveLocation")
-        .and_then(Value::as_str)
-        .unwrap_or("local")
-        .to_string();
-
-    if save_loc == "cloud" {
-        let mut local_path: Option<String> = None;
-        let mut local_written = false;
-        if let Some(path) = session.path().map(Path::to_path_buf) {
-            local_written = session.save_to(&path, true)?;
-            local_path = Some(path.display().to_string());
-        }
-        let cloud_res = cloud_ext::cloud_save_to_cloud(session, &Args::new())?;
-        session.mark_saved_clean();
-        let mut out = cloud_res.as_object().cloned().unwrap_or_default();
-        out.insert("location".into(), json!("cloud"));
-        out.insert("written".into(), json!(true));
-        out.insert("localWritten".into(), json!(local_written));
-        if let Some(p) = local_path {
-            out.insert("path".into(), json!(p));
-        }
-        return Ok(Value::Object(out));
-    }
-
     if let Some(path) = session.path().map(Path::to_path_buf) {
         let written = session.save_to(&path, true)?;
         return Ok(json!({
             "location": "local",
             "path": path.display().to_string(),
-            "written": written,
-        }));
-    }
-
-    if let Some(dir_str) = session
-        .preference("saveDirectory")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        let dir = Path::new(dir_str);
-        std::fs::create_dir_all(dir)?;
-        let raw_title = session
-            .doc()
-            .sheets()
-            .first()
-            .and_then(|s| s.title.as_deref())
-            .unwrap_or("未命名导图");
-        let stem = safe_file_stem(raw_title);
-        let mut candidate = dir.join(format!("{stem}.xmind"));
-        let mut seq = 2usize;
-        while candidate.exists() {
-            candidate = dir.join(format!("{stem}-{seq}.xmind"));
-            seq += 1;
-        }
-        let written = session.save_to(&candidate, true)?;
-        return Ok(json!({
-            "location": "local",
-            "path": candidate.display().to_string(),
             "written": written,
         }));
     }
@@ -7553,7 +7189,16 @@ fn file_save_sheet_as(session: &mut Session, args: &Args) -> Result<Value, Comma
     let sheet_id = single_doc.sheets()[0].id.clone();
     let sheet_title = single_doc.sheets()[0].title.clone();
     let topics = single_doc.live_count();
-    let bytes = session.package().write(&single_doc)?;
+    // 从加密文件里拿出来的画布，用同一个密码加密，不能悄悄变成明文。
+    let encryption = session.active_encryption();
+    let bytes = match &encryption {
+        Some((password, hint)) => {
+            session
+                .package()
+                .write_encrypted(&single_doc, password, hint.as_deref())?
+        }
+        None => session.package().write(&single_doc)?,
+    };
     write_export(path, &bytes, overwrite)?;
     Ok(json!({
         "path": path.display().to_string(),
@@ -7562,6 +7207,7 @@ fn file_save_sheet_as(session: &mut Session, args: &Args) -> Result<Value, Comma
         "title": sheet_title,
         "topics": topics,
         "bytes": bytes.len(),
+        "encrypted": encryption.is_some(),
     }))
 }
 
@@ -7651,7 +7297,6 @@ fn file_properties(session: &mut Session, _: &Args) -> Result<Value, CommandErro
         .filter(|e| e.name.starts_with("resources/") && !e.name.ends_with('/'))
         .count();
     let encrypted = session.package().is_encrypted() || session.active_encryption().is_some();
-    let pending_sync_count = crate::cloud_store::pending_queue_count(session);
 
     Ok(json!({
         "path": session.path().map(|p| p.display().to_string()),
@@ -7667,7 +7312,6 @@ fn file_properties(session: &mut Session, _: &Args) -> Result<Value, CommandErro
         "versionCount": version_ids.len(),
         "resourceCount": resource_count,
         "encrypted": encrypted,
-        "pendingSyncCount": pending_sync_count,
         "dirty": session.is_dirty(),
         "generation": generation,
         "access": access,
@@ -7865,7 +7509,12 @@ fn resize_summary(s: &mut Session, args: &Args) -> Result<Value, CommandError> {
     let topic = required_topic(s, args, "topic")?;
     let start = index(args, "start").ok_or_else(|| CommandError::BadArgs("start".into()))?;
     let end = index(args, "end").ok_or_else(|| CommandError::BadArgs("end".into()))?;
-    let (_, _, old_s, old_e) = s.doc().summary_range(topic)?;
+    let (_, _, old_s, old_e) = s.doc().summary_range(topic).map_err(|e| match e {
+        mm_model::ModelError::ReservedField(_) => {
+            CommandError::BadArgs("这个主题不是概要，没有可以调整的范围".into())
+        }
+        other => other.into(),
+    })?;
     let changed = old_s != start || old_e != end;
     if changed {
         s.apply(Op::SetSummaryRange { topic, start, end })?;
@@ -7964,9 +7613,10 @@ fn topic_set_title(session: &mut Session, args: &Args) -> Result<Value, CommandE
 
 fn topic_delete(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
     let key = required_topic(session, args, "topic")?;
-    let removed = session.doc().walk(key).count();
-    session.apply(Op::Detach { topic: key })?;
-    Ok(json!({ "removed": removed }))
+    let (removed, released) = removal::remove_topic(session, key)?;
+    let mut result = json!({ "removed": removed });
+    released.report(&mut result);
+    Ok(result)
 }
 
 fn topic_move(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
@@ -8008,37 +7658,13 @@ fn topic_move(session: &mut Session, args: &Args) -> Result<Value, CommandError>
                 "只有普通子主题能拖出为自由主题；已有自由主题请用 dx/dy 位移".into(),
             ));
         }
-        let page = session
-            .doc()
-            .sheet_of(key)
-            .ok_or(mm_model::ModelError::NoSuchSheet)?;
-        let root = session.doc().sheets()[page].root;
-        let root_topic = session
-            .doc()
-            .topic(root)
-            .ok_or(mm_model::ModelError::NoSuchTopic)?;
-        if root_topic.order_locked {
-            return Err(mm_model::ModelError::OrderLocked(root_topic.id.clone()).into());
-        }
-        let aux = root_topic.aux();
-        let (group, index) = match aux.iter().position(|g| g.kind == "detached") {
-            Some(gi) => (gi, aux[gi].items.len()),
-            None => (aux.len(), 0),
-        };
-        // 先落位坐标，再摘下原位置，最后挂到画布根的 detached 组。
         session.apply(Op::SetTopicField {
             topic: key,
             key: "position".into(),
             value: Some(json!({ "x": x, "y": y })),
             position: None,
         })?;
-        session.apply(Op::Detach { topic: key })?;
-        session.apply(Op::AttachFloating {
-            topic: key,
-            parent: root,
-            group,
-            index,
-        })?;
+        session.apply(Op::Float { topic: key })?;
         return Ok(json!({ "floating": true, "position": { "x": x, "y": y } }));
     }
     if args.contains_key("floating") {
@@ -8097,6 +7723,14 @@ fn topic_move(session: &mut Session, args: &Args) -> Result<Value, CommandError>
             }
         },
     };
+    // 自由主题的坐标进了分支就没有意义，留着会让它偏离自动布局的位置。
+    if session
+        .doc()
+        .topic(key)
+        .is_some_and(|t| matches!(t.slot(), Slot::Aux(kind) if kind == "detached"))
+    {
+        fields::set_field(session, fields::Owner::Topic(key), "position", None)?;
+    }
     session.apply(Op::Move {
         topic: key,
         parent,
@@ -8165,8 +7799,13 @@ fn sheet_rename(session: &mut Session, args: &Args) -> Result<Value, CommandErro
 
 fn sheet_remove(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
     let index = sheet(session, args)?;
-    session.apply(Op::RemoveSheet { index })?;
-    Ok(Value::Null)
+    let released = removal::remove_sheet(session, index)?;
+    if released.relationships + released.links == 0 {
+        return Ok(Value::Null);
+    }
+    let mut result = json!({});
+    released.report(&mut result);
+    Ok(result)
 }
 
 // ---- 查询 ----
@@ -8308,7 +7947,7 @@ fn fit_map(s: &mut Session, args: &Args) -> Result<Value, CommandError> {
                 s.doc(),
                 idx,
                 s.branch_root(idx),
-                &EstimateMeasurer,
+                &FontMeasurer,
                 &Metrics::default(),
             )
             .ok_or_else(|| CommandError::BadArgs("无法获取画布布局".into()))?;
@@ -8369,15 +8008,18 @@ fn outline_delete(s: &mut Session, args: &Args) -> Result<Value, CommandError> {
         .topic(key)
         .and_then(|t| t.parent())
         .ok_or_else(|| CommandError::BadArgs("不能删除大纲根主题".into()))?;
-    let at = position(s, parent, key).ok_or(mm_model::ModelError::NotAttached)?;
+    let at = position(s, parent, key);
     let siblings = s
         .doc()
         .topic(parent)
         .ok_or(mm_model::ModelError::NoSuchTopic)?
         .children();
-    let next = siblings
-        .get(at + 1)
-        .or_else(|| at.checked_sub(1).and_then(|i| siblings.get(i)))
+    let next = at
+        .and_then(|at| {
+            siblings
+                .get(at + 1)
+                .or_else(|| at.checked_sub(1).and_then(|i| siblings.get(i)))
+        })
         .copied()
         .unwrap_or(parent);
     let next = id_of(s, next);

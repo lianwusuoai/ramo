@@ -79,7 +79,6 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
     }
 
     std::fs::create_dir_all(&out_dir)?;
-    let fonts = usvg::FontdbResolver::system();
     let mut rows = Vec::new();
     for path in &files {
         let name = path
@@ -93,7 +92,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
             ours: None,
             notes: Vec::new(),
         };
-        match compare_one(path, sheet, &out_dir, &fonts, &mut row) {
+        match compare_one(path, sheet, &out_dir, &mut row) {
             Ok(()) => println!("✓ {name}"),
             Err(error) => {
                 println!("✗ {name}：{error}");
@@ -115,30 +114,30 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
     Ok(())
 }
 
-fn compare_one(
-    path: &Path,
-    sheet: Option<u64>,
-    out_dir: &Path,
-    fonts: &usvg::FontdbResolver,
-    row: &mut Row,
-) -> Result<()> {
+/// 一份文件里原版的缩略图，和我们画的同一张画布。
+pub(crate) struct Pair {
+    pub thumbnail: Option<Pixmap>,
+    pub tree: usvg::Tree,
+    pub notes: Vec<String>,
+}
+
+pub(crate) fn load_pair(path: &Path, sheet: Option<u64>, svg_path: &Path) -> Result<Pair> {
+    let mut notes = Vec::new();
     let mut session = Session::open(path).map_err(|e| e.to_string())?;
     let thumbnail = match session.package().entry_bytes(THUMBNAIL) {
         Ok(Some(bytes)) => match Pixmap::decode_png(&bytes) {
             Ok(pixmap) => Some(pixmap),
             Err(error) => {
-                row.notes.push(format!("缩略图解不开：{error}"));
+                notes.push(format!("缩略图解不开：{error}"));
                 None
             }
         },
         _ => {
-            row.notes.push("文件里没有缩略图".into());
+            notes.push("文件里没有缩略图".into());
             None
         }
     };
-    row.thumbnail = thumbnail.as_ref().map(|p| (p.width(), p.height()));
 
-    let svg_path = out_dir.join(format!("{}.svg", row.name));
     let mut call = Args::new();
     call.insert("path".into(), json!(svg_path.display().to_string()));
     call.insert("overwrite".into(), json!(true));
@@ -149,22 +148,29 @@ fn compare_one(
         .run("file.export.svg", &call)
         .map_err(|e| e.to_string())?;
     if let Some(structure) = result["unsupportedStructure"].as_str() {
-        row.notes
-            .push(format!("结构 {structure} 没实现，按思维导图排的"));
+        notes.push(format!("结构 {structure} 没实现，按思维导图排的"));
     }
     if let Some(skipped) = result["skippedTopics"].as_u64().filter(|n| *n > 0) {
-        row.notes.push(format!("{skipped} 个附属主题没画"));
+        notes.push(format!("{skipped} 个附属主题没画"));
     }
+    let tree = mm_export::parse_svg(&std::fs::read_to_string(svg_path)?)?;
+    Ok(Pair {
+        thumbnail,
+        tree,
+        notes,
+    })
+}
 
-    let resolvers = usvg::Resolvers {
-        font: fonts,
-        ..usvg::Resolvers::default()
-    };
-    let tree = usvg::Tree::from_data(
-        &std::fs::read(&svg_path)?,
-        &usvg::Options::default(),
-        &resolvers,
-    )?;
+fn compare_one(path: &Path, sheet: Option<u64>, out_dir: &Path, row: &mut Row) -> Result<()> {
+    let svg_path = out_dir.join(format!("{}.svg", row.name));
+    let Pair {
+        thumbnail,
+        tree,
+        notes,
+    } = load_pair(path, sheet, &svg_path)?;
+    row.notes.extend(notes);
+    row.thumbnail = thumbnail.as_ref().map(|p| (p.width(), p.height()));
+
     let size = tree.size();
     row.ours = Some((size.width(), size.height()));
 
@@ -177,7 +183,7 @@ fn compare_one(
         None => "原版缩略图：没有".into(),
     };
     let right = format!("我们的渲染 {:.0}×{:.0}", size.width(), size.height());
-    draw_header(&mut canvas, &row.name, &left, &right, &resolvers)?;
+    draw_header(&mut canvas, &row.name, &left, &right)?;
 
     for x in [0, PANEL_W + GAP] {
         let mut paint = Paint::default();
@@ -241,13 +247,7 @@ fn fit(w: f32, h: f32, max_scale: f32) -> (f32, f32, f32) {
     )
 }
 
-fn draw_header(
-    canvas: &mut Pixmap,
-    name: &str,
-    left: &str,
-    right: &str,
-    resolvers: &usvg::Resolvers,
-) -> Result<()> {
+fn draw_header(canvas: &mut Pixmap, name: &str, left: &str, right: &str) -> Result<()> {
     let width = PANEL_W * 2 + GAP;
     let mut svg = String::new();
     let _ = write!(
@@ -258,7 +258,7 @@ fn draw_header(
         PANEL_W + GAP + 12,
         escape(right),
     );
-    let tree = usvg::Tree::from_data(svg.as_bytes(), &usvg::Options::default(), resolvers)?;
+    let tree = mm_export::parse_svg(&svg)?;
     resvg::render(&tree, Transform::identity(), &mut canvas.as_mut());
     Ok(())
 }

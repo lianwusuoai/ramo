@@ -82,10 +82,7 @@ fn collect_bullets(doc: &Document, key: TopicKey, max_depth: usize) -> Vec<(usiz
 }
 
 fn esc(t: &str) -> String {
-    t.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
+    crate::escape(&t.replace(['\r', '\n'], " "))
 }
 
 /// 文字截断：按字符数近似宽度，超过 `max_chars` 加省略号。

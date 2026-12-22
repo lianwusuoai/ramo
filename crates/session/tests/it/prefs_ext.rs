@@ -6,10 +6,9 @@ fn boolean_font_and_theme_change_preferences() {
 
     for cmd in [
         "pref.quickEntryAtLogin",
-        "pref.autoUpdate",
-        "pref.usageStats",
         "pref.lastTheme",
         "pref.watermark",
+        "pref.quickHotkey",
     ] {
         let on = ok(&mut s, cmd, json!({ "enabled": true }));
         assert_eq!(on["enabled"], true);
@@ -36,15 +35,6 @@ fn boolean_font_and_theme_change_preferences() {
     );
     assert!(run(&mut s, "pref.themeChangeAction", json!({ "action": "bad" })).is_err());
 
-    let share = ok(
-        &mut s,
-        "pref.shareItems",
-        json!({ "items": ["copyLink", "email"], "evernoteConnected": true }),
-    );
-    assert_eq!(share["items"], json!(["copyLink", "email"]));
-    assert_eq!(share["evernoteConnected"], true);
-    let toggled = ok(&mut s, "pref.shareItems", json!({ "toggle": "email" }));
-    assert_eq!(toggled["items"], json!(["copyLink"]));
     assert!(!s.is_dirty());
 }
 
