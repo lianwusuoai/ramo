@@ -113,7 +113,6 @@ pub enum Op {
     },
     /// 给 `parent` 插入一个概要主题：把 `topic` 挂到 children.summary 组末尾，
     /// 并在 `summary` 的 `summaries` 里加一条 `{id: entry_id, range: "(start,end)", topicId}`。
-    /// 同时把父主题的 `order_locked` 置为 true：概要范围按子主题下标计算，子主题一移动就错位。
     AttachSummary {
         topic: TopicKey,
         parent: TopicKey,
@@ -122,7 +121,7 @@ pub enum Op {
         end: usize,
     },
     /// 撤销新增的概要：从 children.summary 和 `summaries` 里移除 `topic` 的条目，
-    /// 并把 `order_locked` 恢复到插入前的值。字段记下插入时的全部位置，撤销要逐字还原。
+    /// 字段记下插入时的全部位置，撤销要逐字还原。
     DetachSummary {
         topic: TopicKey,
         parent: TopicKey,
@@ -134,7 +133,6 @@ pub enum Op {
         end: usize,
         group_created: bool,
         summaries_was_absent: bool,
-        order_locked_before: bool,
     },
     /// 移动子树。`index` 是把它从原位置取走之后、在新父主题下的位置。
     Move {
@@ -142,6 +140,21 @@ pub enum Op {
         parent: TopicKey,
         index: usize,
     },
+    /// 把主题连同子树变成同一画布上的自由主题。坐标由 `position` 字段决定，要先设好。
+    Float {
+        topic: TopicKey,
+    },
+    /// 新主题 `new` 占住 `topic` 的位置，`topic` 成为它唯一的子主题。
+    InsertParent {
+        topic: TopicKey,
+        new: TopicKey,
+    },
+    /// 只删这一个主题，子主题按原顺序上移到它的位置。
+    Dissolve {
+        topic: TopicKey,
+    },
+    /// 把几个父主题的子项和范围数据一次换成给定的样子。只作为其他操作的逆操作出现。
+    Rearrange(Vec<crate::Arrangement>),
     /// 改主题的结构。`None` 表示跟随上级。
     SetStructure {
         topic: TopicKey,
@@ -187,7 +200,6 @@ struct DetachSummaryParts {
     end: usize,
     group_created: bool,
     summaries_was_absent: bool,
-    order_locked_before: bool,
 }
 
 impl Document {
@@ -227,9 +239,6 @@ impl Document {
             None => return Err(ModelError::ReservedField("summaries".into())),
         };
         let p = self.require_live(parent)?;
-        if !p.order_locked {
-            return Err(ModelError::ReservedField("summaries".into()));
-        }
         let arr = p
             .extra
             .get("summaries")
@@ -532,7 +541,6 @@ impl Document {
                 end,
                 group_created,
                 summaries_was_absent,
-                order_locked_before,
             } => self.detach_summary(DetachSummaryParts {
                 topic,
                 parent,
@@ -544,13 +552,16 @@ impl Document {
                 end,
                 group_created,
                 summaries_was_absent,
-                order_locked_before,
             })?,
             Op::Move {
                 topic,
                 parent,
                 index,
             } => self.move_topic(topic, parent, index)?,
+            Op::Float { topic } => self.float(topic)?,
+            Op::InsertParent { topic, new } => self.insert_parent(topic, new)?,
+            Op::Dissolve { topic } => self.dissolve(topic)?,
+            Op::Rearrange(next) => self.rearrange(next)?,
             Op::SetStructure { topic, structure } => {
                 self.require_live(topic)?;
                 let old = std::mem::replace(&mut self.topic_mut(topic)?.structure, structure);
@@ -618,7 +629,7 @@ impl Document {
         Ok(inverse)
     }
 
-    fn require_unlocked(&self, parent: TopicKey) -> Result<(), ModelError> {
+    pub(crate) fn require_unlocked(&self, parent: TopicKey) -> Result<(), ModelError> {
         let topic = self.get(parent)?;
         if topic.order_locked {
             Err(ModelError::OrderLocked(topic.id.clone()))
@@ -627,7 +638,7 @@ impl Document {
         }
     }
 
-    fn require_unpinned(&self, root: TopicKey) -> Result<(), ModelError> {
+    pub(crate) fn require_unpinned(&self, root: TopicKey) -> Result<(), ModelError> {
         match self
             .walk(root)
             .filter_map(|k| self.topic(k))
@@ -653,6 +664,9 @@ impl Document {
         if index > len {
             return Err(ModelError::IndexOutOfRange { index, len });
         }
+        if self.get(parent)?.has_ranges() {
+            return self.attach_arranged(topic, parent, index);
+        }
         self.index_subtree(topic)?;
         self.topic_mut(parent)?.children.insert(index, topic);
         let node = self.topic_mut(topic)?;
@@ -661,11 +675,11 @@ impl Document {
         Ok(Op::Detach { topic })
     }
 
-    fn detach(&mut self, topic: TopicKey) -> Result<Op, ModelError> {
+    pub(crate) fn detach(&mut self, topic: TopicKey) -> Result<Op, ModelError> {
         let node = self.require_live(topic)?;
         let parent = node.parent.ok_or(ModelError::IsRoot)?;
-        if node.slot != Slot::Attached {
-            return Err(ModelError::NotAttached);
+        if node.slot != Slot::Attached || self.get(parent)?.has_ranges() {
+            return self.detach_arranged(topic);
         }
         self.require_unlocked(parent)?;
         self.require_unpinned(topic)?;
@@ -772,7 +786,6 @@ impl Document {
         };
         let group_created = existing.is_none();
         let summaries_was_absent = p.extra.get("summaries").is_none();
-        let order_locked_before = p.order_locked;
         let entry = serde_json::json!({
             "id": entry_id,
             "range": format!("({start},{end})"),
@@ -791,7 +804,6 @@ impl Document {
         node.parent = Some(parent);
         node.slot = Slot::Aux("summary".into());
         let p_mut = self.topic_mut(parent)?;
-        p_mut.order_locked = true;
         match p_mut.extra.get_mut("summaries") {
             Some(Value::Array(items)) => items.push(entry.clone()),
             _ => {
@@ -811,7 +823,6 @@ impl Document {
             end,
             group_created,
             summaries_was_absent,
-            order_locked_before,
         })
     }
 
@@ -827,7 +838,6 @@ impl Document {
             end,
             group_created,
             summaries_was_absent,
-            order_locked_before,
         } = parts;
         self.require_live(parent)?;
         let ok_item = self
@@ -865,7 +875,6 @@ impl Document {
                 p_mut.extra.remove("summaries");
             }
         }
-        p_mut.order_locked = order_locked_before;
         self.topic_mut(topic)?.parent = None;
         self.unindex_subtree(topic);
         Ok(Op::AttachSummary {
@@ -975,9 +984,7 @@ impl Document {
     ) -> Result<Op, ModelError> {
         let node = self.require_live(topic)?;
         let old_parent = node.parent.ok_or(ModelError::IsRoot)?;
-        if node.slot != Slot::Attached {
-            return Err(ModelError::NotAttached);
-        }
+        let attached = node.slot == Slot::Attached;
         self.require_live(new_parent)?;
         let mut cursor = Some(new_parent);
         while let Some(key) = cursor {
@@ -988,11 +995,15 @@ impl Document {
         }
         self.require_unlocked(old_parent)?;
         self.require_unlocked(new_parent)?;
-        let old_index = self.child_index(old_parent, topic)?;
-        let len = self.get(new_parent)?.children.len() - usize::from(old_parent == new_parent);
+        let len = self.get(new_parent)?.children.len()
+            - usize::from(attached && old_parent == new_parent);
         if index > len {
             return Err(ModelError::IndexOutOfRange { index, len });
         }
+        if !attached || self.get(old_parent)?.has_ranges() || self.get(new_parent)?.has_ranges() {
+            return self.move_arranged(topic, new_parent, index);
+        }
+        let old_index = self.child_index(old_parent, topic)?;
         self.topic_mut(old_parent)?.children.remove(old_index);
         self.topic_mut(new_parent)?.children.insert(index, topic);
         self.topic_mut(topic)?.parent = Some(new_parent);
@@ -1033,7 +1044,11 @@ impl Document {
         })
     }
 
-    fn child_index(&self, parent: TopicKey, child: TopicKey) -> Result<usize, ModelError> {
+    pub(crate) fn child_index(
+        &self,
+        parent: TopicKey,
+        child: TopicKey,
+    ) -> Result<usize, ModelError> {
         self.get(parent)?
             .children
             .iter()

@@ -43,18 +43,9 @@ fn unfold(session: &mut Session, key: TopicKey) -> Result<(), CommandError> {
 /// 插入上级主题：新主题占住原位置，原主题成为它唯一的子主题。
 pub(super) fn add_parent(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
     let key = required_topic(session, args, "topic")?;
-    let (parent, at) = place(session, key, "插入上级主题")?;
+    place(session, key, "插入上级主题")?;
     let (new, id) = session.new_topic(text(args, "title").unwrap_or_default().to_string())?;
-    session.apply(Op::Attach {
-        topic: new,
-        parent,
-        index: at,
-    })?;
-    session.apply(Op::Move {
-        topic: key,
-        parent: new,
-        index: 0,
-    })?;
+    session.apply(Op::InsertParent { topic: key, new })?;
     Ok(json!({ "id": id }))
 }
 
@@ -182,21 +173,19 @@ pub(super) fn duplicate(session: &mut Session, args: &Args) -> Result<Value, Com
 /// 删除单个主题：它的子主题按原顺序上提到它的位置。主题自己的标注随它一起删除。
 pub(super) fn delete_single(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
     let key = required_topic(session, args, "topic")?;
-    let (parent, at) = place(session, key, "删除")?;
-    let children: Vec<TopicKey> = session
+    // 概要、标注和自由主题没有子主题时，单独删除就是删除；有子主题时没有地方可以上移。
+    let aux = session
         .doc()
         .topic(key)
-        .map(|t| t.children().to_vec())
-        .unwrap_or_default();
-    for (offset, &child) in children.iter().enumerate() {
-        session.apply(Op::Move {
-            topic: child,
-            parent,
-            index: at + 1 + offset,
-        })?;
+        .is_some_and(|t| t.slot() != &Slot::Attached && t.children().is_empty());
+    if aux {
+        super::removal::remove_topic(session, key)?;
+        return Ok(json!({ "liftedChildren": 0 }));
     }
-    session.apply(Op::Detach { topic: key })?;
-    Ok(json!({ "liftedChildren": children.len() }))
+    place(session, key, "单独删除")?;
+    let lifted = children_len(session, key);
+    super::removal::dissolve_topic(session, key)?;
+    Ok(json!({ "liftedChildren": lifted }))
 }
 
 /// 清空文本：标题变为空，富文本标题一并去掉。

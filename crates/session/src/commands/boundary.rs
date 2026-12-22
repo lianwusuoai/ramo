@@ -58,12 +58,6 @@ pub(super) fn add(session: &mut Session, args: &Args) -> Result<Value, CommandEr
         topic: parent,
         value: Some(Value::Array(list)),
     })?;
-    if !session.doc().topic(parent).is_some_and(|t| t.order_locked) {
-        session.apply(Op::SetOrderLocked {
-            topic: parent,
-            locked: true,
-        })?;
-    }
     Ok(json!({ "id": id }))
 }
 

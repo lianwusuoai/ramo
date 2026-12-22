@@ -768,7 +768,7 @@ impl Session {
     ///   等）改成对应的新 ID，指向子树外的引用保持不变。原版复制粘贴时也会改写被
     ///   复制范围内的 `xmind:#` 目标（docs/format/02 §11.1）。
     /// - 主题自身样式 `style.id` 换新，避免两个样式对象同 ID（未经原版确认）。
-    /// - 子树里有子项顺序被锁定的主题（外框、概要、看不懂的子项）时拒绝：
+    /// - 外框和概要的条目 ID 同样换新。子树里有看不懂的子项时拒绝：
     ///   这些数据里还有本软件不认识的 ID，复制后会重复。
     pub(crate) fn copy_subtree(&mut self, root: TopicKey) -> Result<TopicKey, CommandError> {
         let originals: Vec<TopicKey> = self.doc.walk(root).collect();
@@ -781,7 +781,7 @@ impl Session {
                 .ok_or(mm_model::ModelError::NoSuchTopic)?;
             if topic.order_locked {
                 return Err(CommandError::BadArgs(format!(
-                    "主题 {} 带有外框、概要或无法识别的子项，暂不支持复制",
+                    "主题 {} 的子主题里有无法识别的数据，不能复制",
                     topic.id
                 )));
             }

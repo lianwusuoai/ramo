@@ -52,7 +52,7 @@ fn snapshot_keys(
         }
         if topic.order_locked && !whole_sheet {
             return Err(CommandError::BadArgs(format!(
-                "主题 {} 带有外框、概要或未知结构，暂不能拷贝",
+                "主题 {} 的子主题里有无法识别的数据，不能拷贝",
                 topic.id
             )));
         }
@@ -158,23 +158,28 @@ pub(super) fn cut(s: &mut Session, args: &Args) -> Result<Value, CommandError> {
         .topic(parent_key)
         .ok_or(mm_model::ModelError::NoSuchTopic)?;
     let siblings = parent.children();
-    let first_pos = siblings
-        .iter()
-        .position(|k| *k == first)
-        .ok_or_else(|| CommandError::BadArgs("只支持剪切普通分支".into()))?;
+    let first_pos = siblings.iter().position(|k| *k == first);
     let root_set: HashSet<TopicKey> = clip.roots.iter().copied().collect();
-    let next = siblings[first_pos + 1..]
-        .iter()
-        .chain(siblings[..first_pos].iter().rev())
-        .copied()
-        .find(|k| !root_set.contains(k))
+    // 自由主题没有并列的主题，剪切后选中中心主题。
+    let next = first_pos
+        .and_then(|at| {
+            siblings[at + 1..]
+                .iter()
+                .chain(siblings[..at].iter().rev())
+                .copied()
+                .find(|k| !root_set.contains(k))
+        })
         .unwrap_or(parent_key);
     let next_id = super::id_of(s, next);
 
     let orig_ids: Vec<String> = clip.roots.iter().map(|key| super::id_of(s, *key)).collect();
 
     for key in clip.roots.iter().rev() {
-        s.apply(Op::Detach { topic: *key })?;
+        // 概要可能已随它覆盖的最后一个主题删掉。
+        if !s.doc().is_live(*key) {
+            continue;
+        }
+        super::removal::remove_topic(s, *key)?;
     }
 
     let count = clip.nodes.len();
@@ -188,7 +193,10 @@ fn strings(t: &Topic) -> impl Iterator<Item = &str> {
 }
 
 pub(crate) fn extra_strings(extra: &mm_model::Extra) -> impl Iterator<Item = &str> {
-    let mut stack: Vec<_> = extra.values().collect();
+    strings_from(extra.values().collect())
+}
+
+pub(super) fn strings_from(mut stack: Vec<&Value>) -> impl Iterator<Item = &str> {
     std::iter::from_fn(move || {
         while let Some(v) = stack.pop() {
             match v {
@@ -267,7 +275,7 @@ pub(super) fn paste(s: &mut Session, args: &Args) -> Result<Value, CommandError>
         .ok_or(mm_model::ModelError::NoSuchTopic)?;
     if t.order_locked {
         return Err(CommandError::BadArgs(
-            "目标主题带有外框、概要或未知结构，无法粘贴".into(),
+            "目标主题的子主题里有无法识别的数据，无法粘贴".into(),
         ));
     }
     if matches!(t.slot(),Slot::Aux(k) if k!="detached") {
@@ -365,12 +373,15 @@ pub(crate) fn check_removed(s: &Session, inverses: &[Op]) -> Result<(), CommandE
     let mut removed_ids: HashSet<&str> = HashSet::new();
 
     for inv in inverses {
-        let root = match inv {
-            Op::Attach { topic, .. } | Op::AttachCallout { topic, .. } => *topic,
-            Op::InsertSheet { sheet, .. } => sheet.root,
+        let roots = match inv {
+            Op::Attach { topic, .. } | Op::AttachCallout { topic, .. } => vec![*topic],
+            Op::InsertSheet { sheet, .. } => vec![sheet.root],
+            Op::Rearrange(old) => old.iter().flat_map(|a| a.members()).collect(),
             _ => continue,
         };
-        for key in s.doc().walk(root) {
+        // 只看已经离开文档的，还在的主题不必展开整棵子树。
+        let roots = roots.into_iter().filter(|&k| !s.doc().is_live(k));
+        for key in roots.flat_map(|k| s.doc().walk(k)) {
             if !s.doc().is_live(key)
                 && let Some(t) = s.doc().topic(key)
             {

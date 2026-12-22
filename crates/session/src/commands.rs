@@ -39,6 +39,7 @@ mod office;
 mod raster;
 pub(crate) use raster::{render_thumbnail, thumbnail_supported};
 mod relationship;
+mod removal;
 mod resources;
 mod rich_elements;
 pub use resources::{attachment_entry, display_image_bytes, topic_image_entry};
@@ -7964,9 +7965,10 @@ fn topic_set_title(session: &mut Session, args: &Args) -> Result<Value, CommandE
 
 fn topic_delete(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
     let key = required_topic(session, args, "topic")?;
-    let removed = session.doc().walk(key).count();
-    session.apply(Op::Detach { topic: key })?;
-    Ok(json!({ "removed": removed }))
+    let (removed, released) = removal::remove_topic(session, key)?;
+    let mut result = json!({ "removed": removed });
+    released.report(&mut result);
+    Ok(result)
 }
 
 fn topic_move(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
@@ -8008,37 +8010,13 @@ fn topic_move(session: &mut Session, args: &Args) -> Result<Value, CommandError>
                 "只有普通子主题能拖出为自由主题；已有自由主题请用 dx/dy 位移".into(),
             ));
         }
-        let page = session
-            .doc()
-            .sheet_of(key)
-            .ok_or(mm_model::ModelError::NoSuchSheet)?;
-        let root = session.doc().sheets()[page].root;
-        let root_topic = session
-            .doc()
-            .topic(root)
-            .ok_or(mm_model::ModelError::NoSuchTopic)?;
-        if root_topic.order_locked {
-            return Err(mm_model::ModelError::OrderLocked(root_topic.id.clone()).into());
-        }
-        let aux = root_topic.aux();
-        let (group, index) = match aux.iter().position(|g| g.kind == "detached") {
-            Some(gi) => (gi, aux[gi].items.len()),
-            None => (aux.len(), 0),
-        };
-        // 先落位坐标，再摘下原位置，最后挂到画布根的 detached 组。
         session.apply(Op::SetTopicField {
             topic: key,
             key: "position".into(),
             value: Some(json!({ "x": x, "y": y })),
             position: None,
         })?;
-        session.apply(Op::Detach { topic: key })?;
-        session.apply(Op::AttachFloating {
-            topic: key,
-            parent: root,
-            group,
-            index,
-        })?;
+        session.apply(Op::Float { topic: key })?;
         return Ok(json!({ "floating": true, "position": { "x": x, "y": y } }));
     }
     if args.contains_key("floating") {
@@ -8097,6 +8075,14 @@ fn topic_move(session: &mut Session, args: &Args) -> Result<Value, CommandError>
             }
         },
     };
+    // 自由主题的坐标进了分支就没有意义，留着会让它偏离自动布局的位置。
+    if session
+        .doc()
+        .topic(key)
+        .is_some_and(|t| matches!(t.slot(), Slot::Aux(kind) if kind == "detached"))
+    {
+        fields::set_field(session, fields::Owner::Topic(key), "position", None)?;
+    }
     session.apply(Op::Move {
         topic: key,
         parent,
@@ -8165,8 +8151,13 @@ fn sheet_rename(session: &mut Session, args: &Args) -> Result<Value, CommandErro
 
 fn sheet_remove(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
     let index = sheet(session, args)?;
-    session.apply(Op::RemoveSheet { index })?;
-    Ok(Value::Null)
+    let released = removal::remove_sheet(session, index)?;
+    if released.relationships + released.links == 0 {
+        return Ok(Value::Null);
+    }
+    let mut result = json!({});
+    released.report(&mut result);
+    Ok(result)
 }
 
 // ---- 查询 ----
@@ -8369,15 +8360,18 @@ fn outline_delete(s: &mut Session, args: &Args) -> Result<Value, CommandError> {
         .topic(key)
         .and_then(|t| t.parent())
         .ok_or_else(|| CommandError::BadArgs("不能删除大纲根主题".into()))?;
-    let at = position(s, parent, key).ok_or(mm_model::ModelError::NotAttached)?;
+    let at = position(s, parent, key);
     let siblings = s
         .doc()
         .topic(parent)
         .ok_or(mm_model::ModelError::NoSuchTopic)?
         .children();
-    let next = siblings
-        .get(at + 1)
-        .or_else(|| at.checked_sub(1).and_then(|i| siblings.get(i)))
+    let next = at
+        .and_then(|at| {
+            siblings
+                .get(at + 1)
+                .or_else(|| at.checked_sub(1).and_then(|i| siblings.get(i)))
+        })
         .copied()
         .unwrap_or(parent);
     let next = id_of(s, next);

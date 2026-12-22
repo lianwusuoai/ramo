@@ -181,12 +181,13 @@ fn p1_350_351_sheet_copy_paste_remaps_relationships_zones_layers_and_pins() {
         order,
         &vec![json!(ids["根"]), new_zone["id"].clone(), json!(ids["自由"])]
     );
-    // 关系端点与专区引用的主题在副本中重新获得 pinned 保护：删除被拒绝
-    let err = run(&mut s, "topic.delete", json!({"topic": ids["乙"]})).unwrap_err();
-    assert!(
-        matches!(err, CommandError::Model(_) | CommandError::BadArgs(_)),
-        "被关系线引用的新主题删除必须被拒绝，实际：{err}"
-    );
+    // 关系端点在副本中重新获得引用标记；删除它只清掉副本里的关系线。
+    let key_b = s.doc().find(&ids["乙"]).unwrap();
+    assert!(s.doc().topic(key_b).unwrap().pinned);
+    let result = ok(&mut s, "topic.delete", json!({"topic": ids["乙"]}));
+    assert_eq!(result["removedRelationships"], 1);
+    assert_eq!(s.doc().sheets()[0].extra["relationships"][0]["id"], "rel1");
+    ok(&mut s, "edit.undo", json!({}));
     // 撤销整步恢复，重做复原
     let before = 2usize;
     assert_eq!(s.doc().sheets().len(), before);
@@ -344,24 +345,20 @@ fn p1_174_drag_move_to_floating_rejects_invalid_cases() {
         {"id":"locked","boundaries":[{"id":"bd","range":"(0,0)"}],"children":{"attached":[{"id":"lk"}]}}
     ]}}"#,
     );
-    // 被引用保护的主题不能拖出（Detach 拒绝 pinned）
-    assert!(
-        run(
+    // 被引用的主题拖出后还在文档里，引用不变；外框覆盖的最后一个主题拖出后外框消失。
+    let before = s.doc().clone();
+    for topic in ["pinned", "lk"] {
+        ok(
             &mut s,
             "topic.move",
-            json!({"topic":"pinned","floating":true,"x":1.0,"y":1.0})
-        )
-        .is_err()
-    );
-    // 外框锁住的父主题下子主题不能拖出（范围错位）
-    assert!(
-        run(
-            &mut s,
-            "topic.move",
-            json!({"topic":"lk","floating":true,"x":1.0,"y":1.0})
-        )
-        .is_err()
-    );
+            json!({"topic":topic,"floating":true,"x":1.0,"y":1.0}),
+        );
+    }
+    assert_eq!(field(&s, "ref", "href"), Some(json!("xmind:#pinned")));
+    assert_eq!(field(&s, "locked", "boundaries"), None);
+    ok(&mut s, "edit.undo", json!({}));
+    ok(&mut s, "edit.undo", json!({}));
+    assert!(s.doc().content_eq(&before));
     // 中心主题不能拖出
     assert!(
         run(

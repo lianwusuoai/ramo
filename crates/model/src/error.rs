@@ -12,12 +12,14 @@ pub enum ModelError {
         index: usize,
         len: usize,
     },
-    /// 父主题下有依赖子项顺序、但本软件还不会维护的数据（如概要、外框的范围）。
+    /// 父主题的子项里有看不懂的数据。
     OrderLocked(String),
-    /// 主题被本软件还不会维护的数据引用（如关系线端点、主题链接）。
+    /// 主题还被别处引用（如关系线端点、主题链接）。
     Pinned(String),
-    /// 只有普通子主题支持移动和删除，概要、标注、自由主题暂不支持。
+    /// 只有普通子主题支持这个操作。
     NotAttached,
+    /// 移走以后，这个概要就没有覆盖的主题了。
+    SummaryLeftEmpty(String),
     AlreadyAttached,
     CalloutExists(String),
     DuplicateId(String),
@@ -44,15 +46,16 @@ impl fmt::Display for ModelError {
             }
             Self::OrderLocked(id) => write!(
                 f,
-                "主题 {id} 下有概要或外框，调整它的子主题顺序会破坏它们的范围，暂不支持"
+                "主题 {id} 的子主题里有无法识别的数据，不能增删或调整顺序"
             ),
             Self::Pinned(id) => {
-                write!(
-                    f,
-                    "主题 {id} 是关系线或链接的目标，删除会留下断链，暂不支持"
-                )
+                write!(f, "主题 {id} 还被别处引用，不能删除")
             }
-            Self::NotAttached => write!(f, "概要、标注和自由主题暂不支持移动或删除"),
+            Self::NotAttached => write!(f, "概要、标注和自由主题没有同级主题"),
+            Self::SummaryLeftEmpty(id) => write!(
+                f,
+                "概要 {id} 只覆盖这一个主题，请先删除概要，或把它和概要一起移到别的主题下"
+            ),
             Self::AlreadyAttached => write!(f, "主题已经在文档中"),
             Self::CalloutExists(id) => write!(f, "主题 {id} 已有标注，不能重复插入"),
             Self::DuplicateId(id) => write!(f, "ID 重复或为空：{id:?}"),

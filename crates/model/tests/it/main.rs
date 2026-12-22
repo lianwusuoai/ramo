@@ -1,5 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod arrange;
+
 use mm_model::{Document, ModelError, Op, Sheet, Slot, Topic, TopicKey};
 
 fn topic(doc: &mut Document, id: &str) -> TopicKey {
@@ -214,7 +216,7 @@ fn pinned_topic_blocks_removal_of_any_ancestor() {
 }
 
 #[test]
-fn aux_children_keep_their_place_and_cannot_be_moved() {
+fn aux_children_can_be_renamed_and_deleted() {
     let mut doc = Document::new();
     let root = topic(&mut doc, "root");
     let child = topic(&mut doc, "child");
@@ -231,15 +233,17 @@ fn aux_children_keep_their_place_and_cannot_be_moved() {
     .unwrap();
 
     assert_eq!(doc.find("floating"), Some(floating));
-    assert_eq!(
-        doc.apply(Op::Detach { topic: floating }),
-        Err(ModelError::NotAttached)
-    );
     doc.apply(Op::SetTitle {
         topic: floating,
         title: Some("可以改名".into()),
     })
     .unwrap();
+    let before = doc.clone();
+    let undo = doc.apply(Op::Detach { topic: floating }).unwrap();
+    assert_eq!(doc.find("floating"), None);
+    doc.check().unwrap();
+    doc.apply(undo).unwrap();
+    assert!(doc.content_eq(&before));
     doc.check().unwrap();
 }
 

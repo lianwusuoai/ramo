@@ -181,22 +181,35 @@ fn other_kinds_of_children_are_kept_in_place() {
 }
 
 #[test]
-fn summaries_lock_the_order_of_their_siblings() {
+fn understood_summaries_follow_their_siblings_and_unknown_ranges_lock_them() {
     let mut doc = open(fixture("unknown-fields.xmind"))
         .unwrap()
         .document
         .unwrap();
     let (b, b1) = (doc.find("b").unwrap(), doc.find("b1").unwrap());
-    assert!(doc.topic(b).unwrap().order_locked);
-    assert_eq!(
-        doc.apply(Op::Detach { topic: b1 }),
-        Err(ModelError::OrderLocked("b".into())),
-        "概要按子主题的序号记录范围，删掉一个子主题会让范围错位"
-    );
+    assert!(!doc.topic(b).unwrap().order_locked);
     assert!(
         !doc.topic(doc.find("sum").unwrap()).unwrap().pinned,
         "主题引用自己的概要不算外部引用"
     );
+    assert_eq!(
+        doc.apply(Op::Detach { topic: b1 }),
+        Err(ModelError::Pinned("b1".into())),
+        "投影是主题链接的目标，要先由上层清掉链接"
+    );
+
+    for range in ["第一到第二", "(1,0)", "(0"] {
+        let content = sheet_json(&format!(
+            r#"{{"id":"r","boundaries":[{{"id":"x","range":"{range}"}}],"children":{{"attached":[{{"id":"a"}},{{"id":"b"}}]}}}}"#
+        ));
+        let mut doc = open(xmind(&content)).unwrap().document.unwrap();
+        let a = doc.find("a").unwrap();
+        assert_eq!(
+            doc.apply(Op::Detach { topic: a }),
+            Err(ModelError::OrderLocked("r".into())),
+            "{range} 看不懂，不能猜"
+        );
+    }
 }
 
 #[test]

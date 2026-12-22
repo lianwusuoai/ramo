@@ -21,8 +21,12 @@ fn rel_add_creates_relationship_and_pins_endpoints() {
 
     let key_a = s.doc().find(&a).unwrap();
     assert!(s.doc().topic(key_a).unwrap().pinned);
-    let err = run(&mut s, "topic.delete", json!({ "topic": a })).unwrap_err();
-    assert!(err.to_string().contains("关系线"));
+    let connected = s.doc().clone();
+    let result = ok(&mut s, "topic.delete", json!({ "topic": a }));
+    assert_eq!(result["removedRelationships"], 1);
+    assert_eq!(s.doc().sheets()[0].extra["relationships"], json!([]));
+    ok(&mut s, "edit.undo", json!({}));
+    assert!(s.doc().content_eq(&connected));
 
     ok(&mut s, "edit.undo", json!({}));
     assert!(s.doc().content_eq(&before));

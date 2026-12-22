@@ -6,10 +6,12 @@
 //! 文档只能通过 [`Document::apply`] 修改。每个 [`Op`] 成功后返回它的逆操作，
 //! 撤销、重做、Agent 编辑和将来的协作都建立在这一组操作上。
 
+mod arrange;
 mod check;
 mod error;
 mod ops;
 
+pub use arrange::{Arrangement, Removal};
 pub use error::ModelError;
 pub use ops::Op;
 
@@ -56,11 +58,12 @@ pub struct Topic {
     /// 这棵子树使用的结构名称，由布局层解释。
     pub structure: Option<String>,
     pub extra: Extra,
-    /// 子项顺序被 `extra` 里的数据依赖，结构性修改会被拒绝。由格式层设置。
+    /// 子项里有看不懂的数据，没法安全地增删移，结构性修改会被拒绝。由格式层设置。
+    /// 看得懂的概要、外框不在此列，它们的范围会跟着调整。
     pub order_locked: bool,
     /// 原文件显式保存的空 children 对象或空分组。仅控制写回形状，不创建虚拟子主题。
     pub empty_child_groups: Option<Box<[String]>>,
-    /// 被本软件还不会维护的数据引用，删除会被拒绝。由格式层设置。
+    /// 被别处引用（关系线端点、主题链接等），要先清掉引用才能删除。由格式层设置。
     pub pinned: bool,
     parent: Option<TopicKey>,
     slot: Slot,

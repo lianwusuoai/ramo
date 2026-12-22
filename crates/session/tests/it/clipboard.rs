@@ -100,7 +100,7 @@ fn paste_multiple_subtrees_across_sheets_from_snapshot() {
 }
 
 #[test]
-fn paste_links_between_roots_follow_new_ids_and_protect_target() {
+fn paste_links_between_roots_follow_new_ids() {
     let mut s = from_root(
         r##"{"id":"r","children":{"attached":[{"id":"a","href":"xmind:#b","style":{"id":"old"},"unknown":{"x":7}},{"id":"b"}]}}"##,
     );
@@ -113,8 +113,13 @@ fn paste_links_between_roots_follow_new_ids_and_protect_target() {
     assert_eq!(field(&s, a, "href"), Some(json!(format!("xmind:#{b}"))));
     assert_eq!(field(&s, a, "unknown"), Some(json!({"x":7})));
     assert_ne!(field(&s, a, "style").unwrap()["id"], "old");
-    assert!(run(&mut s, "topic.delete", json!({"topic":b})).is_err());
-    assert!(s.doc().find(b).is_some());
+    assert_eq!(
+        ok(&mut s, "topic.delete", json!({"topic":b}))["clearedLinks"],
+        1
+    );
+    assert_eq!(field(&s, a, "href"), None);
+    ok(&mut s, "edit.undo", json!({}));
+    assert_eq!(field(&s, a, "href"), Some(json!(format!("xmind:#{b}"))));
     ok(&mut s, "edit.undo", json!({}));
     assert!(!s.is_dirty());
     ok(&mut s, "edit.redo", json!({}));
@@ -265,30 +270,28 @@ fn cut_missing_resource_keeps_previous_clipboard() {
 }
 
 #[test]
-fn cut_rollback_on_live_link_restores_clipboard_and_history() {
+fn cut_clears_links_to_the_cut_topics_and_undo_restores_them() {
     let mut s = from_root(
         r##"{"id":"r","title":"根","children":{"attached":[
         {"id":"a","title":"甲","href":"xmind:#b"},{"id":"b","title":"乙"},{"id":"c","title":"丙"}
     ]}}"##,
     );
     assert!(run(&mut s, "edit.cut", json!({"topic":"r"})).is_err());
-    // 逆序先拆下丙，再遇到受保护的乙，整批恢复。
-    let original = tree(&mut s, 0);
-    assert!(run(&mut s, "edit.cut", json!({"topic":["b","c"]})).is_err());
-    assert_eq!(tree(&mut s, 0), original);
     assert!(!s.can_undo() && !s.has_copied_topics());
+    let original = s.doc().clone();
+    ok(&mut s, "edit.cut", json!({"topic":["b","c"]}));
+    assert_eq!(field(&s, "a", "href"), None);
+    ok(&mut s, "edit.undo", json!({}));
+    assert!(s.doc().content_eq(&original));
 
     ok(&mut s, "edit.copy", json!({"topic":["a","b"]}));
     let pasted = ok(&mut s, "edit.paste", json!({"topic":"r"}));
-    ok(&mut s, "edit.copy", json!({"topic":"c"}));
-    let before = tree(&mut s, 0);
-    // 新粘贴的乙未标记 pinned，直到事务末尾才发现甲仍引用它。
-    assert!(run(&mut s, "edit.cut", json!({"topic":pasted["ids"][1]})).is_err());
-    assert_eq!(tree(&mut s, 0), before);
+    let before = s.doc().clone();
+    // 新粘贴的乙没有「被引用」标记，也一样要清掉甲的链接。
+    ok(&mut s, "edit.cut", json!({"topic":pasted["ids"][1]}));
+    assert_eq!(field(&s, pasted["ids"][0].as_str().unwrap(), "href"), None);
     ok(&mut s, "edit.undo", json!({}));
-    assert_eq!(tree(&mut s, 0), original);
-    ok(&mut s, "edit.paste", json!({"topic":"r"}));
-    assert_eq!(tree(&mut s, 0), original + "\n  丙");
+    assert!(s.doc().content_eq(&before));
 }
 
 #[test]
