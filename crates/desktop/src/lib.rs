@@ -19,6 +19,7 @@ mod home;
 pub mod i18n;
 mod icons;
 mod image_loader;
+mod library;
 mod links;
 mod measure;
 pub use measure::EguiMeasurer;
@@ -83,6 +84,8 @@ pub enum Action {
     ClearRecent,
     OpenHome,
     OpenRecent,
+    SearchMaps,
+    StartReview,
     OpenPath(PathBuf),
     Save,
     SaveAs,
@@ -615,6 +618,10 @@ pub struct App {
     )>,
     guard: file_guard::FileGuard,
     help: help::Help,
+    library: Option<library::LibraryView>,
+    open_library: bool,
+    /// 文件打开后要跳到的主题。
+    after_open: Option<(PathBuf, String)>,
     updates: Option<system_setup::UpdateCheck>,
     /// 自动检查发现的新版本：版本号和下载页。
     new_version: Option<(String, String)>,
@@ -722,6 +729,9 @@ impl App {
             page_fetch: None,
             guard: Default::default(),
             help: Default::default(),
+            library: None,
+            open_library: false,
+            after_open: None,
             updates: None,
             new_version: None,
             copy_text: None,
@@ -2147,6 +2157,8 @@ impl App {
             }
             Action::FetchPreview => self.fetch_preview(),
             Action::CheckUpdates => self.check_updates(),
+            Action::SearchMaps => self.open_library = true,
+            Action::StartReview => self.start_review(),
             Action::FindCommand => self.open_help(help::HelpView::Finder {
                 query: String::new(),
                 row: 0,
@@ -2704,6 +2716,8 @@ impl App {
             && self.form.is_none()
             && !self.tool_open()
             && !self.help_open()
+            && self.library.is_none()
+            && !self.open_library
             && !self.show_home
             && !self.show_recent
             && !self.show_windows
@@ -2740,6 +2754,8 @@ impl App {
         self.gantt_window(&ctx);
         self.receive_updates(&ctx);
         self.help_window(&ctx);
+        self.finish_jump();
+        self.library_window(&ctx);
         self.guard_files(&ctx);
         self.notices(&ctx);
         self.receive_preview(&ctx);
@@ -2826,6 +2842,7 @@ impl App {
             self.relationship_selection(ui);
             self.summary_handles(ui);
             self.highlight_bar(ui);
+            self.review_bar(ui);
         }
         self.refresh_layout(ctx);
         if !zen {
@@ -2924,6 +2941,9 @@ impl App {
             }
         }
         let typing = self.typing_text(ctx);
+        if !typing && self.review_keys(ctx) {
+            return;
+        }
         // 窗口框架把 ⌘V 读到的内容直接放在事件里；文件列表事件里没有，再问一次剪贴板。
         // 在文本框里打字时由文本框自己处理。
         if !typing

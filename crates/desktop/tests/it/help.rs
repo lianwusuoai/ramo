@@ -100,7 +100,7 @@ fn a_problem_report_shows_what_would_be_shared_and_leaves_out_the_file() {
     assert!(!shown.contains("中心主题"), "导图内容不能进报告");
 }
 
-fn topic_count(h: &Harness<'_, App>) -> usize {
+pub(crate) fn topic_count(h: &Harness<'_, App>) -> usize {
     let doc = h.state().session().doc();
     doc.walk(doc.sheets()[0].root).count()
 }

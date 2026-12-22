@@ -55,6 +55,7 @@ fn folder_param(id: &str) -> Option<&'static str> {
 fn save_target(id: &str, format: Option<&str>) -> Option<(String, String)> {
     let ext = match id {
         "export.pdf" => "pdf".to_string(),
+        "export.webPage" => "html".to_string(),
         "export.textBundle" => "textpack".to_string(),
         "export.word" => "docx".to_string(),
         "export.excel" | "export.taskExcel" => "xlsx".to_string(),

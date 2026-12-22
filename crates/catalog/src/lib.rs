@@ -177,6 +177,16 @@ const ENGINE_ONLY: &[(&str, &str, &str)] = &[
     ),
     ("file.reload", "重新载入原文件", "Reload from disk"),
     ("pref.autoSave", "自动存回原文件", "Auto save to file"),
+    (
+        "home.searchContent",
+        "在所有导图里搜内容",
+        "Search all maps",
+    ),
+    ("export.webPage", "导出可展开折叠的网页", "Export web page"),
+    ("review.start", "复习模式：遮住答案", "Start review"),
+    ("review.reveal", "复习模式：揭开答案", "Reveal answer"),
+    ("review.grade", "复习模式：记住或没记住", "Grade answer"),
+    ("review.stop", "复习模式：结束", "End review"),
     ("doc.stats", "文档概况", "Document stats"),
     ("doc.outline", "读取大纲", "Read outline"),
     ("doc.search", "按文字查找主题", "Search topics"),
@@ -193,6 +203,13 @@ const ENGINE_ONLY: &[(&str, &str, &str)] = &[
         "Configure Open AI Provider",
     ),
 ];
+
+/// 界面上也有的本机扩展；其余只给脚本和 Agent 用。
+fn local(id: &str) -> bool {
+    ["file.", "pref.", "home.", "export.", "review."]
+        .iter()
+        .any(|p| id.starts_with(p))
+}
 
 /// 实现某个清单项的命令 ID。
 pub fn command_for(item: &str) -> &str {
@@ -239,7 +256,7 @@ pub fn items() -> &'static [Item] {
             })
             .collect();
         items.extend(ENGINE_ONLY.iter().map(|(id, title, english)| Item {
-            group: if ["file.", "pref."].iter().any(|p| id.starts_with(p)) {
+            group: if local(id) {
                 "Ramo 本机扩展"
             } else {
                 SCRIPTING
@@ -248,7 +265,7 @@ pub fn items() -> &'static [Item] {
             title,
             english,
             tier: Tier::NotApplicable,
-            tier_note: if ["file.", "pref."].iter().any(|p| id.starts_with(p)) {
+            tier_note: if local(id) {
                 "本机扩展"
             } else {
                 "原版没有"

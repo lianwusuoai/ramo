@@ -226,7 +226,7 @@ impl App {
         }
     }
 
-    fn jump_to(&mut self, id: &str) {
+    pub(crate) fn jump_to(&mut self, id: &str) {
         let doc = self.session.doc();
         let Some(key) = doc.find(id) else {
             self.status = Some(tr("链接指向的主题已经不在了").to_string());

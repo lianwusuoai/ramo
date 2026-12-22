@@ -13,6 +13,7 @@ mod focus;
 mod history;
 mod ids;
 pub use auto_save::{AutoSaved, DiskState};
+pub mod library;
 mod local_history;
 pub mod pinyin;
 mod preferences;
@@ -70,6 +71,7 @@ pub struct ViewState {
     /// 专注时保存进入前的全屏状态。
     pub zen: Option<bool>,
     pub pitch: Option<commands::Pitch>,
+    pub review: Option<commands::Review>,
     pub pitch_options: commands::PitchOptions,
     pub zen_style: &'static str,
     pub zen_keys: bool,
@@ -120,6 +122,7 @@ impl Default for ViewState {
             full_screen: false,
             zen: None,
             pitch: None,
+            review: None,
             pitch_options: commands::PitchOptions::default(),
             zen_style: "original",
             zen_keys: false,

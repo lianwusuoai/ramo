@@ -29,8 +29,8 @@ pub use figure::{Figure, figure, triangulate};
 pub use marker::{MarkerArt, Prim, info_art, marker_art};
 use mm_model::{Document, TopicKey};
 pub use mm_style::{
-    Align, Color, ElementStyle, FillPattern, Glyph, Kind, LineClass, LinePattern, Shape, TextCase,
-    TopicStyle, builtin_theme,
+    Align, Color, ElementStyle, FillPattern, Glyph, Kind, LineClass, LinePattern, Shape,
+    SheetStyles, TextCase, TopicStyle, builtin_theme, resolve,
 };
 pub use tidy::LABEL_FONT;
 

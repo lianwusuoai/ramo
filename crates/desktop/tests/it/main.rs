@@ -5355,6 +5355,7 @@ mod entries;
 mod entries_bc;
 mod guard;
 mod help;
+mod library;
 
 mod pitch;
 

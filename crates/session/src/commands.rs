@@ -32,6 +32,10 @@ pub(crate) mod file_ops;
 mod find_replace;
 mod gantt;
 mod import_ext;
+mod library;
+mod review;
+mod web_page;
+pub use review::Review;
 mod link_fetch;
 mod link_image;
 mod map_format;
@@ -1425,6 +1429,74 @@ static REGISTRY: &[CommandSpec] = &[
         },
     },
     CommandSpec {
+        id: "home.searchContent",
+        title: "在所有导图里搜内容：标题、笔记、标签、网址。返回 hits（文件、画布、主题 ID、片段）、匹配总数 total、看过的文件数 files 和打不开的文件 unreadable",
+        effect: Effect::View,
+        params: &[
+            req(
+                "query",
+                ParamKind::Text,
+                "要找的文字，空格隔开的几个词要都出现，标题也认拼音首字母",
+            ),
+            opt(
+                "folder",
+                ParamKind::Path,
+                "只在这个文件夹（含子文件夹）里找，默认找打开的、最近的文件和记住的文件夹",
+            ),
+            opt(
+                "remember",
+                ParamKind::Path,
+                "记住这个文件夹，以后默认也找它，空串取消",
+            ),
+            opt("limit", ParamKind::Index, "最多返回多少处，默认 100"),
+        ],
+        run: library::search_content,
+    },
+    CommandSpec {
+        id: "review.start",
+        title: "开始复习：遮住下级主题的字，一个个回想。返回进度",
+        effect: Effect::View,
+        params: &[
+            SHEET,
+            opt(
+                "topic",
+                ParamKind::Topic,
+                "只复习这个主题下面的，默认整张画布",
+            ),
+            opt("missedOnly", ParamKind::Bool, "只重来上一轮没记住的"),
+        ],
+        run: review::start,
+    },
+    CommandSpec {
+        id: "review.reveal",
+        title: "复习时揭开答案",
+        effect: Effect::View,
+        params: &[opt(
+            "topic",
+            ParamKind::Topic,
+            "揭开哪个主题，默认正在想的那个",
+        )],
+        run: review::reveal,
+    },
+    CommandSpec {
+        id: "review.grade",
+        title: "复习时记下这个主题有没有记住，并到下一个",
+        effect: Effect::View,
+        params: &[req(
+            "remembered",
+            ParamKind::Bool,
+            "true 记住了，false 没记住",
+        )],
+        run: review::grade,
+    },
+    CommandSpec {
+        id: "review.stop",
+        title: "结束复习，恢复显示全部文字",
+        effect: Effect::View,
+        params: &[],
+        run: review::stop,
+    },
+    CommandSpec {
         id: "home.search",
         title: "按文件名或所在文件夹名搜索本窗口最近记录，返回 paths 和 folders",
         effect: Effect::View,
@@ -1882,6 +1954,23 @@ static REGISTRY: &[CommandSpec] = &[
         effect: Effect::File,
         params: &[req("path", ParamKind::Path, "保存位置"), SHEET, OVERWRITE],
         run: file_export_svg,
+    },
+    CommandSpec {
+        id: "export.webPage",
+        title: "导出为单个网页文件（.html）：能展开折叠、搜索、缩放，用任何浏览器离线打开",
+        effect: Effect::File,
+        params: &[
+            req("path", ParamKind::Path, "保存位置"),
+            SHEET,
+            opt(
+                "scope",
+                ParamKind::Text,
+                "allSheets 全部画布（默认）或 currentSheet 当前画布",
+            ),
+            opt("includeNotes", ParamKind::Bool, "带上笔记，默认带"),
+            OVERWRITE,
+        ],
+        run: web_page::export,
     },
     CommandSpec {
         id: "export.markdown",

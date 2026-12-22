@@ -31,6 +31,7 @@ mod pdf;
 mod pitch;
 mod textbundle;
 mod tree;
+mod web;
 
 pub use markdown::markdown;
 pub use office::pptx_pitch;
@@ -43,6 +44,7 @@ pub use pdf::{
 pub use pitch::{PitchPage, pitch_page_svg, pitch_pages, pitch_pages_from};
 pub use textbundle::{TEXTBUNDLE_INFO, textpack, textpack_with_assets};
 pub use tree::TextExport;
+pub use web::{WebPage, web_page};
 
 use mm_layout::{Connector, Outline, Placed, Prim, Seg, SheetLayout, marker_art, outline};
 use mm_model::Document;

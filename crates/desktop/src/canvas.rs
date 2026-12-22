@@ -317,6 +317,10 @@ impl App {
         // 主题右侧的笔记、链接、附件图标：悬停看内容，点一下打开。
         let on_icon = pointer.filter(|_| on_badge.is_none()).and_then(|pos| {
             let node = &layout.nodes[hit?];
+            let review = self.session.view().review.as_ref();
+            if review.is_some_and(|r| r.covers(node.topic)) {
+                return None;
+            }
             let w = world_at(center, view, pos);
             let icon = crate::links::icon_at(node, w.x, w.y)?;
             Some((node.topic, self.id_of(node.topic)?, icon.to_owned()))
@@ -328,8 +332,21 @@ impl App {
             }
         }
 
-        let icon_clicked = on_icon.is_some() && response.clicked();
-        if let Some((_, id, icon)) = on_icon.filter(|_| response.clicked()) {
+        // 复习时遮着的主题：点一下看答案，不选中、不打开链接。
+        let covered = hit.map(|i| layout.nodes[i].topic).filter(|key| {
+            self.session
+                .view()
+                .review
+                .as_ref()
+                .is_some_and(|r| r.covers(*key))
+        });
+        let icon_clicked = (on_icon.is_some() || covered.is_some()) && response.clicked();
+        if let Some(id) = covered
+            .filter(|_| response.clicked() || response.secondary_clicked())
+            .and_then(|key| self.id_of(key))
+        {
+            self.review_step("review.reveal", json!({ "topic": id }));
+        } else if let Some((_, id, icon)) = on_icon.filter(|_| response.clicked()) {
             self.commit_edit();
             self.open_info(&id, &icon);
         } else if response.clicked() || response.secondary_clicked() {
@@ -373,6 +390,7 @@ impl App {
             }
         }
         if response.double_clicked()
+            && self.session.view().review.is_none()
             && !icon_clicked
             && let Some(id) = hit.and_then(|index| self.id_of(layout.nodes[index].topic))
         {
@@ -1583,6 +1601,9 @@ impl App {
             }
         }
 
+        let review = self.session.view().review.as_ref();
+        let covered = review.map(|r| r.covered()).unwrap_or_default();
+        let asking = review.and_then(|r| r.current());
         let mut faded = painter.clone();
         faded.multiply_opacity(0.28);
         for idx in self.viewport_index.nodes(viewport, layout.nodes.len()) {
@@ -1658,6 +1679,23 @@ impl App {
                 }
             }
             let text_color = zen.map_or(color32(style.text_color), |p| p[2]);
+            if asking == Some(node.topic) {
+                painter.rect_stroke(
+                    rect.expand(3.0),
+                    radius + 3.0,
+                    Stroke::new(2.0, SELECTION),
+                    StrokeKind::Outside,
+                );
+            }
+            // 复习：盖住字、图和标记，只留盒子。
+            if covered.contains(&node.topic) {
+                painter.rect_filled(
+                    rect.shrink2(Vec2::new(rect.width() * 0.12, rect.height() * 0.28)),
+                    4.0 * view.zoom,
+                    text_color.gamma_multiply(0.22),
+                );
+                continue;
+            }
 
             let font = node.font_size * view.zoom;
             if font >= 3.0

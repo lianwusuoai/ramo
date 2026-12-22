@@ -101,6 +101,8 @@ impl Action {
             Action::ClearRecent => "file.clearRecent",
             Action::OpenHome => "file.openHome",
             Action::OpenRecent => "file.openRecent",
+            Action::SearchMaps => "home.searchContent",
+            Action::StartReview => "review.start",
             Action::Open | Action::OpenPath(_) => "file.open",
             Action::Save => "file.save",
             Action::SaveAs => "file.saveAs",
@@ -460,6 +462,13 @@ impl App {
                     entry("打开…", Action::Open, key(CMD, Key::O), true, true),
                     entry("最近打开…", Action::OpenRecent, None, true, false),
                     entry(
+                        "搜索所有导图…",
+                        Action::SearchMaps,
+                        key(CMD | SHIFT, Key::F),
+                        true,
+                        true,
+                    ),
+                    entry(
                         "打开主页",
                         Action::OpenHome,
                         key(
@@ -529,6 +538,7 @@ impl App {
                             entry("导出 Markdown…", Action::ExportMarkdown, None, true, true),
                             entry("导出 OPML…", Action::ExportOpml, None, true, true),
                             run("导出 TextBundle…", "export.textBundle", true),
+                            run("导出网页（可展开折叠）…", "export.webPage", true),
                             MenuItem::Separator,
                             run("导出选中分支…", "export.branch", selected),
                             run("导出专区…", "export.zone", has_zones),
@@ -1538,6 +1548,13 @@ impl App {
                             run("结尾总结页", "pitch.summarySlide", true),
                             run("此主题单独成页", "pitch.topicSlide", selected),
                         ],
+                    ),
+                    entry(
+                        "复习模式（遮住答案）",
+                        Action::StartReview,
+                        None,
+                        on_map && self.session.view().zen.is_none(),
+                        false,
                     ),
                     entry(
                         "专注模式",

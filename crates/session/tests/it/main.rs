@@ -21,6 +21,7 @@ mod find_replace;
 mod gantt;
 mod import_ext;
 mod legacy_copy;
+mod library;
 mod link_image;
 mod map_format;
 mod media_elements;

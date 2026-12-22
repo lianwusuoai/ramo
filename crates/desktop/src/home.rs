@@ -323,6 +323,9 @@ impl App {
                         if ui.button(tr("返回编辑")).clicked() {
                             close = true;
                         }
+                        if ui.button(tr("搜索所有导图")).clicked() {
+                            action = Some(Action::SearchMaps);
+                        }
                         if ui.button(tr("最近文件")).clicked() {
                             action = Some(Action::OpenRecent);
                         }
