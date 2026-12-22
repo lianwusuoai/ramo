@@ -112,6 +112,43 @@ pub const VIA: &[(&str, &str)] = &[
     ("numbering.roman", "numbering.setPattern"),
 ];
 
+/// 决定不做的清单项和原因。以 `.` 结尾的匹配整个前缀。
+///
+/// 这些功能要有服务端，或者和「免费、离线、开源」冲突。以前有只在本机模拟的实现，
+/// 0.17 删除。
+const DROPPED: &[(&str, &str)] = &[
+    ("cloud.", "没有云服务"),
+    ("file.saveLocation", "没有云服务"),
+    ("share.", "没有分享和协作服务"),
+    ("pref.shareItems", "没有分享和协作服务"),
+    ("account.", "离线软件不需要账号"),
+    ("app.enterLicense", "免费开源，不需要授权"),
+    ("app.licenseInfo", "免费开源，不需要授权"),
+    ("app.subscriptionInfo", "没有订阅"),
+    ("app.upgrade", "没有付费版本"),
+    ("app.rateUs", "没有应用商店页面"),
+    ("ai.credits", "没有付费额度"),
+    ("app.checkForUpdates", "没有更新服务器"),
+    ("pref.autoUpdate", "没有更新服务器"),
+    ("pref.usageStats", "不收集使用数据"),
+    ("help.", "依赖外部服务"),
+    ("window.mergeAll", "结果是模拟的"),
+    ("edit.dictation", "没有接系统听写"),
+    ("edit.spellCheck", "没有接系统拼写检查"),
+    ("edit.writingTools", "没有接系统写作工具"),
+];
+
+/// 决定不做的清单项的原因；要做的返回 `None`。
+pub fn dropped(item: &str) -> Option<&'static str> {
+    DROPPED
+        .iter()
+        .find(|(key, _)| match key.ends_with('.') {
+            true => item.starts_with(key),
+            false => item == *key,
+        })
+        .map(|(_, reason)| *reason)
+}
+
 const SCRIPTING: &str = "脚本与 Agent";
 
 /// 额外实现的本机和脚本功能，不作为原版功能对等的依据。
@@ -120,6 +157,11 @@ const ENGINE_ONLY: &[(&str, &str, &str)] = &[
         "file.localHistory",
         "本机自动保存历史、差异和副本恢复",
         "Local save history",
+    ),
+    (
+        "file.convertLegacy",
+        "旧版 XML 文件转成可编辑副本",
+        "Convert legacy file to editable copy",
     ),
     ("doc.stats", "文档概况", "Document stats"),
     ("doc.outline", "读取大纲", "Read outline"),
@@ -183,7 +225,7 @@ pub fn items() -> &'static [Item] {
             })
             .collect();
         items.extend(ENGINE_ONLY.iter().map(|(id, title, english)| Item {
-            group: if *id == "file.localHistory" {
+            group: if id.starts_with("file.") {
                 "Ramo 本机扩展"
             } else {
                 SCRIPTING
@@ -192,7 +234,7 @@ pub fn items() -> &'static [Item] {
             title,
             english,
             tier: Tier::NotApplicable,
-            tier_note: if *id == "file.localHistory" {
+            tier_note: if id.starts_with("file.") {
                 "本机扩展"
             } else {
                 "原版没有"
@@ -221,6 +263,13 @@ mod tests {
                 item.id.contains('.') && !item.id.contains(' ') && !item.title.is_empty(),
                 "清单项不完整：{}",
                 item.id
+            );
+        }
+        for (key, _) in DROPPED {
+            assert!(
+                seen.iter()
+                    .any(|id| id == key || (key.ends_with('.') && id.starts_with(key))),
+                "DROPPED 里的 {key} 不在清单里"
             );
         }
         for (from, _) in VIA {

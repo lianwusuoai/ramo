@@ -1,6 +1,6 @@
 //! 文件管理与安全扩展引擎命令（Module 1）：
 //! - 新建：`file.newFromTemplate`、`file.newFromLibrary`
-//! - 存储与缓存：`file.saveLocation`、`file.fileCache`、`file.versionHistory`
+//! - 存储与缓存：`file.fileCache`、`file.versionHistory`
 //! - 安全与修复：`file.setPassword`、`file.openEncrypted`、`file.repairOpen`
 //! - 关闭与附件：`file.closeFile`、`file.openAttachment`
 
@@ -349,47 +349,6 @@ pub(super) fn new_from_library(session: &mut Session, args: &Args) -> Result<Val
         obj.insert("item".into(), json!(spec.id));
     }
     Ok(stats)
-}
-
-/// 3. `file.saveLocation`：查询或设置保存位置（本机 local / 云端 cloud）、默认本地目录及云端存储目录。
-pub(super) fn save_location(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
-    if let Some(loc) = text(args, "location") {
-        if !matches!(loc, "local" | "cloud") {
-            return Err(CommandError::BadArgs(
-                "location 仅支持 local 或 cloud".into(),
-            ));
-        }
-        session.set_preference("saveLocation", json!(loc))?;
-    }
-    if let Some(dir) = text(args, "directory") {
-        let trimmed = dir.trim();
-        if trimmed.is_empty() {
-            session.set_preference("saveDirectory", Value::Null)?;
-        } else {
-            session.set_preference("saveDirectory", json!(trimmed))?;
-        }
-    }
-    if let Some(store_dir) = text(args, "storeDir") {
-        let _ = cloud_store::resolve_store_dir(session, Some(store_dir))?;
-    }
-    let current = session
-        .preference("saveLocation")
-        .and_then(Value::as_str)
-        .filter(|v| matches!(*v, "local" | "cloud"))
-        .unwrap_or("local");
-    let directory = session
-        .preference("saveDirectory")
-        .and_then(Value::as_str)
-        .map(str::to_string);
-    let store_dir = cloud_store::peek_store_dir(session).map(|p| p.display().to_string());
-    let cloud_available = cloud_store::is_cloud_available(session);
-    Ok(json!({
-        "location": current,
-        "directory": directory,
-        "storeDir": store_dir,
-        "path": session.path().map(|p| p.display().to_string()),
-        "cloudAvailable": cloud_available,
-    }))
 }
 
 /// 4. `file.fileCache`：文件缓存（支持磁盘持久化自动备份与跨重启崩溃恢复）。
@@ -1016,28 +975,17 @@ pub(super) fn version_history(session: &mut Session, args: &Args) -> Result<Valu
     }
 }
 
-/// 8. `file.closeFile`：关闭当前文件（真实检查未保存改动与待同步队列，保护未上传内容）。
+/// 8. `file.closeFile`：关闭当前文件，有未保存改动时先要确认。
 pub(super) fn close_file(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
     let discard = flag(args, "discardChanges") == Some(true);
-    let dirty = session.is_dirty();
-    let is_cloud = session
-        .preference("saveLocation")
-        .and_then(Value::as_str)
-        .is_some_and(|v| v == "cloud");
-    let pending_sync_count = cloud_store::pending_queue_count(session);
-    let unsynced_warning = pending_sync_count > 0 || (dirty && is_cloud);
-
-    if (dirty || pending_sync_count > 0) && !discard {
+    if session.is_dirty() && !discard {
         return Ok(json!({
             "closed": false,
             "needsConfirmation": true,
-            "unsyncedWarning": unsynced_warning,
-            "pendingSyncCount": pending_sync_count,
             "active": session.tab_index(),
         }));
     }
 
-    // 即使确认关闭当前标签页，也保留磁盘 pendingQueue 供重连后继续同步
     let closed_tab = session.confirm_close_tab();
     if !closed_tab {
         session.replace_with(session.new_blank());
@@ -1046,9 +994,6 @@ pub(super) fn close_file(session: &mut Session, args: &Args) -> Result<Value, Co
         "closed": true,
         "tabClosed": closed_tab,
         "needsConfirmation": false,
-        "unsyncedWarning": false,
-        "pendingSyncCount": pending_sync_count,
-        "pendingQueuePreserved": pending_sync_count > 0,
         "active": session.tab_index(),
     }))
 }

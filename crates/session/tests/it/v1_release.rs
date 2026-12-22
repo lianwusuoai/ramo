@@ -13,7 +13,7 @@ fn v1_tier_table_names_only_registered_commands() {
     );
     // 审阅并撤回 Agent 改动是 Agent 控制的安全阀，虽在 ai. 前缀下也必须是正式档。
     assert_eq!(tiers::classify("ai.agent.review").0, Tier::Stable);
-    assert_eq!(tiers::classify("ai.credits").0, Tier::Hidden);
+    assert_eq!(tiers::classify("ai.agent").0, Tier::Hidden);
 }
 
 /// 桌面菜单、工具栏、面板直接引用的命令都必须是正式档：界面上出现的功能必须真的能用。
@@ -479,13 +479,6 @@ fn polar_relationship_avoids_intervening_topic() {
     for i in 1..100 {
         let (x, y) = mm_layout::cubic_point(l.relationships[0].points, i as f32 / 100.);
         assert!(!(x > a.x && x < a.right() && y > a.y && y < a.bottom()));
-    }
-}
-
-#[test]
-fn beta_hide_unconnected_editor_services() {
-    for id in ["edit.writingTools", "edit.dictation", "edit.spellCheck"] {
-        assert_eq!(tiers::classify(id).0, Tier::Hidden, "{id}");
     }
 }
 

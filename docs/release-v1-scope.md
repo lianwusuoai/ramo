@@ -14,18 +14,18 @@
 
 | 档位 | 桌面界面 | Agent（MCP / CLI） | 命令数 |
 |---|---|---|---:|
-| **正式** | 可以有入口 | 正常列出、正常执行 | 354 |
-| **实验** | 不放入口 | 提供实验原因及 `experimental` 标记 | 105 |
+| **正式** | 可以有入口 | 正常列出、正常执行 | 355 |
+| **实验** | 不放入口 | 提供实验原因及 `experimental` 标记 | 84 |
 | **只写字段** | 不放入口 | 标记 `fieldOnly`，不保证本机能呈现 | 32 |
-| **隐藏** | 不放入口 | 不列出；调用时拒绝并说明「第一版不提供」 | 49 |
+| **冻结** | 不放入口 | 不列出；调用时拒绝并说明「不提供」 | 21 |
 
-合计 540 条命令。档位只影响显示与说明，不删除任何代码和测试；以后转正只需改档位表。
+合计 492 条命令。档位只影响显示与说明；以后转正只需改档位表。0.17 起，没有服务端的 49 条命令（云、分享、账号、授权、更新等）连同实现一起删除，内置 AI 改为冻结。
 
-实现方式：档位表在 `crates/session/src/tiers.rs`，会话层本身不拦截任何命令（已有行为测试照常覆盖全部命令）。`mindmap_commands` 和 `mm commands` 不列隐藏命令，非正式命令带 `tier`、`tierNote`；`mindmap_run` 和 `mm run` 对隐藏命令返回 `unavailable-in-v1`，其余非正式命令的结果带 `tier`、`tierNote`。开发者调试可设 `MINDMAP_DEV_ALL_COMMANDS=1` 让 `mm` 放行全部命令（MCP 不受此开关影响）。测试 `v1_desktop_entries_use_only_stable_commands` 守住桌面入口只引用正式命令。
+实现方式：档位表在 `crates/session/src/tiers.rs`，会话层本身不拦截任何命令（已有行为测试照常覆盖全部命令）。`mindmap_commands` 和 `mm commands` 不列冻结的命令，非正式命令带 `tier`、`tierNote`；`mindmap_run` 和 `mm run` 对冻结的命令返回 `unavailable-in-v1`，其余非正式命令的结果带 `tier`、`tierNote`。开发者调试可设 `MINDMAP_DEV_ALL_COMMANDS=1` 让 `mm` 放行全部命令（MCP 不受此开关影响）。测试 `v1_desktop_entries_use_only_stable_commands` 守住桌面入口只引用正式命令。
 
-## 正式（354 条）
+## 正式（355 条）
 
-除下面列出的实验和隐藏命令以外的全部命令。按用户能做的事归纳：
+除下面列出的实验和冻结命令以外的全部命令。按用户能做的事归纳：
 
 - **文件**：新建、打开、保存、另存、最近文件、文件属性、旧版只读提示、附件打开。保存走「写出—读回—比对」的安全保存。桌面端可通过 `file.localHistory` 比较主题变化，恢复为新标签副本。覆盖保存时按文件路径保留最近 10 份不超过 32 MiB 的普通原包，受保护文件不新建快照。给文件加密不会清除原有快照。
 - **编辑**：主题增删改、拖动改父级、复制粘贴、撤销重做、查找替换、多选。
@@ -37,13 +37,12 @@
 - **导入**：Markdown、OPML、FreeMind、TextBundle，拖入文件和文件夹。
 - **Agent**：`mm mcp`、`mm mcp --attach`、`mm run`，以及 `doc.*` 查询命令；`ai.agent.review` 用于审阅和撤回 Agent 的改动，作为 Agent 控制的安全阀归入正式档。
 
-## 实验（105 条：可以用，但没验证到位）
+## 实验（84 条：可以用，但没验证到位）
 
 | 类别 | 命令 | 原因 |
 |---|---|---|
 | 文件加密 | `file.setPassword` `file.openEncrypted` | 按原版 27.01 规则实现，但没有和原版真机互相打开过 |
 | 恢复与版本 | `file.fileCache` `file.repairOpen` `file.versionHistory` | 自动草稿已实测强制退出和恢复，手动修复及历史版本仍需更多真实样本 |
-| 主动调用 AI | `ai.*` 中除 `ai.agent.review`、`ai.credits` 外的 21 条 | 需要用户自己配置模型或网关；未配置时如实报不可用；没有连真实服务验收 |
 | 打印 | `print.*` 11 条 | 能出 PDF；系统打印机只在 macOS/Unix 经 `lp` 提交，Windows 报不支持 |
 | 甘特图 | `gantt.*` 11 条 | 引擎和导出可用，桌面没有独立甘特窗口 |
 | Office 与其他格式 | `export.word` `export.excel` `export.powerpoint` `export.taskExcel` `export.taskCalendar` `export.customTheme` `import.word` `import.otherMindMap` `import.template` `import.customTheme` | 没在 Office 或原版软件里打开验收 |
@@ -62,9 +61,13 @@
 - 偏好与窗口：`pref.*` 中 9 条、`app.hide` `app.hideOthers` `app.showAll` `app.openQuickEntry` `app.quitKeepWindows` `window.tile`
 - 其他：`theme.defaultForNew` `theme.themeEditor.preview` `view.formatPanel.pitch` `view.formatPanel.skeleton` `view.stickerPanel` `view.illustrationPanel`
 
-## 隐藏（49 条：第一版不提供）
+## 冻结（21 条：内置 AI）
 
-没有真实的服务端，或者与「免费、离线、开源」的定位冲突。代码保留，以后决定去留。
+`ai.*` 中除 `ai.agent.review` 外的命令。没有连真实服务验收过，而 MCP 已经能接任意 AI。代码和测试保留，不对外提供，也不再扩展。审阅和撤回 Agent 改动的 `ai.agent.review` 仍是正式命令。
+
+## 不做（49 条，0.17 已删除）
+
+没有真实的服务端，或者与「免费、离线、开源」的定位冲突。以前的实现只在本机模拟，已经删除，要找回可以看 git 历史。清单里标「不做」，原因登记在 `crates/catalog` 的 `DROPPED` 表。
 
 | 类别 | 命令 | 原因 |
 |---|---|---|

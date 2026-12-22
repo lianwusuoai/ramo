@@ -1,38 +1,16 @@
-//! AI 图像处理、开发工具与账号登录 10 项引擎命令：
-//! `ai.illustration`、`ai.credits`、`ai.mapRefine`、`ai.reorganize`、
-//! `ai.removeImageBackground`、`ai.thinking`、`ai.mcp`、`ai.cli`、
-//! `account.signIn`、`account.signOut`。
+//! 内置 AI 的图像处理与开发工具：`ai.illustration`、`ai.mapRefine`、`ai.reorganize`、
+//! `ai.removeImageBackground`、`ai.thinking`、`ai.mcp`、`ai.cli`。已冻结，见 [`crate::tiers`]。
 
 use mm_model::Op;
 use serde_json::{Map, Value, json};
 
 use super::cloud_ai_ext::{load_ai_state, reject_if_discussion_mode, save_ai_state};
 use super::fields::{Owner, object_field, set_field};
-use super::share_ext::is_valid_email;
 use super::{flag, index, required_topic, sheet, text, topic};
 use crate::{Args, CommandError, Session};
 use std::path::{Path, PathBuf};
 
-pub(super) const ACCOUNT_STATE_KEY: &str = "account.state";
-
 const ILLUSTRATION_STYLES: &[&str] = &["flat", "handDrawn", "3d", "minimal", "watercolor"];
-const SIGN_IN_METHODS: &[&str] = &["email", "phone", "account", "google", "apple"];
-
-pub(super) fn load_account_state(session: &Session) -> Map<String, Value> {
-    session
-        .preference(ACCOUNT_STATE_KEY)
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default()
-}
-
-pub(super) fn save_account_state(
-    session: &mut Session,
-    state: Map<String, Value>,
-) -> Result<(), CommandError> {
-    session.set_preference(ACCOUNT_STATE_KEY, Value::Object(state))?;
-    Ok(())
-}
 
 /// 1. `ai.illustration`：为主题生成配图 / 图片（接入自选开放图像模型，验证像素并真实入包，可撤销）。
 pub(super) fn ai_illustration(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
@@ -110,75 +88,6 @@ pub(super) fn ai_illustration(session: &mut Session, args: &Args) -> Result<Valu
         "width": info.width,
         "height": info.height,
     }))
-}
-
-/// 2. `ai.credits`：原版差异说明——本软件不绑定任何官方计费服务。
-///
-/// 如实展示自选服务的真实用量（usageEndpoint 查询）或明确报告未知；
-/// 本地余额不得自行增加，purchase/consume 一律明确拒绝。
-pub(super) fn ai_credits(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
-    let action = text(args, "action").unwrap_or("status");
-
-    match action {
-        "status" => {
-            let cfg = crate::ai_provider::AiProviderConfig::from_session(session);
-            let usage_endpoint = cfg.as_ref().and_then(|c| c.usage_endpoint.clone());
-            let mut usage = Value::Null;
-            let mut usage_error: Option<String> = None;
-            let mut usage_source = Value::Null;
-            if let Some(endpoint) = usage_endpoint.as_deref() {
-                // 真实查询自选服务的用量端点；失败如实报告，绝不伪造数字
-                let mut headers: Vec<(String, String)> = Vec::new();
-                if let Some(env_name) = cfg.as_ref().and_then(|c| c.api_key_env.clone())
-                    && let Ok(key) = std::env::var(&env_name)
-                    && !key.is_empty()
-                {
-                    headers.push(("Authorization".into(), format!("Bearer {key}")));
-                }
-                match crate::ai_provider::http_get(endpoint, &headers, 10_000, 256 * 1024) {
-                    Ok((status, _ctype, bytes)) if (200..300).contains(&status) => {
-                        match serde_json::from_slice::<Value>(&bytes) {
-                            Ok(v) => {
-                                usage = v;
-                                usage_source = json!("provider-usage-endpoint");
-                            }
-                            Err(e) => {
-                                usage_error = Some(format!("用量端点响应不是合法 JSON：{e}"));
-                            }
-                        }
-                    }
-                    Ok((status, _, _)) => {
-                        usage_error = Some(format!("用量端点返回 HTTP {status}"));
-                    }
-                    Err(e) => {
-                        usage_error = Some(e.to_string());
-                    }
-                }
-            }
-            let configured = usage_endpoint.is_some();
-            Ok(json!({
-                "action": "status",
-                "billing": "not-applicable",
-                "balance": Value::Null,
-                "note": if configured {
-                    "本软件不绑定计费点数：展示的是自选 AI 服务的真实用量（usageEndpoint 查询）"
-                } else {
-                    "本软件不绑定计费点数：未配置用量查询端点（usageEndpoint），用量如实报告为未知"
-                },
-                "usage": usage,
-                "usageSource": usage_source,
-                "usageError": usage_error,
-                "usageConfigured": configured,
-                "purchasable": false,
-            }))
-        }
-        "purchase" | "consume" => Err(CommandError::BadArgs(format!(
-            "本软件不绑定任何计费点数服务，不支持本地余额的购买/扣减（{action}）；如需计费请在你自选 AI 服务商处处理——本地余额绝不允许自行增加"
-        ))),
-        other => Err(CommandError::BadArgs(format!(
-            "action 仅支持 status，收到 {other}（本软件无点数购买/扣减概念）"
-        ))),
-    }
 }
 
 /// 3. `ai.mapRefine`：导图精修——可预览的语义修改建议（提案-确认管线）。
@@ -961,7 +870,7 @@ pub(super) fn ai_cli(session: &mut Session, args: &Args) -> Result<Value, Comman
                 "",
                 "## 工具",
                 "",
-                "1. `mindmap_commands`：查询全部命令与参数（filter 缩小范围）",
+                "1. `mindmap_commands`：不带参数返回分组目录，用 filter 查某组命令的参数",
                 "2. `mindmap_run`：按顺序执行命令数组，形如",
                 "",
                 "```json",
@@ -1039,233 +948,4 @@ pub(super) fn ai_cli(session: &mut Session, args: &Args) -> Result<Value, Comman
             "action 仅支持 status/install/uninstall/skillPackage，收到 {other}"
         ))),
     }
-}
-
-fn hash_account_password(salt: &str, password: &str) -> String {
-    let mut cur = mm_format_xmind::sha256_hex(format!("{salt}:{password}").as_bytes());
-    for _ in 0..10_000 {
-        cur = mm_format_xmind::sha256_hex(format!("{salt}:{cur}").as_bytes());
-    }
-    cur
-}
-
-fn load_accounts_db(root: &std::path::Path) -> Result<Map<String, Value>, CommandError> {
-    let path = root.join("accounts.json");
-    match std::fs::read(&path) {
-        Ok(bytes) => serde_json::from_slice::<Value>(&bytes)
-            .ok()
-            .and_then(|v| v.as_object().cloned())
-            .ok_or_else(|| CommandError::Io("本地账号凭据库损坏".into())),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Map::new()),
-        Err(e) => Err(e.into()),
-    }
-}
-
-fn save_accounts_db(root: &std::path::Path, db: &Map<String, Value>) -> Result<(), CommandError> {
-    std::fs::create_dir_all(root)?;
-    let bytes = serde_json::to_vec_pretty(&Value::Object(db.clone()))
-        .map_err(|e| CommandError::Internal(format!("序列化账号库失败：{e}")))?;
-    crate::store::write_atomic(&root.join("accounts.json"), &bytes)?;
-    Ok(())
-}
-
-/// 9. `account.signIn`：支持本地加盐多轮哈希账号注册/校验、自托管 HTTP 身份认证与显式区分未验签离线名片。
-pub(super) fn account_sign_in(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
-    let action = text(args, "action").unwrap_or("login");
-    if !matches!(action, "login" | "register") {
-        return Err(CommandError::BadArgs(format!(
-            "action 仅支持 login/register，收到 {action}"
-        )));
-    }
-    let method = text(args, "method").unwrap_or("email");
-    if !SIGN_IN_METHODS.contains(&method) {
-        return Err(CommandError::BadArgs(format!(
-            "method 仅支持 {}，收到 {method}",
-            SIGN_IN_METHODS.join("/")
-        )));
-    }
-    let identifier = text(args, "identifier")
-        .or_else(|| text(args, "email"))
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| CommandError::BadArgs("登录需要 identifier 或 email 参数".into()))?;
-    if method == "email" && !is_valid_email(identifier) {
-        return Err(CommandError::BadArgs(
-            "email 登录方式要求有效的邮箱地址".into(),
-        ));
-    }
-    let id_key = identifier.to_lowercase();
-    let password = text(args, "password");
-    let endpoint = text(args, "endpoint")
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    let require_verified = flag(args, "requireVerified") == Some(true);
-
-    let (verified, auth_mode, display_name, session_token) = if let Some(ep) = endpoint {
-        if !ep.starts_with("http://") && !ep.starts_with("https://") {
-            return Err(CommandError::BadArgs(
-                "认证 endpoint 必须以 http:// 或 https:// 开头".into(),
-            ));
-        }
-        let pw = password.ok_or_else(|| {
-            CommandError::BadArgs("使用自托管认证端点登录时必须提供 password".into())
-        })?;
-        let url = format!("{}/auth/login", ep.trim_end_matches('/'));
-        let resp = crate::ai_provider::http_post_json(
-            &url,
-            &[],
-            &json!({ "method": method, "identifier": id_key, "password": pw }),
-            10_000,
-        )?;
-        if resp.get("authenticated").and_then(Value::as_bool) != Some(true) {
-            let reason = resp
-                .get("reason")
-                .and_then(Value::as_str)
-                .unwrap_or("用户名或密码错误");
-            return Err(CommandError::BadArgs(format!("身份验证未通过：{reason}")));
-        }
-        let remote_name = resp
-            .get("name")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .or_else(|| text(args, "name").map(str::trim).filter(|s| !s.is_empty()))
-            .unwrap_or(identifier)
-            .to_string();
-        let tok = resp
-            .get("token")
-            .and_then(Value::as_str)
-            .map(str::to_string)
-            .unwrap_or_else(|| {
-                format!(
-                    "tok-{}",
-                    &mm_format_xmind::sha256_hex(
-                        format!("{id_key}:{}", crate::cloud_store::now_ms()).as_bytes()
-                    )[..24]
-                )
-            });
-        (true, "self_hosted_http", remote_name, Some(tok))
-    } else if action == "register" {
-        let pw = password
-            .filter(|p| p.chars().count() >= 6)
-            .ok_or_else(|| CommandError::BadArgs("注册账号时 password 至少需要 6 个字符".into()))?;
-        let root = crate::cloud_store::resolve_store_dir(session, text(args, "storeDir"))?;
-        let mut db = load_accounts_db(&root)?;
-        if db.contains_key(&id_key) {
-            return Err(CommandError::BadArgs(format!("账号 {identifier} 已存在")));
-        }
-        let name = text(args, "name")
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .unwrap_or(identifier)
-            .to_string();
-        let salt = format!(
-            "acc-{}",
-            &mm_format_xmind::sha256_hex(
-                format!("{id_key}:{}", crate::cloud_store::now_ms()).as_bytes()
-            )[..16]
-        );
-        let hash = hash_account_password(&salt, pw);
-        db.insert(
-            id_key.clone(),
-            json!({
-                "identifier": id_key,
-                "method": method,
-                "name": name,
-                "salt": salt,
-                "passwordHash": hash,
-                "createdAtMs": crate::cloud_store::now_ms(),
-            }),
-        );
-        save_accounts_db(&root, &db)?;
-        let tok = format!(
-            "tok-{}",
-            &mm_format_xmind::sha256_hex(format!("{salt}:{hash}").as_bytes())[..24]
-        );
-        (true, "local_credential", name, Some(tok))
-    } else if let Some(pw) = password {
-        let root = crate::cloud_store::resolve_store_dir(session, text(args, "storeDir"))?;
-        let db = load_accounts_db(&root)?;
-        let record = db.get(&id_key).and_then(Value::as_object).ok_or_else(|| {
-            CommandError::BadArgs(format!(
-                "账号 {identifier} 尚未注册，请先使用 action=\"register\" 创建账号"
-            ))
-        })?;
-        let salt = record.get("salt").and_then(Value::as_str).unwrap_or("");
-        let expected_hash = record
-            .get("passwordHash")
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        let actual_hash = hash_account_password(salt, pw);
-        if actual_hash != expected_hash {
-            return Err(CommandError::BadArgs("密码错误，身份认证失败".into()));
-        }
-        let name = record
-            .get("name")
-            .and_then(Value::as_str)
-            .or_else(|| text(args, "name"))
-            .unwrap_or(identifier)
-            .to_string();
-        let tok = format!(
-            "tok-{}",
-            &mm_format_xmind::sha256_hex(
-                format!("{salt}:{expected_hash}:{}", crate::cloud_store::now_ms()).as_bytes()
-            )[..24]
-        );
-        (true, "local_credential", name, Some(tok))
-    } else if require_verified {
-        return Err(CommandError::BadArgs(
-            "requireVerified=true 时必须提供 password（本地凭据库）或自托管 endpoint 进行真实身份验证"
-                .into(),
-        ));
-    } else {
-        let name = text(args, "name")
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .unwrap_or(identifier)
-            .to_string();
-        // 兼容无密码本地名片模式，诚实标注未经过身份验证
-        (false, "local_profile_unverified", name, None)
-    };
-
-    let mut state = load_account_state(session);
-    state.insert("signedIn".into(), json!(true));
-    state.insert("verified".into(), json!(verified));
-    state.insert("authMode".into(), json!(auth_mode));
-    state.insert("method".into(), json!(method));
-    state.insert("identifier".into(), json!(identifier));
-    state.insert("name".into(), json!(display_name));
-    state.insert(
-        "plan".into(),
-        json!(state.get("plan").and_then(Value::as_str).unwrap_or("free")),
-    );
-    save_account_state(session, state)?;
-
-    Ok(json!({
-        "signedIn": true,
-        "verified": verified,
-        "authMode": auth_mode,
-        "method": method,
-        "identifier": identifier,
-        "name": display_name,
-        "sessionToken": session_token,
-    }))
-}
-
-/// 10. `account.signOut`：登出当前账号。
-pub(super) fn account_sign_out(session: &mut Session, _args: &Args) -> Result<Value, CommandError> {
-    let mut state = load_account_state(session);
-    let was_signed_in = state
-        .get("signedIn")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    state.insert("signedIn".into(), json!(false));
-    state.remove("method");
-    state.remove("identifier");
-    save_account_state(session, state)?;
-
-    Ok(json!({
-        "signedIn": false,
-        "wasSignedIn": was_signed_in,
-    }))
 }

@@ -13,11 +13,6 @@ fn window_management_and_quick_entry_commands() {
     ok(&mut s, "file.newTab", json!({}));
     assert_eq!(s.tabs().count(), 3);
 
-    let merged = ok(&mut s, "window.mergeAll", json!({}));
-    assert_eq!(merged["merged"], true);
-    assert_eq!(merged["tabBarVisible"], true);
-    assert_eq!(merged["tabs"], 3);
-
     let sw = ok(&mut s, "window.switch", json!({ "index": 1 }));
     assert_eq!(sw["active"], 1);
     let sw_next = ok(&mut s, "window.switch", json!({ "direction": "next" }));

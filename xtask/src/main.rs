@@ -4,6 +4,7 @@ mod bundle;
 mod compare;
 mod conform;
 mod corpus;
+mod editable;
 mod gate;
 mod icon;
 mod layers;
@@ -22,6 +23,7 @@ cargo xtask <子命令>
   layers            检查 crate 之间的依赖方向和第三方依赖白名单
   unsafe            检查 unsafe 只出现在 crates/platform（其余 crate 继承 forbid、源码里没有 unsafe）
   parity [--check]  生成 docs/parity-checklist.md；--check 只检查它是否过期
+  editable [目录]   真实文件能不能改：对每份 .xmind 抽主题，真的删、加、撤销一遍；不给目录时用样本库
   corpus            核对样本库清单里每个文件的摘要
   conform [--check] [--lock] [筛选词...]
                     原版行为对照：按 conformance/cases/ 的用例重做操作并比对，生成 docs/conformance.md；
@@ -42,6 +44,7 @@ fn main() -> ExitCode {
         Some("layers") => layers::run(&root),
         Some("unsafe") => unsafe_boundary::run(&root),
         Some("parity") => parity::run(&root, args.iter().any(|a| a == "--check")),
+        Some("editable") => editable::run(&root, &args[1..]),
         Some("corpus") => corpus::run(&root),
         Some("conform") => conform::run(&root, &args[1..]),
         Some("bundle") => bundle::run(&root),

@@ -1,17 +1,8 @@
 use super::*;
 
 #[test]
-fn app_rate_us_and_print_settings() {
+fn print_settings() {
     let mut s = Session::blank_seeded(121);
-
-    let rated = ok(
-        &mut s,
-        "app.rateUs",
-        json!({ "rating": 5, "comment": "非常流畅" }),
-    );
-    assert_eq!(rated["submitted"], true);
-    assert_eq!(rated["rating"], 5);
-    assert!(run(&mut s, "app.rateUs", json!({ "rating": 6 })).is_err());
 
     let pr = ok(
         &mut s,
@@ -202,4 +193,32 @@ fn print_split_page_size_and_monochrome_produce_real_multipage_pdf() {
     let split8_text = String::from_utf8_lossy(&split8_bytes);
     assert!(split8_text.contains("/Type /Pages /Count 8 "));
     assert_eq!(split8_text.matches("/Type /Page ").count(), 8);
+}
+
+#[test]
+fn print_gantt_and_watermark() {
+    let dir = TempDir::new("print-gantt");
+    let mut s = Session::blank_seeded(131);
+    let r = root(&mut s, 0);
+    let t1 = add(&mut s, &r, "需求评审");
+    ok(
+        &mut s,
+        "insert.task",
+        json!({ "topic": t1, "progress": 50 }),
+    );
+
+    let wm = ok(
+        &mut s,
+        "print.watermark",
+        json!({ "enabled": true, "size": "large", "tone": "dark", "text": "DRAFT" }),
+    );
+    assert_eq!(wm["enabled"], true);
+    assert_eq!(wm["size"], "large");
+    assert_eq!(wm["tone"], "dark");
+    assert!(run(&mut s, "print.watermark", json!({ "size": "huge" })).is_err());
+
+    let pdf_path = dir.path("gantt.pdf");
+    let pg = ok(&mut s, "print.gantt", json!({ "path": pdf_path }));
+    assert_eq!(pg["tasks"], 1);
+    assert!(std::fs::read(&pdf_path).unwrap().starts_with(b"%PDF-"));
 }

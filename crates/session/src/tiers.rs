@@ -4,7 +4,7 @@
 //! - 正式：照常列出、照常执行。
 //! - 实验：照常执行，但列出和返回时附上原因，提醒还没验证到位。
 //! - 只写字段：会把原版认识的字段写进文件，本软件自己还不显示效果。
-//! - 隐藏：第一版不提供。Agent 看不到，调用时拒绝（见 `mm-agent` 和 `mm` 命令行）。
+//! - 隐藏：不提供。Agent 看不到，调用时拒绝（见 `mm-agent` 和 `mm` 命令行）。
 //!
 //! 会话层（`Session::run`）不拦任何档位，所以已有的行为测试照常覆盖全部命令；
 //! 拦截只发生在面向用户和 Agent 的入口。以后转正，只改这里的表。
@@ -38,42 +38,17 @@ fn matches(key: &str, id: &str) -> bool {
     }
 }
 
-const NO_SERVICE: &str = "第一版不提供：没有可用的服务端，只有本机持久化和自托管端点的实现";
+/// 不对外提供的命令。先于实验表匹配。
+///
+/// 内置 AI 已冻结：没有连真实服务验收过，而 MCP 已经能接任意 AI。代码和测试保留，不再扩展。
+/// 云、分享、账号、授权、更新检查等没有服务端的命令已经删除，清单里标「不做」。
+const HIDDEN: &[(&str, &str)] = &[(
+    "ai.",
+    "不提供：内置 AI 已冻结。用 `mm mcp` 接自己的 AI 助手，可以执行全部编辑命令",
+)];
 
-/// 第一版不提供的命令。先于实验表匹配。
-const HIDDEN: &[(&str, &str)] = &[
-    ("edit.dictation", "当前未接入系统听写服务"),
-    ("edit.writingTools", "本地规则不能提供完整的写作与校对服务"),
-    ("edit.spellCheck", "当前未配备完整的拼写检查服务"),
-    ("cloud.", NO_SERVICE),
-    ("file.saveLocation", NO_SERVICE),
-    ("share.", NO_SERVICE),
-    ("account.", "第一版不提供：免费离线软件不需要账号"),
-    (
-        "app.enterLicense",
-        "第一版不提供：与免费开源定位冲突，不需要授权码",
-    ),
-    (
-        "app.licenseInfo",
-        "第一版不提供：与免费开源定位冲突，不需要授权码",
-    ),
-    ("app.subscriptionInfo", "第一版不提供：没有订阅"),
-    ("app.upgrade", "第一版不提供：没有付费版本"),
-    ("app.rateUs", "第一版不提供：没有应用商店页面"),
-    (
-        "ai.credits",
-        "第一版不提供：没有付费额度，AI 用用户自己配置的模型",
-    ),
-    ("app.checkForUpdates", "第一版不提供：还没有更新服务器"),
-    ("pref.autoUpdate", "第一版不提供：还没有更新服务器"),
-    ("pref.usageStats", "第一版不提供：不收集使用数据"),
-    ("pref.shareItems", NO_SERVICE),
-    (
-        "help.",
-        "第一版不提供：反馈、新闻、社区依赖外部服务，用户指南还没写",
-    ),
-    ("window.mergeAll", "第一版不提供：结果是模拟的"),
-];
+/// 从隐藏表的前缀里排除、照常提供的命令：审阅和撤回 Agent 的改动。
+const KEPT: &[&str] = &["ai.agent.review"];
 
 /// 可以用、但没验证到位的命令。
 /// 以前只写字段、现在画布和导出都画出效果的样式命令。画法按 docs/format 的说明实现，
@@ -132,11 +107,6 @@ const EXPERIMENTAL: &[(&str, &str)] = &[
     (
         "file.versionHistory",
         "实验：没有在真实崩溃和损坏文件上验证过",
-    ),
-    ("ai.agent.review", ""),
-    (
-        "ai.",
-        "实验：需要用户自己配置模型或网关，未配置时报不可用；没有连真实服务验收",
     ),
     (
         "print.",
@@ -205,15 +175,14 @@ const FIELD_ONLY: &[&str] = &[
 
 /// 命令的档位和给用户看的说明；正式命令的说明为空。
 pub fn classify(id: &str) -> (Tier, &'static str) {
+    if KEPT.contains(&id) {
+        return (Tier::Stable, "");
+    }
     if let Some((_, note)) = HIDDEN.iter().find(|(key, _)| matches(key, id)) {
         return (Tier::Hidden, note);
     }
     if let Some((_, note)) = EXPERIMENTAL.iter().find(|(key, _)| matches(key, id)) {
-        // 空说明表示从前缀里排除、归入正式，例如审阅撤回 Agent 改动的安全阀。
-        return match note.is_empty() {
-            true => (Tier::Stable, ""),
-            false => (Tier::Experimental, note),
-        };
+        return (Tier::Experimental, note);
     }
     if FIELD_ONLY.contains(&id) {
         return (Tier::FieldOnly, FIELD_ONLY_NOTE);
@@ -227,6 +196,7 @@ pub fn unknown_entries() -> Vec<&'static str> {
     HIDDEN
         .iter()
         .map(|(key, _)| *key)
+        .chain(KEPT.iter().copied())
         .chain(EXPERIMENTAL.iter().map(|(key, _)| *key))
         .chain(FIELD_ONLY.iter().copied())
         .filter(|key| !registry.iter().any(|c| matches(key, c.id)))

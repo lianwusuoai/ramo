@@ -174,7 +174,7 @@ fn drag_file_drag_folder_and_paste_content_undo_redo() {
 }
 
 #[test]
-fn p1_word_other_mindmap_textbundle_template_updates_recent_and_properties() {
+fn p1_word_other_mindmap_textbundle_template_recent_and_properties() {
     let dir = TempDir::new("p1-batch1");
 
     // 1) #44 import.word：自导出 3 主题（根->子->孙）回读精确还原 3 主题且层级一致
@@ -316,31 +316,7 @@ fn p1_word_other_mindmap_textbundle_template_updates_recent_and_properties() {
         .unwrap();
     assert_eq!(new_sb_href, format!("xmind:#{new_sa_id}"));
 
-    // 5) #6 app.checkForUpdates：读取真实更新清单并按 SemVer 判定有新版本，坏路径报错
-    let manifest_file = dir.path("updates.json");
-    std::fs::write(
-        &manifest_file,
-        r#"{"stable":{"version":"9.9.9","notes":"重大更新","downloadUrl":"https://example.org/dl"}}"#,
-    )
-    .unwrap();
-    let upd = ok(
-        &mut tmpl_dst,
-        "app.checkForUpdates",
-        json!({ "channel": "stable", "manifestPath": manifest_file }),
-    );
-    assert_eq!(upd["updateAvailable"], true);
-    assert_eq!(upd["latestVersion"], "9.9.9");
-    assert_eq!(upd["checkedRemote"], true);
-    assert!(
-        run(
-            &mut tmpl_dst,
-            "app.checkForUpdates",
-            json!({ "manifestPath": dir.path("missing-manifest.json") })
-        )
-        .is_err()
-    );
-
-    // 6) #22 file.openRecent 跨会话持久化与失效清理 + #36 file.properties 真实版本数
+    // 5) #22 file.openRecent 跨会话持久化与失效清理 + #36 file.properties 真实版本数
     let store_dir = dir.path("persist-store");
     let doc_a = dir.path("recent-a.xmind");
     let doc_b = dir.path("recent-b.xmind");

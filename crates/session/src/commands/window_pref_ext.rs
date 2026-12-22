@@ -1,5 +1,5 @@
 //! 窗口管理、快捷输入窗口入口与通用偏好设置命令（Module 9）：
-//! `window.tile`、`window.mergeAll`、`window.switch`、`window.tabMenu`、
+//! `window.tile`、`window.switch`、`window.tabMenu`、
 //! `app.openQuickEntry`、`pref.toolbarEffect`、`pref.language`、`pref.weekStart`、
 //! `pref.autoOpenAgent`、`pref.spellCheck`
 
@@ -52,17 +52,6 @@ pub(super) fn window_tile(session: &mut Session, args: &Args) -> Result<Value, C
     Ok(json!({
         "mode": mode,
         "fullScreen": matches!(mode, "fullScreenLeft" | "fullScreenRight"),
-    }))
-}
-
-/// 2. `window.mergeAll`：合并所有窗口为标签页并显示标签栏。
-pub(super) fn window_merge_all(session: &mut Session, _args: &Args) -> Result<Value, CommandError> {
-    session.tab_bar = Some(true);
-    Ok(json!({
-        "merged": true,
-        "tabBarVisible": session.tab_bar_visible(),
-        "tabs": session.tabs().count(),
-        "active": session.tab_index(),
     }))
 }
 

@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  actions: read # 查同一提交有没有别的运行
 
 # 同一分支连续推送时，只保留最新一次运行。
 concurrency:
@@ -24,9 +25,30 @@ env:
   CARGO_NET_RETRY: 10
 
 jobs:
+  # 同一个提交推到两个分支会触发两次运行，内容完全一样，只留先触发的那次。
+  # 先触发的那次已经失败或被取消时照常跑；合并请求测的是合并结果，也照常跑。
+  dedupe:
+    name: 查重
+    runs-on: ubuntu-latest
+    outputs:
+      skip: ${{ steps.check.outputs.skip }}
+    steps:
+      - id: check
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # 查不到时当作没有重复，宁可多跑一遍。
+        run: |
+          earlier=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$GITHUB_SHA&event=push&per_page=100" \
+            --jq "[.workflow_runs[] | select(.path | startswith(\".github/workflows/ci.yml\")) | select(.id < $GITHUB_RUN_ID) | select(.status != \"completed\" or .conclusion == \"success\")] | length") || earlier=0
+          echo "同一提交更早的有效运行：$earlier"
+          if [ "$earlier" -gt 0 ]; then echo "skip=true" >> "$GITHUB_OUTPUT"; fi
+
   # 每个系统一个任务：先过门禁，再在同一台机器上打试用包。门禁失败时后面的步骤不跑；
   # 两个系统互不等待，Mac 门禁过了就有 Mac 包，不受 Windows（预览版）拖累。
   gate:
+    needs: dedupe
+    if: needs.dedupe.outputs.skip != 'true'
     name: 门禁与试用包（${{ matrix.os }}）
     strategy:
       fail-fast: false

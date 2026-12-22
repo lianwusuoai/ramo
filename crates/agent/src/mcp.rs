@@ -12,6 +12,7 @@ use crate::Host;
 use mm_session::tiers::{self, Tier};
 use mm_session::{Args, commands};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::io::{BufRead, Write};
 
 /// 本服务认识的协议版本，新的在前。
@@ -21,7 +22,7 @@ const INSTRUCTIONS: &str = "\
 这是一个思维导图软件的控制接口，读写 .xmind 文件。\n\
 软件的每个功能都是一条命令，界面和这里调用的是同一条。\n\
 用法：\n\
-1. mindmap_commands 查看有哪些命令和各自的参数（可以用 filter 缩小范围）。\n\
+1. mindmap_commands 不带参数返回按功能分组的命令 ID；再用 filter 查某一组或某条命令的参数。\n\
 2. mindmap_run 按顺序执行一组命令。常用的开头：file.open 打开文件或 file.new 新建，\n\
    doc.outline 取得每个主题的 ID 和层级。修改主题的命令都用主题 ID 指明对象。\n\
 3. 改完用 file.save 或 file.saveAs 保存。edit.undo 可以撤销。\n\
@@ -320,10 +321,17 @@ fn list(arguments: &Value) -> Value {
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_lowercase();
-    // 隐藏档位的命令第一版不提供，不列给 Agent。
-    let found: Vec<Value> = commands::registry()
-        .iter()
-        .filter(|c| tiers::classify(c.id).0 != Tier::Hidden)
+    // 隐藏档位的命令不提供，不列给 Agent。
+    let visible = || {
+        commands::registry()
+            .iter()
+            .filter(|c| tiers::classify(c.id).0 != Tier::Hidden)
+    };
+    let all = arguments.get("all").and_then(Value::as_bool) == Some(true);
+    if filter.is_empty() && !all {
+        return directory(visible());
+    }
+    let found: Vec<Value> = visible()
         .filter(|c| {
             filter.is_empty()
                 || c.id.to_lowercase().contains(&filter)
@@ -334,19 +342,44 @@ fn list(arguments: &Value) -> Value {
     json!({ "count": found.len(), "commands": found })
 }
 
+/// 分组目录：只有命令 ID，不带参数。全部命令的完整说明有几百 KB，会占满 Agent 的上下文。
+fn directory<'a>(visible: impl Iterator<Item = &'a commands::CommandSpec>) -> Value {
+    let mut count = 0;
+    let mut groups: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for command in visible {
+        let (group, name) = command.id.split_once('.').unwrap_or((command.id, ""));
+        groups.entry(group).or_default().push(name);
+        count += 1;
+    }
+    let groups: Args = groups
+        .into_iter()
+        .map(|(group, names)| (format!("{group}."), json!(names.join(" "))))
+        .collect();
+    json!({
+        "count": count,
+        "groups": groups,
+        "next": "命令 ID 是组名加后面的名称，例如 topic.addChild。\
+                 用 filter 传组名（如 topic.）或命令 ID 查名称、说明和参数。",
+    })
+}
+
 fn tools() -> Value {
     json!([
         {
             "name": "mindmap_commands",
             "title": "查看导图命令",
             "annotations": { "readOnlyHint": true, "openWorldHint": false },
-            "description": "列出思维导图软件的命令：ID、中文名称、类别（query 只读 / edit 修改文档 / history 撤销重做 / file 读写文件）和参数。不是正式功能的命令带 tier（experimental 实验 / fieldOnly 只写文件字段）和 tierNote 说明限制。命令 ID 按功能分组，前缀如 file.、topic.、edit.、insert.、style.、text.、sheet.、structure.、export.、import.、doc.。",
+            "description": "查看思维导图软件的命令。不带参数时返回按功能分组的命令 ID；带 filter 时返回匹配命令的完整说明：ID、中文名称、类别（query 只读 / edit 修改文档 / history 撤销重做 / file 读写文件）和参数。不是正式功能的命令带 tier（experimental 实验 / fieldOnly 只写文件字段）和 tierNote 说明限制。命令 ID 按功能分组，前缀如 file.、topic.、edit.、insert.、style.、text.、sheet.、structure.、export.、import.、doc.。",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "filter": {
                         "type": "string",
-                        "description": "只列出 ID 或名称里含这段文字的命令，例如 topic. 或 导出。不填则列出全部。"
+                        "description": "只列出 ID 或名称里含这段文字的命令，例如 topic. 或 导出。不填则只返回分组目录。"
+                    },
+                    "all": {
+                        "type": "boolean",
+                        "description": "true 时返回全部命令的完整说明，有几百 KB，一般不需要"
                     }
                 }
             }

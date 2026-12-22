@@ -6,7 +6,6 @@
 
 mod ai_provider;
 pub(crate) mod cloud_store;
-pub(crate) mod collab_store;
 pub mod commands;
 mod error;
 mod focus;
@@ -706,7 +705,7 @@ impl Session {
         self.encryption_password.as_deref()
     }
 
-    /// 显式设置持久化云端仓库目录（供 CLI / 桌面端持久化云端数据与版本历史）。
+    /// 设置本机的持久化目录（版本历史、最近打开列表）。
     pub fn set_cloud_store_root(&mut self, dir: PathBuf) -> Result<(), CommandError> {
         let s = dir.display().to_string();
         let _ = cloud_store::resolve_store_dir(self, Some(&s))?;
@@ -726,16 +725,8 @@ impl Session {
         dir
     }
 
-    pub(crate) fn mark_saved_clean(&mut self) {
-        self.saved_state = self.history.state();
-    }
-
     pub(crate) fn set_path_for_restore(&mut self, path: PathBuf) {
         self.path = Some(path);
-    }
-
-    pub(crate) fn doc_mut_for_merge(&mut self) -> &mut Document {
-        &mut self.doc
     }
 
     /// 判断当前文档状态是否应以真实加密格式保存，并返回 `(明文口令, 可选提示)`。

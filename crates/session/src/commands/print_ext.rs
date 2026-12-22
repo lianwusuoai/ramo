@@ -1,5 +1,5 @@
-//! 应用评价与打印系统命令（Module 12）：
-//! `app.rateUs`、`print.map`、`print.printer`、`print.pageSize`、`print.scale`、
+//! 打印命令（Module 12）：
+//! `print.map`、`print.printer`、`print.pageSize`、`print.scale`、
 //! `print.split`、`print.background`、`print.monochrome`、`print.branch`、`print.zone`
 
 use super::{Args, flag, index, required_topic, sheet, text, write_export};
@@ -12,7 +12,6 @@ use std::path::Path;
 use std::process::Command;
 
 pub(super) const PRINT_CONFIG_KEY: &str = "printConfig";
-const RATE_US_KEY: &str = "appRateUs";
 
 const PAGE_SIZES: &[&str] = &["A3", "A4", "A5", "Letter", "Legal", "Tabloid", "B5"];
 const ORIENTATIONS: &[&str] = &["portrait", "landscape"];
@@ -334,28 +333,6 @@ fn maybe_write_pdf(
         pdf_from_jpegs(pages).ok_or_else(|| CommandError::BadArgs("没有可打印的页面".into()))?;
     write_export(path, &bytes, overwrite)?;
     Ok(Some((path_str.to_string(), bytes.len())))
-}
-
-/// 1. `app.rateUs`：评价应用（记录星级、评语或稍后提醒状态）。
-pub(super) fn app_rate_us(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
-    let rating = index(args, "rating");
-    if let Some(r) = rating
-        && !(1..=5).contains(&r)
-    {
-        return Err(CommandError::BadArgs("rating 必须是 1 到 5 的整数".into()));
-    }
-    let comment = text(args, "comment").map(str::trim).unwrap_or("");
-    let dismissed = flag(args, "dismiss").unwrap_or(false);
-    let submitted = rating.is_some();
-    let state = json!({
-        "submitted": submitted,
-        "rating": rating,
-        "comment": comment,
-        "dismissed": dismissed,
-        "storeUrl": "https://apps.apple.com/",
-    });
-    session.set_preference(RATE_US_KEY, state.clone())?;
-    Ok(state)
 }
 
 /// 2. `print.map`：打印当前画布或当前文件全部画布（可选输出为 .pdf）。

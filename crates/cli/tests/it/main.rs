@@ -142,76 +142,53 @@ fn run_save_refuses_a_dirty_tab_without_a_path() {
     assert_eq!(std::fs::read(&a).unwrap(), before, "不会只保存一部分");
 }
 
+/// 版本历史放在本机持久化目录里，重启后还能列出并恢复。
 #[test]
-fn cli_cloud_persists_real_package_across_process_restarts() {
-    let dir = TempDir::new("cli-cloud-persist");
-    let cloud_root = dir.path("cloud-vault");
+fn version_history_survives_process_restarts() {
+    let dir = TempDir::new("cli-version-persist");
+    let store = dir.path("store");
     let src = dir.path("source.xmind");
-    let downloaded = dir.path("restored.xmind");
+    let restored = dir.path("restored.xmind");
     write_document(&src, "CLI持久化测试", "跨进程子节点");
+    let run = |args: &[&str]| -> Vec<Value> {
+        let out = Command::new(env!("CARGO_BIN_EXE_mm"))
+            .env("MINDMAP_CLOUD_ROOT", &store)
+            .arg("run")
+            .args(args)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        assert!(out.status.success(), "{text}");
+        text.lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect()
+    };
 
-    // 进程 1：上传完整导图到云端
-    let out1 = Command::new(env!("CARGO_BIN_EXE_mm"))
-        .env("MINDMAP_CLOUD_ROOT", &cloud_root)
-        // 云命令第一版隐藏，这里验证的是它的真实实现，用开发者开关放行。
-        .env("MINDMAP_DEV_ALL_COMMANDS", "1")
-        .args([
-            "run",
-            &src,
-            "-c",
-            r#"cloud.saveToCloud {"title":"重启验证导图"}"#,
-        ])
-        .output()
-        .unwrap();
-    assert!(
-        out1.status.success(),
-        "stdout={} stderr={}",
-        String::from_utf8_lossy(&out1.stdout),
-        String::from_utf8_lossy(&out1.stderr)
-    );
-    let line1: Value = serde_json::from_str(
-        String::from_utf8_lossy(&out1.stdout)
-            .lines()
-            .next()
-            .unwrap(),
-    )
-    .unwrap();
-    assert_eq!(line1["ok"], true);
-    let file_id = line1["result"]["fileId"].as_str().unwrap().to_string();
+    let created = run(&[
+        &src,
+        "-c",
+        r#"file.versionHistory {"action":"create","label":"重启验证","docKey":"doc"}"#,
+    ]);
+    let version = created[0]["result"]["id"].as_str().unwrap();
 
-    // 进程 2：完全重启 CLI，列出云端文件并下载还原
-    let dl_cmd = format!(
-        r#"cloud.myWorks {{"action":"download","fileId":"{file_id}","path":"{}"}}"#,
-        downloaded.replace('\\', "\\\\")
+    let restore = format!(
+        r#"file.versionHistory {{"action":"restore","version":"{version}","docKey":"doc","discardChanges":true}}"#
     );
-    let out2 = Command::new(env!("CARGO_BIN_EXE_mm"))
-        .env("MINDMAP_CLOUD_ROOT", &cloud_root)
-        // 云命令第一版隐藏，这里验证的是它的真实实现，用开发者开关放行。
-        .env("MINDMAP_DEV_ALL_COMMANDS", "1")
-        .args([
-            "run",
-            "-c",
-            r#"cloud.myWorks {"action":"list"}"#,
-            "-c",
-            &dl_cmd,
-        ])
-        .output()
-        .unwrap();
-    assert!(
-        out2.status.success(),
-        "stdout={} stderr={}",
-        String::from_utf8_lossy(&out2.stdout),
-        String::from_utf8_lossy(&out2.stderr)
+    let save = format!(
+        r#"file.saveAs {{"path":"{}"}}"#,
+        restored.replace('\\', "\\\\")
     );
-    let lines: Vec<Value> = String::from_utf8_lossy(&out2.stdout)
-        .lines()
-        .map(|l| serde_json::from_str(l).unwrap())
-        .collect();
+    let lines = run(&[
+        "-c",
+        r#"file.versionHistory {"action":"list","docKey":"doc"}"#,
+        "-c",
+        &restore,
+        "-c",
+        &save,
+    ]);
     assert_eq!(lines[0]["result"]["count"], 1);
-    assert_eq!(lines[0]["result"]["files"][0]["title"], "重启验证导图");
     assert_eq!(lines[1]["result"]["verified"], true);
-
-    let reopened = Session::open(Path::new(&downloaded)).unwrap();
+    let reopened = Session::open(Path::new(&restored)).unwrap();
     assert_eq!(reopened.doc().live_count(), 2);
 }
 
@@ -383,16 +360,15 @@ fn p1_mm_commands_json_export_is_real_registry() {
             .any(|p| p["name"] == "parent"),
         "参数文档必须真实完整：{spec}"
     );
-    // ai.* 开放命令也真实存在（Agent 可发现开放 AI 管线）
-    assert!(arr.iter().any(|c| c["id"] == "ai.provider"));
-    assert!(arr.iter().any(|c| c["id"] == "ai.agent"));
+    // 审阅和撤回 Agent 改动的安全阀必须找得到。
+    assert!(arr.iter().any(|c| c["id"] == "ai.agent.review"));
 }
 
 /// 第一版范围：`mm run` 拒绝隐藏档位的命令，`mm commands` 不列出它们；
 /// 开发者开关 `MINDMAP_DEV_ALL_COMMANDS=1` 放行，供调试和验证这些命令的真实实现。
 #[test]
 fn v1_cli_refuses_hidden_commands_unless_developer_switch_is_on() {
-    let refused = mm(&["run", "-c", "account.profile {}"]);
+    let refused = mm(&["run", "-c", "ai.agent {}"]);
     assert!(!refused.status.success());
     let line = String::from_utf8_lossy(&refused.stdout);
     let reply: Value = serde_json::from_str(line.trim()).unwrap();
@@ -406,10 +382,7 @@ fn v1_cli_refuses_hidden_commands_unless_developer_switch_is_on() {
         .iter()
         .map(|c| c["id"].as_str().unwrap())
         .collect();
-    assert!(
-        !ids.iter().any(|id| id.starts_with("share.")),
-        "分享命令不应列出"
-    );
+    assert!(!ids.contains(&"ai.agent"), "冻结的内置 AI 不应列出");
     assert!(ids.contains(&"topic.addChild"));
 
     let unlocked = Command::new(env!("CARGO_BIN_EXE_mm"))
