@@ -36,12 +36,15 @@ impl TempFiles {
 
     /// 把内容写成一份只有当前用户能看的临时副本。
     pub(crate) fn put(&mut self, name: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
-        let mut builder = std::fs::DirBuilder::new();
         #[cfg(unix)]
-        {
+        let builder = {
             use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
-        }
+            let mut private = std::fs::DirBuilder::new();
+            private.mode(0o700);
+            private
+        };
+        #[cfg(not(unix))]
+        let builder = std::fs::DirBuilder::new();
         // 不用已经存在的文件夹：里面可能是别人的东西。
         let dir = loop {
             self.count += 1;
