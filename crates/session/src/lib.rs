@@ -202,6 +202,8 @@ pub struct Session {
     txn: Option<Txn>,
     agent_origin: bool,
     encryption_password: Option<String>,
+    /// 这份文档用过的密码。撤销改密码后，要能找回撤销后的那一个。
+    known_passwords: Vec<String>,
     encryption_hint: Option<String>,
     encryption_removed: bool,
     pub(crate) file_cache: Vec<commands::file_ops::CacheEntry>,
@@ -302,6 +304,7 @@ impl Session {
             txn: None,
             agent_origin: false,
             encryption_password: None,
+            known_passwords: Vec::new(),
             encryption_hint: None,
             encryption_removed: false,
             fetched_page: None,
@@ -407,6 +410,7 @@ impl Session {
             txn: None,
             agent_origin: false,
             encryption_password: is_enc.then(|| password.to_string()),
+            known_passwords: Vec::new(),
             encryption_hint: hint,
             encryption_removed: false,
             fetched_page: None,
@@ -453,6 +457,7 @@ impl Session {
             txn: None,
             agent_origin: false,
             encryption_password: None,
+            known_passwords: Vec::new(),
             encryption_hint: None,
             encryption_removed: false,
             fetched_page: None,
@@ -620,6 +625,7 @@ impl Session {
         // 剪切写入快照后，事务结束时的引用检查仍可能拒绝删除。
         let previous_marker = self.marker_clipboard.clone();
         let previous_clipboard = self.topic_clipboard.clone();
+        let password = self.password_record().cloned();
         self.txn = Some(Txn::default());
         let result = match (layout, commands::alignment::mode(id)) {
             (Some(layout), _) if id == "map.balance" => {
@@ -632,6 +638,9 @@ impl Session {
         };
         let result = result.and_then(|value| {
             commands::sync::follow(self)?;
+            if id != "file.setPassword" {
+                commands::file_ops::keep_password_record(self, password)?;
+            }
             Ok(value)
         });
         // 专区 autoFitContent 持续重算（P1 #208）：命令成功且事务内已有修改时，
@@ -776,7 +785,8 @@ impl Session {
         password: Option<String>,
         hint: Option<String>,
     ) {
-        self.encryption_password = password;
+        let old = std::mem::replace(&mut self.encryption_password, password);
+        self.known_passwords.extend(old);
         self.encryption_hint = hint;
         self.encryption_removed = false;
     }
@@ -820,29 +830,44 @@ impl Session {
         self.fetched_page = Some(page);
     }
 
-    pub fn active_encryption(&self) -> Option<(String, Option<String>)> {
-        let doc_pw_ext = self
-            .doc
-            .sheets()
-            .first()
-            .and_then(|s| s.extra.get("extensions"))
-            .and_then(Value::as_array)
-            .and_then(|arr| {
-                arr.iter().find(|e| {
+    /// 文档里的密码记录。画布会改序、会删，所以不能只看第一张。
+    pub(crate) fn password_record(&self) -> Option<&serde_json::Map<String, Value>> {
+        self.doc.sheets().iter().find_map(|sheet| {
+            sheet
+                .extra
+                .get("extensions")?
+                .as_array()?
+                .iter()
+                .find(|e| {
                     e.get("provider").and_then(Value::as_str) == Some("org.xmind.ui.password")
-                })
-            });
-        let doc_hint = doc_pw_ext
-            .and_then(|e| e.pointer("/content/hint"))
+                })?
+                .get("content")?
+                .as_object()
+        })
+    }
+
+    pub fn active_encryption(&self) -> Option<(String, Option<String>)> {
+        let record = self.password_record();
+        let hint = record
+            .and_then(|r| r.get("hint"))
             .and_then(Value::as_str)
             .map(str::to_string);
-        let should_encrypt =
-            doc_pw_ext.is_some() || (self.package.is_encrypted() && !self.encryption_removed);
-        if !should_encrypt {
+        if record.is_none() && (!self.package.is_encrypted() || self.encryption_removed) {
             return None;
         }
-        let pw = self.encryption_password.as_ref()?.clone();
-        let hint = doc_hint.or_else(|| self.encryption_hint.clone());
+        let latest = self.encryption_password.as_ref()?;
+        let known = || self.known_passwords.iter().chain([latest]);
+        let pw = match record {
+            // 改密码可以撤销，记录里的摘要对得上哪个密码就用哪个。
+            Some(record) => known()
+                .rev()
+                .find(|pw| commands::file_ops::verify_password_meta(record, pw))
+                .unwrap_or(latest),
+            // 没有记录说明设密码那一步撤销了，回到打开文件时的密码。
+            None => known().next().unwrap_or(latest),
+        }
+        .clone();
+        let hint = hint.or_else(|| self.encryption_hint.clone());
         Some((pw, hint))
     }
 

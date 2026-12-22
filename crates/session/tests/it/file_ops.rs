@@ -886,7 +886,7 @@ fn local_history_rejects_corruption_and_never_archives_protected_content() {
         .is_err()
     );
     assert_eq!(s.tabs().count(), 1);
-    ok(
+    let set = ok(
         &mut s,
         "file.setPassword",
         json!({"password":"test-local-only"}),
@@ -894,6 +894,10 @@ fn local_history_rejects_corruption_and_never_archives_protected_content() {
     ok(&mut s, "file.save", json!({}));
     assert_eq!(slot.parent().unwrap().read_dir().unwrap().count(), 1);
     assert!(run(&mut s, "file.localHistory", json!({})).is_err());
+    // 加密前留下的明文版本：要说出来，也要能清掉。
+    assert_eq!(set["unencryptedVersions"], 1);
+    ok(&mut s, "file.localHistory", json!({"action": "clear"}));
+    assert_eq!(slot.parent().unwrap().read_dir().unwrap().count(), 0);
 }
 
 #[test]
@@ -1034,4 +1038,92 @@ fn one_tab_that_cannot_be_drafted_does_not_stop_the_others() {
         .filter(|e| e.as_ref().unwrap().path().is_file())
         .count();
     assert_eq!(files, 2, "锁文件之外应该有第二页的草稿");
+}
+
+fn saved_readable(path: &str) -> bool {
+    Session::open(std::path::Path::new(path))
+        .unwrap()
+        .is_readable()
+}
+
+fn opens_with(path: &str, password: &str) -> bool {
+    Session::open_with_password(std::path::Path::new(path), password).is_ok_and(|s| s.is_readable())
+}
+
+/// 设好密码之后不管怎么动画布，存出来的都必须是加密的。
+#[test]
+fn a_password_survives_moving_and_removing_sheets() {
+    let dir = TempDir::new("password-sheets");
+    for (i, command) in ["sheet.move", "sheet.remove"].into_iter().enumerate() {
+        let mut s = Session::blank();
+        ok(&mut s, "sheet.add", json!({}));
+        let first = s.doc().sheets()[0].id.clone();
+        ok(&mut s, "file.setPassword", json!({"password": "a-1"}));
+        let args = match i {
+            0 => json!({"sheet": 0, "index": 1}),
+            _ => json!({"sheet": 0}),
+        };
+        ok(&mut s, command, args);
+        assert_ne!(s.doc().sheets()[0].id, first);
+        let path = dir.path(&format!("{i}.xmind"));
+        ok(&mut s, "file.saveAs", json!({"path": path}));
+        assert!(!saved_readable(&path), "{command} 之后存成了明文");
+        assert!(opens_with(&path, "a-1"));
+
+        let remove = json!({"currentPassword": "a-1", "remove": true});
+        ok(&mut s, "file.setPassword", remove);
+        ok(&mut s, "file.save", json!({}));
+        assert!(saved_readable(&path), "移除密码后应当能直接打开");
+        // 去掉密码以后就是普通文件，自动保护（草稿、历史）要恢复工作。
+        ok(&mut s, "file.fileCache", json!({"action": "snapshot"}));
+    }
+}
+
+/// 撤销改密码之后，存盘用的必须是撤销后的那个密码，否则用户打不开自己的文件。
+#[test]
+fn undoing_a_password_change_goes_back_to_the_old_password() {
+    let dir = TempDir::new("password-undo");
+    let path = dir.path("p.xmind");
+    let change = |s: &mut Session, from: &str, to: &str| {
+        let args = json!({"currentPassword": from, "password": to});
+        ok(s, "file.setPassword", args);
+    };
+    let mut s = Session::blank();
+    ok(&mut s, "file.setPassword", json!({"password": "old"}));
+    change(&mut s, "old", "new");
+    ok(&mut s, "edit.undo", json!({}));
+    ok(&mut s, "file.saveAs", json!({"path": path}));
+    assert!(opens_with(&path, "old") && !opens_with(&path, "new"));
+
+    // 重新打开后改密码再撤销，也一样。
+    let mut s = Session::open_with_password(std::path::Path::new(&path), "old").unwrap();
+    change(&mut s, "old", "newer");
+    ok(&mut s, "edit.undo", json!({}));
+    let root = root(&mut s, 0);
+    add(&mut s, &root, "改动");
+    ok(&mut s, "file.save", json!({}));
+    assert!(opens_with(&path, "old") && !opens_with(&path, "newer"));
+}
+
+/// 从加密文件里单独存一张画布，也得是加密的；拷到别的文件时不带走密码的摘要。
+#[test]
+fn sheets_taken_out_of_a_protected_file_stay_protected() {
+    let dir = TempDir::new("password-leak");
+    let mut s = Session::blank();
+    ok(&mut s, "file.setPassword", json!({"password": "a-1"}));
+    let path = dir.path("sheet.xmind");
+    let args = json!({"sheet": 0, "path": path});
+    let saved = ok(&mut s, "file.saveSheetAs", args);
+    assert_eq!(saved["encrypted"], true);
+    assert!(!saved_readable(&path) && opens_with(&path, "a-1"));
+
+    ok(&mut s, "sheet.copy", json!({"sheet": 0}));
+    ok(&mut s, "file.newTab", json!({}));
+    ok(&mut s, "sheet.paste", json!({}));
+    let path = dir.path("other.xmind");
+    ok(&mut s, "file.saveAs", json!({"path": path}));
+    let bytes = std::fs::read(&path).unwrap();
+    let opened = mm_format_xmind::open(bytes).unwrap();
+    let content = opened.package.entry_bytes("content.json").unwrap().unwrap();
+    assert!(!String::from_utf8_lossy(&content).contains("ui.password"));
 }

@@ -499,17 +499,13 @@ impl Package {
             out.write_all(&content)?;
             written_entries.push(CONTENT_JSON.to_string());
 
-            let meta_bytes = self
-                .decrypted
-                .get("metadata.json")
-                .cloned()
-                .unwrap_or_else(|| {
-                    format!(
-                        r#"{{"creator":{{"name":"mindmap-rs","version":"{}"}}}}"#,
-                        env!("CARGO_PKG_VERSION")
-                    )
-                    .into_bytes()
-                });
+            let meta_bytes = self.entry_bytes("metadata.json")?.unwrap_or_else(|| {
+                format!(
+                    r#"{{"creator":{{"name":"mindmap-rs","version":"{}"}}}}"#,
+                    env!("CARGO_PKG_VERSION")
+                )
+                .into_bytes()
+            });
             out.start_file("metadata.json", options)?;
             out.write_all(&meta_bytes)?;
             written_entries.push("metadata.json".to_string());
@@ -525,6 +521,13 @@ impl Package {
                 out.start_file(name, options)?;
                 out.write_all(bytes)?;
                 written_entries.push(name.clone());
+            }
+            for (name, bytes) in self.unencrypted_entries()? {
+                if !written_entries.contains(&name) && !self.staged.contains_key(&name) {
+                    out.start_file(&name, options)?;
+                    out.write_all(&bytes)?;
+                    written_entries.push(name);
+                }
             }
             for (name, bytes) in &self.staged {
                 out.start_file(name, options)?;
@@ -604,6 +607,21 @@ impl Package {
         Ok(out.finish()?.into_inner())
     }
 
+    /// 加密包里没有加密的条目（除内容和清单外）。普通包返回空。
+    fn unencrypted_entries(&self) -> Result<Vec<(String, Vec<u8>)>, FormatError> {
+        let Some(source) = self.source().filter(|_| self.encrypted_source) else {
+            return Ok(Vec::new());
+        };
+        let mut archive = ZipArchive::new(Cursor::new(source))?;
+        self.entries
+            .iter()
+            .map(|e| &e.name)
+            .filter(|n| *n != CONTENT_JSON && *n != MANIFEST_JSON)
+            .filter(|n| !self.decrypted.contains_key(*n))
+            .map(|n| Ok((n.clone(), read_entry(&mut archive, n)?)))
+            .collect()
+    }
+
     /// 把文档加密写为兼容原版 Xmind 27.01 的 `.xmind` 文件包（AES-128-CBC + PBKDF2-HMAC-SHA512）。
     /// `content.json`、`metadata.json` 及所有包内资源逐条用独立随机 salt/iv 加密，
     /// `manifest.json` 登记每个条目的 `encryption-data` 及可选 `password-hint`；跳过未加密旧缩略图以防泄露。
@@ -621,26 +639,17 @@ impl Package {
         }
         let content = write::content_json(doc)?;
         let mut plain_entries: BTreeMap<String, Vec<u8>> = BTreeMap::new();
-        let mut passthrough_entries: BTreeMap<String, Vec<u8>> = BTreeMap::new();
 
-        // 收集原包条目（如果是加密源包则取 decrypted，否则读未加密字节）
-        if let Some(source) = self.source() {
+        // 普通文件里的每个条目都要加密，包括旧格式的 content.xml：它可能带着全部内容。
+        // 旧预览图是画面本身，不留。
+        if let Some(source) = self.source()
+            && !self.encrypted_source
+        {
             let mut archive = ZipArchive::new(Cursor::new(source))?;
-            for i in 0..archive.len() {
-                let name = archive.by_index_raw(i)?.name().to_string();
-                if name == CONTENT_JSON || name == MANIFEST_JSON || name == THUMBNAIL_PNG {
-                    continue;
-                }
-                if name == CONTENT_XML {
-                    let raw = read_entry(&mut archive, &name)?;
-                    passthrough_entries.insert(name, raw);
-                    continue;
-                }
-                if let Some(plain) = self.decrypted.get(&name) {
-                    plain_entries.insert(name, plain.clone());
-                } else if !self.encrypted_source {
-                    let raw = read_entry(&mut archive, &name)?;
-                    plain_entries.insert(name, raw);
+            for entry in &self.entries {
+                let name = &entry.name;
+                if name != CONTENT_JSON && name != MANIFEST_JSON && name != THUMBNAIL_PNG {
+                    plain_entries.insert(name.clone(), read_entry(&mut archive, name)?);
                 }
             }
         }
@@ -678,9 +687,13 @@ impl Package {
                 serde_json::json!({ "encryption-data": enc_data }),
             );
         }
-        for (name, raw) in &passthrough_entries {
-            out.start_file(name, options)?;
-            out.write_all(raw)?;
+        // 加密包里本来就没加密的条目，原样留着。
+        for (name, raw) in self.unencrypted_entries()? {
+            if name != THUMBNAIL_PNG && !plain_entries.contains_key(&name) {
+                out.start_file(&name, options)?;
+                out.write_all(&raw)?;
+                file_entries.insert(name, serde_json::json!({}));
+            }
         }
 
         let mut manifest_obj = serde_json::Map::new();

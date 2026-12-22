@@ -8,14 +8,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 impl Session {
     pub(crate) fn protected(&self) -> bool {
-        self.package.is_encrypted()
-            || self.encryption_password.is_some()
-            || self.doc.sheets().iter().any(|s| {
-                s.extra
-                    .get("extensions")
-                    .and_then(|a| a.as_array())
-                    .is_some_and(|a| a.iter().any(|e| e["provider"] == "org.xmind.ui.password"))
-            })
+        self.package.is_encrypted() || self.password_record().is_some()
     }
     pub(crate) fn recovery_bytes(&self) -> Result<Vec<u8>, CommandError> {
         if self.protected() || !self.is_readable() {

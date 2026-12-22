@@ -423,3 +423,79 @@ fn explicit_empty_children_and_mixed_empty_groups_survive_title_edits() {
         expected
     );
 }
+
+fn listed(package: &mm_format_xmind::Package) -> Vec<&str> {
+    let mut names: Vec<_> = package.entries().iter().map(|e| e.name.as_str()).collect();
+    names.sort_unstable();
+    names
+}
+
+/// 普通文件加密时，包里每个条目都要变成密文；旧格式的 content.xml 可能带着全部内容。
+#[test]
+fn encrypting_a_file_leaves_no_readable_entry_behind() {
+    let content = sheet_json(r#"{"id":"r","title":"机密计划"}"#);
+    let secrets: [(&str, &[u8]); 4] = [
+        ("content.json", content.as_bytes()),
+        ("content.xml", "<title>机密计划</title>".as_bytes()),
+        ("notes/unknown.bin", "机密计划".as_bytes()),
+        ("Thumbnails/thumbnail.png", "机密计划".as_bytes()),
+    ];
+    let opened = open(pack(&secrets)).unwrap();
+    let doc = opened.document.unwrap();
+    let bytes = opened.package.write_encrypted(&doc, "pw", None).unwrap();
+    let locked = open(bytes.clone()).unwrap().package;
+    for name in listed(&locked) {
+        let raw = locked.entry_bytes(name).unwrap().unwrap();
+        assert!(
+            !String::from_utf8_lossy(&raw).contains("机密计划"),
+            "{name} 还能直接读到内容"
+        );
+    }
+    let unlocked = mm_format_xmind::open_with_password(bytes, "pw")
+        .unwrap()
+        .package;
+    for (name, data) in &secrets[1..3] {
+        assert_eq!(unlocked.entry_bytes(name).unwrap().as_deref(), Some(*data));
+    }
+}
+
+/// 加密包里也可能有本来就没加密、不认识的条目，再保存或去掉密码都不能丢。
+#[test]
+fn unencrypted_entries_of_a_protected_file_are_kept() {
+    let content = sheet_json(r#"{"id":"r","title":"标题"}"#);
+    let opened = open(xmind(&content)).unwrap();
+    let doc = opened.document.unwrap();
+    let locked = opened.package.write_encrypted(&doc, "pw", None).unwrap();
+    let source = open(locked).unwrap().package;
+    let mut entries: Vec<(&str, Vec<u8>)> = listed(&source)
+        .into_iter()
+        .map(|n| (n, source.entry_bytes(n).unwrap().unwrap()))
+        .collect();
+    entries.push(("future/unknown.bin", b"keep me".to_vec()));
+    let entries: Vec<(&str, &[u8])> = entries.iter().map(|(n, d)| (*n, d.as_slice())).collect();
+
+    let opened = mm_format_xmind::open_with_password(pack(&entries), "pw").unwrap();
+    let doc = opened.document.unwrap();
+    let again = opened.package.write_encrypted(&doc, "pw", None).unwrap();
+    let again = mm_format_xmind::open_with_password(again, "pw").unwrap();
+    let plain = open(opened.package.write(&doc).unwrap()).unwrap();
+    for (what, package) in [("再保存", again.package), ("去密码", plain.package)] {
+        let kept = package.entry_bytes("future/unknown.bin").unwrap();
+        assert_eq!(kept.as_deref(), Some(&b"keep me"[..]), "{what}");
+    }
+}
+
+/// 填充校验有 1/256 的机会放过错误的密码，解出来的乱码也必须报成密码错误。
+#[test]
+fn a_wrong_password_never_opens_the_file() {
+    let opened = open(xmind(&sheet_json(r#"{"id":"r","title":"标题"}"#))).unwrap();
+    let doc = opened.document.unwrap();
+    let locked = opened.package.write_encrypted(&doc, "pw", None).unwrap();
+    for i in 0..600 {
+        let result = mm_format_xmind::open_with_password(locked.clone(), &format!("wrong{i}"));
+        assert!(
+            matches!(result, Err(mm_format_xmind::FormatError::Crypto(_))),
+            "wrong{i}"
+        );
+    }
+}

@@ -850,7 +850,6 @@ padding 必须在 0 到 1000 之间	padding 必須在 0 到 1000 之間	padding 
 请先在桌面端保存文档	請先在桌面端儲存文件	Save the document in the desktop app first
 受保护或不可读文档无法启用本地历史	受保護或不可讀文件無法啟用本地歷史	Local history is not available for protected or unreadable documents
 版本不存在或已轮换，请重新查看历史	版本不存在或已輪換，請重新查看歷史	The version does not exist or has been rotated out. Check the history again
-action 只能是 list、compare 或 copy	action 只能是 list、compare 或 copy	action must be list, compare or copy
 偏好设置文件超过 4 MB	偏好設定檔案超過 4 MB	The settings file is larger than 4 MB
 偏好设置超过 4 MB	偏好設定超過 4 MB	The settings would be larger than 4 MB
 受保护或不可读取的文档不能写入明文缓存	受保護或不可讀取的文件不能寫入明文快取	Protected or unreadable documents cannot be written to an unencrypted cache
@@ -893,3 +892,5 @@ column 只能是 todo、doing、done、cancelled	column 只能是 todo、doing�
 快捷键登记不上	快捷鍵登記不上	The shortcut couldn't be registered
 快捷键被别的软件占用了	快捷鍵被別的軟體佔用了	Another app is already using this shortcut
 {} 不是 TextBundle，不会覆盖它	{} 不是 TextBundle，不會覆蓋它	{} is not a TextBundle, so it was not replaced
+action 只能是 list、compare、copy 或 clear	action 只能是 list、compare、copy 或 clear	action must be list, compare, copy, or clear
+读取 HTTP 响应超时	讀取 HTTP 回應逾時	The website took too long to respond

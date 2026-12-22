@@ -95,6 +95,15 @@ fn recent(at: u128) -> bool {
 }
 
 impl Session {
+    /// 这个文件在本机留了几个历史版本。它们都是没加密的，设密码时要告诉用户。
+    pub fn plain_versions(&self) -> usize {
+        let count = || {
+            let dir = directory(&self.prefs_dir()?, self.path()?, false).ok()?;
+            Some(slots(&dir).ok()?.len())
+        };
+        count().unwrap_or_default()
+    }
+
     pub(crate) fn archive_before_save(
         &self,
         path: &Path,
@@ -217,6 +226,15 @@ pub(crate) fn run(session: &mut Session, args: &Args) -> Result<Value, CommandEr
     let (Some(prefs), Some(path)) = (session.prefs_dir(), session.path()) else {
         return Err(CommandError::BadArgs("请先在桌面端保存文档".into()));
     };
+    let action = args.get("action").and_then(Value::as_str).unwrap_or("list");
+    if action == "clear" {
+        let dir = directory(&prefs, path, false)?;
+        let versions = slots(&dir)?;
+        for v in &versions {
+            fs::remove_file(dir.join(format!("{}.version", v.slot)))?;
+        }
+        return Ok(json!({"cleared": versions.len()}));
+    }
     if session.protected() || !session.is_readable() {
         return Err(CommandError::BadArgs(
             "受保护或不可读文档无法启用本地历史".into(),
@@ -224,7 +242,6 @@ pub(crate) fn run(session: &mut Session, args: &Args) -> Result<Value, CommandEr
     }
     let dir = directory(&prefs, path, false)?;
     let versions = slots(&dir)?;
-    let action = args.get("action").and_then(Value::as_str).unwrap_or("list");
     if action == "list" {
         let list: Vec<_> = versions
             .iter()
@@ -275,7 +292,7 @@ pub(crate) fn run(session: &mut Session, args: &Args) -> Result<Value, CommandEr
             Ok(json!({"restored":true,"tab":session.tab_index()}))
         }
         _ => Err(CommandError::BadArgs(
-            "action 只能是 list、compare 或 copy".into(),
+            "action 只能是 list、compare、copy 或 clear".into(),
         )),
     }
 }

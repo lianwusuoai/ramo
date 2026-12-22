@@ -65,8 +65,9 @@ impl<H: Host> Server<H> {
 
     /// 一直读到输入结束。每条回复占一行。
     pub fn serve(&mut self, input: impl BufRead, mut output: impl Write) -> std::io::Result<()> {
-        for line in input.lines() {
-            let line = line?;
+        for line in input.split(b'\n') {
+            // 编码坏掉的一行只影响它自己，不能让整个服务退出。
+            let line = String::from_utf8_lossy(&line?).into_owned();
             if line.trim().is_empty() {
                 continue;
             }

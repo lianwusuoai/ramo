@@ -200,6 +200,17 @@ fn protocol_errors_use_json_rpc_error_codes() {
 }
 
 #[test]
+fn a_badly_encoded_line_does_not_stop_the_server() {
+    let mut server = Server::new(Session::blank_seeded(1));
+    let mut input = b"\xff\xfe\r\n".to_vec();
+    input.extend_from_slice(br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#);
+    let mut output = Vec::new();
+    server.serve(input.as_slice(), &mut output).unwrap();
+    let text = String::from_utf8(output).unwrap();
+    assert!(text.lines().last().unwrap().contains("\"result\""));
+}
+
+#[test]
 fn serve_reads_lines_until_the_input_ends() {
     let mut server = Server::new(Session::blank_seeded(1));
     let input = concat!(

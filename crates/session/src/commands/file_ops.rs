@@ -4,7 +4,7 @@
 //! - 安全与修复：`file.setPassword`、`file.openEncrypted`、`file.repairOpen`
 //! - 关闭与附件：`file.closeFile`、`file.openAttachment`
 
-use super::fields::{Owner, extension, set_extension, set_field, unknown_shape};
+use super::fields::{Owner, set_extension, set_field};
 use super::templates::{LIBRARY_MAPS, TEMPLATES, TemplateSpec, localized};
 use super::{Args, doc_stats, flag, id_of, required_topic, resources, text, write_export};
 use crate::cloud_store;
@@ -422,18 +422,7 @@ fn hash_password(salt: &str, password: &str) -> String {
     )
 }
 
-fn read_password_meta(session: &Session) -> Result<Option<Map<String, Value>>, CommandError> {
-    if session.doc().sheets().is_empty() {
-        return Ok(None);
-    }
-    match extension(session, Owner::Sheet(0), PASSWORD_PROVIDER)? {
-        None => Ok(None),
-        Some((_, Value::Object(map))) => Ok(Some(map)),
-        Some(_) => Err(unknown_shape(PASSWORD_PROVIDER)),
-    }
-}
-
-fn verify_password_meta(meta: &Map<String, Value>, password: &str) -> bool {
+pub(crate) fn verify_password_meta(meta: &Map<String, Value>, password: &str) -> bool {
     let Some(salt) = meta.get("salt").and_then(Value::as_str) else {
         return false;
     };
@@ -441,6 +430,30 @@ fn verify_password_meta(meta: &Map<String, Value>, password: &str) -> bool {
         return false;
     };
     hash_password(salt, password) == expected
+}
+
+/// 把密码记录设成 `record`，每份文档最多一条。
+fn set_password_record(
+    session: &mut Session,
+    record: Option<Map<String, Value>>,
+) -> Result<bool, CommandError> {
+    let mut changed = false;
+    for sheet in 1..session.doc().sheets().len() {
+        changed |= set_extension(session, Owner::Sheet(sheet), PASSWORD_PROVIDER, None)?;
+    }
+    let record = record.map(Value::Object);
+    Ok(set_extension(session, Owner::Sheet(0), PASSWORD_PROVIDER, record)? | changed)
+}
+
+/// 密码跟着整份文档，不跟着某张画布：带记录的画布被删了要补上，从别的文件拷来的要去掉。
+pub(crate) fn keep_password_record(
+    session: &mut Session,
+    before: Option<Map<String, Value>>,
+) -> Result<(), CommandError> {
+    if session.password_record() != before.as_ref() && !session.doc().sheets().is_empty() {
+        set_password_record(session, before)?;
+    }
+    Ok(())
 }
 
 /// 5. `file.setPassword`：设置、修改或移除文件密码与密码提示（可撤销、只读文件拒绝）。
@@ -453,7 +466,7 @@ pub(super) fn set_password(session: &mut Session, args: &Args) -> Result<Value, 
     let current_pw = text(args, "currentPassword");
     let hint = text(args, "hint");
 
-    let existing = read_password_meta(session)?;
+    let existing = session.password_record().cloned();
     let has_existing_password = existing.is_some()
         || (session.package().is_encrypted() && session.active_encryption().is_some());
     if has_existing_password {
@@ -472,7 +485,7 @@ pub(super) fn set_password(session: &mut Session, args: &Args) -> Result<Value, 
     }
 
     if remove {
-        let changed = set_extension(session, Owner::Sheet(0), PASSWORD_PROVIDER, None)?;
+        let changed = set_password_record(session, None)?;
         session.mark_encryption_removed(true);
         return Ok(json!({
             "protected": false,
@@ -500,12 +513,7 @@ pub(super) fn set_password(session: &mut Session, args: &Args) -> Result<Value, 
         map.insert("hint".into(), json!(h));
     }
 
-    let changed = set_extension(
-        session,
-        Owner::Sheet(0),
-        PASSWORD_PROVIDER,
-        Some(Value::Object(map.clone())),
-    )?;
+    let changed = set_password_record(session, Some(map.clone()))?;
     session.set_encryption_credentials(Some(pw.to_string()), hint_opt);
     Ok(json!({
         "protected": true,
@@ -514,6 +522,8 @@ pub(super) fn set_password(session: &mut Session, args: &Args) -> Result<Value, 
         "keyDerivation": "PBKDF2WithHmacSHA512",
         "changed": changed,
         "hint": map.get("hint").cloned().unwrap_or(Value::Null),
+        // 以前留下的本机历史没有加密，用 file.localHistory 的 clear 可以清掉。
+        "unencryptedVersions": session.plain_versions(),
     }))
 }
 
@@ -580,7 +590,7 @@ pub(super) fn open_encrypted(session: &mut Session, args: &Args) -> Result<Value
     }
 
     // 情况 2：带有 org.xmind.ui.password 保护元数据
-    let meta = read_password_meta(&candidate)?;
+    let meta = candidate.password_record().cloned();
     if let Some(meta) = meta {
         let hint = meta.get("hint").cloned().unwrap_or(Value::Null);
         if hint_only {

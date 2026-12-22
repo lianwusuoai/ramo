@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const MAX_HTML_BYTES: usize = 1024 * 1024;
 const MAX_BINARY_BYTES: usize = 512 * 1024;
@@ -44,6 +44,20 @@ impl HttpResponse {
     }
 }
 
+/// 空格、换行和非 ASCII 字符按 URL 规则转义。换行原样发出去的话，
+/// 文件里的一个链接就能往请求里塞进别的内容。
+fn escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for b in text.bytes() {
+        if b.is_ascii_graphic() {
+            out.push(char::from(b));
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
 fn parse_url(url: &str) -> Result<(bool, String, u16, String), CommandError> {
     let (https, rest) = if let Some(r) = url.strip_prefix("https://") {
         (true, r)
@@ -54,10 +68,14 @@ fn parse_url(url: &str) -> Result<(bool, String, u16, String), CommandError> {
             "仅支持 http:// 或 https:// 网址，收到 {url}"
         )));
     };
-    let (authority, path) = match rest.find('/') {
+    // 井号后面的部分只给浏览器用，不发给服务器。
+    let rest = rest.split('#').next().unwrap_or(rest);
+    let (authority, path) = match rest.find(['/', '?']) {
         Some(idx) => (&rest[..idx], &rest[idx..]),
         None => (rest, "/"),
     };
+    let slash = if path.starts_with('?') { "/" } else { "" };
+    let path = format!("{slash}{}", escape(path));
     let (host, port) = match authority.rsplit_once(':') {
         Some((h, p)) if !h.contains(']') || authority.contains("]:") => {
             let port_num = p
@@ -70,10 +88,10 @@ fn parse_url(url: &str) -> Result<(bool, String, u16, String), CommandError> {
             if https { 443 } else { 80 },
         ),
     };
-    if host.is_empty() {
+    if host.is_empty() || host.contains(|c: char| c.is_whitespace() || c.is_control()) {
         return Err(CommandError::BadArgs(format!("网址缺少主机：{url}")));
     }
-    Ok((https, host, port, path.to_string()))
+    Ok((https, host, port, path))
 }
 
 /// 真实 HTTP GET，最多跟随 `MAX_REDIRECTS` 次 3xx 重定向。
@@ -127,7 +145,7 @@ fn plain_http_get(
         format!("{host}:{port}")
     };
     let request = format!(
-        "GET {path} HTTP/1.1\r\nHost: {authority}\r\nUser-Agent: mindmap-rs/0.1\r\nAccept: text/html,application/json,image/*,*/*;q=0.5\r\nConnection: close\r\n\r\n"
+        "GET {path} HTTP/1.1\r\nHost: {authority}\r\nUser-Agent: Ramo\r\nAccept: text/html,application/json,image/*,*/*;q=0.5\r\nConnection: close\r\n\r\n"
     );
     stream
         .write_all(request.as_bytes())
@@ -136,7 +154,12 @@ fn plain_http_get(
 
     let mut raw = Vec::new();
     let mut buf = [0u8; 8192];
+    // 单次读取的超时管不住一点一点往外挤的服务器，另外限制总时长。
+    let started = Instant::now();
     loop {
+        if started.elapsed() > timeout {
+            return Err(CommandError::Io("读取 HTTP 响应超时".into()));
+        }
         match stream.read(&mut buf) {
             Ok(0) => break,
             Ok(n) => {
@@ -244,6 +267,8 @@ fn https_get_curl(url: &str, timeout_ms: u64) -> Result<HttpResponse, CommandErr
     let child = curl
         .args([
             "-sS",
+            // 网址里的 {} 和 [] 就是普通字符，不要展开成多个网址。
+            "-g",
             "--max-time",
             &max_time_secs.to_string(),
             "-w",
@@ -319,6 +344,7 @@ pub(crate) fn resolve_url(base: &str, link: &str) -> String {
     if let Some(abs) = link.strip_prefix('/') {
         return format!("{scheme}://{authority}/{abs}");
     }
+    let path = path.split('?').next().unwrap_or("/");
     if link.starts_with('?') || link.starts_with('#') {
         return format!("{scheme}://{authority}{path}{link}");
     }
@@ -704,6 +730,24 @@ mod tests {
         assert_eq!(
             resolve_url(base, "https://other.com/y.png"),
             "https://other.com/y.png"
+        );
+    }
+
+    #[test]
+    fn unusual_urls_are_requested_correctly_and_cannot_inject_headers() {
+        let path = |url: &str| parse_url(url).unwrap().3;
+        assert_eq!(path("http://a.com?q=1"), "/?q=1");
+        assert_eq!(path("http://a.com/b#part"), "/b");
+        assert_eq!(path("http://a.com/图 1"), "/%E5%9B%BE%201");
+        assert_eq!(path("http://a.com/x\r\nEvil: 1"), "/x%0D%0AEvil:%201");
+        assert!(parse_url("http://a.com\r\nEvil: 1/").is_err());
+        assert_eq!(
+            resolve_url("http://a.com/dir/p?from=/x/y", "?q=2"),
+            "http://a.com/dir/p?q=2"
+        );
+        assert_eq!(
+            resolve_url("http://a.com/dir/p?from=/x/y", "b.png"),
+            "http://a.com/dir/b.png"
         );
     }
 

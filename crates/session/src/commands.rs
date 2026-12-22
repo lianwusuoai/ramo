@@ -5072,13 +5072,13 @@ static REGISTRY: &[CommandSpec] = &[
     },
     CommandSpec {
         id: "file.localHistory",
-        title: "查看本机保存历史、比较主题差异或恢复到新的未保存标签页",
+        title: "查看本机保存历史、比较主题差异、恢复到新的未保存标签页或清除历史",
         effect: Effect::File,
         params: &[
             opt(
                 "action",
                 ParamKind::Text,
-                "list（默认）列出版本，compare 比较当前内容，copy 恢复为副本",
+                "list（默认）列出版本，compare 比较当前内容，copy 恢复为副本，clear 删除这个文件的全部历史版本（删了找不回，要先得到用户同意）",
             ),
             opt(
                 "version",
@@ -7188,7 +7188,16 @@ fn file_save_sheet_as(session: &mut Session, args: &Args) -> Result<Value, Comma
     let sheet_id = single_doc.sheets()[0].id.clone();
     let sheet_title = single_doc.sheets()[0].title.clone();
     let topics = single_doc.live_count();
-    let bytes = session.package().write(&single_doc)?;
+    // 从加密文件里拿出来的画布，用同一个密码加密，不能悄悄变成明文。
+    let encryption = session.active_encryption();
+    let bytes = match &encryption {
+        Some((password, hint)) => {
+            session
+                .package()
+                .write_encrypted(&single_doc, password, hint.as_deref())?
+        }
+        None => session.package().write(&single_doc)?,
+    };
     write_export(path, &bytes, overwrite)?;
     Ok(json!({
         "path": path.display().to_string(),
@@ -7197,6 +7206,7 @@ fn file_save_sheet_as(session: &mut Session, args: &Args) -> Result<Value, Comma
         "title": sheet_title,
         "topics": topics,
         "bytes": bytes.len(),
+        "encrypted": encryption.is_some(),
     }))
 }
 

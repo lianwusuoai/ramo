@@ -36,6 +36,9 @@ pub(crate) struct Lock {
     password: String,
     again: String,
     hint: String,
+    /// 本机留着几个没加密的历史版本，以及要不要一起删掉。
+    versions: usize,
+    clear: bool,
     error: Option<String>,
 }
 
@@ -132,6 +135,7 @@ impl App {
         self.commit_edit();
         self.tool = Some(Tool::Lock(Lock {
             protected: self.session.active_encryption().is_some(),
+            versions: self.session.plain_versions(),
             ..Lock::default()
         }));
     }
@@ -328,6 +332,16 @@ impl App {
                     .labelled_by(label.id)
                     .on_hover_text(tr("提示不加密，任何人都能看到"));
             });
+            if form.versions > 0 {
+                ui.add_space(theme::GRID);
+                ui.checkbox(
+                    &mut form.clear,
+                    message(
+                        "同时删除本机的 {} 个历史版本，它们没有加密",
+                        &[&form.versions],
+                    ),
+                );
+            }
             warn(ui, &form.error);
             ui.add_space(theme::GRID);
             ui.horizontal(|ui| {
@@ -361,6 +375,14 @@ impl App {
         if self.run("file.setPassword", args).is_none() {
             form.error = self.status.take();
             return Some(form);
+        }
+        if form.clear
+            && !removing
+            && self
+                .run("file.localHistory", json!({"action": "clear"}))
+                .is_none()
+        {
+            return None;
         }
         self.status = Some(
             if removing {
