@@ -276,7 +276,7 @@ pub(super) fn task_working_days(session: &mut Session, args: &Args) -> Result<Va
 
     // ICS 导出：把当前（提交后的）非工作日例外写成 .ics。
     if let Some(path) = text(args, "exportIcs") {
-        exported = export_ics_file(path, &next)?;
+        exported = export_ics_file(path, &next, session.export_word("非工作日"))?;
     }
 
     Ok(json!({
@@ -536,7 +536,11 @@ fn parse_ics_file(path: &str) -> Result<Vec<IcsEvent>, CommandError> {
 }
 
 /// 把非工作日例外写成最小 ICS 日历。返回写出的事件数。
-fn export_ics_file(path: &str, calendar: &Map<String, Value>) -> Result<usize, CommandError> {
+fn export_ics_file(
+    path: &str,
+    calendar: &Map<String, Value>,
+    day_off: &str,
+) -> Result<usize, CommandError> {
     let mut events: Vec<String> = Vec::new();
     let empty = Vec::new();
     let arr = calendar
@@ -557,8 +561,9 @@ fn export_ics_file(path: &str, calendar: &Map<String, Value>) -> Result<usize, C
         let mut lines = vec![
             "BEGIN:VEVENT".to_string(),
             format!("UID:mm-{}-{compact}", events.len()),
+            super::office::ics_stamp(),
             format!("DTSTART;VALUE=DATE:{compact}"),
-            format!("SUMMARY:非工作日 {date}"),
+            format!("SUMMARY:{day_off} {date}"),
         ];
         let repeat = exc.get("repeat").and_then(Value::as_str).unwrap_or("none");
         if repeat != "none" {
@@ -595,12 +600,12 @@ fn export_ics_file(path: &str, calendar: &Map<String, Value>) -> Result<usize, C
         lines.push("END:VEVENT".to_string());
         events.push(lines.join("\r\n"));
     }
-    let mut out = String::from(
-        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//mindmap-rs//working-days//CN\r\n",
-    );
+    let mut out =
+        String::from("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Ramo//working-days//CN\r\n");
     for ev in &events {
-        out.push_str(ev);
-        out.push_str("\r\n");
+        for line in ev.split("\r\n") {
+            super::office::ics_line(&mut out, line);
+        }
     }
     out.push_str("END:VCALENDAR\r\n");
     std::fs::write(path, out).map_err(|e| CommandError::BadArgs(format!("写出日历失败：{e}")))?;

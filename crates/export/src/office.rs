@@ -35,7 +35,7 @@ fn xml_text(text: &str) -> String {
             '"' => out.push_str("&quot;"),
             '\'' => out.push_str("&apos;"),
             // XML 1.0 不允许的字符直接丢掉。
-            c if c < ' ' && c != '\t' && c != '\n' && c != '\r' => {}
+            c if !crate::xml_allows(c) => {}
             c => out.push(c),
         }
     }

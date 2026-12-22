@@ -233,15 +233,15 @@ impl Session {
     }
 
     pub(crate) fn new_names(&self) -> NewNames {
-        let code = self
-            .preference("language")
-            .and_then(Value::as_str)
-            .unwrap_or("auto");
-        NewNames::for_language(if code == "auto" {
-            self.prefs.system_language.unwrap_or("zh-CN")
-        } else {
-            code
-        })
+        NewNames::for_language(self.language_code())
+    }
+
+    /// 现在用的界面语言，如 `zh-CN`。
+    pub(crate) fn language_code(&self) -> &str {
+        match self.preference("language").and_then(Value::as_str) {
+            Some(code) if code != "auto" => code,
+            _ => self.prefs.system_language.unwrap_or("zh-CN"),
+        }
     }
 
     /// 绑定桌面配置路径。读取失败时保留现有偏好，后续保存仍须先读回原文件。

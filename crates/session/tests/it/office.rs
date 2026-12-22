@@ -176,3 +176,62 @@ fn export_task_calendar_writes_valid_ics_for_tasks() {
         .is_err()
     );
 }
+
+/// 标题里混进 XML 不收的字符（多半是从别处粘贴来的）时，每种格式都要照样导得出、打得开。
+#[test]
+fn characters_xml_forbids_do_not_break_any_export() {
+    let dir = TempDir::new("odd-chars");
+    let mut s = Session::blank();
+    let r = root(&mut s, 0);
+    let a = add(&mut s, &r, "前\u{fffe}\u{ffff}\u{1}后");
+    ok(&mut s, "insert.task", json!({"topic": a, "progress": 10}));
+    for (id, name) in [
+        ("file.export.svg", "a.svg"),
+        ("export.png", "a.png"),
+        ("export.pdf", "a.pdf"),
+        ("export.word", "a.docx"),
+        ("export.excel", "a.xlsx"),
+        ("export.powerpoint", "a.pptx"),
+        ("export.taskExcel", "b.xlsx"),
+        ("export.webPage", "a.html"),
+    ] {
+        let path = dir.path(name);
+        ok(&mut s, id, json!({"path": path}));
+        let bytes = std::fs::read(&path).unwrap();
+        let texts: Vec<Vec<u8>> = if bytes.starts_with(b"PK") {
+            let zip = mm_format_xmind::salvage_zip_entries(&bytes).unwrap();
+            zip.entries.into_values().collect()
+        } else {
+            vec![bytes]
+        };
+        for text in texts {
+            if let Ok(text) = std::str::from_utf8(&text) {
+                assert!(!text.contains(['\u{fffe}', '\u{ffff}', '\u{1}']), "{name}");
+            }
+        }
+    }
+}
+
+/// 日历文件按标准写：每行不超过 75 字节、折行不切断文字、每条都有生成时刻；说明跟着界面语言。
+#[test]
+fn task_calendar_folds_long_lines_and_speaks_the_users_language() {
+    let dir = TempDir::new("ics-lines");
+    let mut s = Session::blank();
+    ok(&mut s, "pref.language", json!({"language": "en"}));
+    let r = root(&mut s, 0);
+    let title = "很长的任务名😀".repeat(20);
+    let a = add(&mut s, &r, &title);
+    ok(
+        &mut s,
+        "insert.task",
+        json!({"topic": a, "progress": 10, "assignees": ["Ann"]}),
+    );
+    let path = dir.path("t.ics");
+    ok(&mut s, "export.taskCalendar", json!({"path": path}));
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.split("\r\n").all(|line| line.len() <= 75), "{text}");
+    let whole = text.replace("\r\n ", "");
+    assert!(whole.contains(&format!("SUMMARY:{title}\r\n")));
+    assert!(whole.contains("Assignees: Ann"), "{whole}");
+    assert!(whole.contains("\r\nDTSTAMP:2"));
+}

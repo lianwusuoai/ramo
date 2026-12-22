@@ -377,9 +377,12 @@ pub(super) fn gantt_export_image(
     };
 
     let sheet_obj = &session.doc().sheets()[sheet_idx];
-    let sheet_title = sheet_obj.title.as_deref().unwrap_or("画布");
+    let sheet_title = sheet_obj
+        .title
+        .as_deref()
+        .unwrap_or(session.export_word("画布"));
     let tasks = collect_gantt_tasks(session, sheet_idx);
-    let (svg, svg_w, svg_h) = render_gantt_svg(sheet_title, &tasks);
+    let (svg, svg_w, svg_h) = render_gantt_svg(sheet_title, &tasks, &session.gantt_words());
 
     let (width, height, bytes_len) = if fmt == "svg" {
         write_export(path, svg.as_bytes(), overwrite)?;

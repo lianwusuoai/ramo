@@ -1637,7 +1637,17 @@ fn date_millis(text: &str) -> Option<i64> {
     if parts.next().is_some() || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
         return None;
     }
-    Some(days_from_civil(year, month, day) * 86_400_000)
+    let days = days_from_civil(year, month, day);
+    // 2 月 30 日这样的日子会算到下个月去；次月 1 日减去本月 1 日才是本月天数。
+    let next = if month == 12 {
+        (year + 1, 1)
+    } else {
+        (year, month + 1)
+    };
+    if !(1970..=9999).contains(&year) || days >= days_from_civil(next.0, next.1, 1) {
+        return None;
+    }
+    Some(days * 86_400_000)
 }
 
 /// 任务表单里的日期按「年-月-日」填、时长按天填，提交前换成命令要的毫秒数。
@@ -1712,6 +1722,10 @@ mod tests {
         assert_eq!(date_millis("2024-02-29"), Some(1_709_164_800_000));
         assert_eq!(date_millis("2024-13-01"), None);
         assert_eq!(date_millis("明天"), None);
+        // 没有这一天的不能悄悄算成下个月。
+        assert_eq!(date_millis("2027-02-29"), None);
+        assert_eq!(date_millis("2026-04-31"), None);
+        assert!(date_millis("2026-12-31").is_some());
     }
 
     #[test]

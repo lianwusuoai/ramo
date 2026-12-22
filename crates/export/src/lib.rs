@@ -15,7 +15,7 @@ pub use adorn::{Adornments, adorn_sheet};
 pub use bg_remove::{ImageInfo, decode_image_info, remove_image_background};
 pub use fonts::FontMeasurer;
 pub use gantt::{
-    GanttScale, GanttTask, gantt_civil_from_days, render_gantt_svg, resolve_gantt_scale,
+    GanttScale, GanttTask, GanttWords, gantt_civil_from_days, render_gantt_svg, resolve_gantt_scale,
 };
 pub use mm_layout::{LegendDraw, LegendEntry, LegendRow, legend_entries};
 pub use raster::{
@@ -469,8 +469,10 @@ fn render_svg(scene: &SceneInput, spec: &SvgFrame) -> String {
             );
             let _ = write!(
                 out,
-                r##"<text class="legend-title" x="{:.1}" y="{:.1}" font-size="14" font-weight="bold" fill="#1f2a44">图例</text>"##,
-                legend.title.0, legend.title.1
+                r##"<text class="legend-title" x="{:.1}" y="{:.1}" font-size="14" font-weight="bold" fill="#1f2a44">{}</text>"##,
+                legend.title.0,
+                legend.title.1,
+                escape(&legend.heading)
             );
             for row in &legend.rows {
                 let (ix, iy, size) = row.icon;
@@ -1200,6 +1202,12 @@ pub fn base64(bytes: &[u8]) -> String {
     out
 }
 
+/// XML 1.0 不允许的字符：除制表、换行、回车以外的控制字符，以及两个「非字符」。
+/// 标题里混进一个，整张图、整份 Office 文件就打不开。
+pub(crate) fn xml_allows(c: char) -> bool {
+    !matches!(c, '\u{fffe}' | '\u{ffff}') && (c >= ' ' || matches!(c, '\t' | '\n' | '\r'))
+}
+
 fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
@@ -1208,8 +1216,8 @@ fn escape(text: &str) -> String {
             '<' => out.push_str("&lt;"),
             '>' => out.push_str("&gt;"),
             '"' => out.push_str("&quot;"),
-            // XML 1.0 不允许除制表、换行、回车以外的控制字符。
-            c if c < ' ' && c != '\t' => {}
+            '\n' | '\r' => {}
+            c if !xml_allows(c) => {}
             c => out.push(c),
         }
     }

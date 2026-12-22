@@ -124,8 +124,21 @@ pub fn gantt_civil_from_days(day: i64) -> (i64, u32, u32) {
     civil_from_days(day)
 }
 
+/// 图上除了任务内容以外的文字，由调用方按界面语言给出。
+pub struct GanttWords {
+    pub heading: &'static str,
+    pub task: &'static str,
+    pub date: &'static str,
+    pub progress: &'static str,
+    pub empty: &'static str,
+}
+
 /// 渲染真实时间轴甘特图 SVG，返回 `(svg文本, 宽, 高)`。
-pub fn render_gantt_svg(sheet_title: &str, tasks: &[GanttTask]) -> (String, u32, u32) {
+pub fn render_gantt_svg(
+    sheet_title: &str,
+    tasks: &[GanttTask],
+    words: &GanttWords,
+) -> (String, u32, u32) {
     const TABLE_W: f64 = 340.0;
     const RIGHT_PAD: f64 = 36.0;
     const HEADER_H: f64 = 78.0;
@@ -163,7 +176,8 @@ pub fn render_gantt_svg(sheet_title: &str, tasks: &[GanttTask]) -> (String, u32,
     );
     let _ = write!(
         svg,
-        r##"<text x="18" y="28" font-size="17" font-weight="bold" fill="#0f172a">Gantt Schedule — {} ({} tasks)</text>"##,
+        r##"<text x="18" y="28" font-size="17" font-weight="bold" fill="#0f172a">{} — {} ({})</text>"##,
+        words.heading,
         crate::escape(sheet_title),
         tasks.len()
     );
@@ -174,7 +188,8 @@ pub fn render_gantt_svg(sheet_title: &str, tasks: &[GanttTask]) -> (String, u32,
     );
     let _ = write!(
         svg,
-        r##"<text x="18" y="66" font-size="12" font-weight="600" fill="#475569">任务</text><text x="205" y="66" font-size="12" font-weight="600" fill="#475569">日期</text><text x="295" y="66" font-size="12" font-weight="600" fill="#475569">进度</text>"##
+        r##"<text x="18" y="66" font-size="12" font-weight="600" fill="#475569">{}</text><text x="205" y="66" font-size="12" font-weight="600" fill="#475569">{}</text><text x="295" y="66" font-size="12" font-weight="600" fill="#475569">{}</text>"##,
+        words.task, words.date, words.progress
     );
 
     // 纵向日期刻度与网格线
@@ -214,8 +229,9 @@ pub fn render_gantt_svg(sheet_title: &str, tasks: &[GanttTask]) -> (String, u32,
     if tasks.is_empty() {
         let _ = write!(
             svg,
-            r##"<text x="18" y="{:.1}" font-size="13" fill="#64748b">当前画布暂无任务</text>"##,
-            HEADER_H + 22.0
+            r##"<text x="18" y="{:.1}" font-size="13" fill="#64748b">{}</text>"##,
+            HEADER_H + 22.0,
+            words.empty
         );
     } else {
         for (i, (task, &(start_ms, due_ms))) in tasks.iter().zip(resolved.iter()).enumerate() {

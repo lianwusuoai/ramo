@@ -172,17 +172,18 @@ fn assignees_text(content: &Value) -> String {
 }
 
 fn task_rows(session: &Session) -> Vec<Vec<String>> {
-    let mut rows = vec![vec![
-        "画布".to_string(),
-        "主题".to_string(),
-        "状态".to_string(),
-        "进度".to_string(),
-        "优先级".to_string(),
-        "开始".to_string(),
-        "截止".to_string(),
-        "时长(天)".to_string(),
-        "负责人".to_string(),
-    ]];
+    let head = [
+        "画布",
+        "主题",
+        "状态",
+        "进度",
+        "优先级",
+        "开始",
+        "截止",
+        "时长（天）",
+        "负责人",
+    ];
+    let mut rows = vec![head.map(|w| session.export_word(w).to_string()).to_vec()];
     let doc = session.doc();
     for (si, sheet) in doc.sheets().iter().enumerate() {
         let sheet_name = sheet.title.clone().unwrap_or_default();
@@ -250,6 +251,32 @@ fn export_task_excel_with(
     }))
 }
 
+/// 写一行日历内容。标准（RFC 5545）规定一行不超过 75 字节，长的要折行，
+/// 续行以一个空格开头，而且不能从一个字中间断开。
+pub(super) fn ics_line(out: &mut String, line: &str) {
+    let mut room = 75;
+    for ch in line.chars() {
+        if ch.len_utf8() > room {
+            out.push_str("\r\n ");
+            room = 74;
+        }
+        out.push(ch);
+        room -= ch.len_utf8();
+    }
+    out.push_str("\r\n");
+}
+
+/// 标准要求每个条目都写明生成时刻（世界时）。
+pub(super) fn ics_stamp() -> String {
+    let seconds = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let (days, rest) = (seconds / 86_400, seconds % 86_400);
+    let day = ms_to_ics_date(i64::try_from(days).unwrap_or(0) * 86_400_000);
+    let (h, m, s) = (rest / 3600, rest / 60 % 60, rest % 60);
+    format!("DTSTAMP:{day}T{h:02}{m:02}{s:02}Z")
+}
+
 const ICS_NOTE: &str = "写法为本软件自定、未经原版确认：导出带有效 task 扩展的主题为 RFC 5545 iCalendar（.ics）VTODO 条目，日期按 UTC 毫秒时间戳换算";
 
 fn ics_escape(s: &str) -> String {
@@ -259,8 +286,8 @@ fn ics_escape(s: &str) -> String {
             '\\' => out.push_str("\\\\"),
             ';' => out.push_str("\\;"),
             ',' => out.push_str("\\,"),
-            '\r' => {}
             '\n' => out.push_str("\\n"),
+            c if c.is_control() => {}
             _ => out.push(ch),
         }
     }
@@ -285,10 +312,11 @@ fn export_task_calendar_with(
 ) -> Result<Value, CommandError> {
     let (path_str, path, overwrite) = destination(args, "ics")?;
     let mut ics =
-        String::from("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//mindmap-rs//Task Export//EN\r\n");
+        String::from("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Ramo//Task Export//EN\r\n");
     let mut tasks = 0usize;
+    let stamp = ics_stamp();
     let doc = session.doc();
-    for (si, sheet) in doc.sheets().iter().enumerate() {
+    for sheet in doc.sheets() {
         let mut stack = vec![sheet.root];
         while let Some(key) = stack.pop() {
             let Some(t) = doc.topic(key) else { continue };
@@ -308,8 +336,9 @@ fn export_task_calendar_with(
             }
             tasks += 1;
             ics.push_str("BEGIN:VTODO\r\n");
-            ics.push_str(&format!("UID:{}@mindmap-rs\r\n", ics_escape(&t.id)));
-            ics.push_str(&format!("SUMMARY:{}\r\n", ics_escape(t.title_str())));
+            ics_line(&mut ics, &format!("UID:{}@mindmap-rs", ics_escape(&t.id)));
+            ics_line(&mut ics, &stamp);
+            ics_line(&mut ics, &format!("SUMMARY:{}", ics_escape(t.title_str())));
             let ics_status = match status {
                 "done" => "COMPLETED",
                 "doing" | "in-progress" => "IN-PROCESS",
@@ -329,10 +358,10 @@ fn export_task_calendar_with(
             }
             let assignees = assignees_text(content);
             if !assignees.is_empty() {
-                ics.push_str(&format!(
-                    "DESCRIPTION:Sheet {si}; Assignees: {}\r\n",
-                    ics_escape(&assignees)
-                ));
+                let page = sheet.title.as_deref().unwrap_or_default();
+                let word = session.export_word("负责人");
+                let text = ics_escape(&format!("{page}\n{word}: {assignees}"));
+                ics_line(&mut ics, &format!("DESCRIPTION:{text}"));
             }
             ics.push_str("END:VTODO\r\n");
         }

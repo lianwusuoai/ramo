@@ -852,12 +852,12 @@ pub(super) fn export_pdf(session: &mut Session, args: &Args) -> Result<Value, Co
     let title = session.doc().sheets()[sheet_idx]
         .title
         .clone()
-        .unwrap_or_else(|| "甘特图".to_string());
+        .unwrap_or_else(|| session.export_word("画布").to_string());
     // 真实甘特图渲染：与 gantt.exportImage 同一幅时间轴图（任务条+依赖箭头+日期刻度），
     // 栅格化成 JPEG 装进 PDF——不再是纯文字页。
     let tasks = super::tools_ext::collect_gantt_tasks(session, sheet_idx);
     let task_count = tasks.len();
-    let (svg, _, _) = mm_export::render_gantt_svg(&title, &tasks);
+    let (svg, _, _) = mm_export::render_gantt_svg(&title, &tasks, &session.gantt_words());
     let (jpeg, width, height) = mm_export::svg_to_raster(&svg, mm_export::RasterFormat::Jpeg)
         .map_err(CommandError::BadArgs)?;
     let page = PdfImagePage {

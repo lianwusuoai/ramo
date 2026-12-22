@@ -676,7 +676,7 @@ pub(super) fn print_gantt(session: &mut Session, args: &Args) -> Result<Value, C
     let title = page.title.as_deref().unwrap_or("画布").to_string();
     let tasks = super::tools_ext::collect_gantt_tasks(session, sheet_idx);
     let task_count = tasks.len();
-    let (svg, _, _) = mm_export::render_gantt_svg(&title, &tasks);
+    let (svg, _, _) = mm_export::render_gantt_svg(&title, &tasks, &session.gantt_words());
 
     let overwrite = flag(args, "overwrite") == Some(true);
     let (jpeg, width, height) = mm_export::svg_to_raster(&svg, mm_export::RasterFormat::Jpeg)

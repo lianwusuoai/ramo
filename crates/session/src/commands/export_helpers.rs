@@ -14,7 +14,11 @@ pub(crate) fn layout_with_adornments(
     session: &Session,
     sheet_idx: usize,
 ) -> Result<(SheetLayout, Adornments), CommandError> {
-    layout_doc_with_adornments(session.doc(), sheet_idx)
+    let (layout, mut adornments) = layout_doc_with_adornments(session.doc(), sheet_idx)?;
+    if let Some(legend) = &mut adornments.legend {
+        legend.heading = session.export_word("图例").into();
+    }
+    Ok((layout, adornments))
 }
 
 pub(crate) fn layout_doc_with_adornments(

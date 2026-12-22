@@ -41,7 +41,7 @@ fn escape(text: &str) -> String {
             '>' => out.push_str("&gt;"),
             '"' => out.push_str("&quot;"),
             '\n' | '\t' => out.push(c),
-            c if c.is_control() => {}
+            c if c.is_control() || !crate::xml_allows(c) => {}
             c => out.push(c),
         }
     }
