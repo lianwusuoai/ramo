@@ -17,6 +17,7 @@ struct RenderedSheet {
     width: u32,
     height: u32,
     skipped_images: usize,
+    ratio: f32,
     adornments: mm_export::Adornments,
     layout: mm_layout::SheetLayout,
 }
@@ -35,7 +36,7 @@ fn render_one(
         |name: &str| -> Option<Vec<u8>> { session.package().entry_bytes(name).ok().flatten() };
     let stamp = export_date(session.view().raster.date)?;
     let overlays = export_helpers::export_overlays(session, sheet_idx, true);
-    let (bytes, width, height, skipped) = mm_export::rasterize_full(
+    let raster = mm_export::rasterize_measured(
         &session.view().raster,
         stamp.as_deref(),
         format,
@@ -49,10 +50,11 @@ fn render_one(
     )
     .map_err(CommandError::BadArgs)?;
     Ok(RenderedSheet {
-        bytes,
-        width,
-        height,
-        skipped_images: skipped,
+        bytes: raster.bytes,
+        width: raster.width,
+        height: raster.height,
+        skipped_images: raster.skipped,
+        ratio: raster.ratio,
         adornments,
         layout,
     })
@@ -132,6 +134,7 @@ fn export(session: &mut Session, args: &Args, format: RasterFormat) -> Result<Va
 
     let stamp = export_date(session.view().raster.date)?;
     let mut files = Vec::new();
+    let mut ratio = 1.0f32;
     let mut first: Option<(
         u32,
         u32,
@@ -141,6 +144,7 @@ fn export(session: &mut Session, args: &Args, format: RasterFormat) -> Result<Va
     )> = None;
     for (n, &sheet_idx) in targets.iter().enumerate() {
         let rendered = render_one(session, sheet_idx, branch, format)?;
+        ratio = ratio.min(rendered.ratio);
         let (width, height, skipped) = (rendered.width, rendered.height, rendered.skipped_images);
         let bytes = rendered.bytes.clone();
         let adornments = rendered.adornments.clone();
@@ -184,6 +188,8 @@ fn export(session: &mut Session, args: &Args, format: RasterFormat) -> Result<Va
         "topics": layout.nodes.len(),
         "width": width,
         "skippedImages": skipped,
+        // 图太大时整体缩小到位图上限以内；没有缩小时为 null。
+        "shrunkToPercent": (ratio < 1.0).then(|| (ratio * 100.0).round().max(1.0) as u32),
         "height": height,
         "unsupportedStructure": layout.unsupported_structure,
         "skippedTopics": layout.skipped_aux,

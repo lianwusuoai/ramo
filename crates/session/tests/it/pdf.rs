@@ -1,8 +1,8 @@
 use super::*;
 
-/// 检查是最小 PDF 1.4：有文件头、startxref 指到的位置确实是 xref 表、以 %%EOF 收尾。
+/// 检查是结构完整的矢量 PDF：有文件头、startxref 指到的位置确实是 xref 表、以 %%EOF 收尾。
 fn assert_pdf(bytes: &[u8], pages: usize) {
-    assert!(bytes.starts_with(b"%PDF-1.4"), "PDF 文件头");
+    assert!(bytes.starts_with(b"%PDF-1."), "PDF 文件头");
     let text = String::from_utf8_lossy(bytes);
     assert!(text.trim_end().ends_with("%%EOF"), "PDF 收尾");
     let needle = b"startxref\n";
@@ -15,11 +15,12 @@ fn assert_pdf(bytes: &[u8], pages: usize) {
     let num: usize = std::str::from_utf8(&rest[..end]).unwrap().parse().unwrap();
     assert!(bytes[num..].starts_with(b"xref"), "startxref 指向 xref");
     assert_eq!(
-        text.matches("/Type /Page ").count(),
+        text.matches("/Type/Page/").count(),
         pages,
         "页对象数等于 pages"
     );
-    assert!(text.contains("/Filter /DCTDecode"), "页面是 JPEG 图像");
+    assert!(!text.contains("/DCTDecode"), "页面不是一张图片");
+    assert!(text.contains("/ToUnicode"), "文字能选中和搜索");
 }
 
 #[test]
@@ -129,7 +130,7 @@ fn export_pdf_background_toggles_canvas_background() {
 
 fn first_media_box(bytes: &[u8]) -> (u32, u32) {
     let text = String::from_utf8_lossy(bytes);
-    let marker = "/MediaBox [0 0 ";
+    let marker = "/MediaBox[0 0 ";
     let start = text.find(marker).expect("包含 MediaBox") + marker.len();
     let end = start + text[start..].find(']').expect("MediaBox 结束");
     let mut parts = text[start..end].split_whitespace();
@@ -180,4 +181,34 @@ fn export_pdf_scope_controls_sheet_range_and_scale() {
     assert!(run(&mut s, "export.pdf.scope", json!({"scope": "branch"})).is_err());
     assert!(run(&mut s, "export.pdf.scope", json!({"scale": 0})).is_err());
     assert!(run(&mut s, "export.pdf.scope", json!({"scale": 3})).is_err());
+}
+
+#[test]
+fn oversized_maps_export_a_reduced_image_instead_of_failing() {
+    let dir = TempDir::new("oversized");
+    let children: Vec<String> = (0..1_500)
+        .map(|i| format!(r#"{{"id":"c{i}","title":"很长的主题标题用来撑大画布 {i}"}}"#))
+        .collect();
+    let mut s = from_content(&format!(
+        r#"[{{"id":"s","title":"大","rootTopic":{{"id":"r","title":"根","structureClass":"org.xmind.ui.logic.right","children":{{"attached":[{}]}}}}}}]"#,
+        children.join(",")
+    ));
+    let png = dir.path("big.png");
+    let v = ok(&mut s, "export.png", json!({"path": png}));
+    let percent = v["shrunkToPercent"].as_u64().unwrap();
+    assert!((1..100).contains(&percent), "{percent}");
+    let image = image::load_from_memory(&std::fs::read(&png).unwrap()).unwrap();
+    assert!(image.width() <= 16_384 && image.height() <= 16_384);
+    assert!(u64::from(image.width()) * u64::from(image.height()) <= 32_000_000);
+    // PDF 是矢量，不受像素上限影响。
+    let pdf = ok(&mut s, "export.pdf", json!({"path": dir.path("big.pdf")}));
+    assert_eq!(pdf["vector"], true, "{pdf}");
+
+    let mut small = launch_plan();
+    let v = ok(
+        &mut small,
+        "export.png",
+        json!({"path": dir.path("small.png")}),
+    );
+    assert_eq!(v["shrunkToPercent"], Value::Null, "放得下就不缩");
 }

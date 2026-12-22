@@ -8,6 +8,7 @@ mod adorn;
 mod bg_remove;
 mod gantt;
 mod raster;
+mod vector_pdf;
 mod video;
 pub use adorn::{Adornments, adorn_sheet};
 pub use bg_remove::{ImageInfo, decode_image_info, remove_image_background};
@@ -16,8 +17,8 @@ pub use gantt::{
 };
 pub use mm_layout::{LegendDraw, LegendEntry, LegendRow, legend_entries};
 pub use raster::{
-    RasterFormat, RasterOptions, preview_png, rasterize, rasterize_full, rasterize_zone,
-    svg_preview_png, svg_to_raster, thumbnail_png,
+    Raster, RasterFormat, RasterOptions, framed_svg, preview_png, rasterize, rasterize_full,
+    rasterize_measured, rasterize_zone, svg_preview_png, svg_to_raster, thumbnail_png,
 };
 pub use video::{PitchSlide, render_pitch_mp4};
 mod markdown;
@@ -33,8 +34,8 @@ pub use office::pptx_pitch;
 pub use office::{docx, pptx, xlsx, xlsx_table};
 pub use opml::opml;
 pub use pdf::{
-    PdfImagePage, PdfOptions, PrintPageOptions, pdf_from_jpegs, render_print_pages,
-    render_print_pages_full, text_image_page,
+    PdfImagePage, PdfOptions, PrintPageOptions, pdf_from_jpegs, pdf_from_svgs, render_print_pages,
+    render_print_pages_full, text_page_svg,
 };
 pub use pitch::{PitchPage, pitch_page_svg, pitch_pages, pitch_pages_from};
 pub use textbundle::{TEXTBUNDLE_INFO, textpack, textpack_with_assets};
@@ -128,6 +129,14 @@ pub fn svg_full(
     )
 }
 
+/// 专区导出时四周的留白。
+const PAD: f32 = 8.0;
+
+/// 专区导出画面的宽高，含四周留白。
+pub fn svg_zone_size(zone: mm_layout::Rect) -> (f32, f32) {
+    (zone.w + PAD * 2.0, zone.h + PAD * 2.0)
+}
+
 /// 专区导出 SVG：视口正好对齐专区范围（布局坐标），四周留白边。
 /// 这是「真正按专区边界裁切」的实现：画面只含专区内的内容。
 pub fn svg_zone(
@@ -138,8 +147,7 @@ pub fn svg_zone(
     overlays: &Overlays,
     zone: mm_layout::Rect,
 ) -> String {
-    const PAD: f32 = 8.0;
-    let (w, h) = (zone.w + PAD * 2.0, zone.h + PAD * 2.0);
+    let (w, h) = svg_zone_size(zone);
     let frame = Some((w, h, PAD - zone.x, PAD - zone.y));
     render_svg(
         &SceneInput {

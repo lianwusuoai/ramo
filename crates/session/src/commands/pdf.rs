@@ -1,12 +1,13 @@
-//! PDF 导出：把画布（或大纲、演说）栅格化为 JPEG 页，装进最小 PDF。
+//! PDF 导出：把画布（或大纲、演说）排成 SVG 页，再写成矢量 PDF。
 //!
-//! 写法为本软件自定、未经原版确认。导图页复用图片导出的栅格化管线；
+//! 写法为本软件自定、未经原版确认。导图页和图片导出用同一份画面；
 //! 大纲、演说内容排成文字页。选项来自 `ViewState::pdf`。
 
 use super::*;
-use mm_export::{PdfImagePage, RasterFormat, RasterOptions, text_image_page};
+use mm_export::{RasterOptions, pdf_from_svgs, text_page_svg};
 
-const PDF_NOTE: &str = "写法为本软件自定、未经原版确认：每页是一张 JPEG 图像，页面大小等于像素尺寸；大纲和演说内容排成文字页，不做分页";
+const PDF_NOTE: &str =
+    "写法为本软件自定、未经原版确认：页面大小等于画面尺寸；大纲和演说内容排成文字页，不做分页";
 
 pub(super) fn export_pdf(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
     export_pdf_with(session, args, || {})
@@ -91,16 +92,15 @@ fn export_pdf_with(
     };
     let scale = session.view().pdf.scale.clamp(1, 2);
     let background = session.view().pdf.background;
-    let mut pages: Vec<PdfImagePage> = Vec::new();
+    let mut pages: Vec<String> = Vec::new();
     for &i in &indices {
         match content {
-            "map" => pages.push(map_page(session, i, scale, background)?),
+            "map" => pages.push(map_page(session, i, background)?),
             "outline" => pages.push(outline_page(session, i)?),
             _ => pages.extend(pitch_pages(session, i)?),
         }
     }
-    let bytes = mm_export::pdf_from_jpegs(&pages)
-        .ok_or_else(|| CommandError::BadArgs("没有可导出的页面".into()))?;
+    let (bytes, raster_reason) = pdf_from_svgs(&pages, scale).map_err(CommandError::BadArgs)?;
     before_write();
     write_export(path, &bytes, overwrite)?;
     Ok(json!({
@@ -108,31 +108,24 @@ fn export_pdf_with(
         "content": content,
         "pages": pages.len(),
         "bytes": bytes.len(),
+        "vector": raster_reason.is_none(),
+        // 整份退回图片页的原因，矢量时为 null。
+        "rasterReason": raster_reason,
         "unconfirmed": PDF_NOTE,
     }))
 }
 
-fn map_page(
-    session: &Session,
-    index: usize,
-    scale: u32,
-    background: bool,
-) -> Result<PdfImagePage, CommandError> {
+fn map_page(session: &Session, index: usize, background: bool) -> Result<String, CommandError> {
     let (layout, adornments) = super::export_helpers::layout_with_adornments(session, index)?;
     let image =
         |name: &str| -> Option<Vec<u8>> { session.package().entry_bytes(name).ok().flatten() };
-    let mut options = RasterOptions {
-        scale,
+    let options = RasterOptions {
+        background: (!background).then_some([255, 255, 255]),
         ..Default::default()
     };
-    if !background {
-        options.background = Some([255, 255, 255]);
-    }
     let overlays = super::export_helpers::export_overlays(session, index, false);
-    let (jpeg, width, height, _) = mm_export::rasterize_full(
+    mm_export::framed_svg(
         &options,
-        None,
-        RasterFormat::Jpeg,
         &mm_export::SceneInput {
             doc: session.doc(),
             layout: &layout,
@@ -141,15 +134,11 @@ fn map_page(
             overlays: &overlays,
         },
     )
-    .map_err(CommandError::BadArgs)?;
-    Ok(PdfImagePage {
-        jpeg,
-        width,
-        height,
-    })
+    .map(|(svg, _)| svg)
+    .map_err(CommandError::BadArgs)
 }
 
-fn outline_page(session: &Session, index: usize) -> Result<PdfImagePage, CommandError> {
+fn outline_page(session: &Session, index: usize) -> Result<String, CommandError> {
     let doc = session.doc();
     let sheet = doc
         .sheets()
@@ -170,12 +159,12 @@ fn outline_page(session: &Session, index: usize) -> Result<PdfImagePage, Command
             stack.push((child, depth + 1));
         }
     }
-    text_image_page(&title, &lines).map_err(CommandError::BadArgs)
+    Ok(text_page_svg(&title, &lines))
 }
 
 /// 演说版式页面：先序遍历、每主题一页，套用统一幻灯片版式（标题/面包屑/列表/缩略图）。
 /// 与 `export.powerpoint` 共用 `mm_export::pitch_pages` 序列。
-fn pitch_pages(session: &Session, index: usize) -> Result<Vec<PdfImagePage>, CommandError> {
+fn pitch_pages(session: &Session, index: usize) -> Result<Vec<String>, CommandError> {
     let slides = mm_export::pitch_pages(session.doc(), index);
     if slides.is_empty() {
         return Err(CommandError::BadArgs("找不到这张画布".into()));
@@ -194,14 +183,7 @@ fn pitch_pages(session: &Session, index: usize) -> Result<Vec<PdfImagePage>, Com
     let background = layout.background.to_hex();
     let mut pages = Vec::with_capacity(slides.len());
     for slide in &slides {
-        let svg = mm_export::pitch_page_svg(slide, &background, Some(&thumb));
-        let (jpeg, width, height) =
-            mm_export::svg_to_raster(&svg, RasterFormat::Jpeg).map_err(CommandError::BadArgs)?;
-        pages.push(PdfImagePage {
-            jpeg,
-            width,
-            height,
-        });
+        pages.push(mm_export::pitch_page_svg(slide, &background, Some(&thumb)));
     }
     Ok(pages)
 }

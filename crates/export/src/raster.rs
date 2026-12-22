@@ -177,7 +177,28 @@ pub fn rasterize_full(
     format: RasterFormat,
     scene: &crate::SceneInput,
 ) -> Result<(Vec<u8>, u32, u32, usize), String> {
+    rasterize_measured(options, date, format, scene)
+        .map(|r| (r.bytes, r.width, r.height, r.skipped))
+}
+
+/// 位图连同「为了不超出上限缩小了多少」。
+pub fn rasterize_measured(
+    options: &RasterOptions,
+    date: Option<&str>,
+    format: RasterFormat,
+    scene: &crate::SceneInput,
+) -> Result<Raster, String> {
     render(options, date, format, scene, None)
+}
+
+pub struct Raster {
+    pub bytes: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+    /// 没能画出来的图片数。
+    pub skipped: usize,
+    /// 相对所选倍数的缩放，1 表示没有缩小。
+    pub ratio: f32,
 }
 
 /// 包内预览直接按目标像素栅格化，大图不分配原尺寸位图。
@@ -189,7 +210,7 @@ pub fn thumbnail_png(scene: &crate::SceneInput) -> Result<Vec<u8>, String> {
         scene,
         Some(1024),
     )
-    .map(|(bytes, ..)| bytes)
+    .map(|r| r.bytes)
 }
 
 /// 给 Agent 看的预览：最长边不超过 `max_side`，大图直接按目标像素栅格化。
@@ -204,16 +225,51 @@ pub fn preview_png(
         scene,
         Some(max_side),
     )
-    .map(|(bytes, width, height, _)| (bytes, width, height))
+    .map(|r| (r.bytes, r.width, r.height))
 }
 
-fn render(
+/// 解析导出用的 SVG，文字用系统字体。
+pub(crate) fn parse_svg(svg: &str) -> Result<usvg::Tree, String> {
+    let resolvers = usvg::Resolvers {
+        font: FONT_DB.get_or_init(system_fonts),
+        ..Default::default()
+    };
+    usvg::Tree::from_data(svg.as_bytes(), &usvg::Options::default(), &resolvers)
+        .map_err(|e| format!("SVG 解析失败: {e}"))
+}
+
+const MAX_SIDE: u32 = 16_384;
+const MAX_PIXELS: u64 = 32_000_000;
+
+/// 超出位图上限时要缩到几分之几；不超时为 1。
+fn shrink_to_limits(w: f32, h: f32) -> f32 {
+    let area = (MAX_PIXELS as f32 / (w * h)).sqrt();
+    // 各边向上取整后仍不能越界，留一点余量。
+    let ratio = (MAX_SIDE as f32 / w.max(h)).min(area);
+    if ratio < 1.0 { ratio * 0.999 } else { 1.0 }
+}
+
+/// 一张导出图的 SVG 和它的外框尺寸，位图和矢量 PDF 共用。
+pub(crate) struct Framed {
+    pub svg: String,
+    outer: (f32, f32),
+    skipped: usize,
+}
+
+/// 整张画布连同边距的 SVG，给矢量 PDF 用。第二项是没能放进来的图片数。
+pub fn framed_svg(
+    options: &RasterOptions,
+    scene: &crate::SceneInput,
+) -> Result<(String, usize), String> {
+    frame(options, None, RasterFormat::Jpeg, scene).map(|f| (f.svg, f.skipped))
+}
+
+fn frame(
     options: &RasterOptions,
     date: Option<&str>,
     format: RasterFormat,
     scene: &crate::SceneInput,
-    max_side: Option<u32>,
-) -> Result<(Vec<u8>, u32, u32, usize), String> {
+) -> Result<Framed, String> {
     let (doc, layout, image, adornments, overlays) = (
         scene.doc,
         scene.layout,
@@ -317,13 +373,27 @@ fn render(
         .count()
         .saturating_sub(loaded.get());
 
-    let fonts = FONT_DB.get_or_init(system_fonts);
-    let resolvers = usvg::Resolvers {
-        font: fonts,
-        ..Default::default()
-    };
-    let tree = usvg::Tree::from_data(svg.as_bytes(), &usvg::Options::default(), &resolvers)
-        .map_err(|e| format!("SVG 解析失败: {e}"))?;
+    Ok(Framed {
+        svg,
+        outer,
+        skipped,
+    })
+}
+
+fn render(
+    options: &RasterOptions,
+    date: Option<&str>,
+    format: RasterFormat,
+    scene: &crate::SceneInput,
+    max_side: Option<u32>,
+) -> Result<Raster, String> {
+    let Framed {
+        svg,
+        outer,
+        skipped,
+    } = frame(options, date, format, scene)?;
+    let tree = parse_svg(&svg)?;
+    let inset = if options.shadow { 12u32 } else { 0 };
 
     let size = tiny_skia::IntSize::from_wh(outer.0 as u32, outer.1 as u32)
         .ok_or_else(|| "非法图像尺寸".to_string())?;
@@ -331,7 +401,13 @@ fn render(
     if scale == 0 || scale > 3 {
         return Err(format!("非法倍数: {scale}"));
     }
-    let ratio = max_side.map_or(1., |limit| (limit as f32 / outer.0.max(outer.1)).min(1.));
+    let wanted = max_side.map_or(1., |limit| (limit as f32 / outer.0.max(outer.1)).min(1.));
+    // 图太大时缩小到上限以内，而不是拒绝导出。调用方从返回的像素尺寸看得出缩了多少。
+    let ratio = wanted
+        * shrink_to_limits(
+            outer.0 * scale as f32 * wanted,
+            outer.1 * scale as f32 * wanted,
+        );
     let scaled = |side: u32| ((side as f32 * ratio).ceil() as u32).max(1);
     let w = size
         .width()
@@ -351,9 +427,11 @@ fn render(
     if pixels > 32_000_000 {
         return Err(format!("像素总数超限: {pixels}"));
     }
-    let pad = inset * scale;
-    let transform = tiny_skia::Transform::from_scale(scale as f32 * ratio, scale as f32 * ratio)
-        .post_translate(pad as f32, pad as f32);
+    let unit = scale as f32 * ratio;
+    let px = |n: u32| (n as f32 * unit).round() as u32;
+    let pad = px(inset);
+    let transform =
+        tiny_skia::Transform::from_scale(unit, unit).post_translate(pad as f32, pad as f32);
     let mut pixmap =
         tiny_skia::Pixmap::new(w, h).ok_or_else(|| format!("画布创建失败: {w}x{h}"))?;
 
@@ -364,19 +442,20 @@ fn render(
     resvg::render(&tree, transform, &mut pixmap.as_mut());
 
     if options.shadow {
-        round_corners(
-            &mut pixmap,
-            options.radius.saturating_mul(scale),
-            RasterFormat::Png,
-            pad,
-        );
-        add_shadow(&mut pixmap, scale, format);
+        round_corners(&mut pixmap, px(options.radius), RasterFormat::Png, pad);
+        add_shadow(&mut pixmap, px(1).max(1), format);
     } else {
-        round_corners(&mut pixmap, options.radius.saturating_mul(scale), format, 0);
+        round_corners(&mut pixmap, px(options.radius), format, 0);
     }
     let bytes = format.encode(&pixmap)?;
 
-    Ok((bytes, w, h, skipped))
+    Ok(Raster {
+        bytes,
+        width: w,
+        height: h,
+        skipped,
+        ratio,
+    })
 }
 
 /// 专区位图导出：先渲染整张画布（含附加物与叠加层），再把画面平移到
@@ -465,16 +544,11 @@ pub fn svg_preview_png(bytes: &[u8]) -> Result<Vec<u8>, String> {
 /// 把一段独立的 SVG 栅格化为 PNG 或 JPEG 字节。
 /// 返回 `(图像字节, 宽, 高)`。
 pub fn svg_to_raster(svg: &str, format: RasterFormat) -> Result<(Vec<u8>, u32, u32), String> {
-    let fonts = FONT_DB.get_or_init(system_fonts);
-    let resolvers = usvg::Resolvers {
-        font: fonts,
-        ..Default::default()
-    };
-    let tree = usvg::Tree::from_data(svg.as_bytes(), &usvg::Options::default(), &resolvers)
-        .map_err(|e| format!("SVG 解析失败: {e}"))?;
+    let tree = parse_svg(svg)?;
     let size = tree.size();
-    let w = size.width().ceil().max(1.0) as u32;
-    let h = size.height().ceil().max(1.0) as u32;
+    let ratio = shrink_to_limits(size.width(), size.height());
+    let w = (size.width() * ratio).ceil().max(1.0) as u32;
+    let h = (size.height() * ratio).ceil().max(1.0) as u32;
     let mut pixmap =
         tiny_skia::Pixmap::new(w, h).ok_or_else(|| format!("画布创建失败: {w}x{h}"))?;
     if format == RasterFormat::Jpeg {
@@ -482,7 +556,7 @@ pub fn svg_to_raster(svg: &str, format: RasterFormat) -> Result<(Vec<u8>, u32, u
     }
     resvg::render(
         &tree,
-        tiny_skia::Transform::identity(),
+        tiny_skia::Transform::from_scale(ratio, ratio),
         &mut pixmap.as_mut(),
     );
     let bytes = format.encode(&pixmap)?;

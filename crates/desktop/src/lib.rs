@@ -2341,6 +2341,12 @@ impl App {
             {
                 message.push_str(tr("（部分主题、图片、联系线或结构无法完整绘制）"));
             }
+            if let Some(percent) = result["shrunkToPercent"].as_u64() {
+                message.push_str(&i18n::message(
+                    "（图太大，已缩小到 {percent}%。要看清细节请导出 PDF 或 SVG）",
+                    &[&percent],
+                ));
+            }
             self.status = Some(message);
         }
     }

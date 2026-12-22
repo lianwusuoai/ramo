@@ -69,10 +69,11 @@ pub const LAYERS: &[Layer] = &[
     },
     // L3：导出。resvg 和 image（MIT 或 Apache-2.0）用已有纯 Rust 功能集渲染和编解码图片。
     // zip 与 mm-format-xmind 用的是同一个（见 workspace.dependencies），写 docx/xlsx/pptx 包。
+    // krilla：写矢量 PDF 并嵌入字体子集，MIT OR Apache-2.0，纯 Rust。
     Layer {
         package: "mm-export",
         level: 3,
-        external: &["serde_json", "resvg", "image", "zip"],
+        external: &["serde_json", "resvg", "image", "zip", "krilla"],
     },
     // L4：引擎（命令注册表、事务、保存）
     Layer {

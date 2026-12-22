@@ -240,26 +240,31 @@ pub(super) fn export_branch(session: &mut Session, args: &Args) -> Result<Value,
                 session.package().entry_bytes(name).ok().flatten()
             };
             let overlays = super::export_helpers::export_overlays(session, sheet_idx, false);
-            let (jpeg, width, height, _) = mm_export::rasterize_full(
-                &session.view().raster,
-                None,
-                RasterFormat::Jpeg,
-                &mm_export::SceneInput {
-                    doc: session.doc(),
-                    layout: &layout,
-                    image: &image,
-                    adornments: Some(&adornments),
-                    overlays: &overlays,
-                },
-            )
-            .map_err(CommandError::BadArgs)?;
-            let page = mm_export::PdfImagePage {
-                jpeg,
-                width,
-                height,
+            let options = &session.view().raster;
+            let scene = mm_export::SceneInput {
+                doc: session.doc(),
+                layout: &layout,
+                image: &image,
+                adornments: Some(&adornments),
+                overlays: &overlays,
             };
-            let bytes = mm_export::pdf_from_jpegs(&[page])
-                .ok_or_else(|| CommandError::BadArgs("无法生成分支 PDF".into()))?;
+            // 圆角和阴影是位图效果，选了它们就整页用图片。
+            let bytes = if options.shadow || options.radius > 0 {
+                let (jpeg, width, height, _) =
+                    mm_export::rasterize_full(options, None, RasterFormat::Jpeg, &scene)
+                        .map_err(CommandError::BadArgs)?;
+                mm_export::pdf_from_jpegs(&[mm_export::PdfImagePage {
+                    jpeg,
+                    width,
+                    height,
+                }])
+                .ok_or_else(|| CommandError::BadArgs("无法生成分支 PDF".into()))?
+            } else {
+                mm_export::framed_svg(options, &scene)
+                    .and_then(|(svg, _)| mm_export::pdf_from_svgs(&[svg], options.scale))
+                    .map_err(CommandError::BadArgs)?
+                    .0
+            };
             write_export(path, &bytes, overwrite)?;
             Ok(json!({
                 "topic": id_of(session, key),
@@ -650,15 +655,8 @@ fn export_zone_document(
             overlays,
             zone_rect,
         );
-        let (jpeg, width, height) =
-            mm_export::svg_to_raster(&svg, RasterFormat::Jpeg).map_err(CommandError::BadArgs)?;
-        let page = mm_export::PdfImagePage {
-            jpeg,
-            width,
-            height,
-        };
-        let bytes = mm_export::pdf_from_jpegs(&[page])
-            .ok_or_else(|| CommandError::BadArgs("无法生成专区 PDF".into()))?;
+        let (width, height) = mm_export::svg_zone_size(zone_rect);
+        let (bytes, _) = mm_export::pdf_from_svgs(&[svg], 1).map_err(CommandError::BadArgs)?;
         write_export(path, &bytes, overwrite)?;
         return Ok(json!({
             "zone": zone_id,
@@ -667,8 +665,8 @@ fn export_zone_document(
             "format": "pdf",
             "path": path.display().to_string(),
             "items": item_count,
-            "width": width,
-            "height": height,
+            "width": width.ceil() as u32,
+            "height": height.ceil() as u32,
             "bytes": bytes.len(),
         }));
     }

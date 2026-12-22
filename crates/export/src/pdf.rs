@@ -322,9 +322,9 @@ pub fn pdf_from_jpegs(pages: &[PdfImagePage]) -> Option<Vec<u8>> {
 const TEXT_WIDTH: f32 = 794.0;
 const TEXT_LEFT: f32 = 64.0;
 
-/// 把标题和若干带缩进的文字行排成一张白底页面并栅格化为 JPEG。
-/// 大纲、演说内容的 PDF 页用；排版是本软件自定，不做分页。
-pub fn text_image_page(title: &str, lines: &[(usize, String)]) -> Result<PdfImagePage, String> {
+/// 把标题和若干带缩进的文字行排成一张白底页面。
+/// 大纲的 PDF 页用；排版是本软件自定，不做分页。
+pub fn text_page_svg(title: &str, lines: &[(usize, String)]) -> String {
     let line_height = 28.0f32;
     let top = 96.0f32;
     let height = (top + line_height * lines.len() as f32 + 48.0).max(200.0);
@@ -346,10 +346,27 @@ pub fn text_image_page(title: &str, lines: &[(usize, String)]) -> Result<PdfImag
         ));
     }
     svg.push_str("</svg>");
-    let (jpeg, width, height) = svg_to_jpeg(&svg)?;
-    Ok(PdfImagePage {
-        jpeg,
-        width,
-        height,
-    })
+    svg
+}
+
+/// 每段 SVG 一页。优先写成矢量 PDF；有内容写不进矢量时整份退回图片页。
+/// 第二项是退回图片页的原因，`None` 表示是矢量。
+pub fn pdf_from_svgs(pages: &[String], scale: u32) -> Result<(Vec<u8>, Option<String>), String> {
+    let reason = match crate::vector_pdf::vector_pdf(pages, scale as f32) {
+        Ok(bytes) => return Ok((bytes, None)),
+        Err(reason) => reason,
+    };
+    let images = pages
+        .iter()
+        .map(|svg| {
+            let (jpeg, width, height) = svg_to_jpeg(svg)?;
+            Ok(PdfImagePage {
+                jpeg,
+                width,
+                height,
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let bytes = pdf_from_jpegs(&images).ok_or("没有可导出的页面")?;
+    Ok((bytes, Some(reason)))
 }

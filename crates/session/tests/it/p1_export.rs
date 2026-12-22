@@ -215,7 +215,14 @@ fn p1_pdf_map_and_pitch_real_content() {
 /// 统计 PDF 页树里的页对象数（与 crates/session/tests/it/pdf.rs 同口径）。
 fn count_pdf_pages(bytes: &[u8]) -> usize {
     let text = String::from_utf8_lossy(bytes);
-    text.matches("/Type /Page ").count()
+    // 图片页和矢量页的写法差一个空格。
+    text.replace("/Type /Page", "/Type/Page")
+        .matches("/Type/Page")
+        .count()
+        - text
+            .replace("/Type /Pages", "/Type/Pages")
+            .matches("/Type/Pages")
+            .count()
 }
 
 /// 从 PDF 字节里抽出第一张内嵌 JPEG（DCTDecode 流是原始 JPEG 字节）。
@@ -1077,7 +1084,7 @@ fn p1_gantt_open_edit_return_view_model() {
     assert!(view["scale"]["minDay"].as_i64().is_some());
 }
 
-/// #75 补充：演说 PDF 页内容流里幻灯片是 1280x720 JPEG（版式证据）。
+/// #75 补充：演说 PDF 页内容流里幻灯片是 1280x720 的矢量页。
 #[test]
 fn p1_pitch_pdf_slide_dimensions() {
     let dir = TempDir::new("p1-pitch-dim");
@@ -1089,16 +1096,13 @@ fn p1_pitch_pdf_slide_dimensions() {
         json!({ "path": path, "content": "pitch", "overwrite": true }),
     );
     let bytes = std::fs::read(&path).unwrap();
-    let jpeg = first_embedded_jpeg(&bytes);
-    let img = image::load_from_memory(&jpeg).unwrap().to_rgba8();
-    assert_eq!(img.width(), 1280, "演说页宽必须是 1280");
-    assert_eq!(img.height(), 720, "演说页高必须是 720");
-    // 封面标题区必须有深色文字像素。
-    let dark = img
-        .pixels()
-        .filter(|px| px.0[0] < 100 && px.0[1] < 100 && px.0[2] < 110)
-        .count();
-    assert!(dark > 30, "封面必须有标题墨迹");
+    let text = String::from_utf8_lossy(&bytes);
+    assert!(
+        text.contains("/MediaBox[0 0 1280 720]"),
+        "演说页是 1280×720"
+    );
+    assert!(text.contains("/ToUnicode"), "标题是真文字");
+    assert!(!text.contains("/DCTDecode"), "整页不再是图片");
 }
 
 // ---------------------------------------------------------------

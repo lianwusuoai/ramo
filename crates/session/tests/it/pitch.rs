@@ -526,7 +526,7 @@ fn test_outline_export_print() {
     assert_eq!(r["content"], json!("outline"));
     assert_eq!(r["pages"], json!(1));
     let bytes = std::fs::read(&pdf_path).unwrap();
-    assert!(bytes.starts_with(b"%PDF-1.4\n"));
+    assert!(bytes.starts_with(b"%PDF-1."));
 
     // 未指定 overwrite 时拒绝覆盖
     assert!(
