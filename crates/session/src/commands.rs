@@ -32,6 +32,7 @@ pub(crate) mod file_ops;
 mod find_replace;
 mod gantt;
 mod import_ext;
+mod kanban;
 mod library;
 mod numbers;
 mod review;
@@ -55,7 +56,7 @@ pub use palette::PALETTES;
 pub use updates::latest_release;
 mod pdf;
 mod pitch;
-pub use pitch::{Pitch, PitchOptions};
+pub use pitch::{Pitch, PitchOptions, Slide};
 mod selection;
 mod sheet_fields;
 pub(super) mod structure;
@@ -950,10 +951,7 @@ static REGISTRY: &[CommandSpec] = &[
                 .pitch
                 .as_mut()
                 .ok_or_else(|| CommandError::BadArgs("请先开始演说".into()))?;
-            let last = pitch.slides.len().saturating_sub(1);
-            if pitch.index < last {
-                pitch.index += 1;
-            }
+            pitch.go(true);
             Ok(pitch.status())
         },
     },
@@ -968,7 +966,7 @@ static REGISTRY: &[CommandSpec] = &[
                 .pitch
                 .as_mut()
                 .ok_or_else(|| CommandError::BadArgs("请先开始演说".into()))?;
-            pitch.index = pitch.index.saturating_sub(1);
+            pitch.go(false);
             Ok(pitch.status())
         },
     },
@@ -1013,7 +1011,7 @@ static REGISTRY: &[CommandSpec] = &[
             let start = pitch.index + 1;
             for i in start..pitch.slides.len() {
                 if pitch.slides[i].depth <= cur_depth {
-                    pitch.index = i;
+                    pitch.show(i);
                     break;
                 }
             }
@@ -1032,7 +1030,7 @@ static REGISTRY: &[CommandSpec] = &[
                 .as_mut()
                 .ok_or_else(|| CommandError::BadArgs("请先开始演说".into()))?;
             if let Some(parent) = pitch.slides[pitch.index].parent {
-                pitch.index = parent;
+                pitch.show(parent);
             }
 
             Ok(pitch.status())
@@ -1062,7 +1060,7 @@ static REGISTRY: &[CommandSpec] = &[
     },
     CommandSpec {
         id: "pitch.aspectRatio",
-        title: "设置演说模式画幅比例（auto/16:9/4:3/9:16/1:1）",
+        title: "设置演说模式画幅比例（auto/16:9/4:3/9:16/3:4/1:1）",
         effect: Effect::View,
         params: &[req("ratio", ParamKind::Text, "画幅比例")],
         run: pitch::aspect_ratio,
@@ -1104,7 +1102,7 @@ static REGISTRY: &[CommandSpec] = &[
     },
     CommandSpec {
         id: "pitch.delivery",
-        title: "设置演说展示节奏（allAtOnce/byBranch/byTopic）",
+        title: "设置演说展示节奏（allAtOnce 一次全出，byBranch 下级逐条出现，byTopic 每出一条先讲完它那一支）",
         effect: Effect::View,
         params: &[req("mode", ParamKind::Text, "展示节奏模式")],
         run: pitch::delivery,
@@ -1128,7 +1126,7 @@ static REGISTRY: &[CommandSpec] = &[
     },
     CommandSpec {
         id: "pitch.branding",
-        title: "开启或关闭演说品牌标识，并可选设置自定义标识文字",
+        title: "演说页角落的落款文字；没填文字就不显示",
         effect: Effect::View,
         params: &[
             ENABLED,
@@ -1555,6 +1553,58 @@ static REGISTRY: &[CommandSpec] = &[
         effect: Effect::Query,
         params: &[SHEET],
         run: numbers::list_rules,
+    },
+    CommandSpec {
+        id: "kanban.open",
+        title: "打开或关闭看板：把画布上的任务按状态、优先级或标签分列，返回各列的卡片",
+        effect: Effect::View,
+        params: &[
+            SHEET,
+            ENABLED,
+            opt(
+                "by",
+                ParamKind::Text,
+                "分列方式：status 状态、priority 优先级、label 标签，默认沿用上次或 status",
+            ),
+        ],
+        run: kanban::open,
+    },
+    CommandSpec {
+        id: "kanban.move",
+        title: "把任务移到看板的另一列，也就是改它的状态、优先级或标签",
+        effect: Effect::Edit,
+        params: &[
+            TOPIC,
+            req(
+                "column",
+                ParamKind::Text,
+                "状态 todo/doing/done/cancelled，优先级 1-9 或 none，或标签名",
+            ),
+            opt(
+                "by",
+                ParamKind::Text,
+                "status/priority/label，默认当前看板的分列方式",
+            ),
+            opt(
+                "from",
+                ParamKind::Text,
+                "按标签分列时，原来那一列的标签，会被换掉",
+            ),
+        ],
+        run: kanban::shift,
+    },
+    CommandSpec {
+        id: "kanban.add",
+        title: "在看板的一列里加一个任务，默认挂在中心主题下面",
+        effect: Effect::Edit,
+        params: &[
+            SHEET,
+            req("title", ParamKind::Text, "任务名称"),
+            opt("column", ParamKind::Text, "放进哪一列，写法同 kanban.move"),
+            opt("by", ParamKind::Text, "status/priority/label"),
+            opt("parent", ParamKind::Topic, "挂在哪个主题下面"),
+        ],
+        run: kanban::add,
     },
     CommandSpec {
         id: "review.start",

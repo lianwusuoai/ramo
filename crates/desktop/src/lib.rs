@@ -19,6 +19,7 @@ mod home;
 pub mod i18n;
 mod icons;
 mod image_loader;
+mod kanban_window;
 mod library;
 mod links;
 mod measure;
@@ -43,6 +44,7 @@ mod outliner;
 mod overview;
 mod panel;
 mod pitch;
+mod pitch_slide;
 mod preview_worker;
 mod raster;
 pub mod relzone_canvas;
@@ -88,6 +90,7 @@ pub enum Action {
     SearchMaps,
     StartReview,
     ColorRules,
+    Kanban,
     Totals,
     NextPlace,
     OpenPath(PathBuf),
@@ -599,6 +602,8 @@ pub struct App {
     preview_worker: preview_worker::PreviewWorker,
     /// 纹理是给哪一份文档载入的。
     images_epoch: u64,
+    /// 这场演说从什么时候开始，用来决定按钮何时收起。
+    pitch_since: Option<std::time::Instant>,
     /// 正在填的命令表单。
     form: Option<command_ui::Form>,
     /// 添加联系：已选起点，等用户点终点。
@@ -615,6 +620,7 @@ pub struct App {
     /// 已经为哪一份文档问过密码，取消后不再反复弹出。
     asked_password: Option<u64>,
     gantt: Option<gantt_window::Gantt>,
+    kanban: Option<kanban_window::Kanban>,
     /// 正在后台抓网页的主题编号，和抓取结果。
     page_fetch: Option<(
         String,
@@ -720,6 +726,7 @@ impl App {
             images: Default::default(),
             preview_worker: Default::default(),
             images_epoch: 0,
+            pitch_since: None,
             form: None,
             link_from: None,
             local_versions: None,
@@ -730,6 +737,7 @@ impl App {
             tool: None,
             asked_password: None,
             gantt: None,
+            kanban: None,
             page_fetch: None,
             guard: Default::default(),
             help: Default::default(),
@@ -2163,6 +2171,11 @@ impl App {
             Action::CheckUpdates => self.check_updates(),
             Action::SearchMaps => self.open_library = true,
             Action::StartReview => self.start_review(),
+            Action::Kanban => {
+                let open = self.session.view().kanban.is_none();
+                self.commit_edit();
+                self.run("kanban.open", json!({"sheet": self.sheet, "enabled": open}));
+            }
             Action::ColorRules => self.open_rules(),
             Action::Totals => self.tool = Some(file_tools::Tool::Totals),
             Action::NextPlace => self.next_place(),
@@ -2759,6 +2772,7 @@ impl App {
         self.ask_password_if_locked();
         self.tool_window(&ctx);
         self.gantt_window(&ctx);
+        self.kanban_window(&ctx);
         self.receive_updates(&ctx);
         self.help_window(&ctx);
         self.finish_jump();

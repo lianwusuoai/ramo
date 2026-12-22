@@ -104,6 +104,7 @@ impl Action {
             Action::SearchMaps => "home.searchContent",
             Action::StartReview => "review.start",
             Action::ColorRules => "rules.list",
+            Action::Kanban => "kanban.open",
             Action::Totals => "numbers.report",
             Action::NextPlace => "sync.places",
             Action::Open | Action::OpenPath(_) => "file.open",
@@ -1394,6 +1395,13 @@ impl App {
                         self.session.view().zen.is_none(),
                         false,
                     ),
+                    entry(
+                        "看板",
+                        Action::Kanban,
+                        None,
+                        self.session.view().zen.is_none(),
+                        false,
+                    ),
                     MenuItem::Submenu("显示到第几级", levels),
                     run("过滤…", "view.filter", on_map),
                     with("清除过滤", "view.filter", r#"{"clear":true}"#, on_map),
@@ -1569,6 +1577,12 @@ impl App {
                     MenuItem::Submenu(
                         "演说设置",
                         vec![
+                            with(
+                                "风格和版式…",
+                                "view.formatPanel.pitch",
+                                r#"{"enabled":true}"#,
+                                true,
+                            ),
                             run("幻灯片预览", "pitch.preview", true),
                             run("演说者视图", "pitch.presenterView", true),
                             run("结尾总结页", "pitch.summarySlide", true),

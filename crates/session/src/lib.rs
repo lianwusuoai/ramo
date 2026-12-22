@@ -84,6 +84,8 @@ pub struct ViewState {
     pub smart_guideline: bool,
     pub sheet_bar: bool,
     pub gantt_open: bool,
+    /// 打开着的看板按什么分列。
+    pub kanban: Option<&'static str>,
     pub gantt_columns: Vec<&'static str>,
 }
 impl ViewState {
@@ -135,6 +137,7 @@ impl Default for ViewState {
             smart_guideline: true,
             sheet_bar: true,
             gantt_open: false,
+            kanban: None,
             gantt_columns: vec!["title", "start", "due", "duration", "progress", "assignees"],
         }
     }

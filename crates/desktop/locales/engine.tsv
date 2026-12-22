@@ -873,3 +873,9 @@ when 只能是 {}	when 只能是 {}	when must be one of {}
 至少选一种颜色	至少選一種顏色	Choose at least one color
 规则太多了，先删掉几条	規則太多了，先刪掉幾條	Too many rules; delete some first
 没有这条规则	沒有這條規則	There is no such rule
+by 只能是 {}	by 只能是 {}	by must be one of {}
+优先级只能是 1 到 9	優先順序只能是 1 到 9	Priority must be from 1 to 9
+汇总任务的进度由下级任务算出来，请移动它的下级	彙總任務的進度由下級任務算出來，請移動它的下級	A summary task gets its progress from the tasks below it; move those instead
+column 只能是 todo、doing、done、cancelled	column 只能是 todo、doing、done、cancelled	column must be todo, doing, done or cancelled
+缺少 column	缺少 column	column is missing
+请填任务名称	請填任務名稱	Enter a task name

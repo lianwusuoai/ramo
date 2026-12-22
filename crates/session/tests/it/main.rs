@@ -20,6 +20,7 @@ mod file_ops;
 mod find_replace;
 mod gantt;
 mod import_ext;
+mod kanban;
 mod legacy_copy;
 mod library;
 mod link_image;

@@ -187,6 +187,9 @@ const ENGINE_ONLY: &[(&str, &str, &str)] = &[
     ("review.reveal", "复习模式：揭开答案", "Reveal answer"),
     ("review.grade", "复习模式：记住或没记住", "Grade answer"),
     ("review.stop", "复习模式：结束", "End review"),
+    ("kanban.open", "看板", "Kanban board"),
+    ("kanban.move", "看板：移动卡片", "Move card"),
+    ("kanban.add", "看板：加任务", "Add card"),
     ("sync.clone", "同一主题放多处并保持同步", "Synced topic"),
     ("sync.unlink", "取消同步", "Stop syncing"),
     ("sync.places", "同步主题放在哪几处", "Synced places"),
@@ -216,7 +219,7 @@ const ENGINE_ONLY: &[(&str, &str, &str)] = &[
 /// 界面上也有的本机扩展；其余只给脚本和 Agent 用。
 fn local(id: &str) -> bool {
     [
-        "file.", "pref.", "home.", "export.", "review.", "sync.", "numbers.", "rules.",
+        "file.", "pref.", "home.", "export.", "review.", "sync.", "numbers.", "rules.", "kanban.",
     ]
     .iter()
     .any(|p| id.starts_with(p))

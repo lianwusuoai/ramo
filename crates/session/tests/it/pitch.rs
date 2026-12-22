@@ -558,3 +558,44 @@ fn test_outline_export_print() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// 逐条出现、逐条钻入时，每一步停在哪一页、露出几条；下次演说沿用上次的设置。
+#[test]
+fn delivery_modes_reveal_items_step_by_step() {
+    let mut s = Session::blank_seeded(5);
+    let r = root(&mut s, 0);
+    let a = add(&mut s, &r, "甲");
+    add(&mut s, &a, "甲一");
+    add(&mut s, &r, "乙");
+    let walk = |s: &mut Session, mode: &str| {
+        ok(s, "pitch.delivery", json!({"mode": mode}));
+        let mut v = ok(s, "pitch.present", json!({}));
+        let mut seen = vec![(v["index"].clone(), v["revealed"].clone())];
+        loop {
+            v = ok(s, "pitch.next", json!({}));
+            let at = (v["index"].clone(), v["revealed"].clone());
+            if seen.last() == Some(&at) {
+                break;
+            }
+            seen.push(at);
+        }
+        ok(s, "pitch.exit", json!({}));
+        seen.iter()
+            .map(|(i, n)| format!("{i}:{n}"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    // 页：0 中心，1 甲，2 甲一，3 乙。
+    assert_eq!(walk(&mut s, "allAtOnce"), "0:2 1:1 2:0 3:0");
+    assert_eq!(walk(&mut s, "byBranch"), "0:0 0:1 0:2 1:0 1:1 2:0 3:0");
+    assert_eq!(walk(&mut s, "byTopic"), "0:0 0:1 1:0 1:1 2:0 0:1 0:2 3:0");
+    ok(&mut s, "pitch.present", json!({}));
+    for _ in 0..4 {
+        ok(&mut s, "pitch.next", json!({}));
+    }
+    let back = ok(&mut s, "pitch.backParent", json!({}));
+    assert_eq!(back["index"], 1);
+    ok(&mut s, "pitch.next", json!({}));
+    let on = ok(&mut s, "pitch.next", json!({}));
+    assert_eq!(on["index"], 2, "返回上级后接着往下讲");
+}

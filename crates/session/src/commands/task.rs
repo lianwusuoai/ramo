@@ -35,7 +35,7 @@ fn is_valid_task_content(content: &Map<String, Value>) -> bool {
     has_status || has_progress
 }
 
-fn read_task_content(
+pub(super) fn read_task_content(
     session: &Session,
     key: TopicKey,
 ) -> Result<Option<Map<String, Value>>, CommandError> {
@@ -62,7 +62,7 @@ fn require_valid_task_content(
     Ok(content)
 }
 
-fn commit_task_content(
+pub(super) fn commit_task_content(
     session: &mut Session,
     key: TopicKey,
     prev: Option<&Map<String, Value>>,
