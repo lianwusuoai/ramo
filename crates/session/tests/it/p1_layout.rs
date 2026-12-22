@@ -1068,11 +1068,8 @@ fn assert_summaries_clear(layout: &mm_layout::SheetLayout) -> usize {
             .iter()
             .find(|l| l.node == si)
             .expect("概要应有括线");
-        let mm_layout::Connector::Polyline { points, .. } = &link.shape else {
-            panic!("概要括线应是折线");
-        };
-        // 括线竖线（前两点）与概要主题不相交：竖线在概要盒外侧。
-        let brace_x = points[0].0;
+        // 括线两端与概要主题不相交：括线在概要盒外侧。
+        let brace_x = link.shape.flatten()[0][0].0;
         assert!(
             brace_x <= summary.rect.x || brace_x >= summary.rect.right(),
             "括线竖线 x={brace_x} 穿过概要主题 {:?}",
