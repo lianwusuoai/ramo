@@ -3,6 +3,7 @@
 use super::*;
 use egui::accesskit::Role;
 use egui_kittest::kittest::NodeT;
+use mm_desktop::MenuItem;
 use serde_json::{Value, json};
 
 fn harness_dialogs(open: Option<PathBuf>, save: Option<PathBuf>) -> Harness<'static, App> {
@@ -145,7 +146,7 @@ fn temp_path(name: &str) -> PathBuf {
     std::env::temp_dir().join(format!("ramo-entries-{}-{name}", std::process::id()))
 }
 
-/// 菜单、工具栏、右键菜单里出现的命令都必须是第一版的正式命令。
+/// 菜单、工具栏、右键菜单里出现的命令都必须是第一版的正式命令，标明「试用」的子菜单除外。
 #[test]
 fn every_new_entry_uses_a_stable_command() {
     use mm_session::tiers::{self, Tier};
@@ -197,12 +198,28 @@ fn every_new_entry_uses_a_stable_command() {
     ] {
         assert!(ids.contains(&id), "菜单里缺少 {id} 的入口");
     }
+    // 2026-12-21 老板要求把做好的实验功能也放进界面：只能放在写明「试用」的子菜单里。
+    let menus = h.state().menus();
+    let trial: Vec<&str> = menus
+        .iter()
+        .flat_map(|m| &m.items)
+        .filter_map(|item| match item {
+            MenuItem::Submenu(title, items) if title.contains("（试用）") => Some(items),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|item| match item {
+            MenuItem::Entry(e) => e.action.command(),
+            _ => None,
+        })
+        .collect();
+    assert!(trial.contains(&"export.word") && trial.contains(&"tools.mergeFiles"));
     for id in ids {
-        assert_eq!(
-            tiers::classify(id).0,
-            Tier::Stable,
-            "{id} 不是正式命令，不能放进界面"
-        );
+        let expected = match trial.contains(&id) {
+            true => Tier::Experimental,
+            false => Tier::Stable,
+        };
+        assert_eq!(tiers::classify(id).0, expected, "{id} 放错了菜单");
     }
 }
 

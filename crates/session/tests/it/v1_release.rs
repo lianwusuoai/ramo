@@ -16,7 +16,36 @@ fn v1_tier_table_names_only_registered_commands() {
     assert_eq!(tiers::classify("ai.agent").0, Tier::Hidden);
 }
 
-/// 桌面菜单、工具栏、面板直接引用的命令都必须是正式档：界面上出现的功能必须真的能用。
+/// 界面上写明「试用」的命令：文件菜单的「更多导入/导出（试用）」，以及联系、外框、专区、
+/// 概要括号的样式面板。加进来之前先确认界面上标了「试用」。
+const TRIAL: &[&str] = &[
+    "export.customTheme",
+    "export.excel",
+    "export.powerpoint",
+    "export.taskCalendar",
+    "export.taskExcel",
+    "export.word",
+    "import.customTheme",
+    "import.otherMindMap",
+    "import.template",
+    "import.word",
+    "style.boundary.border",
+    "style.boundary.fill",
+    "style.boundary.shape",
+    "style.boundary.text",
+    "style.rel.arrows",
+    "style.rel.line",
+    "style.rel.shape",
+    "style.rel.text",
+    "style.summary.line",
+    "style.summary.shape",
+    "style.zone.border",
+    "style.zone.fill",
+    "tools.mergeFiles",
+];
+
+/// 桌面菜单、工具栏、面板直接引用的命令都必须是正式档，或者是写明「试用」的实验档：
+/// 界面上出现的功能必须真的能用，没验证到位的必须说清楚。
 #[test]
 fn v1_desktop_entries_use_only_stable_commands() {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../desktop/src");
@@ -29,7 +58,8 @@ fn v1_desktop_entries_use_only_stable_commands() {
         let source = std::fs::read_to_string(&path).unwrap();
         for command in commands::registry() {
             let (tier, _) = tiers::classify(command.id);
-            if tier != Tier::Stable && source.contains(&format!("\"{}\"", command.id)) {
+            let trial = tier == Tier::Experimental && TRIAL.contains(&command.id);
+            if tier != Tier::Stable && !trial && source.contains(&format!("\"{}\"", command.id)) {
                 offenders.push(format!(
                     "{} 引用了 {}（{}）",
                     path.file_name().unwrap().to_string_lossy(),
