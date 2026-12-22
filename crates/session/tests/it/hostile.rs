@@ -14,6 +14,11 @@ use std::time::Instant;
 /// 导入用的好文件，弄坏之后再导入。
 const IMPORTS: &[(&str, &str, &str)] = &[
     (
+        "import.word",
+        "docx",
+        "<w:document xmlns:w=\"w\" xmlns:r=\"r\"><w:body><w:p><w:pPr><w:pStyle w:val=\"Heading1\"/></w:pPr><w:r><w:t>一</w:t><w:br/></w:r></w:p><w:p><w:pPr><w:numPr><w:ilvl w:val=\"2\"/><w:numId w:val=\"1\"/></w:numPr><w:ind w:left=\"720\"/></w:pPr><w:hyperlink r:id=\"a\"><w:r><w:t>二</w:t></w:r></w:hyperlink></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>三</w:t></w:r></w:p></w:tc><w:tc><w:tbl><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl></w:tc></w:tr></w:tbl><w:sdt><w:sdtContent><w:p><w:r><w:t>四</w:t></w:r></w:p></w:sdtContent></w:sdt></w:body></w:document>",
+    ),
+    (
         "import.markdown",
         "md",
         "# 甲\n\n- [x] 乙\n  - **丙** [链接](http://a.b)\n\n1. 丁\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```\ncode\n```\n> 引\n![图](a.png)\n$x^2$\n",
@@ -446,7 +451,9 @@ fn damaged_files_never_crash_hang_or_lose_data() {
                     json!({"text": String::from_utf8_lossy(&bytes), "topic": root(&mut s, 0)})
                 } else {
                     let path = dir.join(format!("bad.{ext}"));
-                    std::fs::write(&path, &bytes).unwrap();
+                    let packed = stored_zip(&[("word/document.xml", &bytes)]);
+                    let whole = if *ext == "docx" { &packed } else { &bytes };
+                    std::fs::write(&path, whole).unwrap();
                     json!({"path": path.to_str().unwrap()})
                 };
                 if let Some(Ok(_)) = bad.guard(id, &told, || run(&mut s, id, args)) {

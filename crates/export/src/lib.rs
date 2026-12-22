@@ -33,7 +33,7 @@ mod textbundle;
 mod tree;
 mod web;
 
-pub use markdown::markdown;
+pub use markdown::{markdown, markdown_with};
 pub use office::pptx_pitch;
 pub use office::{docx, pptx, xlsx, xlsx_table};
 pub use opml::opml;

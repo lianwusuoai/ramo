@@ -10,18 +10,33 @@
 //! - 标签、标记、链接、图片等不导出。
 
 use crate::tree::{Event, TextExport, walk};
-use mm_model::{Document, TopicKey};
+use mm_model::{Document, Topic, TopicKey};
 
 /// 写成标题的最深一层。中心主题为第 0 层，对应一级标题。
 const DEEPEST_HEADING: usize = 5;
 
 pub fn markdown(doc: &Document, root: TopicKey) -> TextExport {
+    markdown_with(doc, root, |_| Vec::new())
+}
+
+/// 同上，另外在每个主题的备注之后写上 `more` 给的几行（已经是 Markdown，不再转义）。
+pub fn markdown_with(
+    doc: &Document,
+    root: TopicKey,
+    more: impl Fn(&Topic) -> Vec<String>,
+) -> TextExport {
     let mut stats = TextExport::default();
     let mut out = String::new();
     walk(doc, root, &mut stats, |event| {
         let Event::Enter(topic, depth, note) = event else {
             return;
         };
+        let lines: Vec<String> = note
+            .unwrap_or_default()
+            .lines()
+            .map(escape_block_start)
+            .chain(more(topic))
+            .collect();
         let title = escape_inline(&topic.title_str().replace(['\r', '\n'], " "));
         if depth <= DEEPEST_HEADING {
             if !out.is_empty() {
@@ -33,12 +48,12 @@ pub fn markdown(doc: &Document, root: TopicKey) -> TextExport {
                 out.push_str(&escape_heading_end(&title));
             }
             out.push('\n');
-            if let Some(note) = note {
+            if !lines.is_empty() {
                 out.push('\n');
-                for line in note.lines() {
-                    out.push_str(&escape_block_start(line));
-                    out.push('\n');
-                }
+            }
+            for line in lines {
+                out.push_str(&line);
+                out.push('\n');
             }
         } else {
             let indent = "  ".repeat(depth - DEEPEST_HEADING - 1);
@@ -52,16 +67,13 @@ pub fn markdown(doc: &Document, root: TopicKey) -> TextExport {
                 out.push_str(&title);
             }
             out.push('\n');
-            if let Some(note) = note {
-                for line in note.lines() {
-                    let line = escape_block_start(line);
-                    if !line.is_empty() {
-                        out.push_str(&indent);
-                        out.push_str("  ");
-                        out.push_str(&line);
-                    }
-                    out.push('\n');
+            for line in lines {
+                if !line.is_empty() {
+                    out.push_str(&indent);
+                    out.push_str("  ");
+                    out.push_str(&line);
                 }
+                out.push('\n');
             }
         }
     });

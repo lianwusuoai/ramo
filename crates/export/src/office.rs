@@ -52,47 +52,92 @@ fn file(name: &str, text: String) -> (String, Vec<u8>) {
 
 // ---- Word (.docx) ----
 
-/// 导出 Word：每个普通子主题一段，按深度缩进；中心主题加粗、字号大。
-/// 备注的纯文本另起一段。
+/// Word 自带九级标题，再深的层用自定义样式，最深到这一级，更深的都算这一级。
+const WORD_LEVELS: usize = 40;
+
+/// 导出 Word：中心主题用「标题」样式，各级主题用「标题 1」到「标题 9」，
+/// 所以 Word 的导航窗格、目录和大纲视图都能直接用。备注是主题下面的正文，每行一段。
 pub fn docx(doc: &Document, root: TopicKey) -> Result<(Vec<u8>, TextExport), String> {
     let mut stats = TextExport::default();
     let mut body = String::new();
+    let mut deepest = 0;
     walk(doc, root, &mut stats, |event| {
         let Event::Enter(topic, depth, note) = event else {
             return;
         };
-        let indent = 360u32.saturating_mul(depth.min(40) as u32);
-        let text = xml_text(&flat(topic.title_str()));
-        let rpr = if depth == 0 {
-            "<w:rPr><w:b/><w:sz w:val=\"32\"/></w:rPr>"
-        } else {
-            ""
-        };
+        let level = depth.min(WORD_LEVELS);
+        deepest = deepest.max(level);
+        let lines: Vec<String> = topic.title_str().lines().map(xml_text).collect();
+        let text = lines.join("</w:t><w:br/><w:t xml:space=\"preserve\">");
         body.push_str(&format!(
-            "<w:p><w:pPr><w:ind w:left=\"{indent}\"/></w:pPr><w:r>{rpr}<w:t xml:space=\"preserve\">{text}</w:t></w:r></w:p>"
+            "<w:p><w:pPr><w:pStyle w:val=\"{}\"/></w:pPr><w:r><w:t xml:space=\"preserve\">{text}</w:t></w:r></w:p>",
+            word_style(level)
         ));
-        if let Some(note) = note {
-            let text = xml_text(&flat(note));
+        for line in note.unwrap_or_default().lines() {
             body.push_str(&format!(
-                "<w:p><w:pPr><w:ind w:left=\"{indent}\"/></w:pPr><w:r><w:rPr><w:i/></w:rPr><w:t xml:space=\"preserve\">{text}</w:t></w:r></w:p>"
+                "<w:p><w:pPr><w:ind w:left=\"{}\"/></w:pPr><w:r><w:t xml:space=\"preserve\">{}</w:t></w:r></w:p>",
+                word_indent(level),
+                xml_text(line)
             ));
         }
     });
+    let main = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
     let document = format!(
-        "{XML_HEAD}<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>{body}<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/></w:sectPr></w:body></w:document>"
+        "{XML_HEAD}<w:document xmlns:w=\"{main}\"><w:body>{body}<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/></w:sectPr></w:body></w:document>"
     );
+    let mut styles = format!(
+        "{XML_HEAD}<w:styles xmlns:w=\"{main}\"><w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style>"
+    );
+    for level in 0..=deepest {
+        let id = word_style(level);
+        let name = match level {
+            0 => "Title".to_owned(),
+            1..=9 => format!("heading {level}"),
+            _ => format!("topic {level}"),
+        };
+        // 字号的单位是半磅。
+        let size = [36, 30, 26, 24].get(level).copied().unwrap_or(22);
+        let bold = if level < 3 { "<w:b/>" } else { "" };
+        let outline = match level {
+            1..=9 => format!("<w:outlineLvl w:val=\"{}\"/>", level - 1),
+            _ => String::new(),
+        };
+        styles.push_str(&format!(
+            "<w:style w:type=\"paragraph\" w:styleId=\"{id}\"><w:name w:val=\"{name}\"/><w:basedOn w:val=\"Normal\"/><w:next w:val=\"Normal\"/><w:qFormat/><w:pPr><w:spacing w:before=\"80\" w:after=\"40\"/><w:ind w:left=\"{}\"/>{outline}</w:pPr><w:rPr>{bold}<w:sz w:val=\"{size}\"/></w:rPr></w:style>",
+            word_indent(level)
+        ));
+    }
+    styles.push_str("</w:styles>");
     let content_types = format!(
-        "{XML_HEAD}<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>"
+        "{XML_HEAD}<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/><Override PartName=\"/word/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml\"/></Types>"
     );
     let rels = format!(
         "{XML_HEAD}<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>"
+    );
+    let part_rels = format!(
+        "{XML_HEAD}<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/></Relationships>"
     );
     let bytes = zip_package(&[
         file("[Content_Types].xml", content_types),
         file("_rels/.rels", rels),
         file("word/document.xml", document),
+        file("word/styles.xml", styles),
+        file("word/_rels/document.xml.rels", part_rels),
     ])?;
     Ok((bytes, stats))
+}
+
+fn word_style(level: usize) -> String {
+    match level {
+        0 => "Title".into(),
+        1..=9 => format!("Heading{level}"),
+        _ => format!("Topic{level}"),
+    }
+}
+
+/// 一级主题顶格，往下每级缩进 360（四分之一英寸）。
+fn word_indent(level: usize) -> usize {
+    level.saturating_sub(1) * 360
 }
 
 // ---- Excel (.xlsx) ----
