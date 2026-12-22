@@ -32,6 +32,8 @@ fn harness_with(app: App) -> Harness<'static, App> {
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1000.0, 700.0))
         .with_step_dt(1.0 / 60.0)
+        // 后台线程解码图片时会多刷新几帧，默认的 4 步偶尔不够；停不下来的刷新照样会超限报错。
+        .with_max_steps(120)
         .with_theme(egui::Theme::Light)
         .with_context_setup(|ctx| {
             ctx.set_theme(egui::Theme::Light);
