@@ -439,7 +439,9 @@ impl Conversion<'_> {
                 list.reverse();
             }
             if !children.is_empty() {
-                topic.insert("children".into(), json!(children));
+                // 直接移进去。`json!` 会把整棵子树递归地重新序列化，深的文件会栈溢出。
+                let children = children.into_iter().map(|(k, v)| (k, Value::Array(v)));
+                topic.insert("children".into(), Value::Object(children.collect()));
             }
             match parent {
                 None => return Ok(Value::Object(topic)),
