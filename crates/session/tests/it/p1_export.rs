@@ -127,7 +127,7 @@ fn p1_numbering_export_uses_layout_numbering() {
     let layout = mm_layout::layout_sheet(
         s.doc(),
         0,
-        &mm_layout::EstimateMeasurer,
+        &mm_export::FontMeasurer,
         &mm_layout::Metrics::default(),
     )
     .unwrap();
@@ -615,7 +615,7 @@ fn p1_zone_export_crops_pixels() {
     let layout = mm_layout::layout_sheet(
         s.doc(),
         0,
-        &mm_layout::EstimateMeasurer,
+        &mm_export::FontMeasurer,
         &mm_layout::Metrics::default(),
     )
     .unwrap();

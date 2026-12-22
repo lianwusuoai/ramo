@@ -229,7 +229,13 @@ fn review_note_and_marker_must_leave_room_for_title() {
     let s = sports();
     for node in layout0(&s).nodes {
         for m in node.markers {
-            assert!(m.x + m.size <= node.text.x, "{} 越过标题左边缘", m.id);
+            // 标记在标题左边，笔记等信息图标在标题右边（docs/format/06 §1.1 前缀与后缀）。
+            if mm_layout::info_art(&m.id, mm_layout::Color::rgb(0, 0, 0)).is_some() {
+                assert!(m.x >= node.text.right(), "{} 压住标题右边缘", m.id);
+                assert!(m.x + m.size <= node.rect.w, "{} 越过盒子右边缘", m.id);
+            } else {
+                assert!(m.x + m.size <= node.text.x, "{} 越过标题左边缘", m.id);
+            }
         }
     }
 }
