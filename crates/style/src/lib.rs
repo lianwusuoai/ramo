@@ -13,6 +13,8 @@
 mod color;
 mod element;
 mod fallback;
+pub mod numbers;
+pub mod rules;
 mod theme;
 pub use theme::builtin as builtin_theme;
 
@@ -586,6 +588,7 @@ pub fn resolve_branch(
     let (cascade, background) = Cascade::of(entry);
     let file_theme = entry.extra.get("theme").filter(|t| t.is_object());
 
+    let rules = rules::Rules::of(doc, sheet);
     let mut topics: HashMap<TopicKey, TopicStyle> = HashMap::new();
     let mut defaults = HashMap::new();
     let mut stack = vec![Pending {
@@ -625,6 +628,10 @@ pub fn resolve_branch(
                 resolve()
             }
         };
+        let mut style = style;
+        if let Some(rules) = &rules {
+            rules.paint(item.key, topic, item.depth, &mut style);
+        }
         topics.insert(item.key, style);
 
         let next = path.pop();

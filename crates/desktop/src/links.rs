@@ -167,6 +167,7 @@ impl App {
             }
             "mm-comment" => self.show_comments(topic),
             "mm-audio" => self.play_topic_audio(topic),
+            "mm-sync" => self.next_place(),
             _ => self.open_link(),
         }
     }
@@ -190,6 +191,7 @@ impl App {
                 Some(doc.topic(doc.find(id)?)?.title_str().to_string())
             }
             "mm-attachment" => Some(tr("打开附件").to_string()),
+            "mm-sync" => Some(tr("同步主题：改一处，别处都变。点一下去下一处").to_string()),
             _ => None,
         }
     }

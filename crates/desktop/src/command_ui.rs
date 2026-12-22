@@ -111,6 +111,8 @@ fn form_first(id: &str) -> bool {
             | "file.securityPrompt"
             | "view.filter"
             | "map.watermark"
+            | "numbers.set"
+            | "numbers.display"
             | "text.fontWeight"
             | "style.borderWidth"
             | "style.borderPattern"
@@ -451,6 +453,9 @@ fn field_name(param: &ParamSpec) -> &'static str {
         "html" => "HTML",
         "display" => tr("显示方式"),
         "fontFamily" => tr("字体"),
+        "cost" => tr("花费"),
+        "hours" => tr("工时（小时）"),
+        "currency" => tr("货币符号"),
         "fontSize" => tr("字号"),
         "rotation" => tr("旋转角度"),
         "density" => tr("疏密"),
@@ -647,7 +652,9 @@ impl App {
                 }
                 // 可选的主题参数（结构、自动填充等）默认作用在选中的主题上；
                 // 安全检查按填的网址查，不替用户缩小范围。
-                ("topic", ParamKind::Topic) if param.required || id != "file.securityPrompt" => {
+                ("topic", ParamKind::Topic)
+                    if param.required || !matches!(id, "file.securityPrompt" | "sync.clone") =>
+                {
                     if let Some(id) = self.selected_id() {
                         args.insert("topic".into(), json!(id));
                     }
@@ -731,6 +738,17 @@ impl App {
         }
     }
 
+    /// 花费、工时已经填过的，表单里先写上。
+    fn known_number(&self, id: &str, name: &str) -> Option<String> {
+        let own = mm_layout::numbers::own(&self.selected_topic()?.extra);
+        match (id, name) {
+            ("numbers.set", "cost") => own.cost,
+            ("numbers.set", "hours") => own.hours,
+            _ => None,
+        }
+        .map(|n| n.to_string())
+    }
+
     fn open_form(&mut self, id: &'static str, params: &'static [ParamSpec], fixed: Args) {
         let title = self
             .menus()
@@ -750,6 +768,7 @@ impl App {
                     .and_then(|c| c.first())
                     .filter(|_| spec.required)
                     .map(|(v, _)| (*v).to_string())
+                    .or_else(|| self.known_number(id, spec.name))
                     .unwrap_or_default();
                 Field {
                     spec,

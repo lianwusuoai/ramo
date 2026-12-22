@@ -16,6 +16,8 @@ pub(crate) struct Tree {
     pub skipped_aux: usize,
     /// 因专区折叠（zones[].folded）而隐藏的成员主题及其后代数量。
     pub zone_hidden: usize,
+    /// 有主题填了花费或工时。
+    pub summed: bool,
 }
 
 /// 画布 `sheet.extra["zones"]` 里折叠专区引用的主题 id 集合。
@@ -144,9 +146,20 @@ pub(crate) fn measure(
         children: Vec::new(),
         skipped_aux: 0,
         zone_hidden: 0,
+        summed: false,
     };
     // 专区折叠：folded 专区的成员 id 集合（02 §7）。命中者整棵子树不排版。
     let folded_zone_items = folded_zone_items(doc, root);
+    // 花费和工时：没人填过就不合计。
+    let currency = doc
+        .sheet_of(root)
+        .and_then(|i| mm_style::numbers::currency(&doc.sheets()[i].extra));
+    let totals = if currency.is_some() && mm_style::numbers::any(doc, root) {
+        tree.summed = true;
+        mm_style::numbers::totals(doc, root)
+    } else {
+        Default::default()
+    };
     // 画布级笔记/任务显示设置与 task.highlight 集合（见 docs/format/02 §1、§13.1）。
     let mut sheet_notes_display = "icon";
     let mut sheet_tasks_display = "block";
@@ -279,6 +292,14 @@ pub(crate) fn measure(
         } else {
             None
         };
+        let numbers_info = totals.get(&key).and_then(|total| {
+            let own = mm_style::numbers::own(&topic.extra);
+            mm_style::numbers::line(*total, own, currency.unwrap_or_default())
+        });
+        let task_info = match (task_info, numbers_info) {
+            (Some(task), Some(numbers)) => Some(format!("{task} · {numbers}")),
+            (task, numbers) => task.or(numbers),
+        };
         let mut ids: Vec<String> = topic
             .extra
             .get("markers")
@@ -291,7 +312,17 @@ pub(crate) fn measure(
         if tasks_in_topic && topic_task_status(topic).as_deref() == Some("cancelled") {
             ids.push("mm-task-cancelled".into());
         }
-        let infos = info_icons(topic, want_note_icon);
+        let mut infos = info_icons(topic, want_note_icon);
+        // 同步主题的图标只画在每一份的最上面，下级不重复画。
+        let synced = |t: &mm_model::Topic| mm_style::numbers::sync_group(&t.extra).is_some();
+        if synced(topic)
+            && !topic
+                .parent()
+                .and_then(|p| doc.topic(p))
+                .is_some_and(synced)
+        {
+            infos.push("mm-sync");
+        }
         let picture = picture_of(doc, topic);
         // 标题能用多宽：去掉前缀、后缀和左右排放的图片（06 §1.6）。
         let taken = prefix_width(ids.len(), font_size, numbering_size).0

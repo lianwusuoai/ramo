@@ -47,6 +47,7 @@ mod preview_worker;
 mod raster;
 pub mod relzone_canvas;
 mod review;
+mod rules_window;
 mod search;
 mod system_clipboard;
 mod system_setup;
@@ -86,6 +87,9 @@ pub enum Action {
     OpenRecent,
     SearchMaps,
     StartReview,
+    ColorRules,
+    Totals,
+    NextPlace,
     OpenPath(PathBuf),
     Save,
     SaveAs,
@@ -2159,6 +2163,9 @@ impl App {
             Action::CheckUpdates => self.check_updates(),
             Action::SearchMaps => self.open_library = true,
             Action::StartReview => self.start_review(),
+            Action::ColorRules => self.open_rules(),
+            Action::Totals => self.tool = Some(file_tools::Tool::Totals),
+            Action::NextPlace => self.next_place(),
             Action::FindCommand => self.open_help(help::HelpView::Finder {
                 query: String::new(),
                 row: 0,

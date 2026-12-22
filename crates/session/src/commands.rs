@@ -33,7 +33,9 @@ mod find_replace;
 mod gantt;
 mod import_ext;
 mod library;
+mod numbers;
 mod review;
+pub(crate) mod sync;
 mod web_page;
 pub use review::Review;
 mod link_fetch;
@@ -1451,6 +1453,108 @@ static REGISTRY: &[CommandSpec] = &[
             opt("limit", ParamKind::Index, "最多返回多少处，默认 100"),
         ],
         run: library::search_content,
+    },
+    CommandSpec {
+        id: "sync.clone",
+        title: "把一个主题再放一份到别处并保持同步：以后改任何一份的内容或下级，别处都跟着变。样式和折叠各管各的",
+        effect: Effect::Edit,
+        params: &[
+            opt(
+                "topic",
+                ParamKind::Topic,
+                "要放多份的主题，默认是刚拷贝的那个",
+            ),
+            req("parent", ParamKind::Topic, "放到哪个主题下面"),
+        ],
+        run: sync::clone,
+    },
+    CommandSpec {
+        id: "sync.unlink",
+        title: "让这一份同步主题不再跟随别处，内容留着",
+        effect: Effect::Edit,
+        params: &[TOPIC],
+        run: sync::unlink,
+    },
+    CommandSpec {
+        id: "sync.places",
+        title: "这个同步主题放在哪几处，返回 topics 和下一处 next",
+        effect: Effect::Query,
+        params: &[TOPIC],
+        run: sync::places,
+    },
+    CommandSpec {
+        id: "numbers.set",
+        title: "给主题填花费和工时，上级自动显示合计",
+        effect: Effect::Edit,
+        params: &[
+            req("topic", ParamKind::TopicSelection, "主题 ID，或一组 ID"),
+            opt("cost", ParamKind::Number, "花费，可以是负数（收入）"),
+            opt("hours", ParamKind::Number, "工时，单位小时"),
+            opt("clear", ParamKind::Bool, "清掉这个主题填的数"),
+        ],
+        run: numbers::set,
+    },
+    CommandSpec {
+        id: "numbers.display",
+        title: "画布上显示不显示花费工时，用什么货币符号",
+        effect: Effect::Edit,
+        params: &[
+            SHEET,
+            ENABLED,
+            opt("currency", ParamKind::Text, "货币符号，最多 5 个字，默认 ¥"),
+        ],
+        run: numbers::display,
+    },
+    CommandSpec {
+        id: "numbers.report",
+        title: "花费和工时汇总：每个主题自己的数和连下级的合计",
+        effect: Effect::Query,
+        params: &[SHEET],
+        run: numbers::report,
+    },
+    CommandSpec {
+        id: "rules.add",
+        title: "加一条变色规则：条件成立的主题自动变色，不成立就变回来。从上到下，先对上的生效",
+        effect: Effect::Edit,
+        params: &[
+            SHEET,
+            req(
+                "when",
+                ParamKind::Text,
+                "条件：titleContains 标题包含、label 有标签、marker 有标记、done 已完成、notDone 未完成、overdue 已逾期、dueWithin 几天内到期、progressBelow 进度低于百分之几、priorityAtMost 优先级不低于几、costOver 花费超过、hoursOver 工时超过、level 第几层",
+            ),
+            opt("value", ParamKind::Text, "条件要比的文字或数字"),
+            opt("fill", ParamKind::Text, "填充色 #RRGGBB"),
+            opt(
+                "textColor",
+                ParamKind::Text,
+                "文字颜色，默认按填充色挑看得清的",
+            ),
+            opt("borderColor", ParamKind::Text, "边框颜色"),
+            opt("index", ParamKind::Index, "插到第几条，从 0 开始，默认最后"),
+        ],
+        run: numbers::add_rule,
+    },
+    CommandSpec {
+        id: "rules.remove",
+        title: "删掉变色规则",
+        effect: Effect::Edit,
+        params: &[
+            SHEET,
+            opt(
+                "index",
+                ParamKind::Index,
+                "删第几条，从 0 开始，省略则全部删掉",
+            ),
+        ],
+        run: numbers::remove_rule,
+    },
+    CommandSpec {
+        id: "rules.list",
+        title: "列出变色规则，和每条现在对上了哪些主题",
+        effect: Effect::Query,
+        params: &[SHEET],
+        run: numbers::list_rules,
     },
     CommandSpec {
         id: "review.start",

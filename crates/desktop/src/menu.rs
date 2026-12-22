@@ -103,6 +103,9 @@ impl Action {
             Action::OpenRecent => "file.openRecent",
             Action::SearchMaps => "home.searchContent",
             Action::StartReview => "review.start",
+            Action::ColorRules => "rules.list",
+            Action::Totals => "numbers.report",
+            Action::NextPlace => "sync.places",
             Action::Open | Action::OpenPath(_) => "file.open",
             Action::Save => "file.save",
             Action::SaveAs => "file.saveAs",
@@ -722,6 +725,28 @@ impl App {
                         edit_topic && self.session.has_copied_topics(),
                         false,
                     ),
+                    run(
+                        "粘贴为同步主题",
+                        "sync.clone",
+                        edit_topic && self.session.can_paste_synced(),
+                    ),
+                    MenuItem::Submenu(
+                        "同步主题",
+                        vec![
+                            entry(
+                                "去下一处",
+                                Action::NextPlace,
+                                None,
+                                self.selected_synced(),
+                                false,
+                            ),
+                            run(
+                                "这一份不再同步",
+                                "sync.unlink",
+                                edit_topic && self.selected_synced(),
+                            ),
+                        ],
+                    ),
                     entry(
                         "复制主题",
                         Action::Duplicate,
@@ -1074,6 +1099,7 @@ impl App {
                             run("移除任务", "task.remove", edit_topic && has_todo),
                         ],
                     ),
+                    run("花费和工时…", "numbers.set", edit_topic),
                     run_key(
                         "待办",
                         "insert.todo",
@@ -1680,6 +1706,9 @@ impl App {
                             run("只删除专区", "zone.deleteOnly", edit_zone),
                         ],
                     ),
+                    entry("按条件变色…", Action::ColorRules, None, editable, false),
+                    entry("花费和工时汇总…", Action::Totals, None, true, false),
+                    run("花费和工时的显示…", "numbers.display", editable),
                     // 都是开关：再点一次就关掉。
                     MenuItem::Submenu(
                         "画面效果（试用）",

@@ -36,6 +36,7 @@ mod structure;
 mod structure_edits;
 mod structure_ext;
 mod style;
+mod sync;
 mod task;
 mod theme_ext;
 mod theme_objects;

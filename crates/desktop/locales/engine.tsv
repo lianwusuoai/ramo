@@ -857,3 +857,19 @@ action 只能是 list、compare 或 copy	action 只能是 list、compare 或 cop
 请在空白文档中恢复草稿	請在空白文件中恢復草稿	Restore the draft into a blank document
 {version} 不是有效的版本号（如 0.17）	{version} 不是有效的版本號（如 0.17）	{version} is not a valid version number (such as 0.17)
 文档还没有保存位置，不能重新载入	文件還沒有儲存位置，不能重新載入	This map hasn’t been saved yet, so it can’t be reloaded
+请先拷贝这份导图里的一个主题，再选要放到哪个主题下面	請先拷貝這份導圖裡的一個主題，再選要放到哪個主題下面	First copy a topic in this map, then select the topic to put it under
+中心主题不能放多份	中心主題不能放多份	The central topic cannot be placed more than once
+这个主题没有同步的副本	這個主題沒有同步的副本	This topic has no synced copies
+同步主题不能放进它自己的下级，会没完没了	同步主題不能放進它自己的下級，會沒完沒了	A synced topic cannot go inside itself; it would never end
+要同步的主题太多，这次修改没有执行	要同步的主題太多，這次修改沒有執行	Too many topics to sync; this change was not made
+请填花费或工时	請填花費或工時	Enter a cost or hours
+花费和工时要填数字	花費和工時要填數字	Cost and hours must be numbers
+工时不能是负数	工時不能是負數	Hours cannot be negative
+货币符号最多 5 个字	貨幣符號最多 5 個字	The currency symbol can have at most 5 characters
+when 只能是 {}	when 只能是 {}	when must be one of {}
+请填这个条件要比的文字	請填這個條件要比對的文字	Enter the text this condition compares with
+这个条件要填数字	這個條件要填數字	This condition needs a number
+颜色要写成 #RRGGBB	顏色要寫成 #RRGGBB	Write the color as #RRGGBB
+至少选一种颜色	至少選一種顏色	Choose at least one color
+规则太多了，先删掉几条	規則太多了，先刪掉幾條	Too many rules; delete some first
+没有这条规则	沒有這條規則	There is no such rule

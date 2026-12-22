@@ -295,7 +295,7 @@ impl App {
     }
 
     /// 主题在折叠的分支里就看不到，把上级展开。
-    fn unfold_to(&mut self, id: &str) {
+    pub(crate) fn unfold_to(&mut self, id: &str) {
         let doc = self.session.doc();
         let mut folded = Vec::new();
         let mut at = doc.find(id);

@@ -177,6 +177,7 @@ pub struct Session {
     preview: preview::PreviewCache,
     sheet_clipboard: Option<Arc<SheetClipboard>>,
     topic_clipboard: Option<Arc<TopicClipboard>>,
+    sync: commands::sync::Notes,
     marker_clipboard: Option<String>,
     style_clipboard: Option<serde_json::Map<String, Value>>,
     toolbar_text: bool,
@@ -309,6 +310,7 @@ impl Session {
             preview: preview::PreviewCache::default(),
             sheet_clipboard: None,
             topic_clipboard: None,
+            sync: Default::default(),
             marker_clipboard: None,
             style_clipboard: None,
             file_cache: Vec::new(),
@@ -412,6 +414,7 @@ impl Session {
             preview: preview::PreviewCache::default(),
             sheet_clipboard: None,
             topic_clipboard: None,
+            sync: Default::default(),
             marker_clipboard: None,
             style_clipboard: None,
             file_cache: Vec::new(),
@@ -456,6 +459,7 @@ impl Session {
             preview: preview::PreviewCache::default(),
             sheet_clipboard: None,
             topic_clipboard: None,
+            sync: Default::default(),
             marker_clipboard: None,
             style_clipboard: None,
             file_cache: Vec::new(),
@@ -618,6 +622,10 @@ impl Session {
             }
             _ => (spec.run)(self, args),
         };
+        let result = result.and_then(|value| {
+            commands::sync::follow(self)?;
+            Ok(value)
+        });
         // 专区 autoFitContent 持续重算（P1 #208）：命令成功且事务内已有修改时，
         // 把 autoFit 专区的几何适配并入同一事务，撤销时与成员修改原子还原。
         // 失败不升级：重算只是布局几何刷新，排版临时失败不应拖垮原命令。
@@ -1196,6 +1204,19 @@ impl Session {
 
     pub fn has_copied_topics(&self) -> bool {
         self.topic_clipboard.is_some()
+    }
+
+    /// 最近拷贝的主题，还在这份文档里才有。
+    pub(crate) fn copied_topic(&self) -> Option<TopicKey> {
+        let clip = self.topic_clipboard.as_ref()?;
+        let key = *clip.roots.first()?;
+        (Arc::ptr_eq(&clip.source, &self.document_token) && self.doc.is_live(key)).then_some(key)
+    }
+
+    /// 能不能「粘贴为同步主题」。
+    pub fn can_paste_synced(&self) -> bool {
+        self.copied_topic()
+            .is_some_and(|k| self.doc.topic(k).is_some_and(|t| t.parent().is_some()))
     }
 
     fn inherit_window_settings(&mut self, mut next: Session) -> Session {
