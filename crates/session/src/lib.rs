@@ -5,18 +5,22 @@
 //! 撤销历史，要么文档保持原样。
 
 mod ai_provider;
+mod auto_save;
 pub(crate) mod cloud_store;
 pub mod commands;
 mod error;
 mod focus;
 mod history;
 mod ids;
+pub use auto_save::{AutoSaved, DiskState};
 mod local_history;
+pub mod pinyin;
 mod preferences;
 mod preview;
 pub mod recovery;
 mod store;
 pub mod tiers;
+pub use preferences::Launch;
 use preferences::Preferences;
 
 pub use preview::{Preview, PreviewJob};
@@ -189,6 +193,8 @@ pub struct Session {
     pub(crate) file_cache: Vec<commands::file_ops::CacheEntry>,
     pub(crate) version_history: Vec<commands::file_ops::VersionEntry>,
     pub(crate) custom_themes: Vec<Value>,
+    /// 正在自动存回：历史版本攒得稀一些，免得几分钟就把旧版本挤掉。
+    quiet_save: bool,
     ephemeral_cloud_dir: Option<Arc<EphemeralDir>>,
     /// 窗口在后台抓好、等着写进主题的网页预览。
     fetched_page: Option<commands::FetchedPage>,
@@ -301,6 +307,7 @@ impl Session {
             version_history: Vec::new(),
             custom_themes: Vec::new(),
             ephemeral_cloud_dir: None,
+            quiet_save: false,
         }
     }
 
@@ -403,6 +410,7 @@ impl Session {
             version_history: Vec::new(),
             custom_themes: Vec::new(),
             ephemeral_cloud_dir: None,
+            quiet_save: false,
         })
     }
 
@@ -446,6 +454,7 @@ impl Session {
             version_history: Vec::new(),
             custom_themes: Vec::new(),
             ephemeral_cloud_dir: None,
+            quiet_save: false,
         })
     }
 

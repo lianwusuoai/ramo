@@ -5343,6 +5343,8 @@ fn zen_popovers_without_selection() {
 
 mod entries;
 mod entries_bc;
+mod guard;
+mod help;
 
 mod pitch;
 

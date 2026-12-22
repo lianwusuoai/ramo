@@ -77,3 +77,55 @@ fn saving_keeps_extended_attributes() {
         Some(b"tag".as_slice())
     );
 }
+
+/// 自动存回很频繁，不能几分钟就把旧版本挤掉；手动保存仍然每次都留。
+#[test]
+fn auto_save_keeps_history_sparse_and_isolates_failures() {
+    let dir = TempDir::new("auto-save-history");
+    let mut s = Session::blank();
+    s.load_preferences(std::path::PathBuf::from(dir.path("prefs/preferences.json")))
+        .unwrap();
+    assert!(!s.auto_save() && s.auto_save_unasked());
+    ok(&mut s, "pref.autoSave", json!({"enabled": true}));
+    assert!(s.auto_save() && !s.auto_save_unasked());
+
+    let (a, b) = (dir.path("a.xmind"), dir.path("b.xmind"));
+    ok(&mut s, "file.saveAs", json!({"path": a}));
+    let r = root(&mut s, 0);
+    for i in 0..5 {
+        add(&mut s, &r, &format!("自动 {i}"));
+        assert_eq!(s.auto_save_now().saved, 1);
+    }
+    let count = |s: &mut Session| ok(s, "file.localHistory", json!({}))["count"].clone();
+    assert_eq!(count(&mut s), 1);
+    add(&mut s, &r, "手动");
+    ok(&mut s, "file.save", json!({}));
+    assert_eq!(count(&mut s), 2);
+
+    // 两个标签页，一份在别处被改过：另一份照样存。
+    add(&mut s, &r, "A 的新内容");
+    ok(&mut s, "file.newTab", json!({}));
+    ok(&mut s, "file.saveAs", json!({"path": b}));
+    let r = root(&mut s, 0);
+    add(&mut s, &r, "B 的新内容");
+    let mut other = Session::open(std::path::Path::new(&a)).unwrap();
+    let r = root(&mut other, 0);
+    add(&mut other, &r, "别处");
+    ok(&mut other, "file.save", json!({}));
+    let done = s.auto_save_now();
+    assert_eq!((done.saved, done.failed.len()), (1, 1));
+    assert!(matches!(
+        done.failed[0].1,
+        mm_session::CommandError::Conflict(_)
+    ));
+
+    ok(&mut s, "file.newTab", json!({"activateIndex": 0}));
+    assert_eq!(ok(&mut s, "file.diskState", json!({}))["state"], "changed");
+    assert!(
+        run(&mut s, "file.reload", json!({})).is_err(),
+        "有修改要先确认"
+    );
+    ok(&mut s, "file.reload", json!({"discardChanges": true}));
+    id(&mut s, "别处");
+    assert_eq!(ok(&mut s, "file.diskState", json!({}))["state"], "same");
+}

@@ -342,6 +342,7 @@ impl App {
                 ui.add_space(if compact { 6. } else { 12. });
                 theme::hairline(ui);
                 ui.add_space(if compact { 6. } else { 24. });
+                self.welcome_bar(ui);
                 ui.horizontal_wrapped(|ui| {
                     if ui
                         .add(

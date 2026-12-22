@@ -32,6 +32,8 @@ pub fn graphics_options() -> eframe::WgpuConfiguration {
     };
     eframe::WgpuConfiguration::default().with_surface_config(surface)
 }
+mod file_guard;
+pub mod help;
 mod menu;
 #[cfg(target_os = "macos")]
 pub mod native_menu;
@@ -212,6 +214,12 @@ pub enum Action {
     /// 抓取所选主题链接的标题和预览图。
     FetchPreview,
     CheckUpdates,
+    FindCommand,
+    Welcome,
+    FromXmind,
+    ReleaseNotes,
+    ReportProblem,
+    ConnectAgents,
     DefaultApp,
 }
 
@@ -604,6 +612,8 @@ pub struct App {
         String,
         std::sync::mpsc::Receiver<Result<mm_session::commands::FetchedPage, String>>,
     )>,
+    guard: file_guard::FileGuard,
+    help: help::Help,
     updates: Option<system_setup::UpdateCheck>,
     /// 自动检查发现的新版本：版本号和下载页。
     new_version: Option<(String, String)>,
@@ -709,6 +719,8 @@ impl App {
             asked_password: None,
             gantt: None,
             page_fetch: None,
+            guard: Default::default(),
+            help: Default::default(),
             updates: None,
             new_version: None,
             copy_text: None,
@@ -977,6 +989,9 @@ impl App {
         if id == "file.closeFile" {
             if self.pending.is_some() || self.is_editing() {
                 return Err(mm_session::CommandError::BadArgs(tr("请先结束编辑").into()));
+            }
+            if !args.contains_key("discardChanges") {
+                self.auto_save_now();
             }
             let old = self.session.tab_index();
             let result = self.session.run(id, args)?;
@@ -2131,6 +2146,18 @@ impl App {
             }
             Action::FetchPreview => self.fetch_preview(),
             Action::CheckUpdates => self.check_updates(),
+            Action::FindCommand => self.open_help(help::HelpView::Finder {
+                query: String::new(),
+                row: 0,
+            }),
+            Action::Welcome => self.open_sample(),
+            Action::FromXmind => self.open_help(help::HelpView::FromXmind),
+            Action::ReleaseNotes => self.open_help(help::HelpView::Notes),
+            Action::ReportProblem => {
+                let text = self.report_text();
+                self.open_help(help::HelpView::Report { text });
+            }
+            Action::ConnectAgents => self.open_help(help::HelpView::Agents { note: None }),
             Action::DefaultApp => self.make_default_app(),
             Action::LocalHistory => {
                 self.commit_edit();
@@ -2298,6 +2325,7 @@ impl App {
 
     /// 会丢掉当前文档的动作：有未保存的修改时先问。
     fn guarded(&mut self, pending: Pending) {
+        self.auto_save_now();
         if self.session.is_dirty() {
             self.pending = Some(pending);
         } else {
@@ -2351,6 +2379,7 @@ impl App {
         let saved = self.run("file.save", json!({})).is_some();
         if saved {
             self.status = Some(tr("已保存").into());
+            self.offer_auto_save();
         }
         saved
     }
@@ -2391,6 +2420,7 @@ impl App {
             .is_some();
         if saved {
             self.status = Some(message("已保存到 {}", &[&path.display()]));
+            self.offer_auto_save();
         }
         saved
     }
@@ -2672,6 +2702,7 @@ impl App {
         if self.note_draft.is_none()
             && self.form.is_none()
             && !self.tool_open()
+            && !self.help_open()
             && !self.show_home
             && !self.show_recent
             && !self.show_windows
@@ -2707,7 +2738,9 @@ impl App {
         self.tool_window(&ctx);
         self.gantt_window(&ctx);
         self.receive_updates(&ctx);
-        self.new_version_notice(&ctx);
+        self.help_window(&ctx);
+        self.guard_files(&ctx);
+        self.notices(&ctx);
         self.receive_preview(&ctx);
         if let Some(image) = self.copy_image.take() {
             ctx.copy_image(image);
@@ -3996,6 +4029,13 @@ impl App {
             {
                 self.run("pref.addTopicButton", json!({"enabled": add_topic}));
             }
+            let mut auto_save = self.session.auto_save();
+            if ui
+                .checkbox(&mut auto_save, tr("自动保存到原文件（停手几秒后）"))
+                .changed()
+            {
+                self.run("pref.autoSave", json!({"enabled": auto_save}));
+            }
             let mut remind = self.session.update_reminder();
             if ui
                 .checkbox(&mut remind, tr("自动检查更新（每天最多一次）"))
@@ -4387,6 +4427,7 @@ impl App {
     /// 找到则激活该页并设置 pending quit，
     /// 没有脏页则直接退出。
     fn confirm_quit_from(&mut self, start: usize) {
+        self.auto_save_now();
         // 借用结束后再调用 run，避免双重借用
         let dirty_index = self
             .session
@@ -4458,6 +4499,9 @@ impl App {
             return Err(mm_session::CommandError::BadArgs(String::from(tr(
                 "存在待确认操作、重命名或编辑状态",
             ))));
+        }
+        if !args.contains_key("discardChanges") {
+            self.auto_save_now();
         }
         let old = self.session.tab_index();
         let mut result = self.session.run("file.closeWindow", args)?;

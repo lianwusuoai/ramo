@@ -111,30 +111,37 @@ impl App {
         });
     }
 
-    /// 右下角的新版本提示。不抢焦点，不挡住正在做的事。
-    pub(crate) fn new_version_notice(&mut self, ctx: &egui::Context) {
+    /// 右下角的提示，从上往下叠放。不抢焦点，不挡住正在做的事。
+    pub(crate) fn notices(&mut self, ctx: &egui::Context) {
+        egui::Area::new(egui::Id::unique("notices"))
+            .anchor(egui::Align2::RIGHT_BOTTOM, [-16.0, -44.0])
+            .show(ctx, |ui| {
+                self.changed_file_notice(ui);
+                self.auto_save_offer(ui);
+                self.new_version_notice(ui);
+                self.updated_notice(ui);
+            });
+    }
+
+    fn new_version_notice(&mut self, ui: &mut egui::Ui) {
         let Some((latest, url)) = self.new_version.clone() else {
             return;
         };
         let mut close = false;
-        egui::Area::new(egui::Id::unique("new-version"))
-            .anchor(egui::Align2::RIGHT_BOTTOM, [-16.0, -44.0])
-            .show(ctx, |ui| {
-                egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    ui.label(message("千枝有新版本 {}", &[&latest]));
-                    ui.horizontal(|ui| {
-                        if ui.button(tr("查看并下载")).clicked() {
-                            self.open_url = Some(url);
-                            close = true;
-                        }
-                        if ui.button(tr("跳过这一版")).clicked() {
-                            self.run("pref.updateReminder", json!({"skip": latest}));
-                            close = true;
-                        }
-                        close |= ui.button(tr("以后再说")).clicked();
-                    });
-                });
+        egui::Frame::popup(ui.style()).show(ui, |ui| {
+            ui.label(message("千枝有新版本 {}", &[&latest]));
+            ui.horizontal(|ui| {
+                if ui.button(tr("查看并下载")).clicked() {
+                    self.open_url = Some(url);
+                    close = true;
+                }
+                if ui.button(tr("跳过这一版")).clicked() {
+                    self.run("pref.updateReminder", json!({"skip": latest}));
+                    close = true;
+                }
+                close |= ui.button(tr("以后再说")).clicked();
             });
+        });
         if close {
             self.new_version = None;
         }

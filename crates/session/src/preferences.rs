@@ -401,3 +401,36 @@ impl Session {
             .unwrap_or("always")
     }
 }
+
+/// 这次启动和上次比有什么不同。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Launch {
+    /// 第一次用。
+    First,
+    /// 换了新版本后第一次打开。
+    Updated,
+    Same,
+}
+
+impl Session {
+    /// 记下当前版本，返回是不是第一次用、是不是刚更新。没绑定偏好文件时不算。
+    pub fn note_launch(&mut self, version: &str) -> Launch {
+        if self.prefs.path.is_none() {
+            return Launch::Same;
+        }
+        let known = !self.prefs.data.is_empty();
+        let last = self.preference("lastVersion").and_then(Value::as_str);
+        if last == Some(version) {
+            return Launch::Same;
+        }
+        // 记不下来就当没变过，免得每次启动都提示。
+        if self.set_preference("lastVersion", version.into()).is_err() {
+            return Launch::Same;
+        }
+        if known {
+            Launch::Updated
+        } else {
+            Launch::First
+        }
+    }
+}

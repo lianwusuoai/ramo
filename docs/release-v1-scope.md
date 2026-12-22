@@ -50,7 +50,7 @@
 | 联网与媒体 | `link.webDisplayMode` `link.resetEmbedSize` `audio.play` `audio.remove` `pitch.video` | 抓取网页要联网；声音用系统播放器播放，窗口里不能录音；视频只验证过文件结构 |
 | 工具 | `tools.mergeFiles` `tools.dataMasking` `tools.quickEntry` | 有实现，规则覆盖面有限 |
 | 画布与附属对象样式（2026-12-20 从「只写字段」转来） | `map.*` 中 11 条（纹理、水印、线宽、渐细线、紧凑、自由分支、重叠、自由主题跟随配色、联系跟随主题色、显示外框/联系标题），`style.boundary.*` `style.summary.*` `style.callout.shape` `style.rel.*` `style.zone.*` `style.grid.*` `style.branchColored` `style.branchEndArrow`，`text.align` `text.transform` `text.colorFollowBranch` | 画布和导出都画出了效果，画法按 docs/format 实现，还没和原版画面逐项对照 |
-| 字体 | `text.fontFamily` `text.cjkFont` `map.globalFont` | 导出用指定字体（系统装有时）；桌面画布暂用默认字体 |
+| 字体 | `text.fontFamily` `text.cjkFont` `map.globalFont` | 画布和导出都用指定字体（系统装有时），没装就换成默认字体；画面还没和原版逐项对照 |
 
 ### 实验 · 只写文件字段（32 条）
 

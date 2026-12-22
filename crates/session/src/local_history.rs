@@ -83,6 +83,17 @@ fn slots(dir: &Path) -> Result<Vec<Version>, CommandError> {
     Ok(versions)
 }
 
+/// 自动存回很频繁，隔这么久才另留一个版本。手动保存每次都留。
+const QUIET_GAP: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+fn recent(at: u128) -> bool {
+    let now = std::time::SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    now >= at && now - at < QUIET_GAP.as_nanos()
+}
+
 impl Session {
     pub(crate) fn archive_before_save(
         &self,
@@ -97,6 +108,9 @@ impl Session {
         }
         let dir = directory(&prefs, path, true)?;
         let versions = slots(&dir)?;
+        if self.quiet_save && versions.first().is_some_and(|v| recent(v.at)) {
+            return Ok(());
+        }
         let free = (0..SLOTS).find(|&s| versions.iter().all(|v| v.slot != s));
         let slot = free
             .or_else(|| versions.last().map(|v| v.slot))

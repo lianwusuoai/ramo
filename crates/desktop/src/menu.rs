@@ -221,9 +221,13 @@ impl Action {
             Action::Gantt => "gantt.open",
             Action::CheckUpdates => "app.checkForUpdates",
             Action::DefaultApp => "app.setDefaultApp",
-            Action::SwitchSheet(_) => {
-                return None;
-            }
+            Action::SwitchSheet(_)
+            | Action::FindCommand
+            | Action::Welcome
+            | Action::FromXmind
+            | Action::ReleaseNotes
+            | Action::ReportProblem
+            | Action::ConnectAgents => return None,
             // W8：纯窗口交互动作，不对应引擎命令。
             Action::ZoneTool => {
                 return None;
@@ -1649,6 +1653,25 @@ impl App {
                         editable && several_sheets,
                         true,
                     ),
+                ],
+            },
+            Menu {
+                title: "帮助",
+                items: vec![
+                    entry(
+                        "查找功能…",
+                        Action::FindCommand,
+                        key(CMD | SHIFT, Key::K),
+                        true,
+                        true,
+                    ),
+                    MenuItem::Separator,
+                    entry("入门导图", Action::Welcome, None, true, true),
+                    entry("从 Xmind 换过来", Action::FromXmind, None, true, true),
+                    entry("更新说明", Action::ReleaseNotes, None, true, true),
+                    MenuItem::Separator,
+                    entry("接入 AI 助手…", Action::ConnectAgents, None, true, true),
+                    entry("报告问题…", Action::ReportProblem, None, true, true),
                 ],
             },
         ]

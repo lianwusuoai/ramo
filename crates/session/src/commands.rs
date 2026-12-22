@@ -1391,6 +1391,20 @@ static REGISTRY: &[CommandSpec] = &[
         run: file_open,
     },
     CommandSpec {
+        id: "file.diskState",
+        title: "查看原文件有没有在别处被改过：state 为 same、changed、missing 或 null（还没保存过）",
+        effect: Effect::Query,
+        params: &[],
+        run: crate::auto_save::disk,
+    },
+    CommandSpec {
+        id: "file.reload",
+        title: "从磁盘重新载入当前文件，撤销记录会清空。有未保存的修改时要传 discardChanges:true",
+        effect: Effect::File,
+        params: &[DISCARD],
+        run: crate::auto_save::reload,
+    },
+    CommandSpec {
         id: "file.openHome",
         title: "打开本地主页（本窗口本次运行，无窗口返回最近文件路径）",
         effect: Effect::View,
@@ -3947,6 +3961,13 @@ static REGISTRY: &[CommandSpec] = &[
             opt("skip", ParamKind::Text, "不再提示的版本号，如 0.17"),
         ],
         run: updates::reminder,
+    },
+    CommandSpec {
+        id: "pref.autoSave",
+        title: "自动存回原文件，默认关闭。打开后窗口里停手几秒就保存有修改的文件，原文件在别处被改过时不覆盖。省略 enabled 则切换",
+        effect: Effect::View,
+        params: &[ENABLED],
+        run: crate::auto_save::preference,
     },
     CommandSpec {
         id: "pref.guideline",

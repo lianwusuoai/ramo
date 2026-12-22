@@ -131,10 +131,20 @@ impl eframe::App for Shell {
 }
 
 fn main() -> eframe::Result {
+    let args: Vec<_> = std::env::args_os().collect();
+    if let Some(served) = mm_desktop::help::serve_agent_if_asked(&args) {
+        if let Err(e) = served {
+            eprintln!("MCP 服务中断：{e}");
+        }
+        return Ok(());
+    }
     let mut app = App::default();
     app.use_system_language();
     if let Some(path) = endpoint_file().filter(|path| path.is_absolute()) {
         app.load_preferences(path.with_file_name("preferences.json"));
+        let crash = path.with_file_name("crash.log");
+        mm_desktop::help::log_crashes(crash.clone());
+        app.greet(Some(crash));
     }
     // 命令行和 Windows 的文件关联（双击、「打开方式」）把文件路径放在参数里，在这里打开。
     // macOS 上双击文件、拖到程序坞图标或 `open -a` 发来的是「打开文件」事件而不是参数，

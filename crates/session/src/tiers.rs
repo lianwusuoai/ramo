@@ -53,9 +53,6 @@ const KEPT: &[&str] = &["ai.agent.review"];
 /// 以前只写字段、现在画布和导出都画出效果的样式命令。画法按 docs/format 的说明实现，
 /// 还没有和原版画面逐项对照。
 const DRAWN_NOTE: &str = "实验：画布和导出已画出效果，画法还没有和原版画面逐项对照";
-/// 字体类命令：导出（SVG，以及装了该字体时的 PNG/PDF）用指定字体，桌面画布仍用默认字体。
-const FONT_NOTE: &str = "实验：导出使用指定字体（系统装有该字体时），桌面画布暂用默认字体显示";
-
 const PRINT_NOTE: &str =
     "实验：能生成 PDF；系统打印机只在 macOS 和 Linux 经 lp 提交，Windows 上请先存成 PDF";
 const GANTT_NOTE: &str = "实验：引擎和导出可用，甘特图窗口里还没有这一项的入口";
@@ -95,9 +92,9 @@ const EXPERIMENTAL: &[(&str, &str)] = &[
     ("text.align", DRAWN_NOTE),
     ("text.colorFollowBranch", DRAWN_NOTE),
     ("text.transform", DRAWN_NOTE),
-    ("map.globalFont", FONT_NOTE),
-    ("text.cjkFont", FONT_NOTE),
-    ("text.fontFamily", FONT_NOTE),
+    ("map.globalFont", DRAWN_NOTE),
+    ("text.cjkFont", DRAWN_NOTE),
+    ("text.fontFamily", DRAWN_NOTE),
     ("file.fileCache", "实验：没有在真实崩溃和损坏文件上验证过"),
     ("file.repairOpen", "实验：没有在真实崩溃和损坏文件上验证过"),
     (

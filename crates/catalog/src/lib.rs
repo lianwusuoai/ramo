@@ -170,6 +170,13 @@ const ENGINE_ONLY: &[(&str, &str, &str)] = &[
         "旧版 XML 文件转成可编辑副本",
         "Convert legacy file to editable copy",
     ),
+    (
+        "file.diskState",
+        "查看原文件有没有在别处被改过",
+        "Check file on disk",
+    ),
+    ("file.reload", "重新载入原文件", "Reload from disk"),
+    ("pref.autoSave", "自动存回原文件", "Auto save to file"),
     ("doc.stats", "文档概况", "Document stats"),
     ("doc.outline", "读取大纲", "Read outline"),
     ("doc.search", "按文字查找主题", "Search topics"),
@@ -232,7 +239,7 @@ pub fn items() -> &'static [Item] {
             })
             .collect();
         items.extend(ENGINE_ONLY.iter().map(|(id, title, english)| Item {
-            group: if id.starts_with("file.") {
+            group: if ["file.", "pref."].iter().any(|p| id.starts_with(p)) {
                 "Ramo 本机扩展"
             } else {
                 SCRIPTING
@@ -241,7 +248,7 @@ pub fn items() -> &'static [Item] {
             title,
             english,
             tier: Tier::NotApplicable,
-            tier_note: if id.starts_with("file.") {
+            tier_note: if ["file.", "pref."].iter().any(|p| id.starts_with(p)) {
                 "本机扩展"
             } else {
                 "原版没有"

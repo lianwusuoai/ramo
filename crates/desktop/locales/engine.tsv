@@ -856,3 +856,4 @@ action 只能是 list、compare 或 copy	action 只能是 list、compare 或 cop
 受保护或不可读取的文档不能写入明文缓存	受保護或不可讀取的文件不能寫入明文快取	Protected or unreadable documents cannot be written to an unencrypted cache
 请在空白文档中恢复草稿	請在空白文件中恢復草稿	Restore the draft into a blank document
 {version} 不是有效的版本号（如 0.17）	{version} 不是有效的版本號（如 0.17）	{version} is not a valid version number (such as 0.17)
+文档还没有保存位置，不能重新载入	文件還沒有儲存位置，不能重新載入	This map hasn’t been saved yet, so it can’t be reloaded

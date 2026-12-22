@@ -48,6 +48,11 @@ static ENGINE_TEXT: LazyLock<HashMap<&'static str, [&'static str; 2]>> = LazyLoc
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Language(usize);
+impl Language {
+    pub(crate) fn code(self) -> &'static str {
+        LANGUAGES[self.0].0
+    }
+}
 
 fn resolve(locale: &str) -> Language {
     let normalized = locale

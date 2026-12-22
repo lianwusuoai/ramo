@@ -36,6 +36,33 @@ pub(super) const TEMPLATES: &[TemplateSpec] = &[
         branches: &[("分支主题 1", &[]), ("分支主题 2", &[])],
     },
     TemplateSpec {
+        id: "getting-started",
+        title: "千枝入门",
+        category: "基础",
+        structure: "org.xmind.ui.map.clockwise",
+        root: "千枝入门",
+        branches: &[
+            (
+                "加主题",
+                &["按 Tab 加子主题", "按回车加同级主题", "按空格改标题"],
+            ),
+            (
+                "摆布局",
+                &[
+                    "拖动主题换位置",
+                    "在右侧面板换结构和配色",
+                    "点分支上的圆点折叠",
+                ],
+            ),
+            ("加内容", &["标记、图片和笔记", "关系线、外框和概要"]),
+            ("找东西", &["在编辑菜单里查找文字", "在帮助菜单里查找功能"]),
+            (
+                "交出去",
+                &["导出图片、PDF 或 Word", "存下来的还是 .xmind 文件"],
+            ),
+        ],
+    },
+    TemplateSpec {
         id: "project-plan",
         title: "项目计划",
         category: "项目管理",
