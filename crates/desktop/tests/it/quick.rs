@@ -190,3 +190,43 @@ fn spelling_window_fixes_or_learns_each_word() {
     h.run();
     h.get_by_label("没有发现拼错的词");
 }
+
+/// 录到一半去别的标签页、关窗口、主题被删，都不能把录音弄丢。
+#[test]
+fn a_recording_survives_switching_tabs_quitting_and_a_deleted_topic() {
+    let mut session = Session::blank_seeded(7);
+    let id = topic_with(&mut session, "会议");
+    let mut h = harness_with(App::new(session, Box::new(Fakes::default())));
+    h.state_mut().select(Some(&id));
+    h.state_mut().perform(Action::Record);
+    h.run_ok();
+    h.state_mut().perform(Action::NewTab);
+    h.run_ok();
+    assert!(
+        h.query_by_label("停止并插入").is_none(),
+        "主题不在这份导图里"
+    );
+    h.get_by_label("录音另存为…");
+    assert!(!h.state_mut().request_quit(), "录音时不能悄悄退出");
+    h.state_mut().perform(Action::OpenHome);
+    h.run_ok();
+    h.get_by_label("丢掉这段");
+    h.state_mut().perform(Action::ActivateTab(0));
+    h.run_ok();
+    h.get_by_label("停止并插入").click();
+    h.run_ok();
+    assert!(extra(&h, &id, "extensions").is_some());
+
+    h.state_mut().select(Some(&id));
+    h.state_mut().perform(Action::Record);
+    h.run_ok();
+    let gone = json!({"topic": id});
+    h.state_mut()
+        .run_for_agent("topic.delete", gone.as_object().unwrap())
+        .unwrap();
+    h.run_ok();
+    // 没选保存位置，录音还在，可以再选一次。
+    h.get_by_label("录音另存为…").click();
+    h.run_ok();
+    h.get_by_label("录音另存为…");
+}

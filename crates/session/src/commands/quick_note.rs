@@ -8,7 +8,14 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use time::OffsetDateTime;
 
-const FILE: &str = "千枝快速记录.xmind";
+/// 记录本的文件名和中心主题，跟着界面语言。
+fn names(session: &Session) -> (&'static str, &'static str) {
+    match session.new_names().template_column {
+        0 => ("千枝快速记录.xmind", "快速记录"),
+        1 => ("千枝快速記錄.xmind", "快速記錄"),
+        _ => ("Ramo Quick Notes.xmind", "Quick Notes"),
+    }
+}
 
 impl Session {
     /// 快速记录本放在哪：偏好里指定的，否则在「文稿」文件夹里。
@@ -19,7 +26,7 @@ impl Session {
         let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
         let home = PathBuf::from(home);
         let documents = home.join("Documents");
-        Some(if documents.is_dir() { documents } else { home }.join(FILE))
+        Some(if documents.is_dir() { documents } else { home }.join(names(self).0))
     }
 }
 
@@ -49,19 +56,24 @@ pub(super) fn quick_note(session: &mut Session, args: &Args) -> Result<Value, Co
         return Err(CommandError::BadArgs("快捷输入内容不能为空".into()));
     }
     // 别的窗口可能刚好也在写，被拦下来时重新读一遍再试。
-    let mut result = write(&path, &lines);
+    let title = names(session).1;
+    let mut result = write(&path, title, &lines);
     for _ in 0..2 {
         if result.is_ok() || !path.exists() {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(80));
-        result = write(&path, &lines);
+        result = write(&path, title, &lines);
     }
     result?;
+    // 记住第一次用的位置，以后换了界面语言也还是同一本。
+    if session.preference("quickNoteFile").is_none() {
+        session.set_preference("quickNoteFile", json!(path.display().to_string()))?;
+    }
     Ok(json!({"path": path.display().to_string(), "count": lines.len()}))
 }
 
-fn write(path: &Path, lines: &[&str]) -> Result<(), CommandError> {
+fn write(path: &Path, title: &str, lines: &[&str]) -> Result<(), CommandError> {
     let args = |v: Value| v.as_object().cloned().unwrap_or_default();
     let fresh = !path.exists();
     let mut book = if fresh {
@@ -89,7 +101,7 @@ fn write(path: &Path, lines: &[&str]) -> Result<(), CommandError> {
     if fresh {
         book.run(
             "topic.setTitle",
-            &args(json!({"topic": root_id, "title": "快速记录"})),
+            &args(json!({"topic": root_id, "title": title})),
         )?;
     }
     let today = match today {

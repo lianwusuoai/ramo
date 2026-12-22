@@ -251,6 +251,8 @@ pub(crate) fn start_at_login(on: bool) -> std::io::Result<()> {
         } else {
             command.args(["delete", key, "/v", "RamoQuick", "/f"]);
         }
+        // 不要闪出黑色的命令行窗口（CREATE_NO_WINDOW）。
+        std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
         let done = command.output()?;
         // 本来就没有时删除会报错，不算失败。
         if on && !done.status.success() {

@@ -1214,6 +1214,7 @@ impl App {
                     tr("请先结束编辑或处理对话框").into(),
                 ));
             }
+            self.refuse_while_recording()?;
             self.confirm_quit_from(0);
             value["quitRequested"] = json!(self.quit);
             return Ok(value);
@@ -2812,6 +2813,8 @@ impl App {
             self.handle_shortcuts(&ctx);
         }
 
+        // 主页和专注模式里也要看得到，不然忘了还在录。
+        self.recording_bar(ui);
         if self.show_home {
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE)
@@ -2928,7 +2931,6 @@ impl App {
             self.summary_handles(ui);
             self.highlight_bar(ui);
             self.review_bar(ui);
-            self.recording_bar(ui);
         }
         self.refresh_layout(ctx);
         if !zen {
@@ -4638,6 +4640,10 @@ impl App {
             return Err(mm_session::CommandError::BadArgs(String::from(tr(
                 "存在待确认操作、重命名或编辑状态",
             ))));
+        }
+        if self.session.tabs().count() == 1 {
+            // 关最后一个标签页就是关窗口。
+            self.refuse_while_recording()?;
         }
         if !args.contains_key("discardChanges") {
             self.auto_save_now();

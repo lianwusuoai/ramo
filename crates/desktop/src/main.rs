@@ -143,12 +143,15 @@ fn main() -> eframe::Result {
     app.use_system_language();
     if let Some(path) = endpoint_file().filter(|path| path.is_absolute()) {
         app.load_preferences(path.with_file_name("preferences.json"));
+    }
+    // 小窗不算「打开过新版本」，更新说明留给主窗口。
+    if args.iter().any(|a| a == "--quick") {
+        return mm_desktop::quick::run_alone(app, tr("快速记录"));
+    }
+    if let Some(path) = endpoint_file().filter(|path| path.is_absolute()) {
         let crash = path.with_file_name("crash.log");
         mm_desktop::help::log_crashes(crash.clone());
         app.greet(Some(crash));
-    }
-    if args.iter().any(|a| a == "--quick") {
-        return mm_desktop::quick::run_alone(app, tr("快速记录"));
     }
     // 命令行和 Windows 的文件关联（双击、「打开方式」）把文件路径放在参数里，在这里打开。
     // macOS 上双击文件、拖到程序坞图标或 `open -a` 发来的是「打开文件」事件而不是参数，
