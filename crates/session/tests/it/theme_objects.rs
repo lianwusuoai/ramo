@@ -106,3 +106,48 @@ fn lines_leave_a_hollow_centre_from_its_border() {
             .any(|(x, _)| *x > root.x + 1.0 && *x < root.right() - 1.0)
     );
 }
+
+#[test]
+fn an_underlined_child_sits_on_the_level_of_its_connector() {
+    let l = layout_of(
+        json!({"id": "r", "title": "中心", "structureClass": "org.xmind.ui.logic.right",
+            "children": {"attached": [{"id": "m", "title": "分支",
+                "children": {"attached": [{"id": "s", "title": "只有一个子主题"}]}}]}}),
+        theme(),
+    );
+    let (main, sub) = (&l.nodes[1], &l.nodes[2]);
+    assert!(
+        (main.rect.center_y() - sub.rect.bottom()).abs() < 0.01,
+        "连线应该是直的"
+    );
+}
+
+#[test]
+fn special_shapes_dashes_and_sketches_reach_the_export() {
+    let look = |shape: &str, extra: serde_json::Value| {
+        let mut p = json!({"shape-class": format!("org.xmind.topicShape.{shape}"),
+            "svg:fill": "#FFEEAA", "border-line-color": "#112233", "border-line-width": "2pt"});
+        for (k, v) in extra.as_object().unwrap() {
+            p[k] = v.clone();
+        }
+        json!({"properties": p})
+    };
+    let l = layout_of(
+        json!({"id": "r", "title": "中心", "children": {"attached": [
+            {"id": "a", "title": "云", "style": look("simpleCloud", json!({}))},
+            {"id": "b", "title": "虚线框", "style": look("roundedRect", json!({"border-line-pattern": "dash"}))},
+            {"id": "c", "title": "斜线", "style": look("roundedRect", json!({"fill-pattern": "hachure"}))},
+            {"id": "d", "title": "手绘", "style": look("rect", json!({"border-line-pattern": "handdrawn-solid"}))},
+            {"id": "e", "title": "普通", "style": look("roundedRect", json!({}))},
+        ]}}),
+        theme(),
+    );
+    let figure = |i: usize| mm_layout::figure(&l.nodes[i].style, l.nodes[i].rect);
+    assert!(figure(1).unwrap().faces[0].len() > 20);
+    assert!(figure(2).is_some());
+    assert!(!figure(3).unwrap().hatch.is_empty());
+    let sketch = figure(4).unwrap();
+    assert!(!sketch.stroke_faces && sketch.lines.len() == 2);
+    assert!(figure(5).is_none(), "普通矩形走快速画法");
+    assert_eq!(l.nodes[2].style.border_pattern, LinePattern::Dash);
+}

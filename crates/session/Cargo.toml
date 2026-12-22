@@ -24,7 +24,7 @@ mm-import.workspace = true
 xattr = { version = "1.7", default-features = false }
 
 [dev-dependencies]
-image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 
 [lints]
 workspace = true

@@ -696,10 +696,20 @@ fn paint_boundary(
     let to_rect = |r: Rect| egui::Rect::from_min_max(point(r.x, r.y), point(r.right(), r.bottom()));
     let rect = to_rect(b.body);
     let radius = b.radius * zoom;
-    if let Some((color, opacity)) = b.fill {
+    if let Some(figure) = &b.figure {
+        crate::canvas::paint_figure(
+            painter,
+            figure,
+            |(x, y)| point(x, y),
+            b.fill
+                .map_or(egui::Color32::TRANSPARENT, |(c, a)| with_alpha(c32(c), a)),
+            Stroke::new((b.width * zoom).min(40.0), c32(b.stroke)),
+            b.pattern,
+        );
+    } else if let Some((color, opacity)) = b.fill {
         painter.rect_filled(rect, radius, with_alpha(c32(color), opacity));
     }
-    if b.width > 0.0 {
+    if b.width > 0.0 && b.figure.is_none() {
         let stroke = Stroke::new((b.width * zoom).clamp(0.6, 40.0), c32(b.stroke));
         match b.pattern {
             mm_layout::LinePattern::None => {}

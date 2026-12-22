@@ -228,7 +228,7 @@ pub(crate) fn measure(
             ids.push("mm-task-cancelled".into());
         }
         let infos = info_icons(topic, want_note_icon);
-        let picture = picture_of(topic);
+        let picture = picture_of(doc, topic);
         // 标题能用多宽：去掉前缀、后缀和左右排放的图片（06 §1.6）。
         let taken = prefix_width(ids.len(), font_size, numbering_size).0
             + suffix_width(infos.len(), font_size)
@@ -796,7 +796,7 @@ impl Picture {
     }
 }
 
-fn picture_of(topic: &mm_model::Topic) -> Option<Picture> {
+fn picture_of(doc: &Document, topic: &mm_model::Topic) -> Option<Picture> {
     let image = topic.extra.get("image")?;
     let src = image.get("src")?.as_str()?.to_string();
     let side = |key: &str| {
@@ -809,8 +809,19 @@ fn picture_of(topic: &mm_model::Topic) -> Option<Picture> {
     };
     let (mut w, mut h) = match (side("width"), side("height")) {
         (Some(w), Some(h)) => (w, h),
-        (Some(s), None) | (None, Some(s)) => (s, s),
-        (None, None) => (IMAGE_FALLBACK, IMAGE_FALLBACK),
+        (w, h) => match (doc.image_size(&src), w, h) {
+            // 只写了一边的按原图比例补另一边；都没写时等比缩进 200×200。
+            (Some((nw, nh)), Some(w), _) => (w, (w * nh / nw).min(IMAGE_MAX)),
+            (Some((nw, nh)), _, Some(h)) => ((h * nw / nh).min(IMAGE_MAX), h),
+            (Some((nw, nh)), None, None) => {
+                let k = (IMAGE_BOX / nw).min(IMAGE_BOX / nh).min(1.0);
+                (nw * k, nh * k)
+            }
+            (None, w, h) => {
+                let s = w.or(h).unwrap_or(IMAGE_FALLBACK);
+                (s, s)
+            }
+        },
     };
     // 旋转 90°/270° 时图片的占位宽高互换，旋转 0°/180° 不变。
     let rotation = image.get("rotation").and_then(|v| v.as_i64()).unwrap_or(0);
@@ -839,8 +850,9 @@ struct Content {
 const GAP_X: f32 = 10.0;
 /// 纵向相邻两项之间的间隔。
 const GAP_Y: f32 = 12.0;
-/// 文件没写图片尺寸时用的边长。原版会按原图等比缩进 200×200，
-/// 布局这一层读不到图片本身，先用一个固定的方块。
+/// 文件没写图片尺寸时，按原图等比缩进这么大的方框（docs/format/06 §1.1）。
+const IMAGE_BOX: f32 = 200.0;
+/// 连原图尺寸也读不到（图片缺失、来源是网址）时用的边长。
 const IMAGE_FALLBACK: f32 = 120.0;
 const IMAGE_MAX: f32 = 4000.0;
 

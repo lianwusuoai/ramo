@@ -306,8 +306,8 @@ pub(crate) fn paint_note_and_task(
         painter.rect(
             rect,
             8. * zoom,
-            Color32::from_rgb(239, 243, 249),
-            Stroke::new((1. * zoom).max(0.5), Color32::from_rgb(211, 219, 230)),
+            Color32::TRANSPARENT,
+            Stroke::new((1. * zoom).max(0.5), Color32::from_rgb(0xb9, 0xbe, 0xc6)),
             StrokeKind::Inside,
         );
         if zoom >= 0.25 {
@@ -317,7 +317,7 @@ pub(crate) fn paint_note_and_task(
                 Align2::CENTER_CENTER,
                 label,
                 FontId::proportional(mm_layout::LABEL_FONT * zoom),
-                Color32::from_rgb(64, 82, 106),
+                Color32::from_rgb(0x85, 0x8b, 0x95),
             );
         }
     }

@@ -18,6 +18,8 @@ pub struct Boundary {
     pub range: Option<(usize, usize)>,
     pub body: Rect,
     pub radius: f32,
+    /// 不是普通圆角矩形时的轮廓：波浪、扇贝、手绘等。
+    pub figure: Option<crate::Figure>,
     pub stroke: Color,
     /// 线宽，0 表示不画线。
     pub width: f32,
@@ -253,6 +255,17 @@ pub(crate) fn layout(
                     color: style.text_color.unwrap_or(Color::BLACK),
                 }
             });
+            let radius = style.boundary_radius(width, body.w, body.h);
+            let mut figure = crate::figure::boundary(style.shape_name().unwrap_or(""), body);
+            if style.sketch {
+                let mut rough = figure.unwrap_or_else(|| crate::Figure {
+                    faces: vec![crate::figure::round_rect(body, radius)],
+                    stroke_faces: true,
+                    ..Default::default()
+                });
+                rough.roughen();
+                figure = Some(rough);
+            }
             let boundary = Boundary {
                 id: item
                     .get("id")
@@ -262,7 +275,8 @@ pub(crate) fn layout(
                 parent: nodes[index].topic,
                 range,
                 body,
-                radius: style.boundary_radius(width, body.w, body.h),
+                radius,
+                figure,
                 stroke: style.line_color.unwrap_or(Color::rgb(0x76, 0x7c, 0x88)),
                 width,
                 pattern: style.line_pattern.unwrap_or(LinePattern::Dash),

@@ -9,6 +9,7 @@ mod boundaries;
 pub use boundaries::{Boundary, BoundaryTitle, parse_range};
 mod draw;
 mod engine;
+mod figure;
 pub use engine::map_cuts;
 mod legend;
 pub use legend::{LegendDraw, LegendEntry, LegendRow, legend_entries, legend_layout};
@@ -24,11 +25,12 @@ mod wrap;
 pub use relationships::{Relationship, cubic_point};
 
 pub use draw::{Connector, Outline, Seg, outline};
+pub use figure::{Figure, figure, triangulate};
 pub use marker::{MarkerArt, Prim, info_art, marker_art};
 use mm_model::{Document, TopicKey};
 pub use mm_style::{
-    Align, Color, ElementStyle, Kind, LineClass, LinePattern, Shape, TextCase, TopicStyle,
-    builtin_theme,
+    Align, Color, ElementStyle, FillPattern, Glyph, Kind, LineClass, LinePattern, Shape, TextCase,
+    TopicStyle, builtin_theme,
 };
 pub use tidy::LABEL_FONT;
 
@@ -1105,8 +1107,17 @@ impl Placed {
     /// 分支线接在主题的哪个高度：下划线式的主题接在下划线上，其余接在中线。
     pub fn anchor_y(&self) -> f32 {
         match self.style.shape {
-            Shape::Underline => self.rect.bottom(),
+            Shape::Underline | Shape::Glyph(Glyph::DoubleUnderline) => self.rect.bottom(),
             _ => self.rect.center_y(),
+        }
+    }
+
+    /// 接线高度比盒子中线低多少。只看盒子大小，与主题摆在哪里无关，
+    /// 局部重排才能和整张重排算出一样的数。
+    pub(crate) fn anchor_rise(&self) -> f32 {
+        match self.style.shape {
+            Shape::Underline | Shape::Glyph(Glyph::DoubleUnderline) => self.rect.h / 2.0,
+            _ => 0.0,
         }
     }
 }

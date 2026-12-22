@@ -411,6 +411,8 @@ struct Column {
     minor: f32,
     /// 首末子主题锚点之间至少隔多远。
     min_baseline: f32,
+    /// 父主题自己的 [`Kid::rise`]。
+    parent_rise: f32,
     /// 离父主题锚点这么近的子主题会被拉到齐平。
     snap: Option<f32>,
     /// 用分支盒的近边对齐，而不是主题盒的近边。
@@ -423,6 +425,8 @@ struct Column {
 struct Kid {
     half: (f32, f32),
     bounds: Bounds,
+    /// 连线接在盒子中线下方多远：下划线式的主题接在底边上，其余为 0。
+    rise: f32,
 }
 
 fn half_along(half: (f32, f32), dir: Side) -> f32 {
@@ -471,8 +475,11 @@ fn column_with_gap(parent_half: (f32, f32), kids: &[Kid], c: &Column) -> (Vec<(f
         along.push(cursor - near);
         cursor += far - near + c.minor;
     }
+    // 竖排时按连线的高度对齐，不按盒子中线（docs/format/06 §1.4）。
+    let rise = |i: usize| if vertical { kids[i].rise } else { 0.0 };
+    let parent_rise = if vertical { c.parent_rise } else { 0.0 };
     let last = along.len() - 1;
-    let span = along[last] - along[0];
+    let span = along[last] + rise(last) - along[0] - rise(0);
     if last > 0 && span < c.min_baseline {
         let extra = (c.min_baseline - span) / last as f32;
         for (i, s) in along.iter_mut().enumerate() {
@@ -480,12 +487,17 @@ fn column_with_gap(parent_half: (f32, f32), kids: &[Kid], c: &Column) -> (Vec<(f
         }
     }
     // 父主题对齐首末子主题锚点的中点，不是整列包围盒的中心。
-    let middle = (along[0] + along[last]) / 2.0;
+    let middle = (along[0] + rise(0) + along[last] + rise(last)) / 2.0 - parent_rise;
     for s in &mut along {
         *s -= middle;
     }
     if let Some(snap) = c.snap {
-        let mut near: Vec<f32> = along.iter().copied().filter(|s| s.abs() < snap).collect();
+        let mut near: Vec<f32> = along
+            .iter()
+            .enumerate()
+            .map(|(i, s)| s + rise(i) - parent_rise)
+            .filter(|s| s.abs() < snap)
+            .collect();
         near.sort_by(|a, b| a.abs().total_cmp(&b.abs()));
         let clear = match near.as_slice() {
             [_] => true,
@@ -991,6 +1003,8 @@ pub(crate) fn arrange(
             None,
         ),
     };
+    // 上下翻转的结构（鱼骨图下半边）里「底边」换了方向，仍按盒子中线对齐。
+    let upright = family[0] != Family::FishHead && !flop.contains(&true);
     for index in (0..n).rev() {
         if redo.as_ref().is_some_and(|r| !r[index]) {
             continue;
@@ -1035,7 +1049,13 @@ pub(crate) fn arrange(
         let kid = |k: usize, flip: bool, flop: bool| Kid {
             half: (tree.nodes[k].rect.w / 2.0, tree.nodes[k].rect.h / 2.0),
             bounds: roomy(bounds[k], k, flip, flop),
+            rise: if upright {
+                tree.nodes[k].anchor_rise()
+            } else {
+                0.0
+            },
         };
+        let parent_rise = if upright { node.anchor_rise() } else { 0.0 };
 
         let mut placed: Vec<(usize, (f32, f32), Side)> = Vec::with_capacity(kids.len());
         match family[index] {
@@ -1104,6 +1124,7 @@ pub(crate) fn arrange(
                             major: table_major,
                             minor,
                             min_baseline: if symmetric { 0.0 } else { 130.0 },
+                            parent_rise,
                             snap: Some(if node.style.kind == Kind::Central {
                                 50.0
                             } else {
@@ -1131,7 +1152,17 @@ pub(crate) fn arrange(
                 let brace = family[index] == Family::Brace;
                 // 表格定位主题自己由求解器摆放（offset 不用），但它的非表格后代
                 // 按普通 logic 列排开，格内分支由此成形。
-                let items: Vec<Kid> = kids.iter().map(|&c| kid(c, flip[c], flop[c])).collect();
+                let items: Vec<Kid> = kids
+                    .iter()
+                    .map(|&c| {
+                        let item = kid(c, flip[c], flop[c]);
+                        // 括号图按盒子中线对齐（docs/format/05 §4）。
+                        Kid {
+                            rise: if brace { 0.0 } else { item.rise },
+                            ..item
+                        }
+                    })
+                    .collect();
                 let (spots, gap) = column_with_gap(
                     half,
                     &items,
@@ -1145,6 +1176,7 @@ pub(crate) fn arrange(
                         },
                         minor,
                         min_baseline: 0.0,
+                        parent_rise: if brace { 0.0 } else { parent_rise },
                         snap: (!brace).then_some(15.0),
                         branch_edge: brace,
                         outward: !brace && pushes_outward(class),
@@ -1792,7 +1824,11 @@ pub(crate) fn arrange(
             let style = &tree.nodes[index].style;
             aux_links.push((
                 index,
-                shape,
+                if summary_look.sketch {
+                    shape.sketched(index as u32)
+                } else {
+                    shape
+                },
                 summary_look.line_color.unwrap_or(style.line_color),
                 summary_look.line_width.unwrap_or(style.line_width).max(1.0),
                 summary_look.line_pattern.unwrap_or(LinePattern::Solid),
@@ -1831,7 +1867,11 @@ pub(crate) fn arrange(
                 color: style.line_color,
                 width: style.line_width,
                 pattern: style.line_pattern,
-                shape,
+                shape: if style.line_sketch {
+                    shape.sketched(index as u32)
+                } else {
+                    shape
+                },
             });
         }
     }
@@ -1937,8 +1977,12 @@ pub(crate) fn reflow_width(nodes: &mut [Placed], links: &mut [Link], gaps: &[Gap
         centers[i] = centers[p] + if nodes[i].side == Side::Left { -dx } else { dx };
         nodes[i].rect.x = centers[i] - half;
         let route = if p == 0 { Route::Radial } else { Route::Side };
-        links.get_mut(i - 1)?.shape =
-            link_shape(&nodes[p], &nodes[p], &nodes[i], route, false, false, false)?;
+        let shape = link_shape(&nodes[p], &nodes[p], &nodes[i], route, false, false, false)?;
+        links.get_mut(i - 1)?.shape = if nodes[i].style.line_sketch {
+            shape.sketched(i as u32)
+        } else {
+            shape
+        };
     }
     Some(())
 }
@@ -2368,6 +2412,7 @@ mod tests {
                 r: w / 2.0,
                 b: h / 2.0,
             },
+            rise: 0.0,
         }
     }
 
@@ -2378,6 +2423,7 @@ mod tests {
             major,
             minor,
             min_baseline: 0.0,
+            parent_rise: 0.0,
             snap: Some(15.0),
             branch_edge: false,
             outward: false,
@@ -2393,6 +2439,23 @@ mod tests {
             &params(Side::Right, Side::Down, 26.0, 6.0),
         );
         assert_eq!(spots, [(116.0, -36.0), (116.0, 0.0), (116.0, 36.0)]);
+    }
+
+    #[test]
+    fn underlined_children_align_by_their_lines() {
+        let line = Kid {
+            rise: 15.0,
+            ..leaf(80.0, 30.0)
+        };
+        let base = params(Side::Right, Side::Down, 26.0, 6.0);
+        // 只有一个下划线子主题：底线和父主题的中线齐平，连线是直的。
+        assert_eq!(column((50.0, 20.0), &[line], &base), [(116.0, -15.0)]);
+        // 父子都是下划线式：底线连成一条。
+        let same = Column {
+            parent_rise: 15.0,
+            ..base
+        };
+        assert_eq!(column((50.0, 15.0), &[line], &same), [(116.0, 0.0)]);
     }
 
     #[test]

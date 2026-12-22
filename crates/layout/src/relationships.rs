@@ -100,6 +100,12 @@ fn head(class: Option<&str>, tip: Point, ctrl: Point, width: f32) -> Vec<Vec<Poi
                 offset(middle, half, -0.8),
             ]]
         }
+        // 贴着目标的一小横。
+        "attached" => {
+            let bar = offset((0., 0.), along, 0.18);
+            let (a, b) = (offset(tip, half, 1.), offset(tip, half, -1.));
+            vec![vec![a, b, offset(b, bar, 1.), offset(a, bar, 1.)]]
+        }
         "antiTriangle" => vec![vec![offset(tip, half, 1.), base, offset(tip, half, -1.)]],
         "doublearrow" => vec![
             vec![tip, left, right],
@@ -441,6 +447,19 @@ pub(crate) fn layout(
             bounds = bounds.union(&rect);
             (name, rect)
         });
+        // 手绘线：按展平后的路线抖动，只描一遍。
+        let bends = if look.sketch {
+            let line = bends.unwrap_or_else(|| {
+                (0..=24)
+                    .map(|i| cubic_point(points, i as f32 / 24.0))
+                    .collect()
+            });
+            crate::figure::sketch(&line, result.len() as u32)
+                .into_iter()
+                .next()
+        } else {
+            bends
+        };
         result.push(Relationship {
             id: rel
                 .get("id")

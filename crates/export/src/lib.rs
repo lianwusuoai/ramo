@@ -19,8 +19,9 @@ pub use gantt::{
 };
 pub use mm_layout::{LegendDraw, LegendEntry, LegendRow, legend_entries};
 pub use raster::{
-    Raster, RasterFormat, RasterOptions, framed_svg, preview_png, rasterize, rasterize_full,
-    rasterize_measured, rasterize_zone, svg_preview_png, svg_to_raster, thumbnail_png,
+    Raster, RasterFormat, RasterOptions, framed_svg, image_natural_size, parse_svg, preview_png,
+    rasterize, rasterize_full, rasterize_measured, rasterize_zone, svg_preview_png, svg_to_raster,
+    thumbnail_png,
 };
 pub use video::{PitchSlide, render_pitch_mp4};
 mod markdown;
@@ -513,6 +514,43 @@ fn dash_attrs(pattern: mm_layout::LinePattern, width: f32) -> String {
     format!(r#" stroke-dasharray="{}"{cap}"#, list.join(" "))
 }
 
+/// 照 [`mm_layout::Figure`] 画。`fill`、`stroke` 是现成的 SVG 属性，`hatch` 是纹理线的属性。
+fn draw_figure(
+    out: &mut String,
+    figure: &mm_layout::Figure,
+    fill: &str,
+    stroke: &str,
+    hatch: &str,
+) {
+    let path = |points: &[(f32, f32)], close: bool| {
+        let mut d = String::new();
+        for (i, (x, y)) in points.iter().enumerate() {
+            let _ = write!(d, "{}{x:.1} {y:.1}", if i == 0 { "M" } else { "L" });
+        }
+        if close {
+            d.push('Z');
+        }
+        d
+    };
+    let fill = if figure.hatch.is_empty() {
+        fill
+    } else {
+        r#"fill="none""#
+    };
+    let edge = if figure.stroke_faces { stroke } else { "" };
+    for face in &figure.faces {
+        let _ = write!(out, r#"<path d="{}" {fill} {edge}/>"#, path(face, true));
+    }
+    let mut group = |lines: &[Vec<(f32, f32)>], paint: &str| {
+        if !lines.is_empty() {
+            let d: String = lines.iter().map(|l| path(l, false)).collect();
+            let _ = write!(out, r#"<path d="{d}" fill="none" {paint}/>"#);
+        }
+    };
+    group(&figure.hatch, hatch);
+    group(&figure.lines, stroke);
+}
+
 fn draw_boundary(out: &mut String, b: &mm_layout::Boundary) {
     let fill = match b.fill {
         Some((color, opacity)) => {
@@ -530,11 +568,22 @@ fn draw_boundary(out: &mut String, b: &mm_layout::Boundary) {
     } else {
         String::new()
     };
-    let _ = write!(
-        out,
-        r#"<rect class="boundary" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{:.1}" {fill}{stroke}/>"#,
-        b.body.x, b.body.y, b.body.w, b.body.h, b.radius,
-    );
+    let place = match &b.figure {
+        Some(figure) => {
+            let _ = write!(out, r#"<g class="boundary">"#);
+            draw_figure(out, figure, &fill, &stroke, "");
+            out.push_str("</g>");
+            None
+        }
+        None => Some(b.body),
+    };
+    if let Some(body) = place {
+        let _ = write!(
+            out,
+            r#"<rect class="boundary" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{:.1}" {fill}{stroke}/>"#,
+            body.x, body.y, body.w, body.h, b.radius,
+        );
+    }
     if let Some(title) = &b.title {
         let (x, y) = title.text_at();
         let r = title.rect;
@@ -659,41 +708,62 @@ fn draw_node(
         r#"fill="{fill}" stroke="{stroke}" stroke-width="{:.1}""#,
         style.border_width
     );
-    match outline(style.shape, rect) {
-        Outline::RoundRect { radius } => {
-            let _ = write!(
-                out,
-                r#"<rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{radius:.1}" {paint}/>"#,
-                rect.x, rect.y, rect.w, rect.h
-            );
-        }
-        Outline::Ellipse => {
-            let _ = write!(
-                out,
-                r#"<ellipse cx="{:.1}" cy="{:.1}" rx="{:.1}" ry="{:.1}" {paint}/>"#,
-                rect.x + rect.w / 2.0,
-                rect.center_y(),
-                rect.w / 2.0,
-                rect.h / 2.0
-            );
-        }
-        Outline::Polygon(points) => {
-            let list: Vec<String> = points
-                .iter()
-                .map(|(x, y)| format!("{x:.1},{y:.1}"))
-                .collect();
-            let _ = write!(out, r#"<polygon points="{}" {paint}/>"#, list.join(" "));
-        }
-        Outline::Underline => {
-            let y = rect.bottom();
-            let _ = write!(
-                out,
-                r#"<line x1="{:.1}" y1="{y:.1}" x2="{:.1}" y2="{y:.1}" stroke="{}" stroke-width="{:.1}"/>"#,
-                rect.x,
-                rect.right(),
-                style.line_color.to_hex(),
-                style.line_width
-            );
+    if let Some(figure) = mm_layout::figure(style, rect) {
+        // 双下划线、手绘下划线。
+        let (color, width) = if figure.faces.is_empty() {
+            let (color, width) = style.underline_stroke();
+            (color.to_hex(), width)
+        } else {
+            (stroke, style.border_width)
+        };
+        draw_figure(
+            out,
+            &figure,
+            &format!(r#"fill="{fill}""#),
+            &format!(
+                r#"stroke="{color}" stroke-width="{width:.1}"{}"#,
+                dash_attrs(style.border_pattern, width)
+            ),
+            &format!(r#"stroke="{fill}" stroke-width="1.2""#),
+        );
+    } else {
+        match outline(style.shape, rect) {
+            Outline::RoundRect { radius } => {
+                let _ = write!(
+                    out,
+                    r#"<rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{radius:.1}" {paint}/>"#,
+                    rect.x, rect.y, rect.w, rect.h
+                );
+            }
+            Outline::Ellipse => {
+                let _ = write!(
+                    out,
+                    r#"<ellipse cx="{:.1}" cy="{:.1}" rx="{:.1}" ry="{:.1}" {paint}/>"#,
+                    rect.x + rect.w / 2.0,
+                    rect.center_y(),
+                    rect.w / 2.0,
+                    rect.h / 2.0
+                );
+            }
+            Outline::Polygon(points) => {
+                let list: Vec<String> = points
+                    .iter()
+                    .map(|(x, y)| format!("{x:.1},{y:.1}"))
+                    .collect();
+                let _ = write!(out, r#"<polygon points="{}" {paint}/>"#, list.join(" "));
+            }
+            Outline::Underline => {
+                let (color, width) = style.underline_stroke();
+                let y = rect.bottom();
+                let _ = write!(
+                    out,
+                    r#"<line x1="{:.1}" y1="{y:.1}" x2="{:.1}" y2="{y:.1}" stroke="{}" stroke-width="{:.1}"/>"#,
+                    rect.x,
+                    rect.right(),
+                    color.to_hex(),
+                    width
+                );
+            }
         }
     }
 
@@ -856,7 +926,8 @@ fn draw_node(
         }
         let data = picture
             .entry()
-            .and_then(|entry| Some((mime(entry)?, image(entry)?)));
+            .and_then(|entry| image(entry).map(|bytes| (entry, bytes)))
+            .and_then(|(entry, bytes)| Some((mime(entry, &bytes)?, bytes)));
         match data {
             Some((mime, bytes)) => {
                 let _ = write!(
@@ -914,7 +985,7 @@ fn draw_node(
         let at = node.absolute(*slot);
         let _ = write!(
             out,
-            r##"<rect class="topic-label" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="8" fill="#eff3f9" stroke="#d3dbe6"/><text x="{:.1}" y="{:.1}" text-anchor="middle" font-size="13" fill="#40526a">{}</text>"##,
+            r##"<rect class="topic-label" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="8" fill="none" stroke="#b9bec6"/><text x="{:.1}" y="{:.1}" text-anchor="middle" font-size="13" fill="#858b95">{}</text>"##,
             at.x,
             at.y,
             at.w,
@@ -1078,15 +1149,23 @@ fn draw_prim(out: &mut String, prim: &Prim) {
 }
 
 /// 按扩展名判断图片类型。不认识的不嵌入。
-fn mime(entry: &str) -> Option<&'static str> {
-    let extension = entry.rsplit_once('.')?.1.to_ascii_lowercase();
-    Some(match extension.as_str() {
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "gif" => "image/gif",
-        "webp" => "image/webp",
-        "svg" => "image/svg+xml",
-        _ => return None,
+/// 按内容认图片格式，认不出再看后缀。真实文件里有后缀写成 png 的 JPEG。
+fn mime(entry: &str, bytes: &[u8]) -> Option<&'static str> {
+    let head = &bytes[..bytes.len().min(512)];
+    Some(match head {
+        _ if head.starts_with(b"\x89PNG") => "image/png",
+        _ if head.starts_with(b"\xff\xd8\xff") => "image/jpeg",
+        _ if head.starts_with(b"GIF8") => "image/gif",
+        _ if head.starts_with(b"RIFF") && head.get(8..12) == Some(b"WEBP") => "image/webp",
+        _ if raster::looks_like_svg(bytes) => "image/svg+xml",
+        _ => match entry.rsplit_once('.')?.1.to_ascii_lowercase().as_str() {
+            "png" => "image/png",
+            "jpg" | "jpeg" => "image/jpeg",
+            "gif" => "image/gif",
+            "webp" => "image/webp",
+            "svg" => "image/svg+xml",
+            _ => return None,
+        },
     })
 }
 

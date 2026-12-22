@@ -578,6 +578,10 @@ fn aux_placed(
     parent: Option<usize>,
 ) -> Placed {
     let style = style.unwrap_or_else(|| TopicStyle {
+        border_pattern: mm_layout::LinePattern::Solid,
+        border_sketch: false,
+        fill_pattern: Default::default(),
+        line_sketch: false,
         kind: Kind::Summary,
         shape: Shape::RoundedRect,
         shape_id: String::new(),

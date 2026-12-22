@@ -1,7 +1,7 @@
 //! 画主题外形和分支线要用的几何。导出和窗口都从这里取，画出来才一致。
 
 use crate::Rect;
-use mm_style::Shape;
+use mm_style::{Glyph, Shape};
 
 /// 主题的轮廓。
 #[derive(Clone, Debug, PartialEq)]
@@ -17,13 +17,13 @@ pub enum Outline {
     Underline,
 }
 
-/// 主题外形的轮廓。还不会画的形状按圆角矩形画。
+/// 主题外形的轮廓。[`Shape::Glyph`] 的样子由 [`crate::figure`] 给出。
 pub fn outline(shape: Shape, rect: Rect) -> Outline {
     let (l, t, r, b) = (rect.x, rect.y, rect.right(), rect.bottom());
     let (cx, cy) = (rect.x + rect.w / 2.0, rect.center_y());
     match shape {
         Shape::Rect => Outline::RoundRect { radius: 0.0 },
-        Shape::RoundedRect | Shape::Other => Outline::RoundRect {
+        Shape::RoundedRect | Shape::Glyph(_) | Shape::Other => Outline::RoundRect {
             radius: (rect.h * 0.25).min(8.0),
         },
         Shape::Pill => Outline::RoundRect {
@@ -63,7 +63,38 @@ pub(crate) fn grow(shape: Shape, w: f32, h: f32) -> (f32, f32) {
         Shape::Diamond => (w * 1.5, h * 3.0),
         Shape::Hexagon | Shape::Parallelogram => (w + h * 0.6, h),
         Shape::Pill => (w + h * 0.3, h),
+        Shape::Glyph(glyph) => {
+            // 圆的直径取文字盒子的对角线，长宽一样。
+            if matches!(glyph, Glyph::Circle | Glyph::DoubleCircle) {
+                let d = w.hypot(h);
+                return (d, d);
+            }
+            let (kw, by_height, kh) = room(glyph);
+            (w * kw + h * by_height, h * kh)
+        }
         _ => (w, h),
+    }
+}
+
+/// 各形状要多大才装得下文字：宽放大几倍、再加几倍高、高放大几倍。
+fn room(glyph: Glyph) -> (f32, f32, f32) {
+    match glyph {
+        Glyph::Waterdrop => (1.35, 0.0, 1.9),
+        Glyph::Star => (2.0, 0.0, 2.8),
+        Glyph::Heart => (1.6, 0.0, 2.0),
+        Glyph::Cloud => (1.35, 0.0, 1.7),
+        Glyph::Shield => (1.25, 0.0, 1.5),
+        Glyph::ArrowLeft | Glyph::ArrowRight => (1.0, 1.6, 1.7),
+        Glyph::Label | Glyph::Delay => (1.0, 0.5, 1.0),
+        Glyph::CutDiamond | Glyph::Trapezoid | Glyph::TrapezoidDown => (1.0, 0.6, 1.0),
+        Glyph::Bookmark | Glyph::Document | Glyph::Flag => (1.0, 0.0, 1.35),
+        Glyph::Documents | Glyph::Database | Glyph::ManualInput | Glyph::OffPage => (1.0, 0.2, 1.5),
+        Glyph::Subprocess
+        | Glyph::BookQuote
+        | Glyph::DoubleBookQuote
+        | Glyph::DoubleQuote
+        | Glyph::CurlyBracket => (1.0, 0.4, 1.0),
+        _ => (1.0, 0.0, 1.0),
     }
 }
 
@@ -76,6 +107,11 @@ pub(crate) fn shrink(shape: Shape, w: f32, pad_x: f32) -> f32 {
         Shape::Diamond => w / 1.5,
         Shape::Hexagon | Shape::Parallelogram => w - line * 0.6,
         Shape::Pill => w - line * 0.3,
+        Shape::Glyph(Glyph::Circle | Glyph::DoubleCircle) => w / 1.42,
+        Shape::Glyph(glyph) => {
+            let (kw, by_height, _) = room(glyph);
+            (w - line * by_height) / kw
+        }
         _ => w,
     }
 }
@@ -125,6 +161,18 @@ impl Connector {
             path.push(Seg::Quad(w[1], toward(w[1], w[2])));
         }
         path.extend(points.last().map(|&p| Seg::Line(p)));
+        Connector::Path(path)
+    }
+
+    /// 换成手绘的抖动线。
+    pub(crate) fn sketched(self, seed: u32) -> Connector {
+        let mut path = Vec::new();
+        for (i, line) in self.flatten().iter().enumerate() {
+            for stroke in crate::figure::sketch(line, seed.wrapping_add(i as u32 * 101)) {
+                path.extend(stroke.first().map(|&p| Seg::Move(p)));
+                path.extend(stroke.iter().skip(1).map(|&p| Seg::Line(p)));
+            }
+        }
         Connector::Path(path)
     }
 

@@ -121,11 +121,22 @@ pub struct Document {
     revision: u64,
     last_title: Option<TopicKey>,
     last_branch: Option<TopicKey>,
+    /// 包内图片的原始尺寸，只记主题没写宽高的那些。排版要用，不写回文件。
+    image_sizes: HashMap<String, (f32, f32)>,
 }
 
 impl Document {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// `src` 是主题 `image.src` 的原文。
+    pub fn image_size(&self, src: &str) -> Option<(f32, f32)> {
+        self.image_sizes.get(src).copied()
+    }
+
+    pub fn set_image_size(&mut self, src: String, size: (f32, f32)) {
+        self.image_sizes.insert(src, size);
     }
 
     /// 每成功应用一次操作加一。后台任务用它判断结果是否过期。

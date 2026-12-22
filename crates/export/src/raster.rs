@@ -160,7 +160,8 @@ pub fn preview_png(
 }
 
 /// 解析导出用的 SVG，文字用系统字体。
-pub(crate) fn parse_svg(svg: &str) -> Result<usvg::Tree, String> {
+/// 解析导出的 SVG，缺字时按导出同一套规则换字体。
+pub fn parse_svg(svg: &str) -> Result<usvg::Tree, String> {
     let resolvers = usvg::Resolvers {
         font: crate::fonts::system(),
         ..Default::default()
@@ -216,24 +217,21 @@ fn frame(
     let remaining = Cell::new((16 * 1024 * 1024usize, 16_000_000u64));
     let loaded = Cell::new(0usize);
     let safe_image: &dyn Fn(&str) -> Option<Vec<u8>> = &|name: &str| {
-        let ext = name.rsplit('.').next()?.to_ascii_lowercase();
-        let fmt = match ext.as_str() {
-            "png" => image::ImageFormat::Png,
-            "jpg" | "jpeg" => image::ImageFormat::Jpeg,
-            _ => {
-                return None;
-            }
-        };
         let (budget, pixels) = remaining.get();
         if budget == 0 || pixels == 0 {
             return None;
         }
         let bytes = image(name)?;
-        if bytes.len() > budget.min(8 * 1024 * 1024)
-            || image::guess_format(&bytes).ok() != Some(fmt)
-        {
+        if bytes.len() > budget.min(8 * 1024 * 1024) {
             return None;
         }
+        // 按内容认格式：真实文件里有后缀写成 png 的 JPEG。SVG 先画成位图。
+        let bytes = if looks_like_svg(&bytes) {
+            svg_preview_png(&bytes).ok()?
+        } else {
+            bytes
+        };
+        let fmt = image::guess_format(&bytes).ok()?;
         let (w, h) = image::ImageReader::with_format(std::io::Cursor::new(&bytes), fmt)
             .into_dimensions()
             .ok()?;
@@ -417,6 +415,45 @@ pub fn rasterize_zone(
         .count()
         .saturating_sub(loaded.get());
     Ok((bytes, w, h, skipped))
+}
+
+/// 图片自己写明的宽高。只读文件头，不解码。
+pub fn image_natural_size(bytes: &[u8]) -> Option<(f32, f32)> {
+    let size = if looks_like_svg(bytes) {
+        let text = std::str::from_utf8(bytes).ok()?;
+        let xml = usvg::roxmltree::Document::parse(text).ok()?;
+        let root = xml.root_element();
+        let side = |name| {
+            let raw = root.attribute(name)?.trim().trim_end_matches("px");
+            raw.parse::<f32>().ok()
+        };
+        match (side("width"), side("height")) {
+            (Some(w), Some(h)) => (w, h),
+            _ => {
+                let numbers: Vec<f32> = root
+                    .attribute("viewBox")?
+                    .split([' ', ','])
+                    .filter_map(|n| n.parse().ok())
+                    .collect();
+                (*numbers.get(2)?, *numbers.get(3)?)
+            }
+        }
+    } else {
+        let (w, h) = image::ImageReader::new(std::io::Cursor::new(bytes))
+            .with_guessed_format()
+            .ok()?
+            .into_dimensions()
+            .ok()?;
+        (w as f32, h as f32)
+    };
+    (size.0.is_finite() && size.1.is_finite() && size.0 > 0.0 && size.1 > 0.0).then_some(size)
+}
+
+/// 内容是不是 SVG。
+pub(crate) fn looks_like_svg(bytes: &[u8]) -> bool {
+    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(2048)]);
+    let head = head.trim_start_matches('\u{feff}').trim_start();
+    head.starts_with('<') && head.contains("<svg")
 }
 
 /// 只为包内静态矢量图生成缩略图。禁止外部资源、嵌套位图、滤镜和 DTD。
@@ -670,5 +707,17 @@ mod svg_preview_tests {
             .is_err()
         );
         assert!(svg_preview_png(&vec![0; 2 * 1024 * 1024 + 1]).is_err());
+    }
+
+    #[test]
+    fn picture_kind_and_size_come_from_the_content() {
+        let svg = br#"<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" width="64px" height="48px"/>"#;
+        assert_eq!(image_natural_size(svg), Some((64.0, 48.0)));
+        let boxed = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 20"/>"#;
+        assert_eq!(image_natural_size(boxed), Some((30.0, 20.0)));
+        let png = svg_preview_png(svg).unwrap();
+        assert_eq!(image_natural_size(&png), Some((256.0, 192.0)));
+        assert_eq!(image_natural_size(b"not an image"), None);
+        assert!(looks_like_svg(svg) && !looks_like_svg(&png));
     }
 }

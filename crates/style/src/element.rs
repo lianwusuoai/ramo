@@ -22,6 +22,8 @@ pub struct ElementStyle {
     pub line_color: Option<Color>,
     pub line_width: Option<f32>,
     pub line_pattern: Option<LinePattern>,
+    /// 线是手绘的。
+    pub sketch: bool,
     pub fill: Option<Color>,
     /// 填充不透明度 0–1。
     pub fill_opacity: Option<f32>,
@@ -64,6 +66,9 @@ impl ElementStyle {
             line_pattern: text(&["line-pattern", "linePattern"])
                 .as_deref()
                 .map(LinePattern::parse),
+            sketch: text(&["line-pattern", "linePattern"])
+                .as_deref()
+                .is_some_and(LinePattern::is_sketch),
             fill: color(&["svg:fill", "fillColor"]),
             fill_opacity: number(&["svg:opacity", "fill-opacity", "fillOpacity"])
                 .map(|v| v.clamp(0.0, 1.0)),
@@ -88,7 +93,7 @@ impl ElementStyle {
     }
 
     /// 外框圆角：`rect` 为直角，其余按圆角矩形（6 + 线宽，不超过半宽半高）。
-    /// 波浪、扇贝等其他外框形状暂按圆角矩形画，尚未实现。
+    /// 波浪、扇贝等有自己轮廓的形状不用这个值。
     pub fn boundary_radius(&self, line_width: f32, w: f32, h: f32) -> f32 {
         match self.shape_name() {
             Some("rect") => 0.0,

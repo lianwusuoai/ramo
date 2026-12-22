@@ -192,6 +192,35 @@ pub struct Session {
     ephemeral_cloud_dir: Option<Arc<EphemeralDir>>,
 }
 
+/// 主题图片没写宽高时，记下原图尺寸供排版用。
+fn sized(mut doc: Document, package: &Package) -> Document {
+    let mut sources = std::collections::BTreeSet::new();
+    let mut stack: Vec<_> = doc.sheets().iter().map(|s| s.root).collect();
+    while let Some(key) = stack.pop() {
+        let Some(topic) = doc.topic(key) else {
+            continue;
+        };
+        stack.extend(topic.children());
+        stack.extend(topic.aux().iter().flat_map(|g| g.items.iter()));
+        if let Some(image) = topic.extra.get("image")
+            && (image.get("width").is_none() || image.get("height").is_none())
+            && let Some(src) = image.get("src").and_then(|v| v.as_str())
+        {
+            sources.insert(src.to_string());
+        }
+    }
+    for src in sources {
+        let size = src
+            .strip_prefix("xap:")
+            .and_then(|entry| package.entry_bytes(entry).ok().flatten())
+            .and_then(|bytes| mm_export::image_natural_size(&bytes));
+        if let Some(size) = size {
+            doc.set_image_size(src, size);
+        }
+    }
+    doc
+}
+
 impl Session {
     /// 新建一个只有中心主题的文档。
     pub fn blank() -> Self {
@@ -329,7 +358,7 @@ impl Session {
             readable: document.is_some(),
             view: ViewState::default(),
             zoom: 1.0,
-            doc: document.unwrap_or_default(),
+            doc: sized(document.unwrap_or_default(), &package),
             package,
             diagnostics,
             path: None,
@@ -371,7 +400,7 @@ impl Session {
             readable: document.is_some(),
             view: ViewState::default(),
             zoom: 1.0,
-            doc: document.unwrap_or_default(),
+            doc: sized(document.unwrap_or_default(), &package),
             package,
             diagnostics,
             path: None,
@@ -1195,7 +1224,7 @@ impl Session {
         let source = self.package.source().unwrap_or_default();
         let converted = mm_format_xmind::convert_legacy(source)?;
         let mut copy = self.new_blank();
-        copy.doc = converted.document;
+        copy.doc = sized(converted.document, &converted.package);
         copy.package = converted.package;
         copy.saved_state = u64::MAX; // 还没存过盘，关闭前要提醒。
         copy.suggested_name = self

@@ -1588,7 +1588,6 @@ impl App {
             if node.highlighted {
                 crate::topic_text::paint_highlight(painter, rect, view.zoom);
             }
-            let color = zen.map_or(color32(style.line_color), |p| p[3]);
             let fill = zen.map_or_else(
                 || style.fill.map_or(Color32::TRANSPARENT, color32),
                 |p| p[1],
@@ -1600,33 +1599,47 @@ impl App {
                 ),
                 _ => Stroke::NONE,
             };
+            let underline = match style.underline_stroke() {
+                (_, width) if width <= 0.0 => Stroke::NONE,
+                (line, width) => Stroke::new(
+                    (width * view.zoom).clamp(0.6, 12.0),
+                    zen.map_or(color32(line), |p| p[3]),
+                ),
+            };
             let mut radius = 8.0 * view.zoom;
-            match mm_layout::outline(style.shape, node.rect) {
-                mm_layout::Outline::RoundRect { radius: r } => {
-                    radius = r * view.zoom;
-                    painter.rect(rect, radius, fill, border, StrokeKind::Inside);
-                }
-                mm_layout::Outline::Ellipse => {
-                    painter.add(egui::epaint::EllipseShape {
-                        center: rect.center(),
-                        radius: rect.size() / 2.0,
-                        fill,
-                        stroke: border,
-                        angle: 0.0,
-                    });
-                }
-                mm_layout::Outline::Polygon(points) => {
-                    painter.add(egui::Shape::convex_polygon(
-                        points.into_iter().map(to_pos).collect(),
-                        fill,
-                        border,
-                    ));
-                }
-                mm_layout::Outline::Underline => {
-                    painter.line_segment(
-                        [rect.left_bottom(), rect.right_bottom()],
-                        Stroke::new((style.line_width * view.zoom).clamp(0.6, 12.0), color),
-                    );
+            if let Some(figure) = mm_layout::figure(style, node.rect) {
+                // 双下划线、手绘下划线。
+                let edge = if figure.faces.is_empty() {
+                    underline
+                } else {
+                    border
+                };
+                paint_figure(painter, &figure, to_pos, fill, edge, style.border_pattern);
+            } else {
+                match mm_layout::outline(style.shape, node.rect) {
+                    mm_layout::Outline::RoundRect { radius: r } => {
+                        radius = r * view.zoom;
+                        painter.rect(rect, radius, fill, border, StrokeKind::Inside);
+                    }
+                    mm_layout::Outline::Ellipse => {
+                        painter.add(egui::epaint::EllipseShape {
+                            center: rect.center(),
+                            radius: rect.size() / 2.0,
+                            fill,
+                            stroke: border,
+                            angle: 0.0,
+                        });
+                    }
+                    mm_layout::Outline::Polygon(points) => {
+                        painter.add(egui::Shape::convex_polygon(
+                            points.into_iter().map(to_pos).collect(),
+                            fill,
+                            border,
+                        ));
+                    }
+                    mm_layout::Outline::Underline => {
+                        painter.line_segment([rect.left_bottom(), rect.right_bottom()], underline);
+                    }
                 }
             }
             let text_color = zen.map_or(color32(style.text_color), |p| p[2]);
@@ -1706,6 +1719,7 @@ impl App {
                 let (x, y) = node.badge_center(BADGE_GAP);
                 let at = point(x, y);
                 let r = BADGE_RADIUS * view.zoom;
+                let color = zen.map_or(color32(style.line_color), |p| p[3]);
                 painter.circle(at, r, Color32::WHITE, Stroke::new(line.min(1.5), color));
                 let label = if folded {
                     node.hidden.to_string()
@@ -2117,6 +2131,55 @@ fn draw_patterned_link(
         }
         painter.extend(patterned(&points, pattern, stroke));
     }
+}
+
+/// 照 [`mm_layout::Figure`] 画：铺底、纹理、描线。凹形的面先切成三角形。
+pub(crate) fn paint_figure(
+    painter: &egui::Painter,
+    figure: &mm_layout::Figure,
+    to_pos: impl Fn((f32, f32)) -> Pos2,
+    fill: Color32,
+    stroke: Stroke,
+    pattern: mm_layout::LinePattern,
+) {
+    let place = |points: &[(f32, f32)]| points.iter().map(|&p| to_pos(p)).collect::<Vec<Pos2>>();
+    let edge = |points: Vec<Pos2>| {
+        if stroke.width > 0.0 && pattern != mm_layout::LinePattern::None {
+            painter.extend(patterned(&points, pattern, stroke));
+        }
+    };
+    for face in &figure.faces {
+        let mut points = place(face);
+        if fill != Color32::TRANSPARENT && figure.hatch.is_empty() {
+            let mut mesh = egui::Mesh::default();
+            for &p in &points {
+                mesh.colored_vertex(p, fill);
+            }
+            for t in mm_layout::triangulate(face) {
+                mesh.add_triangle(t[0] as u32, t[1] as u32, t[2] as u32);
+            }
+            painter.add(mesh);
+        }
+        points.extend(points.first().copied());
+        if figure.stroke_faces && stroke.width > 0.0 {
+            edge(points);
+        } else if figure.hatch.is_empty() && fill.a() == 255 {
+            // 三角形的边没有抗锯齿，描一道同色细线盖住毛边。
+            painter.add(egui::Shape::line(points, Stroke::new(1.0, fill)));
+        }
+    }
+    let texture = Stroke::new((1.2 * stroke_zoom(&to_pos)).max(0.5), fill);
+    for line in &figure.hatch {
+        painter.add(egui::Shape::line(place(line), texture));
+    }
+    for line in &figure.lines {
+        edge(place(line));
+    }
+}
+
+/// 布局坐标里的一个单位在屏幕上有多长。
+fn stroke_zoom(to_pos: impl Fn((f32, f32)) -> Pos2) -> f32 {
+    to_pos((1.0, 0.0)).x - to_pos((0.0, 0.0)).x
 }
 
 /// 沿折线画虚线、点线等线型。

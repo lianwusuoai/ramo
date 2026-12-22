@@ -137,6 +137,43 @@ fn progress(eighths: u8) -> Vec<Prim> {
     prims
 }
 
+/// 彩色圆底上的白色图形：把画满方格的图形缩小一圈放进圆里。
+fn on_disc(fill: Color, glyph: fn(Color) -> Vec<Prim>) -> Vec<Prim> {
+    const K: f32 = 0.6;
+    let at = |(x, y): (f32, f32)| (0.5 + (x - 0.5) * K, 0.5 + (y - 0.5) * K);
+    let mut prims = vec![disc(fill)];
+    prims.extend(glyph(WHITE).into_iter().map(|prim| match prim {
+        Prim::Circle {
+            center,
+            radius,
+            fill,
+            stroke,
+        } => Prim::Circle {
+            center: at(center),
+            radius: radius * K,
+            fill,
+            stroke: stroke.map(|(c, w)| (c, w * K)),
+        },
+        Prim::Polygon { points, fill } => Prim::Polygon {
+            points: points.into_iter().map(at).collect(),
+            fill,
+        },
+        Prim::Line {
+            from,
+            to,
+            color,
+            width,
+        } => Prim::Line {
+            from: at(from),
+            to: at(to),
+            color,
+            width: width * K,
+        },
+        text => text,
+    }));
+    prims
+}
+
 fn flag(color: Color) -> Vec<Prim> {
     vec![
         Prim::Line {
@@ -235,20 +272,12 @@ pub fn info_art(id: &str, ink: Color) -> Option<Vec<Prim>> {
             .collect()
     };
     Some(match id {
-        // 一张折角的纸，两行字。
-        "mm-note" => {
-            let mut out = path(&[
-                (0.62, 0.1),
-                (0.18, 0.1),
-                (0.18, 0.9),
-                (0.82, 0.9),
-                (0.82, 0.3),
-                (0.62, 0.1),
-            ]);
-            out.push(line((0.34, 0.48), (0.66, 0.48)));
-            out.push(line((0.34, 0.68), (0.58, 0.68)));
-            out
-        }
+        // 三行字。
+        "mm-note" => vec![
+            line((0.12, 0.25), (0.88, 0.25)),
+            line((0.12, 0.5), (0.88, 0.5)),
+            line((0.12, 0.75), (0.6, 0.75)),
+        ],
         // 方框和指向右上的箭头：打开外部地址。
         "mm-link" => {
             let mut out = path(&[
@@ -341,9 +370,9 @@ pub fn marker_art(id: &str) -> MarkerArt {
             _ => None,
         }
         .map(progress),
-        Some(("flag", color)) => tint(color).map(flag),
-        Some(("star", color)) => tint(color).map(star),
-        Some(("people", color)) => tint(color).map(person),
+        Some(("flag", color)) => tint(color).map(|c| on_disc(c, flag)),
+        Some(("star", color)) => tint(color).map(|c| on_disc(c, star)),
+        Some(("people", color)) => tint(color).map(|c| on_disc(c, person)),
         Some(("tag", color)) => tint(color).map(tag),
         _ => None,
     }
