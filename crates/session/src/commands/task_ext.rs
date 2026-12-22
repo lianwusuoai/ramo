@@ -276,7 +276,8 @@ pub(super) fn task_working_days(session: &mut Session, args: &Args) -> Result<Va
 
     // ICS 导出：把当前（提交后的）非工作日例外写成 .ics。
     if let Some(path) = text(args, "exportIcs") {
-        exported = export_ics_file(path, &next, session.export_word("非工作日"))?;
+        let overwrite = flag(args, "overwrite") == Some(true);
+        exported = export_ics_file(path, &next, session.export_word("非工作日"), overwrite)?;
     }
 
     Ok(json!({
@@ -540,7 +541,15 @@ fn export_ics_file(
     path: &str,
     calendar: &Map<String, Value>,
     day_off: &str,
+    overwrite: bool,
 ) -> Result<usize, CommandError> {
+    let path = std::path::Path::new(path);
+    if !path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("ics"))
+    {
+        return Err(CommandError::BadArgs("日历文件名要以 .ics 结尾".into()));
+    }
     let mut events: Vec<String> = Vec::new();
     let empty = Vec::new();
     let arr = calendar
@@ -608,7 +617,7 @@ fn export_ics_file(
         }
     }
     out.push_str("END:VCALENDAR\r\n");
-    std::fs::write(path, out).map_err(|e| CommandError::BadArgs(format!("写出日历失败：{e}")))?;
+    super::write_export(path, out.as_bytes(), overwrite)?;
     Ok(events.len())
 }
 

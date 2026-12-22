@@ -715,7 +715,6 @@ excludeDates 每一项必须是合法的 YYYY-MM-DD	excludeDates 每一項必須
 这不是合法的 ICS 日历（缺少 BEGIN:VCALENDAR）	這不是合法的 ICS 日曆（缺少 BEGIN:VCALENDAR）	This is not a valid ICS calendar (BEGIN:VCALENDAR is missing)
 日历事件超过 {ICS_MAX_EVENTS} 条上限	日曆事件超過 {ICS_MAX_EVENTS} 條上限	The calendar has more than {ICS_MAX_EVENTS} events
 日历文件里没有任何可识别的 VEVENT 事件	日曆檔案裡沒有任何可識別的 VEVENT 事件	The calendar file has no recognizable VEVENT events
-写出日历失败：{e}	寫出日曆失敗：{e}	Cannot write the calendar: {e}
 filter 仅支持 done、todo、all，收到 {filter}	filter 僅支援 done、todo、all，收到 {filter}	filter must be done, todo or all, not {filter}
 缺少快捷输入内容 text	缺少快捷輸入內容 text	The quick entry text is missing
 快捷输入内容不能为空	快捷輸入內容不能為空	The quick entry cannot be empty
@@ -894,3 +893,4 @@ column 只能是 todo、doing、done、cancelled	column 只能是 todo、doing�
 {} 不是 TextBundle，不会覆盖它	{} 不是 TextBundle，不會覆蓋它	{} is not a TextBundle, so it was not replaced
 action 只能是 list、compare、copy 或 clear	action 只能是 list、compare、copy 或 clear	action must be list, compare, copy, or clear
 读取 HTTP 响应超时	讀取 HTTP 回應逾時	The website took too long to respond
+日历文件名要以 .ics 结尾	日曆檔名要以 .ics 結尾	The calendar file name must end in .ics

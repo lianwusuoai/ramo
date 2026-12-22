@@ -437,6 +437,8 @@ fn any_command_with_any_arguments_keeps_its_promises() {
         })
         .collect();
     assert!(samples.len() > 5);
+    let here = || std::fs::read_dir(".").unwrap().count();
+    let files_before = here();
     let specs: Vec<&'static CommandSpec> = registry()
         .iter()
         .filter(|s| {
@@ -500,6 +502,7 @@ fn any_command_with_any_arguments_keeps_its_promises() {
     }
     std::panic::set_hook(quiet);
     let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(here(), files_before, "有命令把普通文字参数当成了文件名");
     let never: Vec<&str> = specs
         .iter()
         .map(|s| s.id)
