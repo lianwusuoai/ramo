@@ -10,6 +10,7 @@ use crate::i18n::{message, tr};
 mod canvas;
 mod command_ui;
 pub mod drag_shortcut_hooks;
+mod fonts;
 mod highlight;
 mod home;
 pub mod i18n;

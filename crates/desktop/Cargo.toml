@@ -23,6 +23,8 @@ serde_json.workspace = true
 eframe = { version = "0.38", default-features = false, features = ["wgpu", "accesskit", "system_fonts", "clipboard", "default_fonts"] }
 sys-locale = "0.3.2"
 egui_system_font_provider = "0.38"
+# 按字体名和字重找系统字体，上一行已经带进来的同一个版本。
+fontique = "0.13"
 rfd = { version = "0.18", default-features = false }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 

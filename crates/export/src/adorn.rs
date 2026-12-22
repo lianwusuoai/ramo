@@ -693,6 +693,7 @@ fn aux_placed(
         text_color: Color::rgb(0x1f, 0x2a, 0x44),
         font_size: FALLBACK_STYLE_FONT,
         bold: false,
+        weight: 400,
         italic: false,
         underline: false,
         strike: false,

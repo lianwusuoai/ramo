@@ -7,11 +7,12 @@ use super::{
     flag, id_of, index, required_topic, sheet, text, topic, write_export,
 };
 use crate::{CommandError, Session};
+use mm_export::FontMeasurer;
 use mm_export::{
     GanttTask, PitchSlide, RasterFormat, render_gantt_svg, render_pitch_mp4, svg_to_raster,
     svg_with_images,
 };
-use mm_layout::{EstimateMeasurer, Metrics, layout_sheet};
+use mm_layout::{Metrics, layout_sheet};
 use mm_model::{Op, TopicKey};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
@@ -521,13 +522,8 @@ pub(super) fn map_shot(session: &mut Session, args: &Args) -> Result<Value, Comm
     let shadow = flag(args, "shadow").unwrap_or(true);
     let overwrite = flag(args, "overwrite") == Some(true);
 
-    let layout = layout_sheet(
-        session.doc(),
-        sheet_idx,
-        &EstimateMeasurer,
-        &Metrics::default(),
-    )
-    .ok_or_else(|| CommandError::Internal("画布无法排版".into()))?;
+    let layout = layout_sheet(session.doc(), sheet_idx, &FontMeasurer, &Metrics::default())
+        .ok_or_else(|| CommandError::Internal("画布无法排版".into()))?;
 
     let image =
         |name: &str| -> Option<Vec<u8>> { session.package().entry_bytes(name).ok().flatten() };

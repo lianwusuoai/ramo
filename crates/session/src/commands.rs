@@ -75,8 +75,9 @@ mod window_pref_ext;
 mod zone;
 
 use crate::{CommandError, Session, store};
+use mm_export::FontMeasurer;
 use mm_format_xmind::Access;
-use mm_layout::{EstimateMeasurer, Metrics};
+use mm_layout::Metrics;
 use mm_model::{Op, Slot, TopicKey};
 use serde_json::{Map, Value, json};
 use std::path::Path;
@@ -7546,7 +7547,7 @@ fn fit_map(s: &mut Session, args: &Args) -> Result<Value, CommandError> {
                 s.doc(),
                 idx,
                 s.branch_root(idx),
-                &EstimateMeasurer,
+                &FontMeasurer,
                 &Metrics::default(),
             )
             .ok_or_else(|| CommandError::BadArgs("无法获取画布布局".into()))?;

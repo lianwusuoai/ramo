@@ -780,7 +780,7 @@ pub(super) fn move_floating(session: &mut Session, args: &Args) -> Result<Value,
             let layout = mm_layout::layout_sheet(
                 session.doc(),
                 page,
-                &mm_layout::EstimateMeasurer,
+                &mm_export::FontMeasurer,
                 &mm_layout::Metrics::default(),
             )
             .ok_or_else(|| CommandError::BadArgs("无法排布画布".into()))?;

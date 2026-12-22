@@ -214,45 +214,97 @@ fn tag(color: Color) -> Vec<Prim> {
     ]
 }
 
+/// 主题右侧的信息图标（笔记、链接、附件、评论、语音），用 `ink` 描线。
+/// 图形是本项目自己画的。不是信息图标时返回 `None`。
+pub fn info_art(id: &str, ink: Color) -> Option<Vec<Prim>> {
+    let line = |from, to| Prim::Line {
+        from,
+        to,
+        color: ink,
+        width: 0.08,
+    };
+    let path = |points: &[(f32, f32)]| -> Vec<Prim> {
+        points.windows(2).map(|p| line(p[0], p[1])).collect()
+    };
+    let arc = |cx: f32, cy: f32, r: f32, from: f32, to: f32| -> Vec<(f32, f32)> {
+        (0..=10)
+            .map(|i| {
+                let a = (from + (to - from) * i as f32 / 10.0).to_radians();
+                (cx + r * a.cos(), cy + r * a.sin())
+            })
+            .collect()
+    };
+    Some(match id {
+        // 一张折角的纸，两行字。
+        "mm-note" => {
+            let mut out = path(&[
+                (0.62, 0.1),
+                (0.18, 0.1),
+                (0.18, 0.9),
+                (0.82, 0.9),
+                (0.82, 0.3),
+                (0.62, 0.1),
+            ]);
+            out.push(line((0.34, 0.48), (0.66, 0.48)));
+            out.push(line((0.34, 0.68), (0.58, 0.68)));
+            out
+        }
+        // 方框和指向右上的箭头：打开外部地址。
+        "mm-link" => {
+            let mut out = path(&[
+                (0.46, 0.2),
+                (0.14, 0.2),
+                (0.14, 0.88),
+                (0.82, 0.88),
+                (0.82, 0.56),
+            ]);
+            out.push(line((0.42, 0.6), (0.88, 0.12)));
+            out.extend(path(&[(0.6, 0.12), (0.88, 0.12), (0.88, 0.4)]));
+            out
+        }
+        // 圆点加向右的箭头：跳到别的主题。
+        "mm-topic-link" => {
+            let mut out = path(&arc(0.5, 0.5, 0.4, 40.0, 320.0));
+            out.push(line((0.36, 0.5), (0.94, 0.5)));
+            out.extend(path(&[(0.76, 0.33), (0.94, 0.5), (0.76, 0.67)]));
+            out
+        }
+        // 回形针。
+        "mm-attachment" => {
+            let mut points = vec![(0.72, 0.26), (0.72, 0.66)];
+            points.extend(arc(0.5, 0.66, 0.22, 0.0, 180.0));
+            points.push((0.28, 0.26));
+            points.extend(arc(0.43, 0.26, 0.15, 180.0, 360.0));
+            points.push((0.58, 0.62));
+            points.extend(arc(0.5, 0.62, 0.08, 0.0, 180.0));
+            points.push((0.42, 0.32));
+            path(&points)
+        }
+        // 对话框。
+        "mm-comment" => path(&[
+            (0.1, 0.16),
+            (0.9, 0.16),
+            (0.9, 0.7),
+            (0.5, 0.7),
+            (0.3, 0.9),
+            (0.3, 0.7),
+            (0.1, 0.7),
+            (0.1, 0.16),
+        ]),
+        // 三段声波。
+        "mm-audio" => vec![
+            line((0.18, 0.38), (0.18, 0.62)),
+            line((0.39, 0.16), (0.39, 0.84)),
+            line((0.6, 0.3), (0.6, 0.7)),
+            line((0.81, 0.4), (0.81, 0.6)),
+        ],
+        _ => return None,
+    })
+}
+
 /// 按标记 ID 给出画法。不认识的 ID 画一个空心圆圈，并标明是占位。
 pub fn marker_art(id: &str) -> MarkerArt {
-    // 本软件自创的内部标记：笔记图标与已取消任务（不属于原版标记体系）。
-    if id == "mm-note" {
-        let ink = Color::rgb(0x5b, 0x8d, 0xd9);
-        return MarkerArt {
-            prims: vec![
-                Prim::Polygon {
-                    points: vec![(0.22, 0.16), (0.78, 0.16), (0.78, 0.84), (0.22, 0.84)],
-                    fill: Color::rgb(0xff, 0xf6, 0xd6),
-                },
-                Prim::Line {
-                    from: (0.22, 0.16),
-                    to: (0.78, 0.16),
-                    color: ink,
-                    width: 0.06,
-                },
-                Prim::Line {
-                    from: (0.3, 0.38),
-                    to: (0.7, 0.38),
-                    color: ink,
-                    width: 0.06,
-                },
-                Prim::Line {
-                    from: (0.3, 0.56),
-                    to: (0.7, 0.56),
-                    color: ink,
-                    width: 0.06,
-                },
-                Prim::Line {
-                    from: (0.3, 0.74),
-                    to: (0.58, 0.74),
-                    color: ink,
-                    width: 0.06,
-                },
-            ],
-            placeholder: false,
-        };
-    }
+    // 本软件自创的内部标记：已取消任务（不属于原版标记体系）。
     if id == "mm-task-cancelled" {
         let gray = Color::rgb(0x8a, 0x8f, 0x98);
         return MarkerArt {

@@ -121,6 +121,21 @@ impl LinePattern {
     }
 }
 
+/// 字重换成 CSS 数值。不认识的写法返回 `None`。
+pub fn font_weight(value: &str) -> Option<u16> {
+    let value = value.trim();
+    match value.to_ascii_lowercase().as_str() {
+        "normal" => Some(400),
+        "bold" | "bolder" => Some(700),
+        "lighter" => Some(300),
+        _ => value
+            .parse::<f32>()
+            .ok()
+            .filter(|w| (1.0..=1000.0).contains(w))
+            .map(|w| w as u16),
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Align {
     Left,
@@ -209,7 +224,10 @@ pub struct TopicStyle {
     pub border_width: f32,
     pub text_color: Color,
     pub font_size: f32,
+    /// 字重不低于 600。
     pub bold: bool,
+    /// CSS 字重，没写时为 400。
+    pub weight: u16,
     pub italic: bool,
     pub underline: bool,
     pub strike: bool,
@@ -729,7 +747,8 @@ fn compute(
             .and_then(length)
             .filter(|size| *size > 0.0)
             .unwrap_or(12.0),
-        bold: weight == "bold" || length(&weight).is_some_and(|w| w >= 600.0),
+        bold: font_weight(&weight).is_some_and(|w| w >= 600),
+        weight: font_weight(&weight).unwrap_or(400),
         italic: get("fo:font-style").as_deref() == Some("italic"),
         underline: decoration.contains("underline"),
         strike: decoration.contains("line-through"),

@@ -4,7 +4,8 @@ use super::{
     fields::{Owner, set_field},
     topic_edit,
 };
-use mm_layout::{EstimateMeasurer, Metrics, Rect, SheetLayout, layout_sheet};
+use mm_export::FontMeasurer;
+use mm_layout::{Metrics, Rect, SheetLayout, layout_sheet};
 use mm_model::{Slot, TopicKey};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -58,7 +59,7 @@ pub(crate) fn align(
     let layout = if let Some(l) = visible {
         l
     } else {
-        owned = layout_sheet(s.doc(), page, &EstimateMeasurer, &Metrics::default())
+        owned = layout_sheet(s.doc(), page, &FontMeasurer, &Metrics::default())
             .ok_or(mm_model::ModelError::NoSuchSheet)?;
         &owned
     };

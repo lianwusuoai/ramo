@@ -1,77 +1,8 @@
 //! 将文档导出为 PNG 或 JPEG 位图。
 
 use resvg::{tiny_skia, usvg};
-use std::sync::OnceLock;
 
 use super::{Adornments, Document, Overlays, SheetLayout, render_svg, union_rect};
-
-/// 系统字体缓存，全局只初始化一次。
-static FONT_DB: OnceLock<usvg::FontdbResolver> = OnceLock::new();
-
-/// 通用字体族（`sans-serif` 等）在各平台上依次尝试的字体：中文字体在前，保证中文能显示，
-/// 其后是常见的西文字体。字体库自带的默认值是 Arial、Times New Roman，
-/// 没装这些字体的系统（多数 Linux）上文字会整段消失。
-const SANS_SERIF: &[&str] = &[
-    "PingFang SC",
-    "Hiragino Sans GB",
-    "Microsoft YaHei",
-    "Noto Sans CJK SC",
-    "Source Han Sans SC",
-    "WenQuanYi Micro Hei",
-    "Helvetica",
-    "Arial",
-    "Liberation Sans",
-    "DejaVu Sans",
-];
-const SERIF: &[&str] = &[
-    "Songti SC",
-    "SimSun",
-    "Noto Serif CJK SC",
-    "Source Han Serif SC",
-    "Times New Roman",
-    "Liberation Serif",
-    "DejaVu Serif",
-];
-const MONOSPACE: &[&str] = &[
-    "Menlo",
-    "Consolas",
-    "Noto Sans Mono CJK SC",
-    "Liberation Mono",
-    "DejaVu Sans Mono",
-];
-
-/// 候选里第一个系统确实装了的字体（不区分大小写）。
-fn first_installed<'a>(installed: &[String], candidates: &[&'a str]) -> Option<&'a str> {
-    candidates
-        .iter()
-        .find(|c| installed.iter().any(|name| name.eq_ignore_ascii_case(c)))
-        .copied()
-}
-
-/// 载入系统字体，并把通用字体族指向本机确实装了的字体。
-fn system_fonts() -> usvg::FontdbResolver {
-    usvg::FontdbResolver::new(|| {
-        let mut db = usvg::fontdb::Database::new();
-        db.load_system_fonts();
-        let installed: Vec<String> = db
-            .faces()
-            .flat_map(|face| face.families.iter().map(|(name, _)| name.clone()))
-            .collect();
-        if let Some(name) = first_installed(&installed, SANS_SERIF) {
-            db.set_sans_serif_family(name);
-            // 手写体、装饰体在导图里没有专门用途，跟无衬线体一致，至少能显示出来。
-            db.set_cursive_family(name);
-            db.set_fantasy_family(name);
-        }
-        if let Some(name) = first_installed(&installed, SERIF) {
-            db.set_serif_family(name);
-        }
-        if let Some(name) = first_installed(&installed, MONOSPACE) {
-            db.set_monospace_family(name);
-        }
-        db
-    })
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RasterFormat {
@@ -231,7 +162,7 @@ pub fn preview_png(
 /// 解析导出用的 SVG，文字用系统字体。
 pub(crate) fn parse_svg(svg: &str) -> Result<usvg::Tree, String> {
     let resolvers = usvg::Resolvers {
-        font: FONT_DB.get_or_init(system_fonts),
+        font: crate::fonts::system(),
         ..Default::default()
     };
     usvg::Tree::from_data(svg.as_bytes(), &usvg::Options::default(), &resolvers)
@@ -513,7 +444,7 @@ pub fn svg_preview_png(bytes: &[u8]) -> Result<Vec<u8>, String> {
         }
     }
     let resolvers = usvg::Resolvers {
-        font: FONT_DB.get_or_init(system_fonts),
+        font: crate::fonts::system(),
         image_href: usvg::ImageHrefResolver {
             resolve_data: Box::new(|_, _, _, _| None),
             resolve_string: Box::new(|_, _, _| None),
@@ -712,26 +643,6 @@ fn add_shadow(map: &mut tiny_skia::Pixmap, scale: u32, format: RasterFormat) {
                 p[3] = a as u8;
             }
         });
-}
-
-#[cfg(test)]
-mod font_tests {
-    use super::*;
-
-    #[test]
-    fn generic_family_picks_first_installed_candidate_case_insensitively() {
-        let installed = vec!["DejaVu Sans".to_string(), "noto sans cjk sc".to_string()];
-        assert_eq!(
-            first_installed(&installed, SANS_SERIF),
-            Some("Noto Sans CJK SC"),
-            "中文字体优先于西文字体"
-        );
-        assert_eq!(
-            first_installed(&[], SANS_SERIF),
-            None,
-            "一个都没有时保留字体库默认值"
-        );
-    }
 }
 
 #[cfg(test)]

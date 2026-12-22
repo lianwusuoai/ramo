@@ -1,7 +1,9 @@
 //! 量出每个主题的盒子，并把可见的主题按先序排好。用显式栈，深树不会耗尽调用栈。
 
+use crate::wrap::{Run, TITLE_MAX_W, width, wrap, wrap_plain};
 use crate::{
-    Metrics, Placed, PlacedImage, PlacedMarker, PlacedNote, PlacedTask, Rect, Side, TextMeasurer,
+    Face, Metrics, Placed, PlacedImage, PlacedMarker, PlacedNote, PlacedSpan, PlacedTask, Rect,
+    Side, TextMeasurer,
 };
 use mm_model::{Document, TopicKey};
 use mm_style::SheetStyles;
@@ -176,40 +178,8 @@ pub(crate) fn measure(
             .and_then(|v| v.as_f64())
             .filter(|v| v.is_finite() && *v > 0.0)
             .map(|v| (v as f32).min(3000.0));
-        // 富文本：attributedTitle 段数组，逐段量字（fontSize 段级覆盖有效；
-        // 粗体的宽度修正不在 TextMeasurer 能力内，见 PlacedSpan 说明）。
-        let spans_in: Vec<(String, f32, Option<String>, Option<String>)> = topic
-            .extra
-            .get("attributedTitle")
-            .and_then(|v| v.as_array())
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|span| {
-                        let text = span.get("text")?.as_str()?.to_string();
-                        if text.is_empty() {
-                            return None;
-                        }
-                        let size = ["fo:font-size", "fo:fontSize"]
-                            .iter()
-                            .find_map(|k| span.get(*k))
-                            .and_then(|v| v.as_f64())
-                            .filter(|v| v.is_finite() && *v > 0.0)
-                            .map(|v| v as f32)
-                            .unwrap_or(font_size);
-                        let weight = ["fo:font-weight", "fo:fontWeight"]
-                            .iter()
-                            .find_map(|k| span.get(*k))
-                            .and_then(|v| v.as_str())
-                            .map(str::to_string);
-                        let color = span
-                            .get("fo:color")
-                            .and_then(|v| v.as_str())
-                            .map(str::to_string);
-                        Some((text, size, weight, color))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        // 富文本：attributedTitle 段数组，逐段量字，段自己写的字体样式优先。
+        let spans_in = title_spans(topic, &style);
         // 编号：父主题的 attached 子主题按 pattern 分开计数（05 §12）。
         // 节点只有 parent 存在时才可能是 attached 子主题（自由分支 parent 为 None）。
         let numbering_text = parent.and_then(|p| {
@@ -229,7 +199,7 @@ pub(crate) fn measure(
         });
         let numbering_size = numbering_text
             .as_ref()
-            .map(|t| measurer.measure(t, font_size));
+            .map(|t| measurer.measure_face(t, &Face::of(&style, font_size)));
         let numbering_input = numbering_text.as_deref().zip(numbering_size);
         let note_text = topic
             .extra
@@ -257,87 +227,60 @@ pub(crate) fn measure(
         if tasks_in_topic && topic_task_status(topic).as_deref() == Some("cancelled") {
             ids.push("mm-task-cancelled".into());
         }
-        if want_note_icon {
-            ids.push("mm-note".into());
-        }
+        let infos = info_icons(topic, want_note_icon);
+        let picture = picture_of(topic);
+        // 标题能用多宽：去掉前缀、后缀和左右排放的图片（06 §1.6）。
+        let taken = prefix_width(ids.len(), font_size, numbering_size).0
+            + suffix_width(infos.len(), font_size)
+            + picture.as_ref().map_or(0.0, |p| p.beside());
+        let limit = custom_width
+            .map(|width| {
+                (crate::draw::shrink(style.shape, width, pad_x) - pad_x * 2.0 - taken).max(10.)
+            })
+            .or_else(|| {
+                if key == root || parent.is_some() {
+                    return None;
+                }
+                // 中心上下的说明尽量留在两侧主干之间。仅约束自动宽度，
+                // 嵌套自由主题的坐标相对所属分支，不能拿来和中心比较。
+                let center = tree.nodes.first()?;
+                let (x, y) = floating_position(topic)?;
+                let room = center.rect.w - 2. * (x.abs() + pad_x);
+                (topic.parent() == Some(root)
+                    && !tree.children[0].is_empty()
+                    && y.abs() > center.rect.h / 2.
+                    && room >= font_size * 8.)
+                    .then(|| room.min(TITLE_MAX_W))
+            })
+            .unwrap_or(TITLE_MAX_W);
         let mut wrapped_title = None;
+        let mut spans = None;
         let text = if spans_in.is_empty() {
             // 大小写变换只改显示：变换后的文字作为显示文字参与量宽和绘制。
             let cased = style.text_case.apply(topic.title_str());
             if let std::borrow::Cow::Owned(display) = &cased {
                 wrapped_title = Some(display.clone());
             }
-            let title: &str = &cased;
-            // 自由主题的正文默认在 300 处折行（06 §2.1）。先折行再避让，
-            // 否则一整段文字的单行宽度会把原本放得下的说明推到主图外。
-            let limit = custom_width
-                .map(|width| {
-                    let prefix = prefix_width(ids.len(), font_size, numbering_size).0;
-                    (width - pad_x * 2.0 - prefix).max(10.)
-                })
-                .or_else(|| {
-                    if key == root || parent.is_some() {
-                        return None;
-                    }
-                    // 中心上下的说明尽量留在两侧主干之间。仅约束自动宽度，
-                    // 嵌套自由主题的坐标相对所属分支，不能拿来和中心比较。
-                    let center = tree.nodes.first()?;
-                    let (x, y) = floating_position(topic)?;
-                    let room = center.rect.w - 2. * (x.abs() + pad_x);
-                    if topic.parent() == Some(root)
-                        && !tree.children[0].is_empty()
-                        && y.abs() > center.rect.h / 2.
-                        && room >= font_size * 8.
-                    {
-                        Some(room.min(300.))
-                    } else {
-                        Some(300.)
-                    }
-                });
-            let size = measurer.measure(title, font_size);
-            if let Some(max_w) = limit.filter(|&w| size.w > w) {
-                let wrapped = wrap_text(title, font_size, max_w, measurer);
-                let size = measurer.measure(&wrapped, font_size);
+            let face = Face::of(&style, font_size);
+            let size = measurer.measure_face(&cased, &face);
+            if size.w > limit {
+                let wrapped = wrap_plain(&cased, face, limit, measurer);
+                let size = measurer.measure_face(&wrapped, &face);
                 wrapped_title = Some(wrapped);
                 size
             } else {
                 size
             }
         } else {
-            let mut size = crate::Size::default();
-            for (t, f, _, _) in &spans_in {
-                let m = measurer.measure(t, *f);
-                size.w += m.w;
-                size.h = size.h.max(m.h);
-            }
+            let (size, placed) = place_spans(spans_in, &style, limit, measurer);
+            spans = Some(placed);
             size
         };
-        let content = content(topic, text, font_size, numbering_input, ids);
-        let mut labels = Vec::new();
-        let mut label_width = 0.0f32;
-        for name in topic
-            .extra
-            .get("labels")
-            .and_then(|v| v.as_array())
-            .into_iter()
-            .flatten()
-            .filter_map(|v| v.as_str())
-            .filter(|s| !s.is_empty())
-        {
-            let size = measurer.measure(name, 12.);
-            let rect = Rect {
-                x: label_width,
-                y: 0.,
-                w: size.w + 14.,
-                h: size.h.max(15.) + 5.,
-            };
-            label_width = rect.right() + 5.;
-            labels.push((name.to_owned(), rect));
-        }
+        let content = content(picture, text, font_size, numbering_input, ids, infos);
         let task_width = task_info
             .as_deref()
             .map_or(0., |t| measurer.measure(t, font_size * 0.72).w + 6.);
-        let body_width = content.size.w.max(task_width).max(label_width);
+        let body_width = content.size.w.max(task_width);
         // customWidth 是硬限制：内容折行后不足时也把盒子撑到 customWidth
         //（06 §1.6「设了 customWidth 的盒子恰好等于 customWidth，除非内容更宽」）。
         let width_floor = custom_width.unwrap_or(metrics.min_width);
@@ -353,18 +296,8 @@ pub(crate) fn measure(
             ..r
         };
         let task_h = task_info.as_ref().map_or(0.0, |_| font_size * 0.72 + 8.0);
-        let mut h = h;
-        if !labels.is_empty() {
-            let left = (w - label_width + 5.) / 2.;
-            let mut bottom = h;
-            for (_, rect) in &mut labels {
-                rect.x += left;
-                rect.y = h - pad_y * 0.5 + 3.;
-                bottom = bottom.max(rect.bottom());
-            }
-            h = bottom + pad_y * 0.5 + 3.;
-        }
         let h = h + task_h;
+        let labels = place_labels(topic, w, h, measurer);
         let index = tree.nodes.len();
         let aux_kind =
             matches!(topic.slot(), mm_model::Slot::Aux(k) if k == "summary" || k == "callout")
@@ -527,31 +460,17 @@ pub(crate) fn measure(
                     rect: shift(rect),
                 }),
             aux: aux_kind,
-            spans: if spans_in.is_empty() {
-                None
-            } else {
-                // 段在标题行内依次排开。x 相对盒子左上角（与 text 同一基准）。
+            spans: spans.map(|list: Vec<PlacedSpan>| {
+                // 段的位置换算成相对盒子左上角（与 text 同一基准）。
                 let base = shift(content.text);
-                let mut cursor = base.x;
-                let mut out = Vec::with_capacity(spans_in.len());
-                for (t, size, weight, color) in spans_in {
-                    let m = measurer.measure(&t, size);
-                    out.push(crate::PlacedSpan {
-                        text: t,
-                        rect: Rect {
-                            x: cursor,
-                            y: base.y,
-                            w: m.w,
-                            h: m.h,
-                        },
-                        weight,
-                        color,
-                        font_size: size,
-                    });
-                    cursor += m.w;
-                }
-                Some(out)
-            },
+                list.into_iter()
+                    .map(|mut span| {
+                        span.rect.x += base.x;
+                        span.rect.y += base.y;
+                        span
+                    })
+                    .collect()
+            }),
         });
         tree.children.push(Vec::new());
         if let Some(parent) = parent {
@@ -567,44 +486,333 @@ pub(crate) fn measure(
     tree
 }
 
-/// 用二分法做贪心折行：每行放入尽可能多的字符使宽度不超过 max_w。
-/// 这是排版近似（真实换行按词边界并依赖字体回退），docs/format/06 §2.1
-/// 只说用 foreignObject 测量，没给算法细节。
-fn wrap_text(title: &str, font_size: f32, max_w: f32, measurer: &dyn TextMeasurer) -> String {
-    let mut result = Vec::new();
-    for logical in title.split('\n') {
-        if logical.is_empty() {
-            result.push(logical);
+/// 富文本标题的一段，还没折行。
+struct TitleSpan {
+    text: String,
+    size: f32,
+    weight: Option<String>,
+    color: Option<String>,
+    family: Option<String>,
+    italic: bool,
+    underline: bool,
+    strike: bool,
+}
+
+fn title_spans(topic: &mm_model::Topic, style: &mm_style::TopicStyle) -> Vec<TitleSpan> {
+    let Some(list) = topic
+        .extra
+        .get("attributedTitle")
+        .and_then(|v| v.as_array())
+    else {
+        return Vec::new();
+    };
+    list.iter()
+        .filter_map(|span| {
+            let text = style
+                .text_case
+                .apply(span.get("text")?.as_str()?)
+                .into_owned();
+            if text.is_empty() {
+                return None;
+            }
+            let word = |keys: [&str; 2]| {
+                keys.iter()
+                    .find_map(|k| span.get(*k))
+                    .and_then(|v| v.as_str())
+                    .filter(|v| !v.is_empty() && *v != "inherited")
+            };
+            // 字号写成数字、"30" 和 "30pt" 的都有。
+            let size = ["fo:font-size", "fo:fontSize"]
+                .iter()
+                .find_map(|k| span.get(*k))
+                .and_then(|v| {
+                    v.as_f64().or_else(|| {
+                        v.as_str()?
+                            .trim_end_matches(|c: char| c.is_ascii_alphabetic())
+                            .trim()
+                            .parse()
+                            .ok()
+                    })
+                })
+                .filter(|v| v.is_finite() && *v > 0.0)
+                .map_or(style.font_size, |v| v as f32);
+            let decoration = word(["fo:text-decoration", "fo:textDecoration"]);
+            Some(TitleSpan {
+                text,
+                size,
+                weight: word(["fo:font-weight", "fo:fontWeight"]).map(str::to_string),
+                color: span
+                    .get("fo:color")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string),
+                family: word(["fo:font-family", "fo:fontFamily"]).map(str::to_string),
+                italic: word(["fo:font-style", "fo:fontStyle"])
+                    .map_or(style.italic, |v| v == "italic"),
+                underline: decoration.map_or(style.underline, |v| v.contains("underline")),
+                strike: decoration.map_or(style.strike, |v| v.contains("line-through")),
+            })
+        })
+        .collect()
+}
+
+/// 富文本标题折行并排好每一段，坐标相对文字区左上角。
+fn place_spans(
+    spans: Vec<TitleSpan>,
+    style: &mm_style::TopicStyle,
+    limit: f32,
+    measurer: &dyn TextMeasurer,
+) -> (crate::Size, Vec<PlacedSpan>) {
+    let runs: Vec<Run> = spans
+        .iter()
+        .map(|s| Run {
+            text: &s.text,
+            face: Face {
+                weight: s
+                    .weight
+                    .as_deref()
+                    .and_then(mm_style::font_weight)
+                    .unwrap_or(style.weight),
+                italic: s.italic,
+                family: s.family.as_deref().or(style.font_family.as_deref()),
+                ..Face::of(style, s.size)
+            },
+        })
+        .collect();
+    let lines = wrap(&runs, limit, measurer);
+    let widths: Vec<f32> = lines.iter().map(|l| width(&runs, l, measurer)).collect();
+    let total = widths.iter().copied().fold(0.0f32, f32::max);
+    let mut placed = Vec::new();
+    let mut y = 0.0;
+    for (line, w) in lines.iter().zip(widths) {
+        let measured: Vec<crate::Size> = line
+            .iter()
+            .map(|(run, range)| {
+                measurer.measure_face(&runs[*run].text[range.clone()], &runs[*run].face)
+            })
+            .collect();
+        let h = measured
+            .iter()
+            .map(|m| m.h)
+            .reduce(f32::max)
+            .unwrap_or_else(|| {
+                measurer
+                    .measure_face("", &Face::of(style, style.font_size))
+                    .h
+            });
+        let mut x = match style.align {
+            mm_style::Align::Left => 0.0,
+            mm_style::Align::Center => (total - w) / 2.0,
+            mm_style::Align::Right => total - w,
+        };
+        for ((run, range), m) in line.iter().zip(measured) {
+            let span = &spans[*run];
+            placed.push(PlacedSpan {
+                text: span.text[range.clone()].to_string(),
+                rect: Rect { x, y, w: m.w, h },
+                weight: span.weight.clone(),
+                color: span.color.clone(),
+                font_size: span.size,
+                family: span.family.clone(),
+                italic: span.italic,
+                underline: span.underline,
+                strike: span.strike,
+            });
+            x += m.w;
+        }
+        y += h;
+    }
+    (crate::Size { w: total, h: y }, placed)
+}
+
+/// 标签文字的字号（06 §1.5）。
+pub const LABEL_FONT: f32 = 13.0;
+const LABEL_H: f32 = 25.0;
+const LABEL_ROWS: usize = 3;
+
+/// 标签挂在主题盒子下方，不算进盒子（06 §1.5）：离盒底 4，彼此间隔 2，超出盒右边就换行，
+/// 最多 3 行，放不下的收成一个「N+」。
+fn place_labels(
+    topic: &mm_model::Topic,
+    box_w: f32,
+    box_h: f32,
+    measurer: &dyn TextMeasurer,
+) -> Vec<(String, Rect)> {
+    let names: Vec<&str> = topic
+        .extra
+        .get("labels")
+        .and_then(|v| v.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .collect();
+    let room = (box_w - 14.0).max(20.0);
+    let fit = |name: &str| -> (String, f32) {
+        let full = measurer.measure(name, LABEL_FONT).w;
+        if full <= room {
+            return (name.to_string(), full.max(20.0) + 14.0);
+        }
+        let mut text = name.to_string();
+        while text.pop().is_some() {
+            let short = format!("{}…", text.trim_end());
+            if text.is_empty() || measurer.measure(&short, LABEL_FONT).w <= room {
+                return (short, room + 14.0);
+            }
+        }
+        (name.to_string(), room + 14.0)
+    };
+    // 下一个标签的左上角；这一行放不下就换行，行数用完返回 None。
+    let slot = |last: Option<&(String, Rect)>, w: f32| -> Option<(f32, f32)> {
+        let Some((_, r)) = last else {
+            return Some((0.0, box_h + 4.0));
+        };
+        if r.right() + 2.0 + w <= box_w {
+            return Some((r.right() + 2.0, r.y));
+        }
+        let y = r.bottom() + 2.0;
+        (y < box_h + 4.0 + LABEL_ROWS as f32 * (LABEL_H + 2.0) - 0.5).then_some((0.0, y))
+    };
+    let mut out: Vec<(String, Rect)> = Vec::new();
+    for (i, name) in names.iter().enumerate() {
+        let (text, w) = fit(name);
+        if let Some((x, y)) = slot(out.last(), w) {
+            out.push((
+                text,
+                Rect {
+                    x,
+                    y,
+                    w,
+                    h: LABEL_H,
+                },
+            ));
             continue;
         }
-        let ends: Vec<_> = logical
-            .char_indices()
-            .map(|(i, _)| i)
-            .chain([logical.len()])
-            .collect();
-        let mut i = 0;
-        while i + 1 < ends.len() {
-            let mut lo = i + 1;
-            let mut hi = (i + 2).min(ends.len() - 1);
-            let fits =
-                |j: usize| measurer.measure(&logical[ends[i]..ends[j]], font_size).w <= max_w;
-            while hi + 1 < ends.len() && fits(hi) {
-                lo = hi;
-                hi = (i + 2 * (hi - i)).min(ends.len() - 1);
+        // 放不下：换成「N+」，它也放不下时撤掉最后一个标签再试。
+        let mut left = names.len() - i;
+        loop {
+            let badge = format!("{}+", left.min(99));
+            let w = measurer.measure(&badge, LABEL_FONT).w.max(20.0) + 14.0;
+            if let Some((x, y)) = slot(out.last(), w) {
+                out.push((
+                    badge,
+                    Rect {
+                        x,
+                        y,
+                        w,
+                        h: LABEL_H,
+                    },
+                ));
+                break;
             }
-            while lo < hi {
-                let mid = (lo + hi).div_ceil(2);
-                if fits(mid) {
-                    lo = mid;
-                } else {
-                    hi = mid - 1;
-                }
+            if out.pop().is_none() {
+                break;
             }
-            result.push(&logical[ends[i]..ends[lo]]);
-            i = lo;
+            left += 1;
+        }
+        break;
+    }
+    out
+}
+
+/// 主题右侧的信息图标：笔记、链接、附件、评论、语音。
+/// 原版新版把它们合并成一个按钮（06 §1.1），这里分开画，点哪个开哪个。
+fn info_icons(topic: &mm_model::Topic, note: bool) -> Vec<&'static str> {
+    let mut out = Vec::new();
+    if note {
+        out.push("mm-note");
+    }
+    match topic
+        .extra
+        .get("href")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+    {
+        Some(href) if href.starts_with("xap:") => out.push("mm-attachment"),
+        Some(href) if href.starts_with("xmind:") => out.push("mm-topic-link"),
+        Some(href) if !href.is_empty() => out.push("mm-link"),
+        _ => {}
+    }
+    if topic
+        .extra
+        .get("comments")
+        .and_then(|v| v.as_array())
+        .is_some_and(|c| !c.is_empty())
+    {
+        out.push("mm-comment");
+    }
+    if topic
+        .extra
+        .get("extensions")
+        .and_then(|v| v.as_array())
+        .is_some_and(|e| {
+            e.iter().any(|x| {
+                x.get("provider").and_then(|p| p.as_str()) == Some("org.xmind.ui.audionotes")
+            })
+        })
+    {
+        out.push("mm-audio");
+    }
+    out
+}
+
+/// 信息图标之间的间隔。
+const INFO_GAP: f32 = 4.0;
+
+fn suffix_width(count: usize, font_size: f32) -> f32 {
+    if count == 0 {
+        0.0
+    } else {
+        GAP_X + font_size * count as f32 + INFO_GAP * (count - 1) as f32
+    }
+}
+
+/// 主题上的图片：来源、宽高和摆放位置。
+struct Picture {
+    src: String,
+    w: f32,
+    h: f32,
+    align: String,
+}
+
+impl Picture {
+    /// 图片排在标题左右时占掉的宽度。
+    fn beside(&self) -> f32 {
+        if matches!(self.align.as_str(), "left" | "right") {
+            self.w + GAP_X
+        } else {
+            0.0
         }
     }
-    result.join("\n")
+}
+
+fn picture_of(topic: &mm_model::Topic) -> Option<Picture> {
+    let image = topic.extra.get("image")?;
+    let src = image.get("src")?.as_str()?.to_string();
+    let side = |key: &str| {
+        image
+            .get(key)
+            .and_then(|v| v.as_f64())
+            .map(|v| v as f32)
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .map(|v| v.min(IMAGE_MAX))
+    };
+    let (mut w, mut h) = match (side("width"), side("height")) {
+        (Some(w), Some(h)) => (w, h),
+        (Some(s), None) | (None, Some(s)) => (s, s),
+        (None, None) => (IMAGE_FALLBACK, IMAGE_FALLBACK),
+    };
+    // 旋转 90°/270° 时图片的占位宽高互换，旋转 0°/180° 不变。
+    let rotation = image.get("rotation").and_then(|v| v.as_i64()).unwrap_or(0);
+    if rotation.rem_euclid(180) != 0 {
+        std::mem::swap(&mut w, &mut h);
+    }
+    let align = image.get("align").and_then(|a| a.as_str()).unwrap_or("top");
+    Some(Picture {
+        src,
+        w,
+        h,
+        align: align.to_string(),
+    })
 }
 
 /// 主题盒子里的内容怎么摆。坐标相对内容区的左上角。
@@ -639,42 +847,21 @@ fn prefix_width(count: usize, font_size: f32, number: Option<crate::Size>) -> (f
 }
 
 fn content(
-    topic: &mm_model::Topic,
+    picture: Option<Picture>,
     text: crate::Size,
     font_size: f32,
     numbering: Option<(&str, crate::Size)>,
     ids: Vec<String>,
+    infos: Vec<&'static str>,
 ) -> Content {
     let (prefix, numbering_w, step, cell) =
         prefix_width(ids.len(), font_size, numbering.map(|(_, size)| size));
-    let picture = topic.extra.get("image").and_then(|image| {
-        let src = image.get("src")?.as_str()?.to_string();
-        let side = |key: &str| {
-            image
-                .get(key)
-                .and_then(|v| v.as_f64())
-                .map(|v| v as f32)
-                .filter(|v| v.is_finite() && *v > 0.0)
-                .map(|v| v.min(IMAGE_MAX))
-        };
-        let (mut w, mut h) = match (side("width"), side("height")) {
-            (Some(w), Some(h)) => (w, h),
-            (Some(s), None) | (None, Some(s)) => (s, s),
-            (None, None) => (IMAGE_FALLBACK, IMAGE_FALLBACK),
-        };
-        // 旋转 90°/270° 时图片的占位宽高互换，旋转 0°/180° 不变。
-        let rotation = image.get("rotation").and_then(|v| v.as_i64()).unwrap_or(0);
-        if rotation.rem_euclid(180) != 0 {
-            std::mem::swap(&mut w, &mut h);
-        }
-        let align = image.get("align").and_then(|a| a.as_str()).unwrap_or("top");
-        Some((src, w, h, align.to_string()))
-    });
+    let suffix = suffix_width(infos.len(), font_size);
 
     // 中心组：图片和标题。
     let (group, mut text_at, image_at) = match &picture {
         None => ((text.w, text.h), (0.0, 0.0), None),
-        Some((_, w, h, align)) => match align.as_str() {
+        Some(Picture { w, h, align, .. }) => match align.as_str() {
             "left" | "right" => {
                 let height = text.h.max(*h);
                 let (image_x, text_x) = if align == "left" {
@@ -707,8 +894,15 @@ fn content(
     // 标记对齐标题那一行，而不是整个中心组。
     let title_center = text_at.1 + text.h / 2.0;
     // 标记比标题高时，整个中心组往下让出位置。没有标记就不用让。
-    let lift = if prefix > 0.0 {
-        (cell / 2.0 - title_center).max(0.0)
+    let reach = if prefix > 0.0 {
+        cell / 2.0
+    } else if suffix > 0.0 {
+        font_size / 2.0
+    } else {
+        0.0
+    };
+    let lift = if reach > 0.0 {
+        (reach - title_center).max(0.0)
     } else {
         0.0
     };
@@ -724,20 +918,30 @@ fn content(
                 cell,
             )
         })
+        // 信息图标在标题右侧，和标题那一行居中对齐。
+        .chain(infos.into_iter().enumerate().map(|(i, id)| {
+            (
+                id.to_string(),
+                prefix + group.0 + GAP_X + (font_size + INFO_GAP) * i as f32,
+                title_center + lift - font_size / 2.0,
+                font_size,
+            )
+        }))
         .collect();
-    let image = picture.zip(image_at).map(|((src, w, h, _), (x, y))| {
-        (
-            src,
-            Rect {
-                x: x + prefix,
-                y: y + lift,
-                w,
-                h,
-            },
-        )
-    });
-    let bottom =
-        (group.1 + lift).max(title_center + lift + if prefix > 0.0 { cell / 2.0 } else { 0.0 });
+    let image = picture
+        .zip(image_at)
+        .map(|(Picture { src, w, h, .. }, (x, y))| {
+            (
+                src,
+                Rect {
+                    x: x + prefix,
+                    y: y + lift,
+                    w,
+                    h,
+                },
+            )
+        });
+    let bottom = (group.1 + lift).max(title_center + lift + reach);
     let numbering_at = numbering.map(|(text, size)| {
         let w = size.w.min(300.);
         (
@@ -752,7 +956,7 @@ fn content(
     });
     Content {
         size: crate::Size {
-            w: prefix + group.0,
+            w: prefix + group.0 + suffix,
             h: bottom,
         },
         text: Rect {

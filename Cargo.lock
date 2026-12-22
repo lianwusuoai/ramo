@@ -1250,6 +1250,7 @@ checksum = "2660c5e9157bf76d2db1294e4a9feba604ef610819a3b591088d0d8392a3290f"
 dependencies = [
  "fontconfig-parser",
  "log",
+ "memmap2",
  "slotmap",
  "tinyvec",
 ]
@@ -1941,6 +1942,7 @@ dependencies = [
  "eframe",
  "egui_kittest",
  "egui_system_font_provider",
+ "fontique",
  "image",
  "mm-agent",
  "mm-format-xmind",
@@ -1964,6 +1966,7 @@ dependencies = [
  "mm-model",
  "resvg",
  "serde_json",
+ "skrifa 0.50.0",
  "zip",
 ]
 

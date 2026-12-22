@@ -6,12 +6,14 @@
 
 mod adorn;
 mod bg_remove;
+mod fonts;
 mod gantt;
 mod raster;
 mod vector_pdf;
 mod video;
 pub use adorn::{Adornments, adorn_sheet};
 pub use bg_remove::{ImageInfo, decode_image_info, remove_image_background};
+pub use fonts::FontMeasurer;
 pub use gantt::{
     GanttScale, GanttTask, gantt_civil_from_days, render_gantt_svg, resolve_gantt_scale,
 };
@@ -685,80 +687,58 @@ fn draw_node(
         .unwrap_or(title)
         .split('\n')
         .collect();
-    let line_height = node.font_size * 1.4;
     let text = node.absolute(node.text);
+    // 行高以量字结果为准，和盒子高度对得上。
+    let line_height = text.h / lines.len() as f32;
     // 基线大约在字高中线下方 0.35 个字号处。
     let first =
         text.center_y() - line_height * (lines.len() as f32 - 1.0) / 2.0 + node.font_size * 0.35;
-    let mut attrs = String::new();
-    if style.bold {
-        attrs.push_str(r#" font-weight="bold""#);
-    }
+    let mut attrs = weight_attr(style);
     if style.italic {
         attrs.push_str(r#" font-style="italic""#);
     }
-    // 主题字体（fo:font-family）和画布中日韩字体（cjk-font-family）排在默认字体前面，
-    // 系统没有这些字体时按默认字体显示。
-    if style.font_family.is_some() || style.cjk_font.is_some() {
-        let mut families: Vec<String> = Vec::new();
-        for family in [&style.font_family, &style.cjk_font].into_iter().flatten() {
-            let family = family.replace(['"', '\'', '<', '>', '&'], "");
-            if !family.trim().is_empty() {
-                families.push(format!("'{}'", family.trim()));
-            }
-        }
-        if !families.is_empty() {
-            let _ = write!(attrs, r#" font-family="{}, {FONT}""#, families.join(", "));
-        }
-    }
+    attrs.push_str(&family_attr(
+        style.font_family.as_deref(),
+        style.cjk_font.as_deref(),
+    ));
     // 编号沿用标题的字重/斜体，不带下划线/删除线（装饰只属于标题文字）。
     let font_attrs = attrs.clone();
-    let decoration = match (style.underline, style.strike) {
-        (true, true) => "underline line-through",
-        (true, false) => "underline",
-        (false, true) => "line-through",
-        (false, false) => "",
-    };
-    if !decoration.is_empty() {
-        let _ = write!(attrs, r#" text-decoration="{decoration}""#);
-    }
+    attrs.push_str(&decoration_attr(style.underline, style.strike));
     match node.spans.as_deref().filter(|spans| !spans.is_empty()) {
-        // 富文本标题（#178）：按布局层 PlacedSpan 逐段画，段级字重/颜色/字号覆盖
-        // 主题样式；同一行的段共用一条基线（标题框中线下方 0.35 个最大段字号）。
-        // 斜体与下划线/删除线来自主题样式，段级的这些属性布局层尚未读取。
-        Some(spans) => {
-            let max_size = spans
-                .iter()
-                .map(|s| s.font_size)
-                .fold(node.font_size, f32::max);
-            let baseline = text.center_y() + max_size * 0.35;
-            for span in spans {
-                let at = node.absolute(span.rect);
-                let mut span_attrs = String::new();
-                match span.weight.as_deref() {
-                    Some(weight) => {
-                        let _ = write!(span_attrs, r#" font-weight="{}""#, escape(weight));
+        // 富文本标题（#178）：按布局层 PlacedSpan 逐段画，段级样式覆盖主题样式；
+        // 同一行的段共用一条基线（行中线下方 0.35 个最大段字号）。
+        Some(_) => {
+            for (row, middle, size) in node.span_rows() {
+                let baseline = rect.y + middle + size * 0.35;
+                for span in row {
+                    let at = node.absolute(span.rect);
+                    let mut span_attrs = String::new();
+                    match span.weight.as_deref() {
+                        Some(weight) => {
+                            let _ = write!(span_attrs, r#" font-weight="{}""#, escape(weight));
+                        }
+                        None => span_attrs.push_str(&weight_attr(style)),
                     }
-                    None if style.bold => span_attrs.push_str(r#" font-weight="bold""#),
-                    None => {}
+                    if span.italic {
+                        span_attrs.push_str(r#" font-style="italic""#);
+                    }
+                    span_attrs.push_str(&decoration_attr(span.underline, span.strike));
+                    span_attrs.push_str(&family_attr(
+                        span.family.as_deref().or(style.font_family.as_deref()),
+                        style.cjk_font.as_deref(),
+                    ));
+                    let fill = span
+                        .color
+                        .as_deref()
+                        .map_or_else(|| style.text_color.to_hex(), escape);
+                    let _ = write!(
+                        out,
+                        r#"<text class="title-span" x="{:.1}" y="{baseline:.1}" font-size="{:.1}" fill="{fill}"{span_attrs}>{}</text>"#,
+                        at.x,
+                        span.font_size,
+                        escape(&span.text)
+                    );
                 }
-                if style.italic {
-                    span_attrs.push_str(r#" font-style="italic""#);
-                }
-                if !decoration.is_empty() {
-                    let _ = write!(span_attrs, r#" text-decoration="{decoration}""#);
-                }
-                let fill = span
-                    .color
-                    .as_deref()
-                    .map_or_else(|| style.text_color.to_hex(), escape);
-                let _ = write!(
-                    out,
-                    r#"<text class="title-span" x="{:.1}" y="{baseline:.1}" font-size="{:.1}" fill="{fill}"{span_attrs}>{}</text>"#,
-                    at.x,
-                    span.font_size,
-                    escape(&span.text)
-                );
             }
         }
         None => {
@@ -904,7 +884,9 @@ fn draw_node(
             rect.y + marker.y,
             marker.size
         );
-        for prim in marker_art(&marker.id).prims {
+        let prims = mm_layout::info_art(&marker.id, style.text_color)
+            .unwrap_or_else(|| marker_art(&marker.id).prims);
+        for prim in prims {
             draw_prim(out, &prim);
         }
         out.push_str("</g>");
@@ -915,13 +897,13 @@ fn draw_node(
         let at = node.absolute(*slot);
         let _ = write!(
             out,
-            r##"<rect class="topic-label" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="6" fill="#eff3f9"/><text x="{:.1}" y="{:.1}" text-anchor="middle" font-size="12" fill="#40526a">{}</text>"##,
+            r##"<rect class="topic-label" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="8" fill="#eff3f9" stroke="#d3dbe6"/><text x="{:.1}" y="{:.1}" text-anchor="middle" font-size="13" fill="#40526a">{}</text>"##,
             at.x,
             at.y,
             at.w,
             at.h,
             at.x + at.w / 2.,
-            at.center_y() + 4.,
+            at.center_y() + 4.5,
             escape(label)
         );
     }
@@ -980,6 +962,49 @@ fn draw_node(
             y + 3.2,
             node.hidden
         );
+    }
+}
+
+fn weight_attr(style: &mm_layout::TopicStyle) -> String {
+    match style.weight {
+        400 => String::new(),
+        700 => r#" font-weight="bold""#.into(),
+        w => format!(r#" font-weight="{w}""#),
+    }
+}
+
+fn decoration_attr(underline: bool, strike: bool) -> String {
+    let value = match (underline, strike) {
+        (true, true) => "underline line-through",
+        (true, false) => "underline",
+        (false, true) => "line-through",
+        (false, false) => return String::new(),
+    };
+    format!(r#" text-decoration="{value}""#)
+}
+
+/// 主题指定的字体名，按优先顺序。去掉引号和尖括号，免得破坏输出的 XML。
+pub(crate) fn family_names(family: Option<&str>, cjk: Option<&str>) -> Vec<String> {
+    [family, cjk]
+        .into_iter()
+        .flatten()
+        .flat_map(|list| list.split(','))
+        .map(|f| f.replace(['"', '\'', '<', '>', '&'], ""))
+        .map(|f| f.trim().trim_start_matches('@').to_string())
+        .filter(|f| !f.is_empty() && f != "sans-serif")
+        .collect()
+}
+
+/// 指定的字体排在默认字体前面，系统没有这些字体时按默认字体显示。
+fn family_attr(family: Option<&str>, cjk: Option<&str>) -> String {
+    let names: Vec<String> = family_names(family, cjk)
+        .iter()
+        .map(|f| format!("'{f}'"))
+        .collect();
+    if names.is_empty() {
+        String::new()
+    } else {
+        format!(r#" font-family="{}, {FONT}""#, names.join(", "))
     }
 }
 

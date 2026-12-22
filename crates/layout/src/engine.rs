@@ -921,10 +921,20 @@ pub(crate) fn arrange(
         }
     }
 
+    // 矩阵格子里的主题不再挂标签：标签已经用作列名（docs/format/05 §9）。
+    if matches!(structure, Structure::Matrix | Structure::MatrixColumn) {
+        for (node, member) in tree.nodes.iter_mut().zip(&is_table_member) {
+            if *member && node.depth == 2 {
+                node.labels.clear();
+            }
+        }
+    }
+
     // 没有反向分支、批注或附属物时，后代均向外生长，列近边对齐量恒为零。
     let mut horizontal = if matches!(family[0], Family::Map { .. })
         && tree.nodes.iter().enumerate().all(|(i, node)| {
             node.note.is_none()
+                && node.labels.is_empty()
                 && node.aux.is_none()
                 && !flip[i]
                 && !flop[i]
@@ -966,7 +976,7 @@ pub(crate) fn arrange(
         }
         let node = &tree.nodes[index];
         let half = (node.rect.w / 2.0, node.rect.h / 2.0);
-        if tree.children[index].is_empty() && node.note.is_none() {
+        if tree.children[index].is_empty() && node.note.is_none() && node.labels.is_empty() {
             bounds[index] = Bounds {
                 l: -half.0,
                 t: -half.1,
@@ -1278,10 +1288,15 @@ pub(crate) fn arrange(
             r: half.0,
             b: half.1,
         };
-        // 卡片不改变分支锚点，但相邻子树必须为它留位。
-        if let Some(note) = &node.note {
-            own.b = own.b.max(note.rect.bottom() - half.1);
-            own.r = own.r.max(note.rect.right() - half.0);
+        // 标签和笔记卡片不改变分支锚点，但相邻子树必须为它们留位。
+        for r in node
+            .labels
+            .iter()
+            .map(|(_, r)| r)
+            .chain(node.note.as_ref().map(|n| &n.rect))
+        {
+            own.b = own.b.max(r.bottom() - half.1);
+            own.r = own.r.max(r.right() - half.0);
         }
         for (c, spot, side) in placed {
             offset[c] = spot;

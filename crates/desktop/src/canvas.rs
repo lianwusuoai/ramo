@@ -156,9 +156,13 @@ pub(crate) const SUMMARY_HANDLE_RADIUS: f32 = 6.0;
 
 /// 按布局给的图元画一个标记。`origin` 是方格的左上角，`cell` 是它的边长。
 pub(crate) fn paint_marker(painter: &egui::Painter, origin: Pos2, cell: f32, id: &str) {
+    paint_prims(painter, origin, cell, mm_layout::marker_art(id).prims);
+}
+
+fn paint_prims(painter: &egui::Painter, origin: Pos2, cell: f32, prims: Vec<mm_layout::Prim>) {
     use mm_layout::Prim;
     let at = |p: (f32, f32)| origin + Vec2::new(p.0, p.1) * cell;
-    for prim in mm_layout::marker_art(id).prims {
+    for prim in prims {
         match prim {
             Prim::Circle {
                 center,
@@ -1656,7 +1660,14 @@ impl App {
             for marker in node.markers.iter().rev() {
                 let cell = marker.size * view.zoom;
                 let origin = rect.min + Vec2::new(marker.x, marker.y) * view.zoom;
-                paint_marker(painter, origin, cell, &marker.id);
+                let ink = zen.map_or(style.text_color, |_| {
+                    let [r, g, b, a] = text_color.to_srgba_unmultiplied();
+                    mm_layout::Color { r, g, b, a }
+                });
+                match mm_layout::info_art(&marker.id, ink) {
+                    Some(prims) => paint_prims(painter, origin, cell, prims),
+                    None => paint_marker(painter, origin, cell, &marker.id),
+                }
             }
             crate::topic_text::paint_note_and_task(painter, node, rect.min, view.zoom);
 

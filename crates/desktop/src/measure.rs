@@ -1,32 +1,37 @@
 //! 用界面的真实字体量字，布局和画面因此用同一套尺寸。
 
 use eframe::egui;
-use mm_layout::{Size, TextMeasurer};
+use mm_layout::{Face, Size, TextMeasurer};
 
 pub struct EguiMeasurer<'a> {
     ctx: &'a egui::Context,
+    map_fonts: bool,
 }
 
 impl<'a> EguiMeasurer<'a> {
     pub fn new(ctx: &'a egui::Context) -> Self {
-        Self { ctx }
+        Self {
+            ctx,
+            map_fonts: crate::fonts::installed(ctx),
+        }
     }
 }
 
 impl TextMeasurer for EguiMeasurer<'_> {
     fn measure(&self, text: &str, font_size: f32) -> Size {
-        let galley = self.ctx.fonts_mut(|fonts| {
-            fonts.layout_no_wrap(
-                text.to_string(),
-                egui::FontId::proportional(font_size),
-                egui::Color32::BLACK,
-            )
-        });
+        self.measure_face(text, &Face::plain(font_size))
+    }
+
+    fn measure_face(&self, text: &str, face: &Face) -> Size {
+        let font = egui::FontId::new(face.size, crate::fonts::family(face, self.map_fonts));
+        let galley = self
+            .ctx
+            .fonts_mut(|fonts| fonts.layout_no_wrap(text.to_string(), font, egui::Color32::BLACK));
         let size = galley.size();
         Size {
             w: size.x,
             // 空标题也要占一行的高度。
-            h: size.y.max(font_size * 1.2),
+            h: size.y.max(face.size * 1.2),
         }
     }
 }
@@ -41,40 +46,55 @@ pub(super) struct Dimensions {
     options: TextOptions,
     definitions: egui::FontDefinitions,
     fonts: RefCell<Fonts>,
-    sizes: RefCell<HashMap<u32, HashMap<String, Size>>>,
+    map_fonts: bool,
+    sizes: RefCell<HashMap<(u32, egui::FontFamily), HashMap<String, Size>>>,
     bytes: std::cell::Cell<usize>,
 }
 impl Dimensions {
     pub fn new(ctx: &egui::Context) -> Self {
         let scale = ctx.pixels_per_point();
         let (options, definitions) = ctx.fonts(|f| (*f.options(), f.definitions().clone()));
-        let fonts = Fonts::new(options, definitions.clone()).with_font_providers(vec![Arc::new(
+        let map_fonts = crate::fonts::installed(ctx);
+        let mut providers: Vec<Arc<dyn egui::epaint::text::FontProvider>> = vec![Arc::new(
             egui_system_font_provider::SystemFontProvider::new(),
-        )]);
+        )];
+        if map_fonts {
+            providers.push(Arc::new(crate::fonts::MapFonts));
+        }
+        let fonts = Fonts::new(options, definitions.clone()).with_font_providers(providers);
         Self {
             scale,
             options,
             definitions,
             fonts: RefCell::new(fonts),
+            map_fonts,
             sizes: Default::default(),
             bytes: Default::default(),
         }
     }
     pub fn matches(&self, ctx: &egui::Context) -> bool {
         self.scale == ctx.pixels_per_point()
+            && self.map_fonts == crate::fonts::installed(ctx)
             && ctx.fonts(|f| f.options() == &self.options && f.definitions() == &self.definitions)
     }
 }
 impl TextMeasurer for Dimensions {
     fn measure(&self, text: &str, font_size: f32) -> Size {
-        let key = font_size.to_bits();
+        self.measure_face(text, &Face::plain(font_size))
+    }
+
+    fn measure_face(&self, text: &str, face: &Face) -> Size {
+        let key = (
+            face.size.to_bits(),
+            crate::fonts::family(face, self.map_fonts),
+        );
         let mut sizes = self.sizes.borrow_mut();
         if let Some(size) = sizes.get(&key).and_then(|m| m.get(text)) {
             return *size;
         }
         let job = LayoutJob::simple(
             text.to_owned(),
-            egui::FontId::proportional(font_size),
+            egui::FontId::new(face.size, key.1.clone()),
             egui::Color32::BLACK,
             f32::INFINITY,
         );
@@ -85,7 +105,7 @@ impl TextMeasurer for Dimensions {
         let size = fonts.layout_uncached(self.scale, Arc::new(job)).size();
         let measured = Size {
             w: size.x,
-            h: size.y.max(font_size * 1.2),
+            h: size.y.max(face.size * 1.2),
         };
         let cost = text.len() + 64;
         if self.bytes.get() + cost <= 16 * 1024 * 1024 {

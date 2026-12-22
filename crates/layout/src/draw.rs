@@ -67,6 +67,19 @@ pub(crate) fn grow(shape: Shape, w: f32, h: f32) -> (f32, f32) {
     }
 }
 
+/// [`grow`] 反过来：盒子要正好 `w` 宽时，文字盒子（含内边距）能有多宽。
+/// 斜边占的宽度随高度变，折行之前还不知道高度，按单行估。
+pub(crate) fn shrink(shape: Shape, w: f32, pad_x: f32) -> f32 {
+    let line = pad_x * 2.0 + 20.0;
+    match shape {
+        Shape::Ellipse => w / 1.42,
+        Shape::Diamond => w / 1.5,
+        Shape::Hexagon | Shape::Parallelogram => w - line * 0.6,
+        Shape::Pill => w - line * 0.3,
+        _ => w,
+    }
+}
+
 /// 路径的一段。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Seg {

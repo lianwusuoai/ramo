@@ -73,7 +73,8 @@ pub const LAYERS: &[Layer] = &[
     Layer {
         package: "mm-export",
         level: 3,
-        external: &["serde_json", "resvg", "image", "zip", "krilla"],
+        // skrifa：按真实字体量字，MIT OR Apache-2.0，resvg 已在用。
+        external: &["serde_json", "resvg", "skrifa", "image", "zip", "krilla"],
     },
     // L4：引擎（命令注册表、事务、保存）
     Layer {
@@ -104,6 +105,7 @@ pub const LAYERS: &[Layer] = &[
         // muda：macOS 顶部菜单栏，Apache-2.0 OR MIT，只在 macOS 上编译；它新带进来的
         // crossbeam-channel、crossbeam-utils、keyboard-types 都是 MIT OR Apache-2.0，
         // 原生部分只用系统的 AppKit（经 objc2，eframe 已在用），不带别的原生库。
+        // fontique：按名字和字重找系统字体，Apache-2.0 OR MIT，egui_system_font_provider 已在用。
         external: &[
             "eframe",
             "rfd",
@@ -112,6 +114,7 @@ pub const LAYERS: &[Layer] = &[
             "egui_kittest",
             "sys-locale",
             "egui_system_font_provider",
+            "fontique",
             "image",
         ],
     },

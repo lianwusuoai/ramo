@@ -717,7 +717,7 @@ pub(super) fn resize_to_fit(session: &mut Session, args: &Args) -> Result<Value,
         && let Some(layout) = mm_layout::layout_sheet(
             session.doc(),
             sheet_idx,
-            &mm_layout::EstimateMeasurer,
+            &mm_export::FontMeasurer,
             &mm_layout::Metrics::default(),
         )
     {
@@ -922,7 +922,7 @@ pub(crate) fn autofit_continuous_pass(session: &mut Session, command_id: &str) -
         let Some(layout) = mm_layout::layout_sheet(
             session.doc(),
             sheet_idx,
-            &mm_layout::EstimateMeasurer,
+            &mm_export::FontMeasurer,
             &mm_layout::Metrics::default(),
         ) else {
             continue;

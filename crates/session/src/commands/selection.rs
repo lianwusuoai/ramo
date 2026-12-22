@@ -1,5 +1,5 @@
 //! 引擎解析选区，窗口显示选中项。无窗口时可将 topics 传给接受多选的命令。
-use super::{Args, CommandError, EstimateMeasurer, Metrics, Session, id_of, sheet};
+use super::{Args, CommandError, FontMeasurer, Metrics, Session, id_of, sheet};
 use mm_layout::{Placed, SheetLayout};
 use mm_model::TopicKey;
 use serde_json::{Value, json};
@@ -310,7 +310,7 @@ pub(super) fn visible_layout<'a>(
         s.doc(),
         page,
         s.branch_root(page),
-        &EstimateMeasurer,
+        &FontMeasurer,
         &Metrics::default(),
     )
     .map(std::borrow::Cow::Owned)

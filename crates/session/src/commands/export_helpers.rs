@@ -3,8 +3,9 @@
 //! 分支 PDF 渲染、范围裁切几何。各导出命令共用，避免每个命令各写一份。
 
 use crate::{CommandError, Session};
+use mm_export::FontMeasurer;
 use mm_export::{Adornments, Overlays, TextWatermark, adorn_sheet};
-use mm_layout::{EstimateMeasurer, Metrics, Rect, SheetLayout, layout_sheet};
+use mm_layout::{Metrics, Rect, SheetLayout, layout_sheet};
 use mm_model::{Document, TopicKey};
 use serde_json::Value;
 
@@ -20,16 +21,12 @@ pub(crate) fn layout_doc_with_adornments(
     doc: &Document,
     sheet_idx: usize,
 ) -> Result<(SheetLayout, Adornments), CommandError> {
-    let layout = layout_sheet(doc, sheet_idx, &EstimateMeasurer, &Metrics::default())
+    let layout = layout_sheet(doc, sheet_idx, &FontMeasurer, &Metrics::default())
         .ok_or_else(|| CommandError::BadArgs("无法计算布局".into()))?;
     let styles = mm_style::resolve(doc, sheet_idx);
-    let adornments = adorn_sheet(
-        doc,
-        sheet_idx,
-        &layout,
-        &EstimateMeasurer,
-        &|key: TopicKey| styles.as_ref().and_then(|s| s.topic(key).cloned()),
-    );
+    let adornments = adorn_sheet(doc, sheet_idx, &layout, &FontMeasurer, &|key: TopicKey| {
+        styles.as_ref().and_then(|s| s.topic(key).cloned())
+    });
     Ok((layout, adornments))
 }
 
@@ -226,7 +223,7 @@ pub(crate) fn branch_layout_adornments(
         session.doc(),
         sheet_idx,
         Some(branch),
-        &EstimateMeasurer,
+        &FontMeasurer,
         &Metrics::default(),
     )
     .ok_or_else(|| CommandError::BadArgs("无法计算分支布局".into()))?;
@@ -237,7 +234,7 @@ pub(crate) fn branch_layout_adornments(
         session.doc(),
         sheet_idx,
         &layout,
-        &EstimateMeasurer,
+        &FontMeasurer,
         &|key: TopicKey| styles.as_ref().and_then(|s| s.topic(key).cloned()),
     );
     Ok((layout, adornments))

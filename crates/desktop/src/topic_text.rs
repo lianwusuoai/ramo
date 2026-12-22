@@ -2,26 +2,19 @@
 //! 以及整张画布的标记图例。
 //!
 //! 和导出（`mm_export::draw_node`）画同样的布局结果，口径一致：
-//! - 粗体：egui 没有粗体字形，按粗体的部分再画一遍、横向错开约 1/18 字号来加粗。
+//! - 字体和字重用系统里的真字体（见 fonts.rs）；系统没有够粗的字体时，
+//!   把粗体部分再画一遍、横向错开约 1/18 字号来加粗。
 //! - 斜体、下划线、删除线用 egui 文本格式自带的绘制。
-//! - 富文本分段的字重、颜色、字号覆盖主题样式；斜体和装饰线来自主题样式（与导出相同）。
+//! - 富文本分段自己写了的样式覆盖主题样式（与导出相同）。
 
 use crate::i18n::tr;
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Stroke, StrokeKind, Vec2};
 use egui::text::{LayoutJob, TextFormat};
-use mm_layout::{Placed, SheetLayout};
+use mm_layout::{Face, Placed, SheetLayout};
 
 /// 粗体第二遍的横向偏移。
 fn bold_offset(size: f32) -> f32 {
     (size / 18.0).max(0.5)
-}
-
-/// 字重是否算粗体：`bold`、`bolder` 或不小于 600 的数值。
-pub(crate) fn is_bold_weight(weight: &str) -> bool {
-    let weight = weight.trim();
-    weight.eq_ignore_ascii_case("bold")
-        || weight.eq_ignore_ascii_case("bolder")
-        || weight.parse::<f32>().is_ok_and(|w| w >= 600.0)
 }
 
 /// 比例停住这么久（秒）才按精确字号重画。
@@ -101,15 +94,40 @@ pub(crate) fn canvas_text(
     add_galley(painter, origin, galley, scale);
 }
 
-/// 文字的一段：内容、字号（屏幕像素）、颜色和字形。
+/// 文字的一段：内容、字体（字号是屏幕像素）、颜色和装饰线。
+#[derive(Clone)]
 struct Run<'a> {
     text: &'a str,
     size: f32,
+    family: egui::FontFamily,
+    /// 找不到真粗体，要错开再画一遍。
+    faux_bold: bool,
     color: Color32,
-    bold: bool,
+    decor: Decor,
 }
 
-#[derive(Clone, Copy)]
+impl<'a> Run<'a> {
+    fn new(
+        ctx: &egui::Context,
+        text: &'a str,
+        face: &Face,
+        zoom: f32,
+        color: Color32,
+        decor: Decor,
+    ) -> Self {
+        let installed = crate::fonts::installed(ctx);
+        Self {
+            text,
+            size: face.size * zoom,
+            family: crate::fonts::family(face, installed),
+            faux_bold: crate::fonts::needs_faux_bold(face, installed, text),
+            color,
+            decor,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default)]
 struct Decor {
     italic: bool,
     underline: bool,
@@ -117,23 +135,23 @@ struct Decor {
 }
 
 /// 第一遍画全部文字和装饰线；`bold_pass` 为真时只画粗体段、不画装饰线，供错开加粗。
-fn job(runs: &[Run], decor: Decor, bold_pass: bool) -> LayoutJob {
+fn job(runs: &[Run], bold_pass: bool) -> LayoutJob {
     let mut job = LayoutJob::default();
     for run in runs {
-        let visible = !bold_pass || run.bold;
+        let visible = !bold_pass || run.faux_bold;
         let color = if visible {
             run.color
         } else {
             Color32::TRANSPARENT
         };
-        let mut format = TextFormat::simple(FontId::proportional(run.size), color);
-        format.italics = decor.italic;
+        let mut format = TextFormat::simple(FontId::new(run.size, run.family.clone()), color);
+        format.italics = run.decor.italic;
         if !bold_pass {
             let line = Stroke::new((run.size / 14.0).max(1.0), run.color);
-            if decor.underline {
+            if run.decor.underline {
                 format.underline = line;
             }
-            if decor.strike {
+            if run.decor.strike {
                 format.strikethrough = line;
             }
         }
@@ -143,8 +161,8 @@ fn job(runs: &[Run], decor: Decor, bold_pass: bool) -> LayoutJob {
 }
 
 /// 把若干段文字按 `anchor` 放到 `at`，粗体段错开再画一遍。
-fn paint_runs(painter: &egui::Painter, at: Pos2, anchor: Align2, runs: &[Run], decor: Decor) {
-    paint_runs_aligned(painter, at, anchor, runs, decor, egui::Align::LEFT);
+fn paint_runs(painter: &egui::Painter, at: Pos2, anchor: Align2, runs: &[Run]) {
+    paint_runs_aligned(painter, at, anchor, runs, egui::Align::LEFT);
 }
 
 /// 同 `paint_runs`，多行文字按 `halign` 对齐（主题的 fo:text-align）。
@@ -153,7 +171,6 @@ fn paint_runs_aligned(
     at: Pos2,
     anchor: Align2,
     runs: &[Run],
-    decor: Decor,
     halign: egui::Align,
 ) {
     let top = runs.iter().map(|r| r.size).fold(0.0, f32::max);
@@ -162,11 +179,11 @@ fn paint_runs_aligned(
         .iter()
         .map(|r| Run {
             size: r.size / scale,
-            ..*r
+            ..r.clone()
         })
         .collect();
     let aligned = |bold_pass: bool| {
-        let mut j = job(&stepped, decor, bold_pass);
+        let mut j = job(&stepped, bold_pass);
         j.halign = halign;
         painter.layout_job(j)
     };
@@ -177,7 +194,7 @@ fn paint_runs_aligned(
     add_galley(painter, origin, galley, scale);
     if let Some(size) = runs
         .iter()
-        .filter(|r| r.bold)
+        .filter(|r| r.faux_bold)
         .map(|r| r.size)
         .reduce(f32::max)
     {
@@ -219,65 +236,58 @@ pub(crate) fn paint_title(painter: &egui::Painter, node: &Placed, title: &str, p
         underline: style.underline,
         strike: style.strike,
     };
-    let font = node.font_size * zoom;
+    let ctx = painter.ctx();
     match node.spans.as_deref().filter(|spans| !spans.is_empty()) {
-        Some(spans) => {
-            let runs: Vec<Run> = spans
-                .iter()
-                .map(|span| Run {
-                    text: &span.text,
-                    size: span.font_size * zoom,
-                    color: span
-                        .color
-                        .as_deref()
-                        .filter(|_| !plain_color)
-                        .and_then(mm_layout::Color::parse)
-                        .map_or(text_color, |c| {
-                            Color32::from_rgba_unmultiplied(c.r, c.g, c.b, c.a)
-                        }),
-                    bold: span.weight.as_deref().map_or(style.bold, is_bold_weight),
-                })
-                .collect();
-            paint_runs(painter, slot.center(), Align2::CENTER_CENTER, &runs, decor);
+        Some(_) => {
+            // 每行单独排，整行一条基线；每段从布局给的位置起笔。
+            for (row, _, _) in node.span_rows() {
+                let Some(first) = row.first() else { continue };
+                let runs: Vec<Run> = row
+                    .iter()
+                    .map(|span| {
+                        let color = span
+                            .color
+                            .as_deref()
+                            .filter(|_| !plain_color)
+                            .and_then(mm_layout::Color::parse)
+                            .map_or(text_color, |c| {
+                                Color32::from_rgba_unmultiplied(c.r, c.g, c.b, c.a)
+                            });
+                        let decor = Decor {
+                            italic: span.italic,
+                            underline: span.underline,
+                            strike: span.strike,
+                        };
+                        Run::new(ctx, &span.text, &span.face(style), zoom, color, decor)
+                    })
+                    .collect();
+                let at = box_min + Vec2::new(first.rect.x, first.rect.center_y()) * zoom;
+                paint_runs(painter, at, Align2::LEFT_CENTER, &runs);
+            }
         }
         None => {
-            let runs = [Run {
-                text: node.wrapped_title.as_deref().unwrap_or(title),
-                size: font,
-                color: text_color,
-                bold: style.bold,
-            }];
+            let text = node.wrapped_title.as_deref().unwrap_or(title);
+            let face = Face::of(style, node.font_size);
+            let runs = [Run::new(ctx, text, &face, zoom, text_color, decor)];
             let halign = match style.align {
                 mm_layout::Align::Left => egui::Align::LEFT,
                 mm_layout::Align::Center => egui::Align::Center,
                 mm_layout::Align::Right => egui::Align::RIGHT,
             };
-            paint_runs_aligned(
-                painter,
-                slot.center(),
-                Align2::CENTER_CENTER,
-                &runs,
-                decor,
-                halign,
-            );
+            paint_runs_aligned(painter, slot.center(), Align2::CENTER_CENTER, &runs, halign);
         }
     }
 
     // 编号沿用标题的字重和斜体，不带下划线、删除线（与导出相同）。
     if let Some(number) = &node.numbering {
         let at = box_min + Vec2::new(number.rect.x, number.rect.center_y()) * zoom;
-        let runs = [Run {
-            text: &number.text,
-            size: number.font_size * zoom,
-            color: text_color,
-            bold: style.bold,
-        }];
         let decor = Decor {
-            underline: false,
-            strike: false,
-            ..decor
+            italic: style.italic,
+            ..Decor::default()
         };
-        paint_runs(painter, at, Align2::LEFT_CENTER, &runs, decor);
+        let face = Face::of(style, number.font_size);
+        let runs = [Run::new(ctx, &number.text, &face, zoom, text_color, decor)];
+        paint_runs(painter, at, Align2::LEFT_CENTER, &runs);
     }
 }
 
@@ -293,14 +303,20 @@ pub(crate) fn paint_note_and_task(
             box_min + Vec2::new(slot.x, slot.y) * zoom,
             Vec2::new(slot.w, slot.h) * zoom,
         );
-        painter.rect_filled(rect, 6. * zoom, Color32::from_rgb(239, 243, 249));
+        painter.rect(
+            rect,
+            8. * zoom,
+            Color32::from_rgb(239, 243, 249),
+            Stroke::new((1. * zoom).max(0.5), Color32::from_rgb(211, 219, 230)),
+            StrokeKind::Inside,
+        );
         if zoom >= 0.25 {
             canvas_text(
                 painter,
                 rect.center(),
                 Align2::CENTER_CENTER,
                 label,
-                FontId::proportional(12. * zoom),
+                FontId::proportional(mm_layout::LABEL_FONT * zoom),
                 Color32::from_rgb(64, 82, 106),
             );
         }
@@ -347,19 +363,21 @@ pub(crate) fn paint_note_and_task(
             Some("cancelled") => (Color32::from_rgb(0x8a, 0x8f, 0x98), true),
             _ => (Color32::from_rgb(0x47, 0x55, 0x69), false),
         };
-        let runs = [Run {
-            text: &task.text,
-            size,
-            color,
-            bold: false,
-        }];
         let decor = Decor {
-            italic: false,
-            underline: false,
             strike: cancelled,
+            ..Decor::default()
         };
+        let face = Face::plain(node.font_size * 0.72);
+        let runs = [Run::new(
+            painter.ctx(),
+            &task.text,
+            &face,
+            zoom,
+            color,
+            decor,
+        )];
         let at = box_min + Vec2::new(task.rect.x, task.rect.y) * zoom;
-        paint_runs(painter, at, Align2::LEFT_TOP, &runs, decor);
+        paint_runs(painter, at, Align2::LEFT_TOP, &runs);
     }
 }
 
@@ -506,14 +524,5 @@ mod tests {
             let step = step_up(size);
             assert!(step >= size && step <= size * 1.4143, "{size} → {step}");
         }
-    }
-
-    #[test]
-    fn bold_weights_follow_css_rules() {
-        assert!(is_bold_weight("bold"));
-        assert!(is_bold_weight("700"));
-        assert!(is_bold_weight("600"));
-        assert!(!is_bold_weight("normal"));
-        assert!(!is_bold_weight("400"));
     }
 }

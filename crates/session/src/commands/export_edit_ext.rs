@@ -3,8 +3,9 @@
 
 use super::{Args, flag, id_of, required_topic, sheet, text, topic, write_export};
 use crate::{CommandError, Session};
+use mm_export::FontMeasurer;
 use mm_export::RasterFormat;
-use mm_layout::{EstimateMeasurer, Metrics, layout_branch, layout_sheet};
+use mm_layout::{Metrics, layout_branch, layout_sheet};
 use mm_model::TopicKey;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -779,15 +780,10 @@ pub(super) fn copy_as_image(session: &mut Session, args: &Args) -> Result<Value,
             session.doc(),
             sheet_idx,
             Some(k),
-            &EstimateMeasurer,
+            &FontMeasurer,
             &Metrics::default(),
         ),
-        None => layout_sheet(
-            session.doc(),
-            sheet_idx,
-            &EstimateMeasurer,
-            &Metrics::default(),
-        ),
+        None => layout_sheet(session.doc(), sheet_idx, &FontMeasurer, &Metrics::default()),
     }
     .ok_or_else(|| CommandError::Internal("画布无法排版".into()))?;
 

@@ -18,15 +18,17 @@ pub(crate) use engine::spacing;
 pub use table::{CellKind, CellStyle, TableCell};
 mod relationships;
 mod tidy;
+mod wrap;
 pub use relationships::{Relationship, cubic_point};
 
 pub use draw::{Connector, Outline, Seg, outline};
-pub use marker::{MarkerArt, Prim, marker_art};
+pub use marker::{MarkerArt, Prim, info_art, marker_art};
 use mm_model::{Document, TopicKey};
 pub use mm_style::{
     Align, Color, ElementStyle, Kind, LineClass, LinePattern, Shape, TextCase, TopicStyle,
     builtin_theme,
 };
+pub use tidy::LABEL_FONT;
 
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub struct Size {
@@ -77,6 +79,46 @@ impl Rect {
 /// 量一段文字占多大。布局只通过它了解字体。
 pub trait TextMeasurer {
     fn measure(&self, text: &str, font_size: f32) -> Size;
+
+    /// 按指定的字体、字重量字。不区分字体的实现只看字号。
+    fn measure_face(&self, text: &str, face: &Face) -> Size {
+        self.measure(text, face.size)
+    }
+}
+
+/// 一段文字用什么字体。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Face<'a> {
+    pub size: f32,
+    /// CSS 字重，400 是常规，700 是粗体。
+    pub weight: u16,
+    pub italic: bool,
+    pub family: Option<&'a str>,
+    /// 画布给中日韩文字单独指定的字体。
+    pub cjk: Option<&'a str>,
+}
+
+impl<'a> Face<'a> {
+    pub fn plain(size: f32) -> Self {
+        Self {
+            size,
+            weight: 400,
+            italic: false,
+            family: None,
+            cjk: None,
+        }
+    }
+
+    /// 主题标题的字体。
+    pub fn of(style: &'a TopicStyle, size: f32) -> Self {
+        Self {
+            size,
+            weight: style.weight,
+            italic: style.italic,
+            family: style.font_family.as_deref(),
+            cjk: style.cjk_font.as_deref(),
+        }
+    }
 }
 
 /// 不读字体的估算：中日韩文字和表情按一个字宽，其余按 0.56 个字宽。
@@ -403,8 +445,7 @@ pub struct Placed {
     /// 附属主题不占父主题的普通子主题位次，位置由概要/标注规则计算。
     pub aux: Option<String>,
     /// 富文本标题的段（attributedTitle），位置相对主题盒子左上角。
-    /// 纯文本主题为 `None`。粗体的宽度修正在 TextMeasurer 能力之外，
-    /// 量字按普通字重（如实简化，见 tidy.rs）。
+    /// 纯文本主题为 `None`。折行后一段可能拆成多个，仍按阅读顺序排列。
     pub spans: Option<Vec<PlacedSpan>>,
     /// 「块」模式显示的笔记卡片（主题盒子下方），没有或不显示时为 `None`。
     pub note: Option<PlacedNote>,
@@ -418,10 +459,47 @@ pub struct Placed {
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlacedSpan {
     pub text: String,
+    /// 这一段的位置。同一行各段的 `y` 和 `h` 相同，等于整行的高度。
     pub rect: Rect,
     pub weight: Option<String>,
     pub color: Option<String>,
     pub font_size: f32,
+    /// 段自己写的字体，没写时用主题的。
+    pub family: Option<String>,
+    /// 斜体、下划线、删除线：段自己写了就按段的，没写时沿用主题样式。
+    pub italic: bool,
+    pub underline: bool,
+    pub strike: bool,
+}
+
+impl PlacedSpan {
+    pub fn face<'a>(&'a self, style: &'a TopicStyle) -> Face<'a> {
+        Face {
+            weight: self
+                .weight
+                .as_deref()
+                .and_then(mm_style::font_weight)
+                .unwrap_or(style.weight),
+            italic: self.italic,
+            family: self.family.as_deref().or(style.font_family.as_deref()),
+            ..Face::of(style, self.font_size)
+        }
+    }
+}
+
+impl Placed {
+    /// 富文本标题按行分组：每行的各段、行中线的高度和这一行最大的字号。
+    pub fn span_rows(&self) -> Vec<(&[PlacedSpan], f32, f32)> {
+        self.spans
+            .as_deref()
+            .unwrap_or_default()
+            .chunk_by(|a, b| a.rect.y == b.rect.y)
+            .map(|row| {
+                let size = row.iter().map(|s| s.font_size).fold(0.0f32, f32::max);
+                (row, row[0].rect.center_y(), size)
+            })
+            .collect()
+    }
 }
 
 /// 主题的编号。位置相对主题盒子的左上角，宽上限 300（docs/format/06 §1.1）。
@@ -736,7 +814,11 @@ impl SheetLayout {
         if node.numbering.is_some() {
             return None;
         }
-        let size = measurer.measure(topic.title_str(), node.font_size);
+        let size = measurer.measure_face(topic.title_str(), &Face::of(&node.style, node.font_size));
+        // 折行、大小写变换过的标题交回完整布局。
+        if node.wrapped_title.is_some() || size.w > wrap::TITLE_MAX_W {
+            return None;
+        }
         if node.text.w == size.w && node.text.h == size.h {
             return Some(Resize::Same);
         }
@@ -967,10 +1049,13 @@ impl SheetLayout {
 }
 
 impl Placed {
+    /// 主题连同挂在盒子下方的标签、笔记卡片一起占的范围。
     pub fn occupied(&self) -> Rect {
-        self.note
-            .as_ref()
-            .map_or(self.rect, |note| self.rect.union(&self.absolute(note.rect)))
+        self.labels
+            .iter()
+            .map(|(_, r)| *r)
+            .chain(self.note.as_ref().map(|n| n.rect))
+            .fold(self.rect, |all, r| all.union(&self.absolute(r)))
     }
 
     /// 把相对主题盒子的矩形换成画布坐标。
