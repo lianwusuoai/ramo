@@ -10,6 +10,7 @@ mod icon;
 mod layers;
 mod parity;
 mod unsafe_boundary;
+mod visual;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -19,7 +20,7 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const USAGE: &str = "\
 cargo xtask <子命令>
 
-  gate              提交前的总检查：格式、Clippy、测试、分层、unsafe 边界、清单、样本库、原版行为对照
+  gate              提交前的总检查：格式、Clippy、测试、分层、unsafe 边界、清单、样本库、原版行为对照、画面打分
   layers            检查 crate 之间的依赖方向和第三方依赖白名单
   unsafe            检查 unsafe 只出现在 crates/platform（其余 crate 继承 forbid、源码里没有 unsafe）
   parity [--check]  生成 docs/parity-checklist.md；--check 只检查它是否过期
@@ -34,6 +35,10 @@ cargo xtask <子命令>
   compare [文件或目录...] [--only] [--sheet N] [--out 目录]
                     把样本库里每份原版文件的缩略图和我们的渲染并排输出到 tmp/compare/；
                     另外给出的文件一并对比，--only 表示只对比另外给出的
+  visual [--check] [--lock] [目录...]
+                    给画面打分：把样本库里原版的缩略图和我们的渲染逐格比对，列出相似度；
+                    --check 有样本比锁定的分数明显变差就失败；--lock 把当前分数记为新的底线；
+                    给目录时只统计目录里的文件，不和锁定的分数比
 ";
 
 fn main() -> ExitCode {
@@ -50,6 +55,7 @@ fn main() -> ExitCode {
         Some("bundle") => bundle::run(&root),
         Some("icon") => icon::run(&root),
         Some("compare") => compare::run(&root, &args[1..]),
+        Some("visual") => visual::run(&root, &args[1..]),
         _ => {
             print!("{USAGE}");
             return ExitCode::from(2);
