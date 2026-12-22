@@ -2618,7 +2618,7 @@ mod button_preferences {
     fn failed_save_preserves_memory_and_file() {
         let dir = TempDir::new("button-limit");
         let path = dir.0.join("prefs.json");
-        let source = json!({"extra":"a".repeat(65520)}).to_string();
+        let source = json!({"extra":"a".repeat(4 * 1024 * 1024 - 16)}).to_string();
         std::fs::write(&path, &source).unwrap();
         let mut s = Session::blank();
         s.load_preferences(path.clone()).unwrap();

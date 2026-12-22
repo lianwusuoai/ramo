@@ -851,8 +851,8 @@ padding 必须在 0 到 1000 之间	padding 必須在 0 到 1000 之間	padding 
 受保护或不可读文档无法启用本地历史	受保護或不可讀文件無法啟用本地歷史	Local history is not available for protected or unreadable documents
 版本不存在或已轮换，请重新查看历史	版本不存在或已輪換，請重新查看歷史	The version does not exist or has been rotated out. Check the history again
 action 只能是 list、compare 或 copy	action 只能是 list、compare 或 copy	action must be list, compare or copy
-偏好设置文件超过 65536 字节	偏好設置檔案超過 65536 位元組	The preferences file is larger than 65536 bytes
-序列化后偏好设置超过 65536 字节	序列化後偏好設置超過 65536 位元組	The preferences would be larger than 65536 bytes
+偏好设置文件超过 4 MB	偏好設定檔案超過 4 MB	The settings file is larger than 4 MB
+偏好设置超过 4 MB	偏好設定超過 4 MB	The settings would be larger than 4 MB
 受保护或不可读取的文档不能写入明文缓存	受保護或不可讀取的文件不能寫入明文快取	Protected or unreadable documents cannot be written to an unencrypted cache
 请在空白文档中恢复草稿	請在空白文件中恢復草稿	Restore the draft into a blank document
 {version} 不是有效的版本号（如 0.17）	{version} 不是有效的版本號（如 0.17）	{version} is not a valid version number (such as 0.17)

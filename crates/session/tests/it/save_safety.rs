@@ -215,3 +215,26 @@ fn add_one(s: &mut Session) {
     let r = root(s, 0);
     add(s, &r, "又一个");
 }
+
+/// 自建的主题和教过的词都存在设置里。存多了，别的设置也要照样能改。
+#[test]
+fn settings_have_room_for_many_custom_themes() {
+    let dir = TempDir::new("many-themes");
+    let mut s = Session::open(
+        &Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../corpus/real/xmindparser-zen-attachment-callout.xmind"),
+    )
+    .unwrap();
+    s.load_preferences(dir.path("preferences.json").into())
+        .unwrap();
+    for i in 0..60 {
+        ok(
+            &mut s,
+            "theme.createFromCurrent",
+            json!({"name": format!("主题 {i}")}),
+        );
+    }
+    ok(&mut s, "pref.appearance", json!({"mode": "dark"}));
+    let size = fs::metadata(dir.path("preferences.json")).unwrap().len();
+    assert!(size > 64 * 1024, "造得不够多，测不出上限：{size}");
+}

@@ -4,7 +4,8 @@ use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-const MAX_SIZE: usize = 64 * 1024;
+/// 自建主题、教过的词都存在设置里，一套主题就有好几千字节，所以给得宽一些。
+const MAX_SIZE: usize = 4 * 1024 * 1024;
 
 /// 未绑定路径时只保存在会话内。
 #[derive(Clone, Debug, Default)]
@@ -15,7 +16,7 @@ pub(crate) struct Preferences {
 }
 
 /// 从指定路径读取偏好设置文件。
-/// 文件不存在时返回空 Map；超过 65536 字节时返回错误；
+/// 文件不存在时返回空 Map；超过 `MAX_SIZE` 时返回错误；
 /// 反序列化失败时返回错误，绝不忽略坏配置。
 fn read(path: &Path) -> Result<Map<String, Value>, CommandError> {
     let file = match File::open(path) {
@@ -30,7 +31,7 @@ fn read(path: &Path) -> Result<Map<String, Value>, CommandError> {
     file.take(MAX_SIZE as u64 + 1).read_to_end(&mut buf)?;
 
     if buf.len() > MAX_SIZE {
-        return Err(CommandError::Io("偏好设置文件超过 65536 字节".to_string()));
+        return Err(CommandError::Io("偏好设置文件超过 4 MB".to_string()));
     }
 
     let map: Map<String, Value> =
@@ -360,9 +361,7 @@ impl Session {
             let bytes =
                 serde_json::to_vec(&new_map).map_err(|e| CommandError::Io(e.to_string()))?;
             if bytes.len() > MAX_SIZE {
-                return Err(CommandError::Io(
-                    "序列化后偏好设置超过 65536 字节".to_string(),
-                ));
+                return Err(CommandError::Io("偏好设置超过 4 MB".to_string()));
             }
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent)?;
