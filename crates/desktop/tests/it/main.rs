@@ -660,7 +660,10 @@ fn every_menu_item_maps_to_a_registered_command_or_a_window_action() {
     let harness = harness();
     let menus = harness.state().menus();
     let titles: Vec<&str> = menus.iter().map(|m| m.title).collect();
-    assert_eq!(titles, ["文件", "编辑", "插入", "格式", "视图", "画布"]);
+    assert_eq!(
+        titles,
+        ["文件", "编辑", "插入", "格式", "视图", "画布", "帮助"]
+    );
     let window_only = [
         Action::ZoomIn,
         Action::ZoomOut,
@@ -670,6 +673,13 @@ fn every_menu_item_maps_to_a_registered_command_or_a_window_action() {
         Action::TogglePanel,
         // W8：专区创建工具是纯窗口交互（激活画布拖拽手势），同缩放类一样不进引擎。
         Action::ZoneTool,
+        // 只打开说明窗口或帮人找到别的功能，不碰文档。
+        Action::FindCommand,
+        Action::Welcome,
+        Action::FromXmind,
+        Action::ReleaseNotes,
+        Action::ReportProblem,
+        Action::ConnectAgents,
     ];
     let mut shortcuts = Vec::new();
     for menu in &menus {
