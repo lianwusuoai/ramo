@@ -367,7 +367,11 @@ fn v1_tiers_hide_unavailable_commands_and_annotate_experimental_ones() {
         .filter(|id| id.starts_with("ai."))
         .collect();
     assert_eq!(ids, ["ai.agent.review"], "内置 AI 已冻结，只留审阅撤回");
-    let (gantt, _) = call(&mut server, "mindmap_commands", json!({"filter": "gantt."}));
+    let (gantt, _) = call(
+        &mut server,
+        "mindmap_commands",
+        json!({"filter": "gantt.columns"}),
+    );
     assert_eq!(gantt["commands"][0]["tier"], "experimental");
     assert!(
         gantt["commands"][0]["tierNote"]
