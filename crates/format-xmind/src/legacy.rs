@@ -90,8 +90,9 @@ pub(crate) fn convert(
 fn clean_text(raw: &[u8]) -> Option<Cow<'_, str>> {
     let text = std::str::from_utf8(raw).ok()?;
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let allowed =
-        |c: char| matches!(c, '\t' | '\n' | '\r') || (c >= ' ' && c < '\u{fffe}') || c > '\u{ffff}';
+    let allowed = |c: char| {
+        matches!(c, '\t' | '\n' | '\r') || (' '..'\u{fffe}').contains(&c) || c > '\u{ffff}'
+    };
     if text.chars().all(allowed) && !text.contains("&#") {
         return Some(Cow::Borrowed(text));
     }
@@ -294,6 +295,9 @@ fn extension_content(node: Node<'_, '_>, depth: usize) -> Vec<Value> {
         .collect()
 }
 
+/// 转好的主题，和它挂在哪个上级的哪一类下面（中心主题没有）。
+type Finished = (Map<String, Value>, Option<(usize, String)>);
+
 struct Conversion<'e> {
     entry: &'e mut dyn FnMut(&str) -> Option<Vec<u8>>,
     styles: Styles,
@@ -402,7 +406,7 @@ impl Conversion<'_> {
     /// 先序收集全部主题，再从后往前把子主题装进父主题。
     fn tree(&mut self, root: Node<'_, '_>) -> Result<Value, FormatError> {
         type Groups = BTreeMap<String, Vec<Value>>;
-        let mut done: Vec<(Map<String, Value>, Option<(usize, String)>)> = Vec::new();
+        let mut done: Vec<Finished> = Vec::new();
         let mut stack = vec![(root, None::<(usize, String)>, 0usize)];
         while let Some((node, parent, depth)) = stack.pop() {
             if depth > MAX_DEPTH {

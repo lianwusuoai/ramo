@@ -243,7 +243,7 @@ impl Painter<'_> {
                 for (fill, stroke, outlined) in passes {
                     surface.set_fill(fill);
                     surface.set_stroke(stroke);
-                    let id = GlyphId::new(u32::from(glyph.id.0));
+                    let id = GlyphId::new(glyph.id.0);
                     let one = KrillaGlyph::new(id, 0.0, 0.0, 0.0, 0.0, 0..glyph.text.len(), None);
                     let start = Point::from_xy(0.0, 0.0);
                     surface.draw_glyphs(start, &[one], font.clone(), &glyph.text, size, outlined);

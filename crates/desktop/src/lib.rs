@@ -1539,7 +1539,7 @@ impl App {
             return;
         };
         if let Access::ReadOnly(reason) = self.session.access() {
-            self.status = Some(message("文件只读：{reason}", &[&i18n::explain(&reason)]));
+            self.status = Some(message("文件只读：{reason}", &[&i18n::explain(reason)]));
             return;
         }
         let current = self
@@ -2220,7 +2220,7 @@ impl App {
                     self.document_replaced();
                     if let Access::ReadOnly(reason) = self.session.access() {
                         self.status =
-                            Some(message("文件只读：{reason}", &[&i18n::explain(&reason)]));
+                            Some(message("文件只读：{reason}", &[&i18n::explain(reason)]));
                     }
                 }
             }
