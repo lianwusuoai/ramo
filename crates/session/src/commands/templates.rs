@@ -1,5 +1,22 @@
 //! 内置模板和图库。内容都是本项目自己写的，没有取用原版的模板。
 
+/// 模板内容的译文：简体、繁体、英文三列。
+const TEXTS: &str = include_str!("../../locales/templates.tsv");
+
+/// 新建时按界面语言填写模板内容，`column` 见 `NewNames::template_column`。
+/// 词表里没有的保持原文。
+pub(super) fn localized(text: &'static str, column: usize) -> &'static str {
+    if column == 0 {
+        return text;
+    }
+    TEXTS
+        .lines()
+        .skip(1)
+        .map(|line| line.split('\t'))
+        .find_map(|mut cells| (cells.next()? == text).then(|| cells.nth(column - 1))?)
+        .unwrap_or(text)
+}
+
 pub(super) struct TemplateSpec {
     pub id: &'static str,
     pub title: &'static str,

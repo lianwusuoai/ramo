@@ -33,6 +33,19 @@ static TEXT: LazyLock<HashMap<&'static str, Row>> = LazyLock::new(|| {
         .collect()
 });
 
+/// 引擎的错误说明只翻了繁体和英文，其余语言显示英文。
+const ENGINE_CATALOG: &str = include_str!("../locales/engine.tsv");
+static ENGINE_TEXT: LazyLock<HashMap<&'static str, [&'static str; 2]>> = LazyLock::new(|| {
+    ENGINE_CATALOG
+        .lines()
+        .skip(1)
+        .filter_map(|line| {
+            let mut cells = line.split('\t');
+            Some((cells.next()?, [cells.next()?, cells.next()?]))
+        })
+        .collect()
+});
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Language(usize);
 
@@ -86,7 +99,11 @@ pub fn tr(key: &str) -> &str {
     if language.0 == 0 {
         return key;
     }
-    TEXT.get(key).map_or(key, |row| row[language.0])
+    if let Some(row) = TEXT.get(key) {
+        return row[language.0];
+    }
+    let engine = |row: &[&'static str; 2]| if language.0 == 1 { row[0] } else { row[1] };
+    ENGINE_TEXT.get(key).map_or(key, engine)
 }
 
 /// 从模板依次取占位符。插入的文件名或标题即使包含大括号也不会被再次解释。
@@ -115,7 +132,7 @@ pub(crate) fn explain(text: &str) -> String {
     if source_language() {
         return text.to_owned();
     }
-    if TEXT.contains_key(text) {
+    if TEXT.contains_key(text) || ENGINE_TEXT.contains_key(text) {
         return tr(text).to_owned();
     }
     let matched = TEMPLATES
@@ -128,7 +145,7 @@ pub(crate) fn explain(text: &str) -> String {
             .into_iter()
             .zip(&template.names)
             .map(|(value, name)| match *name {
-                "e" | "reason" | "error" => explain(value),
+                "e" | "reason" | "error" | "source" | "what" | "err" => explain(value),
                 _ => value.to_owned(),
             })
             .collect();
@@ -151,8 +168,10 @@ struct Template {
     literal: usize,
 }
 
-static TEMPLATES: LazyLock<Vec<Template>> =
-    LazyLock::new(|| TEXT.keys().filter_map(|key| Template::parse(key)).collect());
+static TEMPLATES: LazyLock<Vec<Template>> = LazyLock::new(|| {
+    let keys = TEXT.keys().chain(ENGINE_TEXT.keys());
+    keys.filter_map(|key| Template::parse(key)).collect()
+});
 
 impl Template {
     fn parse(key: &'static str) -> Option<Self> {
@@ -291,6 +310,35 @@ mod tests {
         assert_eq!(
             message("文件 {} · {}{}", &[&1, &"{name} 文件", &"*"]),
             "文件 1 · {name} 文件*"
+        );
+    }
+    /// 占位符按顺序填，译文里的个数和顺序必须和原文一致，否则数值会填错地方。
+    #[test]
+    fn engine_catalog_is_complete_and_keeps_argument_order() {
+        let fields = |s: &str| -> Vec<String> {
+            s.split('{')
+                .skip(1)
+                .filter_map(|part| part.split_once('}'))
+                .map(|(name, _)| name.to_owned())
+                .collect()
+        };
+        assert_eq!(ENGINE_CATALOG.lines().count(), ENGINE_TEXT.len() + 1);
+        for (key, row) in ENGINE_TEXT.iter() {
+            assert!(!TEXT.contains_key(key), "两张词表重复：{key}");
+            for cell in row {
+                assert_eq!(fields(cell), fields(key), "{cell}");
+            }
+            let cjk = |c: char| ('\u{4e00}'..='\u{9fff}').contains(&c);
+            assert!(!row[1].chars().any(cjk), "{}", row[1]);
+        }
+        let _scope = LanguageScope(CURRENT.replace(Language(5)));
+        assert_eq!(
+            explain("行号 9 越界，当前共有 3 个任务"),
+            "Row 9 is out of range. There are 3 tasks"
+        );
+        assert_eq!(
+            explain("#12 不是有效的颜色（#RRGGBB 或 #RRGGBBAA）"),
+            "#12 is not a valid color (#RRGGBB or #RRGGBBAA)"
         );
     }
     #[test]

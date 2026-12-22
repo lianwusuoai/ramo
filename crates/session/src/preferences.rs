@@ -40,6 +40,8 @@ fn read(path: &Path) -> Result<Map<String, Value>, CommandError> {
 
 /// 只用于新建内容。打开文件、切换语言和撤销时绝不重写已有标题。
 pub(crate) struct NewNames {
+    /// 模板内容用哪一列译文：0 简体、1 繁体、2 英文。
+    pub template_column: usize,
     pub sheet: &'static str,
     pub central: &'static str,
     pub main: &'static str,
@@ -204,7 +206,13 @@ impl NewNames {
                 "概要",
             ],
         };
+        let template_column = match code {
+            "zh-CN" => 0,
+            "zh-TW" => 1,
+            _ => 2,
+        };
         Self {
+            template_column,
             sheet,
             central,
             main,

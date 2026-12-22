@@ -5,7 +5,7 @@
 //! - 关闭与附件：`file.closeFile`、`file.openAttachment`
 
 use super::fields::{Owner, extension, set_extension, set_field, unknown_shape};
-use super::templates::{LIBRARY_MAPS, TEMPLATES, TemplateSpec};
+use super::templates::{LIBRARY_MAPS, TEMPLATES, TemplateSpec, localized};
 use super::{Args, doc_stats, flag, id_of, required_topic, resources, text, write_export};
 use crate::cloud_store;
 use crate::{Access, CommandError, Session};
@@ -52,11 +52,16 @@ fn build_session_from_spec(
     let mut s = Session::blank();
     let root = s.doc().sheets()[0].root;
     let blank = spec.id == "blank";
+    let text = |source| localized(source, names.template_column);
     let sheet_title = custom_title
-        .unwrap_or(if blank { names.blank } else { spec.title })
+        .unwrap_or(if blank { names.blank } else { text(spec.title) })
         .to_string();
     let root_title = custom_title
-        .unwrap_or(if blank { names.central } else { spec.root })
+        .unwrap_or(if blank {
+            names.central
+        } else {
+            text(spec.root)
+        })
         .to_string();
 
     s.doc.apply(Op::SetSheetTitle {
@@ -76,7 +81,7 @@ fn build_session_from_spec(
         let title = if blank {
             format!("{} {}", names.main, b_idx + 1)
         } else {
-            (*branch_title).to_string()
+            text(branch_title).to_string()
         };
         let (b_key, _) = s.new_topic(title)?;
         s.doc.apply(Op::Attach {
@@ -85,7 +90,7 @@ fn build_session_from_spec(
             index: b_idx,
         })?;
         for (l_idx, leaf_title) in leaves.iter().enumerate() {
-            let (l_key, _) = s.new_topic((*leaf_title).to_string())?;
+            let (l_key, _) = s.new_topic(text(leaf_title).to_string())?;
             s.doc.apply(Op::Attach {
                 topic: l_key,
                 parent: b_key,
