@@ -4,7 +4,12 @@ use super::*;
 fn boolean_font_and_theme_change_preferences() {
     let mut s = Session::blank_seeded(101);
 
-    for cmd in ["pref.quickEntryAtLogin", "pref.lastTheme", "pref.watermark"] {
+    for cmd in [
+        "pref.quickEntryAtLogin",
+        "pref.lastTheme",
+        "pref.watermark",
+        "pref.quickHotkey",
+    ] {
         let on = ok(&mut s, cmd, json!({ "enabled": true }));
         assert_eq!(on["enabled"], true);
         let toggled = ok(&mut s, cmd, json!({}));

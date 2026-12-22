@@ -53,6 +53,7 @@ impl eframe::App for Shell {
                 self.app.perform(action);
             }
         }
+        self.app.sync_quick_hotkey(&ctx);
         self.app.ui(ui);
         if let Some(drafts) = &mut self.recovery {
             if self.app.should_quit() || self.app.should_close_window() {
@@ -145,6 +146,9 @@ fn main() -> eframe::Result {
         let crash = path.with_file_name("crash.log");
         mm_desktop::help::log_crashes(crash.clone());
         app.greet(Some(crash));
+    }
+    if args.iter().any(|a| a == "--quick") {
+        return mm_desktop::quick::run_alone(app, tr("快速记录"));
     }
     // 命令行和 Windows 的文件关联（双击、「打开方式」）把文件路径放在参数里，在这里打开。
     // macOS 上双击文件、拖到程序坞图标或 `open -a` 发来的是「打开文件」事件而不是参数，

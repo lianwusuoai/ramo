@@ -129,7 +129,6 @@ const EXPERIMENTAL: &[(&str, &str)] = &[
     ),
     ("tools.mergeFiles", "实验：有实现，规则覆盖面有限"),
     ("tools.dataMasking", "实验：有实现，规则覆盖面有限"),
-    ("tools.quickEntry", "实验：有实现，规则覆盖面有限"),
 ];
 
 const FIELD_ONLY_NOTE: &str = "只写文件字段：原版 Xmind 打开能看到效果，本软件的画布和导出暂不显示";
@@ -138,15 +137,12 @@ const FIELD_ONLY_NOTE: &str = "只写文件字段：原版 Xmind 打开能看到
 const FIELD_ONLY: &[&str] = &[
     "app.hide",
     "app.hideOthers",
-    "app.openQuickEntry",
     "app.quitKeepWindows",
     "app.showAll",
     "map.flexibleFloating",
     "pref.autoOpenAgent",
     "pref.cjkFont",
     "pref.lastTheme",
-    "pref.quickEntryAtLogin",
-    "pref.spellCheck",
     "pref.themeChangeAction",
     "pref.toolbarEffect",
     "pref.watermark",

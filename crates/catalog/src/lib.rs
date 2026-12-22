@@ -136,7 +136,6 @@ const DROPPED: &[(&str, &str)] = &[
     ("help.", "依赖外部服务"),
     ("window.mergeAll", "结果是模拟的"),
     ("edit.dictation", "没有接系统听写"),
-    ("edit.spellCheck", "没有接系统拼写检查"),
     ("edit.writingTools", "没有接系统写作工具"),
 ];
 
@@ -187,6 +186,14 @@ const ENGINE_ONLY: &[(&str, &str, &str)] = &[
     ("review.reveal", "复习模式：揭开答案", "Reveal answer"),
     ("review.grade", "复习模式：记住或没记住", "Grade answer"),
     ("review.stop", "复习模式：结束", "End review"),
+    ("edit.learnWord", "记住一个词", "Learn spelling"),
+    ("edit.fixSpelling", "改正拼错的词", "Fix spelling"),
+    ("home.quickNote", "记进快速记录本", "Quick note"),
+    (
+        "pref.quickHotkey",
+        "快速记录的全局快捷键",
+        "Quick note hotkey",
+    ),
     ("kanban.open", "看板", "Kanban board"),
     ("kanban.move", "看板：移动卡片", "Move card"),
     ("kanban.add", "看板：加任务", "Add card"),
@@ -219,7 +226,17 @@ const ENGINE_ONLY: &[(&str, &str, &str)] = &[
 /// 界面上也有的本机扩展；其余只给脚本和 Agent 用。
 fn local(id: &str) -> bool {
     [
-        "file.", "pref.", "home.", "export.", "review.", "sync.", "numbers.", "rules.", "kanban.",
+        "file.",
+        "pref.",
+        "home.",
+        "export.",
+        "review.",
+        "sync.",
+        "numbers.",
+        "rules.",
+        "kanban.",
+        "edit.learnWord",
+        "edit.fixSpelling",
     ]
     .iter()
     .any(|p| id.starts_with(p))

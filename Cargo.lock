@@ -2016,6 +2016,7 @@ version = "0.16.0"
 dependencies = [
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
+ "windows",
 ]
 
 [[package]]
@@ -2029,6 +2030,7 @@ dependencies = [
  "mm-import",
  "mm-layout",
  "mm-model",
+ "mm-platform",
  "mm-style",
  "serde_json",
  "time",

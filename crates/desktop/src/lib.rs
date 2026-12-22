@@ -24,6 +24,7 @@ mod library;
 mod links;
 mod measure;
 pub use measure::EguiMeasurer;
+pub use recording::Stop;
 pub use system_clipboard::Clip;
 
 /// Metal 下保留垂直同步，允许下一帧在上一帧等待显示时提交。
@@ -46,11 +47,14 @@ mod panel;
 mod pitch;
 mod pitch_slide;
 mod preview_worker;
+pub mod quick;
 mod raster;
+mod recording;
 pub mod relzone_canvas;
 mod review;
 mod rules_window;
 mod search;
+mod spelling;
 mod system_clipboard;
 mod system_setup;
 mod temp_files;
@@ -90,6 +94,9 @@ pub enum Action {
     SearchMaps,
     StartReview,
     ColorRules,
+    QuickNote,
+    SpellCheck,
+    Record,
     Kanban,
     Totals,
     NextPlace,
@@ -398,6 +405,14 @@ pub trait Dialogs {
     fn clipboard(&mut self) -> Clip {
         Clip::Empty
     }
+    /// 开始录音，返回停止用的函数。默认不支持，测试不会真的打开麦克风。
+    fn record(&mut self, _path: &std::path::Path) -> std::io::Result<Stop> {
+        Err(std::io::Error::other(tr("当前系统不支持")))
+    }
+    /// 登录系统后自动打开快速记录小窗。默认什么也不做，测试不会改系统设置。
+    fn start_at_login(&mut self, _on: bool) -> std::io::Result<()> {
+        Ok(())
+    }
     /// 选一个文件夹。
     fn pick_folder(&mut self) -> Option<PathBuf> {
         self.open()
@@ -428,6 +443,13 @@ impl Dialogs for SystemDialogs {
     }
     fn clipboard(&mut self) -> Clip {
         system_clipboard::read()
+    }
+    fn record(&mut self, path: &std::path::Path) -> std::io::Result<Stop> {
+        let recorder = mm_platform::recorder::Recorder::start(path)?;
+        Ok(Box::new(move || recorder.stop()))
+    }
+    fn start_at_login(&mut self, on: bool) -> std::io::Result<()> {
+        quick::start_at_login(on)
     }
     fn reveal(&mut self, path: &std::path::Path) -> std::io::Result<()> {
         #[cfg(target_os = "macos")]
@@ -604,6 +626,13 @@ pub struct App {
     images_epoch: u64,
     /// 这场演说从什么时候开始，用来决定按钮何时收起。
     pitch_since: Option<std::time::Instant>,
+    spelling: spelling::Spelling,
+    recording: Option<recording::Recording>,
+    quick: quick::Quick,
+    quick_hotkey: Option<mm_platform::hotkey::Hotkey>,
+    quick_hotkey_failed: bool,
+    /// 全局快捷键按下后置位，下一帧打开小窗。
+    quick_pressed: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     /// 正在填的命令表单。
     form: Option<command_ui::Form>,
     /// 添加联系：已选起点，等用户点终点。
@@ -727,6 +756,12 @@ impl App {
             preview_worker: Default::default(),
             images_epoch: 0,
             pitch_since: None,
+            spelling: Default::default(),
+            recording: None,
+            quick: Default::default(),
+            quick_hotkey: None,
+            quick_hotkey_failed: false,
+            quick_pressed: None,
             form: None,
             link_from: None,
             local_versions: None,
@@ -948,6 +983,24 @@ impl App {
             let mut args = args.clone();
             args.entry("sheet").or_insert(json!(self.sheet));
             return self.session.run(id, &args);
+        }
+        if id == "app.openQuickEntry" {
+            let result = self.session.run(id, args)?;
+            let open = result["open"] == true;
+            self.show_quick(open, result["draft"].as_str().unwrap_or_default());
+            return Ok(result);
+        }
+        if id == "pref.quickEntryAtLogin" {
+            let result = self.session.run(id, args)?;
+            let on = result["enabled"] == true;
+            if let Err(e) = self.dialogs.start_at_login(on) {
+                // 系统那边没设成，开关也要拨回去，不能显示成已经打开。
+                let mut back = Args::new();
+                back.insert("enabled".into(), json!(!on));
+                self.session.run(id, &back)?;
+                return Err(e.into());
+            }
+            return Ok(result);
         }
         if id == "image.preview" {
             return self.preview_image(args);
@@ -1674,6 +1727,7 @@ impl App {
     }
 
     fn start_edit(&mut self, id: &str, replace_with: Option<&str>) {
+        self.spelling.refresh(&self.session);
         let Some(key) = self.session.doc().find(id) else {
             return;
         };
@@ -2175,6 +2229,14 @@ impl App {
                 let open = self.session.view().kanban.is_none();
                 self.commit_edit();
                 self.run("kanban.open", json!({"sheet": self.sheet, "enabled": open}));
+            }
+            Action::QuickNote => {
+                self.run("app.openQuickEntry", json!({"enabled": true}));
+            }
+            Action::Record => self.start_recording(),
+            Action::SpellCheck => {
+                self.commit_edit();
+                self.spelling.window = Some(spelling::Window::default());
             }
             Action::ColorRules => self.open_rules(),
             Action::Totals => self.tool = Some(file_tools::Tool::Totals),
@@ -2773,6 +2835,8 @@ impl App {
         self.tool_window(&ctx);
         self.gantt_window(&ctx);
         self.kanban_window(&ctx);
+        self.quick_window(&ctx);
+        self.spelling_window(&ctx);
         self.receive_updates(&ctx);
         self.help_window(&ctx);
         self.finish_jump();
@@ -2864,6 +2928,7 @@ impl App {
             self.summary_handles(ui);
             self.highlight_bar(ui);
             self.review_bar(ui);
+            self.recording_bar(ui);
         }
         self.refresh_layout(ctx);
         if !zen {
@@ -4085,6 +4150,7 @@ impl App {
             {
                 self.run("pref.updateReminder", json!({"enabled": remind}));
             }
+            quick::preferences(self, ui);
             ui.add_space(8.0);
             ui.button(tr("完成设置")).clicked()
         });
@@ -4225,10 +4291,41 @@ impl App {
             if let Some(msg) = &self.status {
                 ui.label(msg);
             }
-            let te = egui::TextEdit::multiline(&mut new_text)
+            let id = ui.scope_id().with("note-text");
+            let caret = egui::TextEdit::load_state(ui.ctx(), id)
+                .and_then(|s| s.cursor.char_range())
+                .map(|r| r.primary.index.0);
+            let wrong = self.spelling.wrong(&self.session, &new_text, caret);
+            let font = egui::TextStyle::Body.resolve(ui.style());
+            let color = ui.visuals().widgets.inactive.text_color();
+            let mut layouter = |ui: &egui::Ui, buffer: &dyn egui::TextBuffer, width: f32| {
+                // 这一帧刚打的字还没查过，位置可能对不上，先按没有错字排。
+                let marks = if spelling::fits(buffer.as_str(), &wrong) {
+                    &wrong[..]
+                } else {
+                    &[]
+                };
+                ui.painter()
+                    .layout_job(spelling::job(buffer.as_str(), marks, &font, color, width))
+            };
+            let shown = egui::TextEdit::multiline(&mut new_text)
+                .id(id)
                 .desired_rows(6)
-                .desired_width(400.0);
-            let response = ui.add(te).labelled_by(heading_resp.id);
+                .desired_width(400.0)
+                .layouter(&mut layouter)
+                .show(ui);
+            let response = shown.response.response.labelled_by(heading_resp.id);
+            if let Some(picked) = self.spelling.menu(
+                &self.session,
+                &response,
+                &new_text,
+                Some(&shown.galley),
+                shown.galley_pos,
+            ) && let Some((range, word)) = self.spelling.apply(&mut self.session, picked)
+                && new_text.get(range.clone()).is_some()
+            {
+                new_text.replace_range(range, &word);
+            }
             if first_open {
                 response.request_focus();
             }

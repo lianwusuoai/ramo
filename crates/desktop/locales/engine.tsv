@@ -879,3 +879,16 @@ by 只能是 {}	by 只能是 {}	by must be one of {}
 column 只能是 todo、doing、done、cancelled	column 只能是 todo、doing、done、cancelled	column must be todo, doing, done or cancelled
 缺少 column	缺少 column	column is missing
 请填任务名称	請填任務名稱	Enter a task name
+请给一个词	請給一個詞	Give a single word
+学过的词太多了，先忘掉几个	學過的詞太多了，先忘掉幾個	Too many learned words; forget a few first
+标题里没有这个词	標題裡沒有這個詞	That word isn't in the title
+记录本要写成完整路径，以 .xmind 结尾	記錄本要寫成完整路徑，以 .xmind 結尾	The notebook must be a full path ending in .xmind
+找不到存放记录本的文件夹	找不到存放記錄本的資料夾	No folder found for the notebook
+录音要从窗口里开始	錄音要從視窗裡開始	Recording must start from the window
+只有安装好的应用才能用麦克风	只有安裝好的應用程式才能用麥克風	Only the installed app can use the microphone
+系统不支持录音	系統不支援錄音	This system can't record audio
+没有麦克风权限，请在系统设置的「隐私与安全性」里打开	沒有麥克風權限，請在系統設定的「隱私權與安全性」裡開啟	No microphone access. Turn it on in System Settings, Privacy & Security
+麦克风打不开	麥克風打不開	The microphone couldn't be opened
+麦克风打不开：需要装好 arecord、parecord 或 pw-record，并接上麦克风	麥克風打不開：需要裝好 arecord、parecord 或 pw-record，並接上麥克風	The microphone couldn't be opened: install arecord, parecord or pw-record and connect a microphone
+快捷键登记不上	快捷鍵登記不上	The shortcut couldn't be registered
+快捷键被别的软件占用了	快捷鍵被別的軟體佔用了	Another app is already using this shortcut

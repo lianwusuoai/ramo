@@ -35,7 +35,9 @@ mod import_ext;
 mod kanban;
 mod library;
 mod numbers;
+mod quick_note;
 mod review;
+mod spelling;
 pub(crate) mod sync;
 mod web_page;
 pub use review::Review;
@@ -1605,6 +1607,59 @@ static REGISTRY: &[CommandSpec] = &[
             opt("parent", ParamKind::Topic, "挂在哪个主题下面"),
         ],
         run: kanban::add,
+    },
+    CommandSpec {
+        id: "edit.spellCheck",
+        title: "用系统词典查拼写：查一段文字、一个主题或整张画布的标题和笔记，返回拼错的词；available 为 false 表示这台电脑没有词典",
+        effect: Effect::Query,
+        params: &[
+            opt("topic", ParamKind::Topic, "只查这个主题"),
+            SHEET,
+            opt("text", ParamKind::Text, "只查这段文字"),
+        ],
+        run: spelling::check,
+    },
+    CommandSpec {
+        id: "edit.learnWord",
+        title: "记住一个词，以后不算拼错",
+        effect: Effect::View,
+        params: &[
+            req("word", ParamKind::Text, "要记住的词"),
+            opt("forget", ParamKind::Bool, "true 表示忘掉它"),
+        ],
+        run: spelling::learn,
+    },
+    CommandSpec {
+        id: "edit.fixSpelling",
+        title: "把主题标题里拼错的词换成对的",
+        effect: Effect::Edit,
+        params: &[
+            TOPIC,
+            req("word", ParamKind::Text, "拼错的词"),
+            req("with", ParamKind::Text, "换成什么"),
+        ],
+        run: spelling::fix,
+    },
+    CommandSpec {
+        id: "home.quickNote",
+        title: "把一段话记进快速记录本（单独一份导图，按日期分组，一行一个主题），不改正在编辑的导图",
+        effect: Effect::File,
+        params: &[
+            req("text", ParamKind::Text, "要记的内容，一行一个主题"),
+            opt(
+                "path",
+                ParamKind::Path,
+                "记录本放在哪，会记住；默认在「文稿」文件夹",
+            ),
+        ],
+        run: quick_note::quick_note,
+    },
+    CommandSpec {
+        id: "pref.quickHotkey",
+        title: "开关全局快捷键：千枝在后台时也能叫出快速记录小窗（macOS ⌃⌥N，Windows Ctrl+Alt+空格），默认关",
+        effect: Effect::View,
+        params: &[ENABLED],
+        run: prefs_ext::pref_quick_hotkey,
     },
     CommandSpec {
         id: "review.start",

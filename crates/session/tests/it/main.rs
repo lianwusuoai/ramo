@@ -28,6 +28,7 @@ mod map_format;
 mod media_elements;
 mod prefs_ext;
 mod print_ext;
+mod quick_spelling;
 mod relationship;
 mod resources;
 mod rich_elements;

@@ -33,10 +33,11 @@ pub const LAYERS: &[Layer] = &[
     // unsafe 的 crate（2026-12-18 老板决定，`cargo xtask unsafe` 守住边界）。
     // objc2、objc2-foundation：MIT，只在 macOS 上编译，调用系统的 Foundation，
     // 版本与 eframe/rfd 已带进来的相同，不带别的原生库。
+    // windows：MIT OR Apache-2.0，只在 Windows 上编译，wgpu 已在用同一版本。
     Layer {
         package: "mm-platform",
         level: 0,
-        external: &["objc2", "objc2-foundation"],
+        external: &["objc2", "objc2-foundation", "windows"],
     },
     // L1：文件格式、样式计算；L2：布局
     Layer {

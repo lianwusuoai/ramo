@@ -19,6 +19,7 @@ pub mod pinyin;
 mod preferences;
 mod preview;
 pub mod recovery;
+pub mod spelling;
 mod store;
 pub mod tiers;
 pub use preferences::Launch;
@@ -181,6 +182,7 @@ pub struct Session {
     sheet_clipboard: Option<Arc<SheetClipboard>>,
     topic_clipboard: Option<Arc<TopicClipboard>>,
     sync: commands::sync::Notes,
+    speller: spelling::Speller,
     marker_clipboard: Option<String>,
     style_clipboard: Option<serde_json::Map<String, Value>>,
     toolbar_text: bool,
@@ -314,6 +316,7 @@ impl Session {
             sheet_clipboard: None,
             topic_clipboard: None,
             sync: Default::default(),
+            speller: Default::default(),
             marker_clipboard: None,
             style_clipboard: None,
             file_cache: Vec::new(),
@@ -418,6 +421,7 @@ impl Session {
             sheet_clipboard: None,
             topic_clipboard: None,
             sync: Default::default(),
+            speller: Default::default(),
             marker_clipboard: None,
             style_clipboard: None,
             file_cache: Vec::new(),
@@ -463,6 +467,7 @@ impl Session {
             sheet_clipboard: None,
             topic_clipboard: None,
             sync: Default::default(),
+            speller: Default::default(),
             marker_clipboard: None,
             style_clipboard: None,
             file_cache: Vec::new(),

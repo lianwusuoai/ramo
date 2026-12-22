@@ -233,6 +233,7 @@ fn info_plist() -> String {
   <key>CFBundleGetInfoString</key><string>{APP_NAME} {release}</string>
   <key>LSMinimumSystemVersion</key><string>12.0</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSMicrophoneUsageDescription</key><string>Record audio notes on topics. 给主题录语音备注。</string>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleIconFile</key><string>{APP_NAME}</string>
   <key>CFBundleDocumentTypes</key>

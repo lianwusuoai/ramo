@@ -33,6 +33,11 @@ pub(super) fn pref_quick_entry_at_login(
     toggle_bool_pref(session, args, "quickEntryAtLogin", false)
 }
 
+/// `pref.quickHotkey`：全局快捷键叫出快速记录。登记由窗口做，这里只记开关。
+pub(super) fn pref_quick_hotkey(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
+    toggle_bool_pref(session, args, "quickHotkey", false)
+}
+
 /// 4. `pref.lastTheme`：新建空白导图使用上次的骨架和配色。
 pub(super) fn pref_last_theme(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
     toggle_bool_pref(session, args, "lastTheme", false)

@@ -1,6 +1,7 @@
 //! 画布：把布局结果画出来，处理选中、拖动、缩放和就地编辑。
 
 use crate::i18n::{message, tr};
+use crate::spelling;
 use crate::{Action, App, MenuItem};
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 use mm_format_xmind::Access;
@@ -1955,13 +1956,32 @@ impl App {
         });
 
         let width = rect.width().max(140.0 * view.zoom);
+        let font = egui::FontId::proportional(node.font_size * view.zoom);
+        let color = ui.visuals().text_color();
+        let caret = edit.selection.as_ref().map(|s| s.end);
+        let wrong = self.spelling.wrong(&self.session, &edit.text, caret);
+        let mut placed = None;
+        let mut layouter = |ui: &egui::Ui, buffer: &dyn egui::TextBuffer, width: f32| {
+            // 这一帧刚打的字还没查过，位置可能对不上，先按没有错字排。
+            let marks = if spelling::fits(buffer.as_str(), &wrong) {
+                &wrong[..]
+            } else {
+                &[]
+            };
+            let job = spelling::job(buffer.as_str(), marks, &font, color, width);
+            let galley = ui.painter().layout_job(job);
+            placed = Some(galley.clone());
+            galley
+        };
+        let margin = Vec2::new(node.pad_x, node.pad_y) * view.zoom;
         let editor = egui::TextEdit::multiline(&mut edit.text)
-            .font(egui::FontId::proportional(node.font_size * view.zoom))
+            .font(font.clone())
+            .layouter(&mut layouter)
             .desired_rows(1)
             .desired_width(width)
-            .margin(Vec2::new(node.pad_x, node.pad_y) * view.zoom)
+            .margin(margin)
             // 编辑框用界面底色，不能沿用深色主题上的白字。提交后仍按导图样式绘制。
-            .text_color(ui.visuals().text_color())
+            .text_color(color)
             .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter))
             .lock_focus(true);
         let place = Rect::from_min_size(rect.min, Vec2::new(width, rect.height()));
@@ -1974,7 +1994,24 @@ impl App {
             edit.focus = false;
         }
         edit.apply_caret(ui.ctx(), response.id);
-        let lost = response.lost_focus();
+        let picked = self.spelling.menu(
+            &self.session,
+            &response,
+            &edit.text,
+            placed.as_ref(),
+            response.rect.min + margin,
+        );
+        // 右键菜单会拿走焦点，等它关了再把焦点还回来，不算编辑结束。
+        let menu_open = self.spelling.menu_open();
+        if let Some(picked) = picked {
+            if let Some((range, word)) = self.spelling.apply(&mut self.session, picked)
+                && edit.text.get(range.clone()).is_some()
+            {
+                edit.text.replace_range(range, &word);
+            }
+            edit.focus = true;
+        }
+        let lost = response.lost_focus() && !menu_open && !edit.focus;
         self.editing = Some(edit);
 
         if escape {

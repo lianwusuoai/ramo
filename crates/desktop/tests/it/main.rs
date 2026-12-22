@@ -5357,6 +5357,7 @@ mod guard;
 mod help;
 mod kanban;
 mod library;
+mod quick;
 mod rules;
 
 mod pitch;
