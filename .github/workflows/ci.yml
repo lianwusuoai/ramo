@@ -77,8 +77,15 @@ jobs:
           # 一个包同时支持苹果芯片和 Intel。
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
           cargo xtask bundle --universal
-          mkdir -p dist
-          ditto -c -k --keepParent target/release/macos/Ramo.app dist/Ramo-macos.zip
+          app=target/release/macos/Ramo.app
+          lipo "$app/Contents/MacOS/Ramo" -verify_arch arm64 x86_64
+          codesign --verify --deep --strict "$app"
+          mkdir -p dist dmg
+          ditto -c -k --keepParent "$app" dist/Ramo-macos.zip
+          ditto "$app" dmg/Ramo.app
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname Ramo -srcfolder dmg -format UDZO -ov dist/Ramo-macos.dmg
+          hdiutil verify dist/Ramo-macos.dmg
           cp target/release/mm dist/mm
       # Windows：没有签名，首次运行会弹「Windows 已保护你的电脑」，点「更多信息 → 仍要运行」。
       # 安装程序和免安装的 Ramo.exe 都给。
@@ -91,6 +98,19 @@ jobs:
           cp target/release/Ramo.exe dist/Ramo.exe
           cp target/release/Ramo-setup.exe dist/
           cp target/release/mm.exe dist/
+      # 打开十秒看会不会闪退。构建机没有真显示器，所以只记录结果，不算失败。
+      - name: 试着启动
+        continue-on-error: true
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            app=target/release/macos/Ramo.app/Contents/MacOS/Ramo
+          else
+            app=dist/Ramo.exe
+          fi
+          "$app" > launch.log 2>&1 & pid=$!
+          sleep 10
+          if kill -0 "$pid"; then echo "启动正常：十秒后还在运行"; kill "$pid"
+          else echo "启动后退出了"; cat launch.log; exit 1; fi
       - uses: actions/upload-artifact@v4
         with:
           name: Ramo-${{ runner.os }}-${{ github.sha }}
@@ -117,11 +137,12 @@ jobs:
           key: linux-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
           restore-keys: linux-
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --exclude mm-desktop --locked
+      # 量字宽的测试要有中文字体，构建机默认没有。
+      - run: sudo apt-get update && sudo apt-get install -y fonts-noto-cjk
+      - run: cargo test --workspace --exclude mm-desktop --locked --no-fail-fast
       - name: 打包（Linux）
         run: |
           cargo xtask bundle
-          sudo apt-get update
           sudo apt-get install -y ./target/release/Ramo-*-linux-amd64.deb
           printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}' | ramo mcp | grep -q serverInfo
           mkdir -p dist

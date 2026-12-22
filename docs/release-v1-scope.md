@@ -1,10 +1,10 @@
 # 第一版发布范围
 
-0.16 · Apple 芯片 Mac 和 Windows x64（命令表 `crates/session/src/tiers.rs`）
+0.17 · Mac、Windows x64 和 Linux x64（命令表 `crates/session/src/tiers.rs`）
 
 ## 第一版承诺
 
-**Mac 用户可以安全地打开、编辑、保存自己的 `.xmind` 文件，导出常用格式，并让任意 AI Agent 通过 MCP 直接操作导图。** 免费、离线、不需要登录。Windows x64 提供免安装版。
+**Mac 用户可以安全地打开、编辑、保存自己的 `.xmind` 文件，导出常用格式，并让任意 AI Agent 通过 MCP 直接操作导图。** 免费、离线、不需要登录。Windows x64 提供安装程序和免安装版，Linux x64 提供 DEB 和压缩包。
 
 不追求功能数量。界面上出现的功能必须真的能用；做不到的不显示，或明确标「实验」。
 
