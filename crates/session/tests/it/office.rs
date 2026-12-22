@@ -235,3 +235,72 @@ fn task_calendar_folds_long_lines_and_speaks_the_users_language() {
     assert!(whole.contains("Assignees: Ann"), "{whole}");
     assert!(whole.contains("\r\nDTSTAMP:2"));
 }
+
+fn first_child(s: &Session) -> String {
+    let doc = s.doc();
+    let root = doc.topic(doc.sheets()[0].root).unwrap();
+    doc.topic(root.children()[0]).unwrap().id.to_string()
+}
+
+/// 覆盖 TextBundle 要换掉整个文件夹，换错了就是删用户的东西。
+#[test]
+fn overwriting_a_textbundle_never_deletes_an_ordinary_folder() {
+    let dir = TempDir::new("textbundle-folder");
+    let mut s = launch_plan();
+    let topic = first_child(&s);
+    for name in ["照片", "照片.textbundle"] {
+        let folder = dir.path(name);
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(format!("{folder}/珍贵.jpg"), b"photo").unwrap();
+        for (command, args) in [
+            (
+                "export.branch",
+                json!({"topic": topic, "format": "textbundle", "path": folder, "overwrite": true}),
+            ),
+            (
+                "export.textBundle",
+                json!({"path": folder, "overwrite": true}),
+            ),
+        ] {
+            assert!(run(&mut s, command, args).is_err(), "{command} {name}");
+            assert_eq!(
+                std::fs::read(format!("{folder}/珍贵.jpg")).unwrap(),
+                b"photo",
+                "{command} 动了普通文件夹"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_branch_textbundle_has_one_title_and_keeps_its_files() {
+    let dir = TempDir::new("textbundle-branch");
+    let mut s = launch_plan();
+    let topic = first_child(&s);
+    let file = dir.path("附件.txt");
+    std::fs::write(&file, b"attached").unwrap();
+    ok(
+        &mut s,
+        "insert.attachment",
+        json!({"topic": topic, "path": file}),
+    );
+    for name in ["b.textbundle", "b.textbundle", "b.textpack"] {
+        let path = dir.path(name);
+        let v = ok(
+            &mut s,
+            "export.branch",
+            json!({"topic": topic, "path": path, "overwrite": true}),
+        );
+        assert_eq!(v["assetsCount"], 1, "{name}");
+    }
+    let bundle = dir.path("b.textbundle");
+    let text = std::fs::read_to_string(format!("{bundle}/text.md")).unwrap();
+    let headings = text.lines().filter(|l| l.starts_with("# ")).count();
+    assert_eq!(headings, 1, "{text}");
+    assert_eq!(
+        std::fs::read_dir(format!("{bundle}/assets"))
+            .unwrap()
+            .count(),
+        1
+    );
+}

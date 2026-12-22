@@ -892,3 +892,4 @@ column 只能是 todo、doing、done、cancelled	column 只能是 todo、doing�
 麦克风打不开：需要装好 arecord、parecord 或 pw-record，并接上麦克风	麥克風打不開：需要裝好 arecord、parecord 或 pw-record，並接上麥克風	The microphone couldn't be opened: install arecord, parecord or pw-record and connect a microphone
 快捷键登记不上	快捷鍵登記不上	The shortcut couldn't be registered
 快捷键被别的软件占用了	快捷鍵被別的軟體佔用了	Another app is already using this shortcut
+{} 不是 TextBundle，不会覆盖它	{} 不是 TextBundle，不會覆蓋它	{} is not a TextBundle, so it was not replaced

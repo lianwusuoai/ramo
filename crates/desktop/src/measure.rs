@@ -124,6 +124,40 @@ mod tests {
     use super::*;
     use crate::App;
     use serde_json::json;
+
+    /// 停下来几帧之后再改一个主题，只该量改过的那一个，不能把全图文字重排一遍。
+    #[test]
+    fn an_edit_after_a_pause_measures_only_what_changed() {
+        let ctx = egui::Context::default();
+        ctx.add_font_provider(std::sync::Arc::new(
+            egui_system_font_provider::SystemFontProvider::new(),
+        ));
+        let mut app = App::default();
+        let root = app.root_id().unwrap_or_default();
+        let add = |app: &mut App, title: String| {
+            let args = json!({"parent":root,"title":title});
+            assert!(
+                args.as_object()
+                    .is_some_and(|a| app.run_for_agent("topic.addChild", a).is_ok())
+            );
+        };
+        for i in 0..400 {
+            add(&mut app, format!("主题 {i}"));
+        }
+        app.frames = 10;
+        for frame in 0..6 {
+            if frame == 5 {
+                add(&mut app, "新加的".into());
+            }
+            let mut output = ctx.run_ui(Default::default(), |_| {
+                app.refresh_layout(&ctx);
+                let laid = ctx.fonts(|f| f.num_galleys_in_cache());
+                assert!(laid < 50, "第 {frame} 帧排了 {laid} 段文字");
+            });
+            output.textures_delta.clear();
+        }
+    }
+
     #[test]
     fn large_layout_keeps_only_dimensions_and_matches_full_reflow() {
         let ctx = egui::Context::default();

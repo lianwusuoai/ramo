@@ -323,145 +323,16 @@ pub(super) fn export_branch(session: &mut Session, args: &Args) -> Result<Value,
             }))
         }
         "textbundle" | "textpack" => {
-            // 分支 TextBundle/TextPack：Markdown 目录结构（无图片资源——分支渲染图不进包，
-            // 与全图导出行为一致）。
-            let title = session
-                .doc()
-                .topic(key)
-                .map(|t| t.title_str().to_string())
-                .unwrap_or_else(|| "分支".into());
-            let result = mm_export::markdown(session.doc(), key);
-            let md = format!("# {title}\n\n{}", result.text);
-            if format == "textbundle" {
-                write_textbundle_dir(path, &md, overwrite)?;
-            } else {
-                write_textpack_zip(path, &md, overwrite)?;
-            }
-            Ok(json!({
-                "topic": id_of(session, key),
-                "sheetIndex": sheet_idx,
-                "format": format,
-                "path": path.display().to_string(),
-                "topics": result.topics,
-            }))
+            let mut v = super::transfer::write_textbundle(session, key, path, overwrite)?;
+            v["topic"] = json!(id_of(session, key));
+            v["sheetIndex"] = json!(sheet_idx);
+            v["format"] = json!(format);
+            Ok(v)
         }
         other => Err(CommandError::BadArgs(format!(
             "不支持的分支导出格式 {other}"
         ))),
     }
-}
-
-/// TextBundle 目录写入（text.md + info.json）。
-fn write_textbundle_dir(path: &Path, markdown: &str, overwrite: bool) -> Result<(), CommandError> {
-    if path.exists() {
-        if !overwrite {
-            return Err(CommandError::BadArgs(format!(
-                "{} 已存在；确认覆盖请加 overwrite: true",
-                path.display()
-            )));
-        }
-        if path.is_dir() {
-            std::fs::remove_dir_all(path)?;
-        } else {
-            std::fs::remove_file(path)?;
-        }
-    }
-    std::fs::create_dir_all(path)?;
-    std::fs::write(path.join("text.md"), markdown)?;
-    std::fs::write(
-        path.join("info.json"),
-        r#"{"type":"net.daringfireball.markdown","version":2,"transient":false}"#,
-    )?;
-    Ok(())
-}
-
-/// TextPack：textbundle 目录的 zip 打包（Stored，与 mm-export 的包内读法配套）。
-fn write_textpack_zip(path: &Path, markdown: &str, overwrite: bool) -> Result<(), CommandError> {
-    if path.exists() && !overwrite {
-        return Err(CommandError::BadArgs(format!(
-            "{} 已存在；确认覆盖请加 overwrite: true",
-            path.display()
-        )));
-    }
-    let files = [
-        ("text.md".to_string(), markdown.as_bytes().to_vec()),
-        (
-            "info.json".to_string(),
-            br#"{"type":"net.daringfireball.markdown","version":2,"transient":false}"#.to_vec(),
-        ),
-    ];
-    let bytes = zip_stored(&files);
-    write_export(path, &bytes, overwrite)
-}
-
-/// 最小 Stored zip 打包（本地文件头 + 中央目录），与 mm-export 的 zip_package 同源写法。
-fn zip_stored(files: &[(String, Vec<u8>)]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(4096);
-    let mut central = Vec::with_capacity(1024);
-    for (name, data) in files {
-        let offset = out.len() as u32;
-        let crc = crc32(data);
-        let name_bytes = name.as_bytes();
-        // 本地文件头
-        out.extend_from_slice(&[0x50, 0x4B, 0x03, 0x04]);
-        out.extend_from_slice(&20u16.to_le_bytes());
-        out.extend_from_slice(&0u16.to_le_bytes());
-        out.extend_from_slice(&0u16.to_le_bytes()); // Stored
-        out.extend_from_slice(&0u16.to_le_bytes());
-        out.extend_from_slice(&0u16.to_le_bytes());
-        out.extend_from_slice(&crc.to_le_bytes());
-        out.extend_from_slice(&(data.len() as u32).to_le_bytes());
-        out.extend_from_slice(&(data.len() as u32).to_le_bytes());
-        out.extend_from_slice(&(name_bytes.len() as u16).to_le_bytes());
-        out.extend_from_slice(&0u16.to_le_bytes());
-        out.extend_from_slice(name_bytes);
-        out.extend_from_slice(data);
-        // 中央目录
-        central.extend_from_slice(&[0x50, 0x4B, 0x01, 0x02]);
-        central.extend_from_slice(&20u16.to_le_bytes());
-        central.extend_from_slice(&20u16.to_le_bytes());
-        central.extend_from_slice(&0u16.to_le_bytes());
-        central.extend_from_slice(&0u16.to_le_bytes());
-        central.extend_from_slice(&0u16.to_le_bytes());
-        central.extend_from_slice(&0u16.to_le_bytes());
-        central.extend_from_slice(&crc.to_le_bytes());
-        central.extend_from_slice(&(data.len() as u32).to_le_bytes());
-        central.extend_from_slice(&(data.len() as u32).to_le_bytes());
-        central.extend_from_slice(&(name_bytes.len() as u16).to_le_bytes());
-        central.extend_from_slice(&0u16.to_le_bytes());
-        central.extend_from_slice(&0u16.to_le_bytes());
-        central.extend_from_slice(&0u16.to_le_bytes());
-        central.extend_from_slice(&0u16.to_le_bytes());
-        central.extend_from_slice(&0u32.to_le_bytes());
-        central.extend_from_slice(&offset.to_le_bytes());
-        central.extend_from_slice(name_bytes);
-    }
-    let cd_offset = out.len() as u32;
-    out.extend_from_slice(&central);
-    out.extend_from_slice(&[0x50, 0x4B, 0x05, 0x06]);
-    out.extend_from_slice(&0u16.to_le_bytes());
-    out.extend_from_slice(&0u16.to_le_bytes());
-    out.extend_from_slice(&(files.len() as u16).to_le_bytes());
-    out.extend_from_slice(&(files.len() as u16).to_le_bytes());
-    out.extend_from_slice(&(central.len() as u32).to_le_bytes());
-    out.extend_from_slice(&cd_offset.to_le_bytes());
-    out.extend_from_slice(&0u16.to_le_bytes());
-    out
-}
-
-fn crc32(data: &[u8]) -> u32 {
-    let mut crc: u32 = 0xFFFF_FFFF;
-    for &b in data {
-        crc ^= u32::from(b);
-        for _ in 0..8 {
-            crc = if crc & 1 != 0 {
-                (crc >> 1) ^ 0xEDB8_8320
-            } else {
-                crc >> 1
-            };
-        }
-    }
-    !crc
 }
 
 // ---- 6. export.zone ----

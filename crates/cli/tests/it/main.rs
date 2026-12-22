@@ -3,7 +3,7 @@
 use mm_session::Session;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 struct TempDir(PathBuf);
 
@@ -466,4 +466,22 @@ fn the_cli_refuses_to_register_itself_as_the_default_app() {
     for made in ["applications", "mime"] {
         assert!(!dir.0.join(made).exists(), "不该登记 {made}");
     }
+}
+
+/// `mm commands | head`：对方只看前几行就关掉管道，不能报崩溃。
+#[test]
+fn closing_the_pipe_early_is_not_a_crash() {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_mm"))
+        .arg("commands")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    let out = child.wait_with_output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }

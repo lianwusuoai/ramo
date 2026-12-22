@@ -11,6 +11,16 @@ use std::io::{BufRead, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
+/// 标准库的 `println!` 在对方提前关掉管道时（例如 `mm outline 文件 | head`）会崩溃。
+/// 这里改成写不出去就算了：命令照样做完，该保存的照样保存。
+macro_rules! println {
+    () => { print!("\n") };
+    ($($arg:tt)*) => { print!("{}\n", format_args!($($arg)*)) };
+}
+macro_rules! print {
+    ($($arg:tt)*) => {{ let _ = write!(std::io::stdout(), $($arg)*); }};
+}
+
 const USAGE: &str = "\
 mm：无界面的导图工具
 

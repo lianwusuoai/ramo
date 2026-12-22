@@ -14,10 +14,15 @@ const XML_HEAD: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"ye
 
 fn zip_package(files: &[(String, Vec<u8>)]) -> Result<Vec<u8>, String> {
     let mut out = ZipWriter::new(Cursor::new(Vec::new()));
-    // 按 Stored 无压缩写：条目内容可以被最小 zip 读取器直接核对（测试靠这个
-    // 验证包内 XML），OOXML 规范不要求压缩。
-    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    // 图片已经压缩过，照原样放；XML 压缩后只有十几分之一大。
+    let packed = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+    let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
     for (name, data) in files {
+        let options = if name.contains("/media/") {
+            stored
+        } else {
+            packed
+        };
         out.start_file(name.as_str(), options)
             .map_err(|e| e.to_string())?;
         out.write_all(data).map_err(|e| e.to_string())?;

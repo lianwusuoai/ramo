@@ -2604,7 +2604,7 @@ impl App {
 
     fn refresh_layout(&mut self, ctx: &egui::Context) {
         let doc = self.session.doc();
-        let large = doc.live_count() >= 2048;
+        let large = doc.live_count() >= 256;
         // 独立字体引擎同步量字，无需按帧重复预热。屏幕密度或字体变化时重新量。
         if large != self.dimensions.is_some()
             || self.dimensions.as_ref().is_some_and(|d| !d.matches(ctx))
