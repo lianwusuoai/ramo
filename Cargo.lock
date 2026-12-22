@@ -1939,6 +1939,7 @@ dependencies = [
 name = "mm-desktop"
 version = "0.16.0"
 dependencies = [
+ "arboard",
  "eframe",
  "egui_kittest",
  "egui_system_font_provider",

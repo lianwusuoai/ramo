@@ -1552,6 +1552,7 @@ pub(super) fn paste_content(session: &mut Session, args: &Args) -> Result<Value,
     }
 
     let mut image_packaged = false;
+    let mut size = None;
     let mut image_note = "";
     if let Some(src) = image_src.filter(|s| !s.trim().is_empty()) {
         let target = if let Some(first_id) = created_ids.first()
@@ -1563,7 +1564,7 @@ pub(super) fn paste_content(session: &mut Session, args: &Args) -> Result<Value,
                 .doc()
                 .topic(parent_key)
                 .map_or(0, |t| t.children().len());
-            let (k, id) = session.new_topic("粘贴图片".into())?;
+            let (k, id) = session.new_topic(String::new())?;
             session.apply(Op::Attach {
                 topic: k,
                 parent: parent_key,
@@ -1583,6 +1584,7 @@ pub(super) fn paste_content(session: &mut Session, args: &Args) -> Result<Value,
             let bytes = decode_base64(payload)
                 .ok_or_else(|| CommandError::BadArgs("图像 data URI 的 base64 无效".into()))?;
             let hint = format!("paste-{}", format_part.trim());
+            size = super::media_elements::detect_image_dimensions(&bytes);
             let (_entry, xap) = session.stage_resource(bytes, Some(&hint));
             final_src = xap;
             image_packaged = true;
@@ -1595,6 +1597,7 @@ pub(super) fn paste_content(session: &mut Session, args: &Args) -> Result<Value,
             if src_path.is_file() {
                 let bytes = read_bounded(src_path)?;
                 let hint = src_path.file_name().and_then(|n| n.to_str());
+                size = super::media_elements::detect_image_dimensions(&bytes);
                 let (_entry, xap) = session.stage_resource(bytes, hint);
                 final_src = xap;
                 image_packaged = true;
@@ -1602,12 +1605,14 @@ pub(super) fn paste_content(session: &mut Session, args: &Args) -> Result<Value,
                 image_note = "图像既不是 data URI 也不是存在的本地文件：保持原样引用，未打包";
             }
         }
-        set_field(
-            session,
-            Owner::Topic(target),
-            "image",
-            Some(json!({ "src": final_src })),
-        )?;
+        let mut image = json!({ "src": final_src });
+        // 记下显示尺寸，太宽的截图等比缩到 400。
+        if let Some((w, h)) = size.filter(|&(w, h)| w > 0 && h > 0) {
+            let scale = (400.0 / w as f64).min(1.0);
+            image["width"] = json!((w as f64 * scale).round().max(1.0) as u64);
+            image["height"] = json!((h as f64 * scale).round().max(1.0) as u64);
+        }
+        set_field(session, Owner::Topic(target), "image", Some(image))?;
     }
 
     if created_ids.is_empty() {

@@ -25,6 +25,8 @@ sys-locale = "0.3.2"
 egui_system_font_provider = "0.38"
 # 按字体名和字重找系统字体，上一行已经带进来的同一个版本。
 fontique = "0.13"
+# 读系统剪贴板里的图片和文件。eframe 已经带进来的同一个版本。
+arboard = { version = "3.7", default-features = false, features = ["image-data"] }
 rfd = { version = "0.18", default-features = false }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 

@@ -115,6 +115,8 @@ pub const LAYERS: &[Layer] = &[
             "sys-locale",
             "egui_system_font_provider",
             "fontique",
+            // arboard：系统剪贴板的图片和文件，MIT OR Apache-2.0，eframe 已在用。
+            "arboard",
             "image",
         ],
     },

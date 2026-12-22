@@ -18,6 +18,7 @@ mod icons;
 mod image_loader;
 mod measure;
 pub use measure::EguiMeasurer;
+pub use system_clipboard::Clip;
 
 /// Metal 下保留垂直同步，允许下一帧在上一帧等待显示时提交。
 pub fn graphics_options() -> eframe::WgpuConfiguration {
@@ -40,6 +41,7 @@ mod raster;
 pub mod relzone_canvas;
 mod review;
 mod search;
+mod system_clipboard;
 mod theme;
 mod toolbar;
 mod topic_text;
@@ -351,6 +353,10 @@ pub trait Dialogs {
     fn open_file(&mut self, _kind: &str, _extensions: &[&str]) -> Option<PathBuf> {
         self.open()
     }
+    /// 读系统剪贴板。默认当作空的，测试不会碰到真正的剪贴板。
+    fn clipboard(&mut self) -> Clip {
+        Clip::Empty
+    }
     /// 选一个文件夹。
     fn pick_folder(&mut self) -> Option<PathBuf> {
         self.open()
@@ -361,6 +367,9 @@ pub trait Dialogs {
 pub struct SystemDialogs;
 
 impl Dialogs for SystemDialogs {
+    fn clipboard(&mut self) -> Clip {
+        system_clipboard::read()
+    }
     fn reveal(&mut self, path: &std::path::Path) -> std::io::Result<()> {
         #[cfg(target_os = "macos")]
         {
@@ -537,6 +546,10 @@ pub struct App {
     review: Option<((u64, u64), Value)>,
     /// 下一帧要写进系统剪贴板的图片。
     copy_image: Option<egui::ColorImage>,
+    /// 下一帧要写进系统剪贴板的文字。
+    copy_text: Option<String>,
+    /// 上次复制主题时写进系统剪贴板的文字，用来认出「还是自己复制的」。
+    copied_text: Option<String>,
     /// 查询类命令的结果（标题，按行展开的内容）。
     result_view: Option<(String, Vec<(usize, String)>)>,
 }
@@ -626,6 +639,8 @@ impl App {
             show_review: false,
             review: None,
             copy_image: None,
+            copy_text: None,
+            copied_text: None,
             result_view: None,
         }
     }
@@ -1732,36 +1747,26 @@ impl App {
                 self.run("view.toggleFoldAll", args);
             }
             Action::Cut | Action::Copy => {
-                let args = if !self.multiple.is_empty() {
-                    json!({"topic":self.multiple_ids()})
+                let ids = if !self.multiple.is_empty() {
+                    self.multiple_ids()
                 } else if let Some(id) = self.selected_id() {
-                    json!({"topic":id})
+                    vec![id]
                 } else {
                     return;
                 };
-                if matches!(action, Action::Cut) {
-                    self.run("edit.cut", args);
+                let text = self.copied_outline(&ids);
+                let command = if matches!(action, Action::Cut) {
+                    "edit.cut"
                 } else {
-                    self.run("edit.copy", args);
+                    "edit.copy"
+                };
+                if self.run(command, json!({ "topic": ids })).is_some() {
+                    self.publish_copy(text);
                 }
             }
             Action::Paste => {
-                if let Some(id) = self.selected_id()
-                    && let Some(result) = self.run("edit.paste", json!({"topic":id}))
-                    && let Some(ids) = result["ids"].as_array()
-                {
-                    let first = ids.first().and_then(Value::as_str).map(str::to_owned);
-                    self.reveal = first.clone();
-                    if ids.len() == 1 {
-                        self.select_one(first);
-                    } else {
-                        self.select_one(None);
-                        self.multiple = ids
-                            .iter()
-                            .filter_map(|id| self.session.doc().find(id.as_str()?))
-                            .collect();
-                    }
-                }
+                let clip = self.dialogs.clipboard();
+                self.paste_clip(clip);
             }
             Action::AlignCenter
             | Action::AlignLeft
@@ -2598,6 +2603,9 @@ impl App {
         if let Some(image) = self.copy_image.take() {
             ctx.copy_image(image);
         }
+        if let Some(text) = self.copy_text.take() {
+            ctx.copy_text(text);
+        }
         self.preview_worker.tick(&mut self.session, &ctx);
         self.flush_zoom(&ctx);
         self.flush_full_screen(&ctx);
@@ -2770,13 +2778,29 @@ impl App {
             }
         }
         let typing = self.typing_text(ctx);
-        // 部分后端只发送剪贴板事件。文本框自行处理，画布不访问系统剪贴板。
+        // 窗口框架把 ⌘V 读到的内容直接放在事件里；文件列表事件里没有，再问一次剪贴板。
+        // 在文本框里打字时由文本框自己处理。
+        if !typing
+            && let Some(pasted) = ctx.input(|i| {
+                i.events.iter().find_map(|e| match e {
+                    egui::Event::Paste(text) => Some(Clip::Text(text.clone())),
+                    egui::Event::PasteImage(image) => Some(Clip::Image(image.clone())),
+                    _ => None,
+                })
+            })
+        {
+            let clip = match self.dialogs.clipboard() {
+                files @ Clip::Files(_) => files,
+                _ => pasted,
+            };
+            self.paste_clip(clip);
+            return;
+        }
         if !typing
             && let Some(action) = ctx.input(|i| {
                 i.events.iter().find_map(|e| match e {
                     egui::Event::Cut => Some(Action::Cut),
                     egui::Event::Copy => Some(Action::Copy),
-                    egui::Event::Paste(_) => Some(Action::Paste),
                     _ => None,
                 })
             })
