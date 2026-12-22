@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod corpus;
+mod legacy;
 
 use mm_format_xmind::{Access, Generation, Package, open, package_diff, semantic_diff};
 use mm_model::{Document, ModelError, Op, Sheet, Slot, Topic};
@@ -247,7 +248,7 @@ fn legacy_xml_file_is_read_only_and_can_only_be_copied() {
     let opened = open(original.clone()).unwrap();
     assert_eq!(opened.package.generation(), Generation::LegacyXml);
     assert!(matches!(opened.package.access(), Access::ReadOnly(_)));
-    assert!(opened.document.is_none());
+    assert!(opened.document.is_some(), "旧版文件应当能查看");
     assert_eq!(opened.package.source(), Some(original.as_slice()));
     assert!(opened.package.write(&Document::new()).is_err());
 }

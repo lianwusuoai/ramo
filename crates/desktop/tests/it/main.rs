@@ -5019,7 +5019,7 @@ fn desktop_legacy_warning_banner() {
     let mut h = harness();
     let sample = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../corpus/real/xmindparser-xmind8-pro-legacy.xmind");
-    let full_warning = "旧版 XML 文件只允许原样另存。转换为新版格式后，旧版 8 可能无法打开。";
+    let full_warning = "旧版 XML 文件只能查看和原样另存。可以转换成新版格式的副本来编辑，旧版 8 可能打不开这个副本。";
 
     // 打开旧版文件，横幅应显示完整警告
     h.state_mut().perform(Action::OpenPath(sample));
@@ -5035,6 +5035,15 @@ fn desktop_legacy_warning_banner() {
     h.state_mut().perform(Action::PrevTab);
     h.run();
     h.get_by_label(full_warning);
+
+    // 点按钮后在新标签页里得到可编辑的副本
+    h.get_by_label("转换为可编辑副本").click();
+    h.run();
+    assert!(h.query_by_label(full_warning).is_none());
+    assert_eq!(h.state().session().tabs().count(), 3);
+    assert!(h.state().session().path().is_none());
+    assert_eq!(h.state().session().access(), &mm_session::Access::Editable);
+    assert!(titles(&h).len() > 5);
 }
 
 struct Reveal(std::sync::Arc<std::sync::Mutex<Vec<PathBuf>>>);

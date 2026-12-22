@@ -2248,12 +2248,26 @@ impl App {
         saved
     }
 
+    fn convert_legacy(&mut self) {
+        let Some(result) = self.run("file.convertLegacy", json!({})) else {
+            return;
+        };
+        let lost: usize = result["skipped"].as_object().map_or(0, |m| {
+            m.values().filter_map(Value::as_u64).sum::<u64>() as usize
+        });
+        self.status = Some(match lost {
+            0 => tr("已转换，原文件没有改动").into(),
+            n => message("已转换，原文件没有改动；有 {n} 处内容没能带过来", &[&n]),
+        });
+    }
+
     fn save_as(&mut self) -> bool {
         let suggested = self
             .session
             .path()
             .and_then(|p| p.file_name())
             .map(|n| n.to_string_lossy().into_owned())
+            .or_else(|| self.session.suggested_name().map(str::to_owned))
             .unwrap_or_else(|| tr("未命名.xmind").into());
         let Some(mut path) = self.dialogs.save(&suggested, "xmind") else {
             return false;
@@ -2606,18 +2620,24 @@ impl App {
         if let Access::ReadOnly(reason) = self.session.access() {
             let reason = reason.clone();
             egui::Panel::top("readonly").show(ui, |ui| {
-                let message = self
+                let legacy = self
                     .session
                     .run("file.legacyWarning", &Args::new())
                     .ok()
-                    .and_then(|v| v["warning"].as_str().map(String::from))
-                    .unwrap_or_else(|| {
-                        message(
-                            "只读：{reason}。可以查看和另存，不能修改。",
-                            &[&i18n::explain(&reason)],
-                        )
-                    });
-                ui.colored_label(ui.visuals().warn_fg_color, message);
+                    .and_then(|v| v["warning"].as_str().map(|text| tr(text).to_owned()));
+                let convertible = legacy.is_some() && self.session.is_readable();
+                let message = legacy.unwrap_or_else(|| {
+                    message(
+                        "只读：{reason}。可以查看和另存，不能修改。",
+                        &[&i18n::explain(&reason)],
+                    )
+                });
+                ui.horizontal_wrapped(|ui| {
+                    ui.colored_label(ui.visuals().warn_fg_color, message);
+                    if convertible && ui.button(tr("转换为可编辑副本")).clicked() {
+                        self.convert_legacy();
+                    }
+                });
             });
         }
         if !zen && (self.session.view().sheet_bar || self.session.view().status_bar) {

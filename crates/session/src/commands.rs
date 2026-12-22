@@ -1433,6 +1433,24 @@ static REGISTRY: &[CommandSpec] = &[
         },
     },
     CommandSpec {
+        id: "file.convertLegacy",
+        title: "把当前的旧版 XML 文件转成可编辑副本，在新标签页打开；原文件不变",
+        effect: Effect::File,
+        params: &[],
+        run: |s, _args| {
+            if s.generation() != crate::Generation::LegacyXml {
+                return Err(CommandError::BadArgs("当前文件不是旧版 XML 格式".into()));
+            }
+            let skipped = s.open_legacy_copy()?;
+            let mut stats = doc_stats(s, &Args::new())?;
+            if let Some(stats) = stats.as_object_mut() {
+                stats.insert("skipped".into(), json!(skipped));
+                stats.insert("suggestedName".into(), json!(s.suggested_name()));
+            }
+            Ok(stats)
+        },
+    },
+    CommandSpec {
         id: "file.legacyWarning",
         title: "查询是否为旧版 XML 并返回兼容警告",
         effect: Effect::Query,
@@ -1441,7 +1459,7 @@ static REGISTRY: &[CommandSpec] = &[
             if s.generation() == crate::Generation::LegacyXml {
                 Ok(json!({
                     "legacy": true,
-                    "warning": "旧版 XML 文件只允许原样另存。转换为新版格式后，旧版 8 可能无法打开。"
+                    "warning": "旧版 XML 文件只能查看和原样另存。可以转换成新版格式的副本来编辑，旧版 8 可能打不开这个副本。"
                 }))
             } else {
                 Ok(json!({

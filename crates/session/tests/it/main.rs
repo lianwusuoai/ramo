@@ -22,6 +22,7 @@ mod file_ops;
 mod find_replace;
 mod gantt;
 mod import_ext;
+mod legacy_copy;
 mod link_image;
 mod map_format;
 mod media_elements;
@@ -626,7 +627,11 @@ fn read_only_file_refuses_edits_but_can_be_copied() {
     let source = fixture("legacy-xml-only.xmind");
     let mut s = Session::open(&source).unwrap();
     assert!(matches!(s.access(), Access::ReadOnly(_)));
-    assert_eq!(ok(&mut s, "doc.stats", json!({}))["readable"], false);
+    assert_eq!(
+        ok(&mut s, "doc.stats", json!({}))["readable"],
+        true,
+        "旧版文件能看不能改"
+    );
 
     assert_eq!(
         run(&mut s, "sheet.add", json!({})).unwrap_err().code(),

@@ -179,6 +179,8 @@ pub struct Session {
     path: Option<PathBuf>,
     history: History,
     saved_state: u64,
+    /// 还没有保存位置时，另存对话框里建议的文件名。
+    suggested_name: Option<String>,
     ids: IdSource,
     txn: Option<Txn>,
     agent_origin: bool,
@@ -233,6 +235,7 @@ impl Session {
             path: None,
             history: History::default(),
             saved_state: 0,
+            suggested_name: None,
             ids,
             txn: None,
             agent_origin: false,
@@ -333,6 +336,7 @@ impl Session {
             path: None,
             history: History::default(),
             saved_state: 0,
+            suggested_name: None,
             ids: IdSource::from_clock(),
             txn: None,
             agent_origin: false,
@@ -374,6 +378,7 @@ impl Session {
             path: None,
             history: History::default(),
             saved_state: 0,
+            suggested_name: None,
             ids: IdSource::from_clock(),
             txn: None,
             agent_origin: false,
@@ -1191,6 +1196,33 @@ impl Session {
         Ok(())
     }
     /// 仅替换当前文档内容，保留标签结构不变。
+    /// 当前是早期 XML 文件时，在新标签页里打开它的可编辑副本。原文件和原标签页都不动。
+    /// 返回没有转换的内容：名称 → 出现次数。
+    pub(crate) fn open_legacy_copy(
+        &mut self,
+    ) -> Result<std::collections::BTreeMap<String, usize>, CommandError> {
+        let source = self.package.source().unwrap_or_default();
+        let converted = mm_format_xmind::convert_legacy(source)?;
+        let mut copy = self.new_blank();
+        copy.doc = converted.document;
+        copy.package = converted.package;
+        copy.saved_state = u64::MAX; // 还没存过盘，关闭前要提醒。
+        copy.suggested_name = self
+            .path()
+            .and_then(Path::file_stem)
+            .map(|stem| format!("{}-2.xmind", stem.to_string_lossy()));
+        let tabs = self.take_tabs(copy);
+        self.active = tabs.len();
+        self.inactive = tabs;
+        self.apply_default_zoom();
+        Ok(converted.skipped)
+    }
+
+    /// 还没有保存位置时建议的文件名。
+    pub fn suggested_name(&self) -> Option<&str> {
+        self.suggested_name.as_deref()
+    }
+
     pub(crate) fn replace_with(&mut self, other: Session) {
         let old_inactive = std::mem::take(&mut self.inactive);
         let old_active = self.active;

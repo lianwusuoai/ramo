@@ -36,7 +36,10 @@ fn survives(s: &mut Session, before: &mm_model::Document) {
     assert!(s.doc().content_eq(before));
     ok(s, "edit.redo", json!({}));
     assert!(s.doc().content_eq(&after));
-    let dir = TempDir::new("structure-edits");
+    // 几个测试并行调用这里，各用各的目录。
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let turn = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = TempDir::new(&format!("structure-edits-{turn}"));
     let path = dir.path("a.xmind");
     ok(s, "file.saveAs", json!({ "path": path, "overwrite": true }));
     let again = Session::open(std::path::Path::new(&path)).unwrap();

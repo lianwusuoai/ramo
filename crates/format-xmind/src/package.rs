@@ -1,4 +1,4 @@
-use crate::{FormatError, crypto, json, read, write};
+use crate::{FormatError, crypto, json, legacy, read, write};
 use mm_model::Document;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -53,7 +53,8 @@ pub struct Package {
     source: Option<Arc<Vec<u8>>>,
     entries: Vec<EntryInfo>,
     staged: BTreeMap<String, Vec<u8>>,
-    /// 打开加密包时解密出的非 content.json 条目明文（例如 resources/...、metadata.json）。
+    /// 打开加密包时解密出的非 content.json 条目明文（例如 resources/...、metadata.json）；
+    /// 早期 XML 格式里是按现代命名重新登记的图片和附件，只供显示。
     decrypted: BTreeMap<String, Vec<u8>>,
     encrypted_source: bool,
     password_hint: Option<String>,
@@ -99,6 +100,7 @@ pub fn open(bytes: Vec<u8>) -> Result<Opened, FormatError> {
 
     let mut diagnostics = Vec::new();
     let mut document = None;
+    let mut decrypted = BTreeMap::new();
     let (generation, access) = if is_encrypted_pkg {
         (
             Generation::Json,
@@ -118,10 +120,17 @@ pub fn open(bytes: Vec<u8>) -> Result<Opened, FormatError> {
             Err(reason) => (Generation::Unknown, Access::ReadOnly(reason)),
         }
     } else if has(CONTENT_XML) {
-        (
-            Generation::LegacyXml,
-            Access::ReadOnly("早期 XML 格式，目前只支持原样另存".into()),
-        )
+        // 转换结果只用来显示。原包保持只读，另存仍是逐字节复制。
+        let reason = match legacy::convert(|name| read_entry(&mut archive, name).ok()) {
+            Ok(converted) => {
+                document = Some(converted.document);
+                decrypted = converted.package.staged;
+                "早期 XML 格式，不能直接修改，可以转换成可编辑的副本".to_owned()
+            }
+            Err(FormatError::ReadOnly(reason)) => reason,
+            Err(other) => other.to_string(),
+        };
+        (Generation::LegacyXml, Access::ReadOnly(reason))
     } else {
         (
             Generation::Unknown,
@@ -135,7 +144,7 @@ pub fn open(bytes: Vec<u8>) -> Result<Opened, FormatError> {
             source: Some(Arc::new(bytes)),
             entries,
             staged: BTreeMap::new(),
-            decrypted: BTreeMap::new(),
+            decrypted,
             encrypted_source: is_encrypted_pkg,
             password_hint,
             generation,
@@ -144,6 +153,16 @@ pub fn open(bytes: Vec<u8>) -> Result<Opened, FormatError> {
         document,
         diagnostics,
     })
+}
+
+/// 把早期 XML 文件转成可编辑的新文档。原文件的字节不受影响。
+pub fn convert_legacy(bytes: &[u8]) -> Result<legacy::Converted, FormatError> {
+    let mut archive =
+        ZipArchive::new(Cursor::new(bytes)).map_err(|e| FormatError::NotZip(e.to_string()))?;
+    if archive.index_for_name(CONTENT_JSON).is_some() {
+        return Err(FormatError::ReadOnly("这不是早期 XML 格式的文件".into()));
+    }
+    legacy::convert(|name| read_entry(&mut archive, name).ok())
 }
 
 /// 使用指定密码打开并解密受密码保护的 `.xmind` 文件包（兼容原版 AES-CBC + PBKDF2-HMAC-SHA512）。

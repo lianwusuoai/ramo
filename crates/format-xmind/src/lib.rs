@@ -13,6 +13,7 @@ mod compare;
 mod crypto;
 mod error;
 mod json;
+mod legacy;
 mod package;
 mod read;
 mod template;
@@ -22,8 +23,9 @@ pub use compare::{package_diff, semantic_diff};
 pub use crypto::{hmac_sha256_hex, sha256_hex};
 pub use error::FormatError;
 pub use json::MAX_JSON_DEPTH;
+pub use legacy::Converted;
 pub use package::{
-    Access, Diagnostic, EntryInfo, Generation, Opened, Package, SalvagedZip, open,
+    Access, Diagnostic, EntryInfo, Generation, Opened, Package, SalvagedZip, convert_legacy, open,
     open_with_password, salvage_zip_entries,
 };
 pub use template::{DEFAULT_STRUCTURE, root_topic_extra, sheet_extra};
