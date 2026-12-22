@@ -111,7 +111,7 @@ fn pitch_gantt_map_shot_merge_and_masking() {
     assert!(
         std::fs::read_to_string(&gantt_svg)
             .unwrap()
-            .contains("Gantt Schedule")
+            .contains("甘特图 — ")
     );
 
     let shot_path = dir.path("shot.png");
