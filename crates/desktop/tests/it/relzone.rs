@@ -328,7 +328,7 @@ fn drag_boundary_edge_handle_resizes_range() {
     let handle_pos = {
         let app = harness.state();
         let layout = app.layout_ref().expect("布局应存在");
-        let list = mm_desktop::relzone_canvas::sheet_boundaries(app.session().doc(), layout);
+        let list = mm_desktop::relzone_canvas::sheet_boundaries(layout);
         let b = list
             .iter()
             .find(|b| b.file_id == boundary_id)

@@ -314,7 +314,25 @@ impl App {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
         }
 
-        if response.clicked() || response.secondary_clicked() {
+        // 主题右侧的笔记、链接、附件图标：悬停看内容，点一下打开。
+        let on_icon = pointer.filter(|_| on_badge.is_none()).and_then(|pos| {
+            let node = &layout.nodes[hit?];
+            let w = world_at(center, view, pos);
+            let icon = crate::links::icon_at(node, w.x, w.y)?;
+            Some((node.topic, self.id_of(node.topic)?, icon.to_owned()))
+        });
+        if let Some((topic, _, icon)) = &on_icon {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            if let Some(hint) = self.info_hint(*topic, icon) {
+                response.clone().on_hover_text_at_pointer(hint);
+            }
+        }
+
+        let icon_clicked = on_icon.is_some() && response.clicked();
+        if let Some((_, id, icon)) = on_icon.filter(|_| response.clicked()) {
+            self.commit_edit();
+            self.open_info(&id, &icon);
+        } else if response.clicked() || response.secondary_clicked() {
             self.commit_edit();
             if let (Some(index), true) = (on_badge, response.clicked()) {
                 if let Some(id) = self.id_of(layout.nodes[index].topic) {
@@ -345,6 +363,7 @@ impl App {
             }
         }
         if response.double_clicked()
+            && !icon_clicked
             && let Some(id) = hit.and_then(|index| self.id_of(layout.nodes[index].topic))
         {
             self.start_edit(&id, None);
@@ -829,6 +848,7 @@ impl App {
                 items.extend(submenu(tr("排列")));
                 items.push(MenuItem::Separator);
                 items.extend(pick(&[
+                    &[Action::OpenLink],
                     &[
                         Action::StartEdit,
                         Action::ToggleFold,
@@ -2095,27 +2115,27 @@ fn draw_patterned_link(
         if points.len() < 2 || !area.intersects(Rect::from_points(&points).expand(2.0)) {
             continue;
         }
-        let dashes = pattern.dashes(stroke.width);
-        if pattern == mm_layout::LinePattern::RoundDot {
-            let spacing = dashes.get(1).copied().unwrap_or(2.5 * stroke.width);
-            painter.extend(egui::Shape::dotted_line(
-                &points,
-                stroke.color,
-                spacing,
-                stroke.width / 2.0,
-            ));
-            continue;
-        }
-        let lengths: Vec<f32> = dashes.iter().step_by(2).copied().collect();
-        let gaps: Vec<f32> = dashes.iter().skip(1).step_by(2).copied().collect();
-        if lengths.is_empty() || lengths.len() != gaps.len() {
-            painter.add(egui::Shape::line(points, stroke));
-            continue;
-        }
-        painter.extend(egui::Shape::dashed_line_with_offset(
-            &points, stroke, &lengths, &gaps, 0.0,
-        ));
+        painter.extend(patterned(&points, pattern, stroke));
     }
+}
+
+/// 沿折线画虚线、点线等线型。
+pub(crate) fn patterned(
+    points: &[Pos2],
+    pattern: mm_layout::LinePattern,
+    stroke: Stroke,
+) -> Vec<egui::Shape> {
+    let dashes = pattern.dashes(stroke.width);
+    if pattern == mm_layout::LinePattern::RoundDot {
+        let spacing = dashes.get(1).copied().unwrap_or(2.5 * stroke.width);
+        return egui::Shape::dotted_line(points, stroke.color, spacing, stroke.width / 2.0);
+    }
+    let lengths: Vec<f32> = dashes.iter().step_by(2).copied().collect();
+    let gaps: Vec<f32> = dashes.iter().skip(1).step_by(2).copied().collect();
+    if lengths.is_empty() || lengths.len() != gaps.len() {
+        return vec![egui::Shape::line(points.to_vec(), stroke)];
+    }
+    egui::Shape::dashed_line_with_offset(points, stroke, &lengths, &gaps, 0.0)
 }
 
 #[cfg(test)]

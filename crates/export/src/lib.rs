@@ -317,44 +317,10 @@ fn render_svg(scene: &SceneInput, spec: &SvgFrame) -> String {
         // 表格格线在专区之上、外框/关系线/分支线/主题之下。
         draw_table_cells(&mut out, layout);
         for boundary in &ads.boundaries {
-            let fill_attr = match boundary.fill {
-                Some((color, opacity)) => {
-                    format!(r#"fill="{}" fill-opacity="{opacity:.2}""#, color.to_hex())
-                }
-                None => r##"fill="#9096a3" fill-opacity="0.06""##.to_string(),
-            };
-            let dash = if boundary.dashed {
-                r#" stroke-dasharray="6 4""#
-            } else {
-                ""
-            };
-            let _ = write!(
-                out,
-                r#"<rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{:.1}" {fill_attr} stroke="{}" stroke-width="{:.1}"{dash}/>"#,
-                boundary.body.x,
-                boundary.body.y,
-                boundary.body.w,
-                boundary.body.h,
-                boundary.radius,
-                boundary.stroke.to_hex(),
-                boundary.stroke_width,
-            );
-            if let Some((x, y, text, color)) = &boundary.title {
-                let _ = write!(
-                    out,
-                    r#"<text x="{x:.1}" y="{y:.1}" font-size="{:.1}" fill="{}">{}</text>"#,
-                    boundary.title_size,
-                    color.to_hex(),
-                    escape(text)
-                );
-            }
+            draw_boundary(&mut out, boundary);
         }
         for rel in &ads.relationships {
-            let dash = if rel.dashed {
-                r#" stroke-dasharray="7 4""#
-            } else {
-                ""
-            };
+            let dash = dash_attrs(rel.pattern, rel.width);
             let _ = write!(
                 out,
                 r#"<path d="{}" fill="none" stroke="{}" stroke-width="{:.1}"{dash}/>"#,
@@ -362,10 +328,13 @@ fn render_svg(scene: &SceneInput, spec: &SvgFrame) -> String {
                 rel.stroke.to_hex(),
                 rel.width
             );
-            for [(x, y), (a, b), (u, v)] in &rel.arrows {
+            for part in &rel.arrows {
+                let points: Vec<String> =
+                    part.iter().map(|(x, y)| format!("{x:.1},{y:.1}")).collect();
                 let _ = write!(
                     out,
-                    r#"<polygon class="rel-arrow" points="{x:.1},{y:.1} {a:.1},{b:.1} {u:.1},{v:.1}" fill="{}"/>"#,
+                    r#"<polygon class="rel-arrow" points="{}" fill="{}"/>"#,
+                    points.join(" "),
                     rel.stroke.to_hex()
                 );
             }
@@ -428,18 +397,7 @@ fn render_svg(scene: &SceneInput, spec: &SvgFrame) -> String {
                 link.color.to_hex()
             );
         }
-        let dashes = link.pattern.dashes(link.width);
-        let dash = match dashes.is_empty() {
-            true => String::new(),
-            false => {
-                let list: Vec<String> = dashes.iter().map(|n| format!("{n:.1}")).collect();
-                let cap = match link.pattern {
-                    mm_layout::LinePattern::RoundDot => r#" stroke-linecap="round""#,
-                    _ => "",
-                };
-                format!(r#" stroke-dasharray="{}"{cap}"#, list.join(" "))
-            }
-        };
+        let dash = dash_attrs(link.pattern, link.width);
         let _ = write!(
             out,
             r#"<path d="{d}" fill="none" stroke="{}" stroke-width="{:.1}" stroke-linejoin="{join}"{dash}/>"#,
@@ -480,8 +438,12 @@ fn render_svg(scene: &SceneInput, spec: &SvgFrame) -> String {
                 if let Some(r) = rel.caption {
                     let _ = write!(
                         out,
-                        r##"<rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="5" fill="#ffffff"/>"##,
-                        r.x, r.y, r.w, r.h
+                        r##"<rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="5" fill="{}"/>"##,
+                        r.x,
+                        r.y,
+                        r.w,
+                        r.h,
+                        layout.background.to_hex()
                     );
                 }
                 let _ = write!(
@@ -535,6 +497,61 @@ fn render_svg(scene: &SceneInput, spec: &SvgFrame) -> String {
     }
     out.push_str("</svg>\n");
     out
+}
+
+/// 线型对应的 SVG 属性，实线为空。
+fn dash_attrs(pattern: mm_layout::LinePattern, width: f32) -> String {
+    let dashes = pattern.dashes(width);
+    if dashes.is_empty() {
+        return String::new();
+    }
+    let list: Vec<String> = dashes.iter().map(|n| format!("{n:.1}")).collect();
+    let cap = match pattern {
+        mm_layout::LinePattern::RoundDot => r#" stroke-linecap="round""#,
+        _ => "",
+    };
+    format!(r#" stroke-dasharray="{}"{cap}"#, list.join(" "))
+}
+
+fn draw_boundary(out: &mut String, b: &mm_layout::Boundary) {
+    let fill = match b.fill {
+        Some((color, opacity)) => {
+            format!(r#"fill="{}" fill-opacity="{opacity:.2}""#, color.to_hex())
+        }
+        None => r#"fill="none""#.to_string(),
+    };
+    let stroke = if b.width > 0.0 && b.pattern != mm_layout::LinePattern::None {
+        format!(
+            r#" stroke="{}" stroke-width="{:.1}"{}"#,
+            b.stroke.to_hex(),
+            b.width,
+            dash_attrs(b.pattern, b.width)
+        )
+    } else {
+        String::new()
+    };
+    let _ = write!(
+        out,
+        r#"<rect class="boundary" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{:.1}" {fill}{stroke}/>"#,
+        b.body.x, b.body.y, b.body.w, b.body.h, b.radius,
+    );
+    if let Some(title) = &b.title {
+        let (x, y) = title.text_at();
+        let r = title.rect;
+        let _ = write!(
+            out,
+            r#"<rect class="boundary-title" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="5" fill="{}"/><text x="{x:.1}" y="{:.1}" font-size="{:.1}" fill="{}">{}</text>"#,
+            r.x,
+            r.y,
+            r.w,
+            r.h,
+            b.stroke.to_hex(),
+            y + title.size * 0.36,
+            title.size,
+            title.color.to_hex(),
+            escape(&title.text)
+        );
+    }
 }
 
 /// 表格族（矩阵、树型表格、网格，#344–#346）的格线：布局层 `table_cells` 的每个格子

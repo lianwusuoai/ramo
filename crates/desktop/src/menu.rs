@@ -104,6 +104,7 @@ impl Action {
             Action::Open | Action::OpenPath(_) => "file.open",
             Action::Save => "file.save",
             Action::SaveAs => "file.saveAs",
+            Action::OpenLink => "link.open",
             Action::RemoveAttachment => "attachment.remove",
             Action::SaveAttachment => "export.saveAttachment",
             Action::PreviewImage => "image.preview",
@@ -695,6 +696,7 @@ impl App {
                         edit_topic,
                         false,
                     ),
+                    entry("打开链接或附件", Action::OpenLink, None, has("href"), false),
                     MenuItem::Submenu(
                         "移除",
                         vec![

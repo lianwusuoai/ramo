@@ -1,6 +1,9 @@
 //! 本软件自己的默认外观，文件没有带 theme 时使用。配色和取值是原创的。
 
 use serde_json::{Value, json};
+use std::sync::LazyLock;
+
+pub(crate) static BUILTIN: LazyLock<Value> = LazyLock::new(builtin);
 
 pub fn builtin() -> Value {
     json!({
@@ -58,6 +61,20 @@ pub fn builtin() -> Value {
             "fo:color": "#FFFFFF",
             "fo:font-size": "13",
             "border-line-width": "0",
+        }},
+        "boundary": { "properties": {
+            "svg:fill": "#9096A3",
+            "svg:opacity": "0.06",
+            "line-color": "#767C88",
+            "line-width": "2",
+            "line-pattern": "solid",
+        }},
+        "summary": { "properties": {
+            "line-color": "#1F2A44",
+            "line-width": "1.5",
+        }},
+        "relationship": { "properties": {
+            "fo:color": "#3C4043",
         }},
     })
 }

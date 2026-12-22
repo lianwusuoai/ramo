@@ -16,6 +16,7 @@ mod home;
 pub mod i18n;
 mod icons;
 mod image_loader;
+mod links;
 mod measure;
 pub use measure::EguiMeasurer;
 pub use system_clipboard::Clip;
@@ -80,6 +81,7 @@ pub enum Action {
     SaveAs,
     SaveAttachment,
     RemoveAttachment,
+    OpenLink,
     PreviewImage,
     SaveTopicImage,
     ExportPng,
@@ -353,6 +355,10 @@ pub trait Dialogs {
     fn open_file(&mut self, _kind: &str, _extensions: &[&str]) -> Option<PathBuf> {
         self.open()
     }
+    /// 用系统默认程序打开文件。默认不做任何事，测试不会真的启动别的软件。
+    fn launch(&mut self, _path: &std::path::Path) -> std::io::Result<()> {
+        Err(std::io::Error::other(tr("当前系统不支持")))
+    }
     /// 读系统剪贴板。默认当作空的，测试不会碰到真正的剪贴板。
     fn clipboard(&mut self) -> Clip {
         Clip::Empty
@@ -367,6 +373,24 @@ pub trait Dialogs {
 pub struct SystemDialogs;
 
 impl Dialogs for SystemDialogs {
+    fn launch(&mut self, path: &std::path::Path) -> std::io::Result<()> {
+        #[cfg(target_os = "macos")]
+        let mut command = std::process::Command::new("/usr/bin/open");
+        #[cfg(target_os = "windows")]
+        let mut command = {
+            let root = std::env::var_os("SystemRoot")
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute())
+                .ok_or_else(|| std::io::Error::other(tr("无法确定系统目录")))?;
+            std::process::Command::new(root.join("explorer.exe"))
+        };
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        let mut command = std::process::Command::new("xdg-open");
+        let mut child = command.arg(path).spawn()?;
+        // 等它结束再回收，不占着界面。
+        std::thread::spawn(move || child.wait());
+        Ok(())
+    }
     fn clipboard(&mut self) -> Clip {
         system_clipboard::read()
     }
@@ -548,6 +572,10 @@ pub struct App {
     copy_image: Option<egui::ColorImage>,
     /// 下一帧要写进系统剪贴板的文字。
     copy_text: Option<String>,
+    /// 下一帧要交给系统浏览器的网址。
+    open_url: Option<String>,
+    /// 打开过几次附件，用来给临时文件夹编号。
+    launched: usize,
     /// 上次复制主题时写进系统剪贴板的文字，用来认出「还是自己复制的」。
     copied_text: Option<String>,
     /// 查询类命令的结果（标题，按行展开的内容）。
@@ -640,6 +668,8 @@ impl App {
             review: None,
             copy_image: None,
             copy_text: None,
+            open_url: None,
+            launched: 0,
             copied_text: None,
             result_view: None,
         }
@@ -1712,6 +1742,7 @@ impl App {
                     self.edit_new(&result);
                 }
             }
+            Action::OpenLink => self.open_link(),
             Action::RemoveAttachment => {
                 self.run("attachment.remove", json!({"topic":self.selected}));
             }
@@ -2404,7 +2435,7 @@ impl App {
         self.viewport_index = self
             .layout
             .as_ref()
-            .map(|l| viewport_index::ViewportIndex::build(self.session.doc(), l))
+            .map(viewport_index::ViewportIndex::build)
             .unwrap_or_default();
         // 状态栏先于本帧排版绘制，折叠变化后刷新它的可见数和总数。
         if self.viewport_index.hidden_topics != previous_hidden {
@@ -2605,6 +2636,9 @@ impl App {
         }
         if let Some(text) = self.copy_text.take() {
             ctx.copy_text(text);
+        }
+        if let Some(url) = self.open_url.take() {
+            ctx.open_url(egui::OpenUrl::new_tab(url));
         }
         self.preview_worker.tick(&mut self.session, &ctx);
         self.flush_zoom(&ctx);

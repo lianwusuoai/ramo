@@ -283,13 +283,24 @@ pub(crate) fn measure(
         let body_width = content.size.w.max(task_width);
         // customWidth 是硬限制：内容折行后不足时也把盒子撑到 customWidth
         //（06 §1.6「设了 customWidth 的盒子恰好等于 customWidth，除非内容更宽」）。
-        let width_floor = custom_width.unwrap_or(metrics.min_width);
+        let width_floor = custom_width.unwrap_or(crate::min_width(styles.builtin_theme, metrics));
+        let natural = body_width + pad_x * 2.0;
         let (w, h) = crate::draw::grow(
             style.shape,
-            (body_width + pad_x * 2.0).max(width_floor),
+            natural.max(width_floor),
             content.size.h + pad_y * 2.0,
         );
-        let (pad_x, pad_y) = ((w - content.size.w) / 2.0, (h - content.size.h) / 2.0);
+        // 盒子被设得比内容宽时，内容按文字对齐方式靠边，不总是居中。
+        let spare = custom_width.map_or(0.0, |c| (c - natural).max(0.0)) / 2.0;
+        let lean = match style.align {
+            crate::Align::Left => -spare,
+            crate::Align::Center => 0.0,
+            crate::Align::Right => spare,
+        };
+        let (pad_x, pad_y) = (
+            (w - content.size.w) / 2.0 + lean,
+            (h - content.size.h) / 2.0,
+        );
         let shift = |r: Rect| Rect {
             x: r.x + pad_x,
             y: r.y + pad_y,
@@ -833,10 +844,11 @@ const GAP_Y: f32 = 12.0;
 const IMAGE_FALLBACK: f32 = 120.0;
 const IMAGE_MAX: f32 = 4000.0;
 
-/// 所有前缀在量字时就预留宽度，图标之间留出间隔。
+/// 所有前缀在量字时就预留宽度。标记互相叠住半个字号，前面的画在上层
+/// （docs/format/06 §1.1）。
 fn prefix_width(count: usize, font_size: f32, number: Option<crate::Size>) -> (f32, f32, f32, f32) {
     let cell = font_size * 4. / 3.;
-    let step = cell + 3.;
+    let step = cell - font_size / 2.;
     let markers_w = if count == 0 {
         0.
     } else {

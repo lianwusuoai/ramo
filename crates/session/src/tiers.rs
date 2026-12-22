@@ -123,7 +123,15 @@ const EXPERIMENTAL: &[(&str, &str)] = &[
     ("import.otherMindMap", "实验：只覆盖常见的其他导图格式"),
     ("import.template", "实验：没有用原版模板文件验收"),
     ("import.customTheme", "实验：没有用原版主题文件验收"),
-    ("link.", "实验：抓取网页需要联网，嵌入网页没有画面"),
+    (
+        "link.webDisplayMode",
+        "实验：抓取网页需要联网，嵌入网页没有画面",
+    ),
+    ("link.refresh", "实验：抓取网页需要联网，嵌入网页没有画面"),
+    (
+        "link.resetEmbedSize",
+        "实验：抓取网页需要联网，嵌入网页没有画面",
+    ),
     ("audio.", "实验：只管理文件里的音频，没有接系统音频播放"),
     (
         "pitch.video",

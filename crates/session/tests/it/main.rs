@@ -37,6 +37,7 @@ mod structure_ext;
 mod style;
 mod task;
 mod theme_ext;
+mod theme_objects;
 mod title_layout;
 mod tools_ext;
 mod topic_edit;

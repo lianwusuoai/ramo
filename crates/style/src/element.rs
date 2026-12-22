@@ -1,6 +1,9 @@
 //! 外框、联系、概要、专区这类「附属对象」自己的样式。
 //!
-//! 它们的样式写在对象的 `style.properties` 里，不经过主题的类别和画布主题解析。
+//! 对象自己写的样式在 `style.properties` 里；没写的键依次查画布主题里同名的类别
+//! （`boundary`、`summary`、`relationship`）和兜底表（docs/format/03 §5.5）。
+//! 公开样本里的外框和关系线九成以上只靠主题上色，只读对象自己的样式会全部画错。
+//!
 //! 导出和桌面画布以前各自读一遍、各自记一套键名，两边慢慢对不上：命令和原版文件
 //! 写的是 `line-color`、`line-width`、`fo:color` 这类键，旧代码只认 `lineColor`
 //! 一类写法，原版文件里外框标题的颜色因此一直没画出来。这里统一读取，两边共用。
@@ -9,7 +12,8 @@
 //! 联系用 `line-pattern`、`line-width`、`shape-class`、`fo:font-size` 等）。
 //! 驼峰写法是早期实现留下的，继续兼容读取。
 
-use crate::{Color, LinePattern};
+use crate::{Cascade, Color, LinePattern, fallback};
+use mm_model::Document;
 use serde_json::Value;
 
 /// 附属对象样式里读得到的部分。`None` 表示文件没写，由调用方用自己的默认值。
@@ -23,6 +27,9 @@ pub struct ElementStyle {
     pub fill_opacity: Option<f32>,
     /// 形状类别的完整值，例如 `org.xmind.boundaryShape.rect`。
     pub shape: Option<String>,
+    /// 起点、终点箭头类别的完整值，例如 `org.xmind.arrowShape.triangle`。
+    pub arrow_begin: Option<String>,
+    pub arrow_end: Option<String>,
     pub text_color: Option<Color>,
     pub font_size: Option<f32>,
     pub font_family: Option<String>,
@@ -31,15 +38,14 @@ pub struct ElementStyle {
 }
 
 impl ElementStyle {
-    /// 从对象（外框、联系、概要、专区的 JSON）读样式。
+    /// 只读对象（外框、联系、概要、专区的 JSON）自己写的样式。
     pub fn of(item: &Value) -> ElementStyle {
-        let props = item.get("style").and_then(|s| s.get("properties"));
-        let text = |keys: &[&str]| -> Option<&str> {
-            keys.iter()
-                .find_map(|k| props.and_then(|p| p.get(*k)).and_then(Value::as_str))
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-        };
+        ElementStyle::from_lookup(&|keys| own(item, keys))
+    }
+
+    /// `lookup` 接受同一属性的几种键名，标准写法在最前面。
+    fn from_lookup(lookup: &dyn Fn(&[&str]) -> Option<String>) -> ElementStyle {
+        let text = |keys: &[&str]| lookup(keys).filter(|s| s != "inherited");
         let number = |keys: &[&str]| -> Option<f32> {
             text(keys)
                 .and_then(|s| {
@@ -50,22 +56,26 @@ impl ElementStyle {
                 })
                 .filter(|v| v.is_finite() && *v >= 0.0)
         };
-        let color = |keys: &[&str]| text(keys).and_then(Color::parse);
+        let color = |keys: &[&str]| text(keys).as_deref().and_then(Color::parse);
         ElementStyle {
             line_color: color(&["line-color", "lineColor", "svg:stroke"]),
             line_width: number(&["line-width", "lineWidth", "svg:stroke-width"])
                 .map(|w| w.min(40.0)),
-            line_pattern: text(&["line-pattern", "linePattern"]).map(LinePattern::parse),
+            line_pattern: text(&["line-pattern", "linePattern"])
+                .as_deref()
+                .map(LinePattern::parse),
             fill: color(&["svg:fill", "fillColor"]),
             fill_opacity: number(&["svg:opacity", "fill-opacity", "fillOpacity"])
                 .map(|v| v.clamp(0.0, 1.0)),
-            shape: text(&["shape-class", "summary-shape-class"]).map(str::to_string),
+            shape: text(&["shape-class", "summary-shape-class"]),
+            arrow_begin: text(&["arrow-begin-class"]),
+            arrow_end: text(&["arrow-end-class"]),
             text_color: color(&["fo:color", "textColor"]),
             font_size: number(&["fo:font-size"]).map(|v| v.clamp(4.0, 400.0)),
-            font_family: text(&["fo:font-family"]).map(str::to_string),
+            font_family: text(&["fo:font-family"]),
             bold: text(&["fo:font-weight"])
                 .is_some_and(|w| w == "bold" || w.parse::<u32>().is_ok_and(|n| n >= 600)),
-            italic: text(&["fo:font-style"]) == Some("italic"),
+            italic: text(&["fo:font-style"]).as_deref() == Some("italic"),
         }
     }
 
@@ -91,6 +101,54 @@ impl ElementStyle {
         self.shape
             .as_deref()
             .map(|s| s.rsplit('.').next().unwrap_or(s))
+    }
+}
+
+fn own(item: &Value, keys: &[&str]) -> Option<String> {
+    let props = item.get("style")?.get("properties")?;
+    keys.iter()
+        .find_map(|k| crate::text(props.get(*k)?))
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+/// 按画布主题解析附属对象样式。同一张画布上的对象共用一个。
+pub struct Elements<'a> {
+    cascade: Cascade<'a>,
+    background: Color,
+}
+
+impl<'a> Elements<'a> {
+    pub fn new(doc: &'a Document, sheet: usize) -> Option<Elements<'a>> {
+        let (cascade, background) = Cascade::of(doc.sheets().get(sheet)?);
+        Some(Elements {
+            cascade,
+            background,
+        })
+    }
+
+    /// `class` 是 `boundary`、`summary` 或 `relationship`。
+    pub fn style(&self, class: &str, item: &Value) -> ElementStyle {
+        let user = item.get("class").and_then(Value::as_str).unwrap_or("");
+        let mut style = ElementStyle::from_lookup(&|keys| {
+            own(item, keys).or_else(|| {
+                let key = keys.first()?;
+                user.split_whitespace()
+                    .chain([class])
+                    .find_map(|c| self.cascade.class_value(c, key))
+                    .or_else(|| fallback::value(class, key).map(str::to_string))
+            })
+        });
+        // 文字没写颜色时按底色自动挑（docs/format/03 §5.3.1）：外框标题的底色是外框线色，
+        // 关系线标题直接落在画布上。
+        if style.text_color.is_none() {
+            let under = match (class, style.line_color) {
+                ("boundary", Some(line)) => line.over(self.background),
+                _ => self.background,
+            };
+            style.text_color = Some(Color::readable_on(under, &self.cascade.text_candidates));
+        }
+        style
     }
 }
 

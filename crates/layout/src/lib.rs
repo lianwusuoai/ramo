@@ -5,6 +5,8 @@
 //!
 //! 每个主题按自己所属的结构给子主题排位，不同结构可以混用，做法见 `engine` 模块。
 
+mod boundaries;
+pub use boundaries::{Boundary, BoundaryTitle, parse_range};
 mod draw;
 mod engine;
 pub use engine::map_cuts;
@@ -579,6 +581,10 @@ pub struct SheetLayout {
     /// 分支线。括号图里一个括号算两条，中间的子主题没有线。
     pub links: Vec<Link>,
     pub relationships: Vec<Relationship>,
+    /// 外框，按绘制顺序：外层在前。
+    pub boundaries: Vec<Boundary>,
+    /// 范围不合法而画不出的外框个数。
+    pub skipped_boundaries: usize,
     pub bounds: Rect,
     /// 画布背景色。
     pub background: Color,
@@ -671,12 +677,14 @@ pub fn layout_reusing(
 
     // 画布范围包住全部主题盒与表格格子（格子带内边距，会比格内主题盒更大，
     // 不并入时导出会把表格外框裁掉）。
-    let relationships = relationships::layout(doc, sheet, &tree.nodes, measurer);
+    let (boundaries, skipped_boundaries) = boundaries::layout(doc, sheet, &tree.nodes, measurer);
+    let relationships = relationships::layout(doc, sheet, &tree.nodes, &boundaries, measurer);
     let bounds = tree
         .nodes
         .iter()
         .map(Placed::occupied)
         .chain(relationships.iter().map(|r| r.bounds))
+        .chain(boundaries.iter().map(Boundary::bounds))
         .chain(arranged.table_cells.iter().map(|c| c.rect))
         .reduce(|a, b| a.union(&b))
         .unwrap_or_default();
@@ -695,6 +703,8 @@ pub fn layout_reusing(
         unsupported_structure: arranged.unsupported,
         links: arranged.links,
         relationships,
+        boundaries,
+        skipped_boundaries,
         nodes: tree.nodes,
         bounds,
         background: styles.background,
@@ -767,6 +777,16 @@ impl Texture {
     }
 }
 
+/// 主题盒子最窄多少。原版没有下限，空标题只剩内边距（docs/format/06 §1.2）；
+/// 本软件自己的默认外观留一点宽度，空主题才点得中。
+pub(crate) fn min_width(builtin_theme: bool, metrics: &Metrics) -> f32 {
+    if builtin_theme {
+        metrics.min_width
+    } else {
+        0.0
+    }
+}
+
 enum Resize {
     Same,
     Width,
@@ -826,7 +846,7 @@ impl SheetLayout {
         let (x, y) = padding(&node.style, self.builtin_theme, &metrics);
         let (w, h) = draw::grow(
             node.style.shape,
-            (size.w + 2. * x).max(metrics.min_width),
+            (size.w + 2. * x).max(min_width(self.builtin_theme, &metrics)),
             size.h + 2. * y,
         );
         node.pad_x = (w - size.w) / 2.;
@@ -1036,12 +1056,16 @@ impl SheetLayout {
     }
 
     fn finish_geometry(&mut self, doc: &Document, sheet: usize, measurer: &dyn TextMeasurer) {
-        self.relationships = relationships::layout(doc, sheet, &self.nodes, measurer);
+        (self.boundaries, self.skipped_boundaries) =
+            boundaries::layout(doc, sheet, &self.nodes, measurer);
+        self.relationships =
+            relationships::layout(doc, sheet, &self.nodes, &self.boundaries, measurer);
         self.bounds = self
             .nodes
             .iter()
             .map(Placed::occupied)
             .chain(self.relationships.iter().map(|r| r.bounds))
+            .chain(self.boundaries.iter().map(Boundary::bounds))
             .chain(self.table_cells.iter().map(|c| c.rect))
             .reduce(|a, b| a.union(&b))
             .unwrap_or_default();

@@ -104,6 +104,74 @@ pub enum Connector {
 }
 
 impl Connector {
+    /// 要圆角的折线换成带圆弧的路径，其余形状原样返回。线段太短时圆角跟着缩小。
+    pub(crate) fn round_corners(self, radius: f32) -> Connector {
+        let points = match self {
+            Connector::Polyline {
+                points,
+                rounded: true,
+            } if points.len() > 2 => points,
+            other => return other,
+        };
+        let toward = |from: (f32, f32), to: (f32, f32)| {
+            let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+            let len = dx.hypot(dy);
+            let step = (radius.min(len / 2.0) / len.max(0.001)).min(0.5);
+            (from.0 + dx * step, from.1 + dy * step)
+        };
+        let mut path = vec![Seg::Move(points[0])];
+        for w in points.windows(3) {
+            path.push(Seg::Line(toward(w[1], w[0])));
+            path.push(Seg::Quad(w[1], toward(w[1], w[2])));
+        }
+        path.extend(points.last().map(|&p| Seg::Line(p)));
+        Connector::Path(path)
+    }
+
+    /// 去掉起点一侧落在 `rect` 里面的部分。整条线都在里面时原样返回。
+    pub(crate) fn outside(self, rect: crate::Rect) -> Connector {
+        let inside = |p: (f32, f32)| {
+            p.0 > rect.x && p.0 < rect.right() && p.1 > rect.y && p.1 < rect.bottom()
+        };
+        // 在 [0, 1] 里二分找穿出边框的位置，`at` 给出参数对应的点。
+        let exit = |at: &dyn Fn(f32) -> (f32, f32)| {
+            let (mut lo, mut hi) = (0.0f32, 1.0f32);
+            for _ in 0..20 {
+                let mid = (lo + hi) / 2.0;
+                if inside(at(mid)) { lo = mid } else { hi = mid }
+            }
+            hi
+        };
+        let mix =
+            |a: (f32, f32), b: (f32, f32), t: f32| (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
+        match self {
+            Connector::Curve(p) if inside(p[0]) && !inside(p[3]) => {
+                // de Casteljau 分割，留下后半段。
+                let split = |t: f32| {
+                    let (a, b, c) = (mix(p[0], p[1], t), mix(p[1], p[2], t), mix(p[2], p[3], t));
+                    let (d, e) = (mix(a, b, t), mix(b, c, t));
+                    [mix(d, e, t), e, c, p[3]]
+                };
+                let t = exit(&|t| split(t)[0]);
+                Connector::Curve(split(t))
+            }
+            Connector::Polyline {
+                mut points,
+                rounded,
+            } if points.iter().any(|&p| !inside(p)) => {
+                while points.len() > 1 && inside(points[1]) {
+                    points.remove(0);
+                }
+                if points.len() > 1 && inside(points[0]) {
+                    let (a, b) = (points[0], points[1]);
+                    points[0] = mix(a, b, exit(&|t| mix(a, b, t)));
+                }
+                Connector::Polyline { points, rounded }
+            }
+            other => other,
+        }
+    }
+
     /// 把连线展平成若干段折线，曲线按固定段数取点。供画虚线这类只认折线的场合用。
     pub fn flatten(&self) -> Vec<Vec<(f32, f32)>> {
         const CUBIC_STEPS: usize = 24;

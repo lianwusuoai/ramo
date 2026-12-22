@@ -17,7 +17,7 @@ mod theme;
 pub use theme::builtin as builtin_theme;
 
 pub use color::Color;
-pub use element::ElementStyle;
+pub use element::{ElementStyle, Elements};
 
 use mm_model::{Document, Slot, TopicKey};
 use serde_json::Value;
@@ -330,6 +330,43 @@ const INHERIT_WHEN_MISSING: &[&str] = &[
 const SHEET_WIDE_KEYS: &[&str] = &["line-width", "line-pattern", "fo:font-family"];
 
 impl<'a> Cascade<'a> {
+    /// 一张画布的层叠来源和画布底色。
+    fn of(entry: &'a mm_model::Sheet) -> (Cascade<'a>, Color) {
+        let file_theme = entry.extra.get("theme").filter(|t| t.is_object());
+        let theme = file_theme.unwrap_or(&theme::BUILTIN);
+        let mut cascade = Cascade {
+            theme,
+            map: properties(theme.get("map")),
+            sheet_style: properties(entry.extra.get("style")),
+            multi_colors: Vec::new(),
+            has_color_theme: theme.get("colorThemeId").is_some_and(|id| !id.is_null()),
+            text_candidates: Vec::new(),
+            compact: entry
+                .extra
+                .get("compactLayoutModeLevel")
+                .and_then(Value::as_str)
+                == Some("Second"),
+        };
+        let colors = |key: &str| -> Vec<Color> {
+            cascade
+                .map_value(key)
+                .map(|list| list.split_whitespace().filter_map(Color::parse).collect())
+                .unwrap_or_default()
+        };
+        let (multi, list) = (colors("multi-line-colors"), colors("color-list"));
+        cascade.text_candidates = match (list.is_empty(), multi.is_empty()) {
+            (false, _) => list,
+            (true, false) => multi.clone(),
+            (true, true) => vec![Color::WHITE, Color::BLACK],
+        };
+        cascade.multi_colors = multi;
+        let background = cascade
+            .map_value("svg:fill")
+            .and_then(|v| Color::parse(&v))
+            .unwrap_or(Color::WHITE);
+        (cascade, background)
+    }
+
     /// 画布属性：画布自己的 style 优先，其次 theme.map。
     fn map_value(&self, key: &str) -> Option<String> {
         self.sheet_style
@@ -433,39 +470,8 @@ pub fn resolve_branch(
             k = doc.topic(k)?.parent()?;
         }
     }
-    let builtin = theme::builtin();
+    let (cascade, background) = Cascade::of(entry);
     let file_theme = entry.extra.get("theme").filter(|t| t.is_object());
-    let theme = file_theme.unwrap_or(&builtin);
-    let mut cascade = Cascade {
-        theme,
-        map: properties(theme.get("map")),
-        sheet_style: properties(entry.extra.get("style")),
-        multi_colors: Vec::new(),
-        has_color_theme: theme.get("colorThemeId").is_some_and(|id| !id.is_null()),
-        text_candidates: Vec::new(),
-        compact: entry
-            .extra
-            .get("compactLayoutModeLevel")
-            .and_then(Value::as_str)
-            == Some("Second"),
-    };
-    let colors = |key: &str| -> Vec<Color> {
-        cascade
-            .map_value(key)
-            .map(|list| list.split_whitespace().filter_map(Color::parse).collect())
-            .unwrap_or_default()
-    };
-    let (multi, list) = (colors("multi-line-colors"), colors("color-list"));
-    cascade.text_candidates = match (list.is_empty(), multi.is_empty()) {
-        (false, _) => list,
-        (true, false) => multi.clone(),
-        (true, true) => vec![Color::WHITE, Color::BLACK],
-    };
-    cascade.multi_colors = multi;
-    let background = cascade
-        .map_value("svg:fill")
-        .and_then(|v| Color::parse(&v))
-        .unwrap_or(Color::WHITE);
 
     let mut topics: HashMap<TopicKey, TopicStyle> = HashMap::new();
     let mut defaults = HashMap::new();

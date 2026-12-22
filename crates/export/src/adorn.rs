@@ -8,7 +8,8 @@
 //! 只读文档与布局结果，不修改任何东西。
 
 use mm_layout::{
-    Color, Kind, LegendDraw, Placed, Rect, Shape, SheetLayout, Side, TextMeasurer, TopicStyle,
+    Boundary, Color, Kind, LegendDraw, Placed, Rect, Shape, SheetLayout, Side, TextMeasurer,
+    TopicStyle,
 };
 use mm_model::{Document, TopicKey};
 use serde_json::Value;
@@ -22,8 +23,8 @@ pub struct RelDraw {
     pub id: String,
     /// SVG path 的 `d`，布局坐标系。
     pub d: String,
-    pub dashed: bool,
-    pub arrows: Vec<[(f32, f32); 3]>,
+    pub pattern: mm_layout::LinePattern,
+    pub arrows: Vec<Vec<(f32, f32)>>,
     pub caption: Option<Rect>,
     pub stroke: Color,
     pub width: f32,
@@ -39,26 +40,6 @@ pub struct RelDraw {
     /// 两端控制点的绝对位置（布局坐标；无控制点时退化为连线三分点）。
     pub ctrl1: (f32, f32),
     pub ctrl2: (f32, f32),
-}
-
-/// 一个要画的外框。
-#[derive(Clone, Debug)]
-pub struct BoundaryDraw {
-    pub file_id: String,
-    /// 外框宿主题（范围相对它的普通子主题下标）。W8 追加：画布手柄拖动需要。
-    pub parent: TopicKey,
-    /// 覆盖范围（闭区间下标）。master 外框为 None（不可拖动）。
-    pub range: Option<(usize, usize)>,
-    pub body: Rect,
-    pub radius: f32,
-    pub fill: Option<(Color, f32)>,
-    pub stroke: Color,
-    pub stroke_width: f32,
-    pub dashed: bool,
-    /// 标题文字、左下角坐标与颜色。
-    pub title: Option<(f32, f32, String, Color)>,
-    /// 标题字号；文件没写时为 14。
-    pub title_size: f32,
 }
 
 /// 一个概要：括号 + 概要主题节点。
@@ -110,7 +91,8 @@ pub const ZONE_TITLE_HEIGHT: f32 = 34.0;
 #[derive(Clone, Debug, Default)]
 pub struct Adornments {
     pub relationships: Vec<RelDraw>,
-    pub boundaries: Vec<BoundaryDraw>,
+    /// 外框，几何见 `mm_layout::Boundary`。
+    pub boundaries: Vec<Boundary>,
     /// 专区，按文件数组顺序（arrange* 命令排序后的层序，末尾最上层）。
     pub zones: Vec<ZoneDraw>,
     /// 数据不合法（缺 position/size、宽高非正）而没有画出的专区个数。
@@ -155,7 +137,7 @@ impl Adornments {
             grow(rel.bounds);
         }
         for b in &self.boundaries {
-            grow(b.body);
+            grow(b.bounds());
         }
         for z in &self.zones {
             grow(z.body);
@@ -219,9 +201,10 @@ pub fn adorn_sheet(
 
     compute_relationships(sheet_obj, layout, &mut out);
     compute_zones(sheet_obj, &mut out);
+    out.boundaries = layout.boundaries.clone();
+    out.skipped_boundaries = layout.skipped_boundaries;
     // 逐主题计算外框、概要、标注、编号。显式栈，不用递归。
     let mut stack = vec![sheet_obj.root];
-    let mut done_boundaries = std::collections::HashSet::new();
     while let Some(key) = stack.pop() {
         let Some(topic) = doc.topic(key) else {
             continue;
@@ -239,21 +222,8 @@ pub fn adorn_sheet(
             measurer,
             style_of,
         };
-        boundaries_for(&cx, key, topic, pi, &mut done_boundaries, &mut out);
         summaries_for(&cx, key, topic, pi, &mut out);
         callouts_for(&cx, key, pi, &mut out);
-    }
-    // 画布「显示外框标题」关掉时不画外框标题（showBoundaryTitle，与联系标题的
-    // showRelationshipTitle 同一处理）。
-    if sheet_obj
-        .extra
-        .get("showBoundaryTitle")
-        .and_then(Value::as_bool)
-        == Some(false)
-    {
-        for boundary in &mut out.boundaries {
-            boundary.title = None;
-        }
     }
     // 图例属于整张画布：分支导出（布局根不是画布中心主题）时 legend_layout 不给结果。
     out.legend = mm_layout::legend_layout(doc, sheet, layout, measurer);
@@ -412,7 +382,16 @@ fn compute_relationships(sheet: &mm_model::Sheet, layout: &SheetLayout, out: &mu
         let [(x, y), (a, b), (c, d), (u, v)] = r.points;
         out.relationships.push(RelDraw {
             id: r.id.clone(),
-            d: format!("M{x:.1} {y:.1} C{a:.1} {b:.1} {c:.1} {d:.1} {u:.1} {v:.1}"),
+            d: match &r.bends {
+                None => format!("M{x:.1} {y:.1} C{a:.1} {b:.1} {c:.1} {d:.1} {u:.1} {v:.1}"),
+                Some(bends) => {
+                    let list: Vec<String> = bends
+                        .iter()
+                        .map(|(x, y)| format!("{x:.1} {y:.1}"))
+                        .collect();
+                    format!("M{}", list.join(" L"))
+                }
+            },
             stroke: r.stroke,
             width: r.width,
             bounds: r.bounds,
@@ -420,7 +399,7 @@ fn compute_relationships(sheet: &mm_model::Sheet, layout: &SheetLayout, out: &mu
             ctrl1,
             ctrl2,
             end2,
-            dashed: r.dashed,
+            pattern: r.pattern,
             arrows: r.arrows.clone(),
             caption: r.title.as_ref().map(|(_, rect)| *rect),
             title: r.title.as_ref().map(|(s, rect)| {
@@ -501,91 +480,6 @@ pub(crate) struct AuxCtx<'a> {
     pub at: &'a HashMap<TopicKey, usize>,
     pub measurer: &'a dyn TextMeasurer,
     pub style_of: &'a dyn Fn(TopicKey) -> Option<TopicStyle>,
-}
-
-// ---- 外框 ----
-
-fn boundaries_for(
-    cx: &AuxCtx,
-    parent_key: TopicKey,
-    topic: &mm_model::Topic,
-    parent_index: usize,
-    done: &mut std::collections::HashSet<String>,
-    out: &mut Adornments,
-) {
-    let (doc, layout, at) = (cx.doc, cx.layout, cx.at);
-    let Some(items) = topic.extra.get("boundaries").and_then(Value::as_array) else {
-        return;
-    };
-    for item in items {
-        let file_id = item
-            .get("id")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string();
-        if !file_id.is_empty() && !done.insert(file_id.clone()) {
-            continue;
-        }
-        let range = item.get("range").and_then(Value::as_str).unwrap_or("");
-        let inner = if range == "master" {
-            Some(branch_union(&layout.nodes, parent_index))
-        } else {
-            range_union(doc, parent_key, parent_index, range, layout, at)
-        };
-        let Some(inner) = inner else {
-            out.skipped_boundaries += 1;
-            continue;
-        };
-        // 外框样式：键名与原版文件一致，见 mm_style::ElementStyle。
-        let style = mm_layout::ElementStyle::of(item);
-        let line_width = style.line_width.unwrap_or(2.0);
-        let line_color = style.line_color.unwrap_or(Color::rgb(0x76, 0x7c, 0x88));
-        let dashed = style.dashed();
-        // 兜底主题：外框默认填充接近透明的灰（推断，未经原版确认）。
-        let fill = style.fill.map(|c| (c, style.fill_opacity.unwrap_or(1.0)));
-        // 体外扩 9 + 线宽（docs/format/06 §3.2）。
-        let pad = 9.0 + line_width;
-        let body = Rect {
-            x: inner.x - pad,
-            y: inner.y - pad,
-            w: inner.w + pad * 2.0,
-            h: inner.h + pad * 2.0,
-        };
-        let radius = style.boundary_radius(line_width, body.w, body.h);
-        let title_size = style.font_size.unwrap_or(14.0);
-        let title = item
-            .get("title")
-            .and_then(Value::as_str)
-            .filter(|t| !t.is_empty())
-            .map(|t| {
-                let text_color = style.text_color.unwrap_or(Color::rgb(0x33, 0x33, 0x33));
-                // 标题坐在体上边外侧：左下角 = (体左 + 15 + lw, 体上)。
-                (
-                    body.x + 15.0 + line_width,
-                    body.y - 4.0,
-                    t.to_string(),
-                    text_color,
-                )
-            });
-        let range_idx = if range == "master" {
-            None
-        } else {
-            parse_range(range)
-        };
-        out.boundaries.push(BoundaryDraw {
-            file_id,
-            parent: parent_key,
-            range: range_idx,
-            body,
-            radius,
-            fill,
-            stroke: line_color,
-            stroke_width: line_width.max(0.5),
-            dashed,
-            title,
-            title_size,
-        });
-    }
 }
 
 // ---- 概要 ----

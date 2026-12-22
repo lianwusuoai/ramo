@@ -5626,3 +5626,56 @@ fn language_switch_keeps_menu_actions_shortcuts_and_document() {
         assert!(h.state().session().is_dirty());
     }
 }
+
+/// 点主题右侧的链接图标交给系统浏览器；点主题链接跳过去。
+#[test]
+fn clicking_the_link_icon_opens_it() {
+    let mut h = harness();
+    build_small_tree(&mut h);
+    let (a, b) = (id_by_title(&h, "A"), id_by_title(&h, "B"));
+    let click_icon = |h: &mut Harness<'_, App>, id: &str| -> Vec<String> {
+        h.run();
+        let state = h.state();
+        let layout = state.layout().unwrap();
+        let key = doc(h).find(id).unwrap();
+        let node = layout.nodes.iter().find(|n| n.topic == key).unwrap();
+        let icon = node.markers.last().unwrap();
+        let zoom = state.view().zoom;
+        let at = state.topic_screen_rect(id).unwrap().min
+            + egui::vec2(icon.x + icon.size / 2.0, icon.y + icon.size / 2.0) * zoom;
+        h.hover_at(at);
+        pointer(h, at, true);
+        h.run();
+        pointer(h, at, false);
+        // 打开网址的指令只出现在一帧的输出里，逐帧收集。
+        let mut opened = Vec::new();
+        for _ in 0..4 {
+            h.step();
+            for c in &h.output().platform_output.commands {
+                if let egui::OutputCommand::OpenUrl(u) = c {
+                    opened.push(u.url.clone());
+                }
+            }
+        }
+        opened
+    };
+    h.state_mut()
+        .run_for_agent(
+            "insert.webLink",
+            serde_json::json!({"topic": a, "url": "https://example.com/x"})
+                .as_object()
+                .unwrap(),
+        )
+        .unwrap();
+    assert_eq!(click_icon(&mut h, &a), ["https://example.com/x"]);
+    h.state_mut()
+        .run_for_agent(
+            "insert.topicLink",
+            serde_json::json!({"topic": a, "target": b})
+                .as_object()
+                .unwrap(),
+        )
+        .unwrap();
+    assert!(click_icon(&mut h, &a).is_empty());
+    assert_eq!(h.state().selected(), Some(b.as_str()));
+}

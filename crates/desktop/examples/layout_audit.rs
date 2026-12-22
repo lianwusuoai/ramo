@@ -98,7 +98,7 @@ fn audit(l: &SheetLayout, doc: &mm_model::Document, sheet: usize) -> serde_json:
         "nodes":l.nodes.len(), "overlaps":pairs, "branchHits":branches,
         "relationHits":relations, "explicitHits":manual, "labelHits":labels, "overflow":overflow,
         "examples":examples,"unsupported":l.unsupported_structure,"skipped":l.skipped_aux,
-        "structure":l.structure.name(),"boundaries":mm_desktop::relzone_canvas::sheet_boundaries(doc,l).len(),
+        "structure":l.structure.name(),"boundaries":mm_desktop::relzone_canvas::sheet_boundaries(l).len(),
         "markers":l.nodes.iter().map(|n|n.markers.len()).sum::<usize>(),
         "images":l.nodes.iter().filter(|n|n.image.is_some()).count(),
         "floating":l.nodes.iter().skip(1).filter(|n|n.parent.is_none()).count(),
