@@ -3549,20 +3549,79 @@ fn copy_event_not_stolen_during_edit() {
     );
 }
 
+/// 系统剪贴板里还是自己复制的那段文字时，用窗口内的完整快照。
 #[test]
-fn desktop_paste_uses_internal_snapshot_only() {
+fn desktop_paste_uses_internal_snapshot_for_own_text() {
     let mut h = harness();
     build_small_tree(&mut h);
     h.event(egui::Event::Copy);
     h.run();
     let a = id_by_title(&h, "A");
     h.state_mut().select(Some(&a));
-    // 此时内部剪贴板已有 B
 
-    h.event(egui::Event::Paste("外部".into()));
+    h.event(egui::Event::Paste("B".into()));
     h.run();
 
     assert_eq!(children_of(&h, "A"), vec!["A1", "B"]);
+}
+
+/// 从别的软件复制了新内容，粘贴的就是新内容，按缩进分层。
+#[test]
+fn desktop_paste_takes_text_from_other_apps() {
+    let mut h = harness();
+    build_small_tree(&mut h);
+    h.event(egui::Event::Copy);
+    h.run();
+    let a = id_by_title(&h, "A");
+    h.state_mut().select(Some(&a));
+
+    h.event(egui::Event::Paste("外部\n\t下一层".into()));
+    h.run();
+
+    assert_eq!(children_of(&h, "A"), vec!["A1", "外部"]);
+    assert_eq!(children_of(&h, "外部"), vec!["下一层"]);
+    h.state_mut().perform(Action::Undo);
+    assert_eq!(children_of(&h, "A"), vec!["A1"]);
+}
+
+#[test]
+fn desktop_pastes_a_screenshot_as_a_picture_topic() {
+    let mut h = harness();
+    build_small_tree(&mut h);
+    let a = id_by_title(&h, "A");
+    h.state_mut().select(Some(&a));
+    let shot = egui::ColorImage::filled([800, 200], egui::Color32::from_rgb(10, 200, 30));
+    h.event(egui::Event::PasteImage(std::sync::Arc::new(shot)));
+    h.run();
+
+    let doc = doc(&h);
+    let kids = doc.topic(doc.find(&a).unwrap()).unwrap().children();
+    let image = &doc.topic(*kids.last().unwrap()).unwrap().extra["image"];
+    assert!(image["src"].as_str().unwrap().starts_with("xap:resources/"));
+    assert_eq!(
+        (image["width"].as_u64(), image["height"].as_u64()),
+        (Some(400), Some(100))
+    );
+}
+
+#[test]
+fn desktop_copy_offers_an_indented_outline_to_other_apps() {
+    let mut h = harness();
+    build_small_tree(&mut h);
+    let a = id_by_title(&h, "A");
+    h.state_mut().select(Some(&a));
+    h.event(egui::Event::Copy);
+    h.step();
+    let copied = h
+        .output()
+        .platform_output
+        .commands
+        .iter()
+        .find_map(|c| match c {
+            egui::OutputCommand::CopyText(text) => Some(text.clone()),
+            _ => None,
+        });
+    assert_eq!(copied.as_deref(), Some("A\n\tA1"));
 }
 
 #[test]
