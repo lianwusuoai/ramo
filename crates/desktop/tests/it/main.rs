@@ -5278,6 +5278,7 @@ mod pitch;
 mod raster;
 
 mod relzone;
+mod smooth;
 
 /// W8：菜单动作常量（Action 是 pub 枚举，测试直接构造）。
 pub(crate) fn zone_tool_action() -> Action {

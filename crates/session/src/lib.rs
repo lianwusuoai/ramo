@@ -14,10 +14,13 @@ mod history;
 mod ids;
 mod local_history;
 mod preferences;
+mod preview;
 pub mod recovery;
 mod store;
 pub mod tiers;
 use preferences::Preferences;
+
+pub use preview::{Preview, PreviewJob};
 
 pub use commands::{Args, CommandSpec, Effect, ParamKind, ParamSpec};
 pub use error::CommandError;
@@ -160,6 +163,7 @@ pub struct Session {
     recent: Vec<String>,
     prefs: Preferences,
     document_token: Arc<()>,
+    preview: preview::PreviewCache,
     sheet_clipboard: Option<Arc<SheetClipboard>>,
     topic_clipboard: Option<Arc<TopicClipboard>>,
     marker_clipboard: Option<String>,
@@ -242,6 +246,7 @@ impl Session {
             prefs: Preferences::default(),
             toolbar_text: false,
             document_token: Arc::new(()),
+            preview: preview::PreviewCache::default(),
             sheet_clipboard: None,
             topic_clipboard: None,
             marker_clipboard: None,
@@ -341,6 +346,7 @@ impl Session {
             prefs: Preferences::default(),
             toolbar_text: false,
             document_token: Arc::new(()),
+            preview: preview::PreviewCache::default(),
             sheet_clipboard: None,
             topic_clipboard: None,
             marker_clipboard: None,
@@ -381,6 +387,7 @@ impl Session {
             prefs: Preferences::default(),
             toolbar_text: false,
             document_token: Arc::new(()),
+            preview: preview::PreviewCache::default(),
             sheet_clipboard: None,
             topic_clipboard: None,
             marker_clipboard: None,
@@ -1441,7 +1448,7 @@ impl Session {
                     (bytes, reopened)
                 }
                 None => {
-                    let preview = commands::thumbnail(self);
+                    let preview = self.preview_for_save();
                     let bytes = self
                         .package
                         .write_with_thumbnail(&self.doc, preview.as_deref())?;

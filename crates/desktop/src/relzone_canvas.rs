@@ -846,7 +846,8 @@ pub fn paint_underlay(
         if let Some((tx, ty, text)) = &b.title {
             let font = b.title_size * zoom;
             if font >= 4.0 {
-                painter.text(
+                crate::topic_text::canvas_text(
+                    painter,
                     point(*tx, *ty),
                     egui::Align2::LEFT_BOTTOM,
                     text,
@@ -889,7 +890,8 @@ fn paint_zone(
         painter.rect_filled(title_rect, 3.0 * zoom, with_alpha(c32(z.stroke), 0.85));
         let font = 14.0 * zoom;
         if font >= 4.0 {
-            painter.text(
+            crate::topic_text::canvas_text(
+                painter,
                 title_rect.center(),
                 egui::Align2::CENTER_CENTER,
                 text,
@@ -1025,7 +1027,8 @@ pub fn paint_overlay(
                 5. * zoom,
                 Color32::WHITE,
             );
-            painter.text(
+            crate::topic_text::canvas_text(
+                painter,
                 at,
                 egui::Align2::CENTER_CENTER,
                 title,

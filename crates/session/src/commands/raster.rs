@@ -1,5 +1,7 @@
 use super::*;
 use mm_export::RasterFormat;
+use mm_format_xmind::Package;
+use mm_model::Document;
 use std::path::PathBuf;
 pub(super) fn export_png(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
     export(session, args, RasterFormat::Png)
@@ -301,24 +303,24 @@ fn export_date(enabled: bool) -> Result<Option<String>, CommandError> {
     Ok(Some(now.date().to_string()))
 }
 
-/// 只替换认识的 PNG 预览。保留未知格式，避免为巨型文档阻塞保存。
-pub(crate) fn thumbnail(session: &Session) -> Option<Vec<u8>> {
-    if !session.is_dirty() || session.doc().live_count() > 4096 || session.package().is_encrypted()
-    {
-        return None;
-    }
-    let old = session
-        .package()
-        .entry_bytes("Thumbnails/thumbnail.png")
-        .ok()??;
+/// 只替换认识的 PNG 预览。保留未知格式，也不为巨型文档重画。
+pub(crate) fn thumbnail_supported(doc: &Document, package: &Package) -> bool {
+    const NAME: &str = "Thumbnails/thumbnail.png";
+    doc.live_count() <= 4096
+        && !package.is_encrypted()
+        && package.entries().iter().any(|e| e.name == NAME)
+}
+
+pub(crate) fn render_thumbnail(doc: &Document, package: &Package) -> Option<Vec<u8>> {
+    let old = package.entry_bytes("Thumbnails/thumbnail.png").ok()??;
     if !old.starts_with(b"\x89PNG\r\n\x1a\n") {
         return None;
     }
-    let (layout, adornments) = export_helpers::layout_with_adornments(session, 0).ok()?;
+    let (layout, adornments) = export_helpers::layout_doc_with_adornments(doc, 0).ok()?;
     mm_export::thumbnail_png(&mm_export::SceneInput {
-        doc: session.doc(),
+        doc,
         layout: &layout,
-        image: &|name| session.package().entry_bytes(name).ok().flatten(),
+        image: &|name| package.entry_bytes(name).ok().flatten(),
         adornments: Some(&adornments),
         overlays: &mm_export::Overlays::default(),
     })

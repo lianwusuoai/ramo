@@ -193,7 +193,8 @@ pub(crate) fn paint_marker(painter: &egui::Painter, origin: Pos2, cell: f32, id:
             }
             Prim::Text { text, size, color } => {
                 if size * cell >= 3.0 {
-                    painter.text(
+                    crate::topic_text::canvas_text(
+                        painter,
                         at((0.5, 0.5)),
                         egui::Align2::CENTER_CENTER,
                         text,
@@ -1378,6 +1379,7 @@ impl App {
         let center = area.center();
         let doc = self.session.doc();
         let point = |x: f32, y: f32| center + view.pan + Vec2::new(x, y) * view.zoom;
+        crate::topic_text::observe_zoom(ui.ctx(), view.zoom);
         let line = (1.5 * view.zoom).clamp(0.6, 3.0);
         let selected = self.selected_key();
         let editing = self.editing.as_ref().and_then(|edit| doc.find(&edit.topic));
@@ -1680,7 +1682,8 @@ impl App {
                     "−".to_string()
                 };
                 if r >= 4.0 {
-                    painter.text(
+                    crate::topic_text::canvas_text(
+                        painter,
                         at,
                         egui::Align2::CENTER_CENTER,
                         label,

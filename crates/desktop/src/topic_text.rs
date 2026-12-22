@@ -24,6 +24,83 @@ pub(crate) fn is_bold_weight(weight: &str) -> bool {
         || weight.parse::<f32>().is_ok_and(|w| w >= 600.0)
 }
 
+/// 比例停住这么久（秒）才按精确字号重画。
+const ZOOM_SETTLE: f64 = 0.12;
+
+#[derive(Clone, Copy)]
+struct Zooming {
+    zoom: f32,
+    until: f64,
+}
+
+fn zooming_id() -> egui::Id {
+    egui::Id::unique("canvas-zooming")
+}
+
+/// 画布每帧画字之前调用，记下比例是不是正在变。
+///
+/// 缩放时每帧字号都不同，逐字重新生成字形是大图缩放卡顿的主因。所以比例变化期间
+/// 只用几档固定字号排字、画的时候再等比缩小；停下来以后补一帧，回到精确字号，
+/// 静止画面与从不缩放时完全一样。
+pub(crate) fn observe_zoom(ctx: &egui::Context, zoom: f32) {
+    let now = ctx.input(|i| i.time);
+    let id = zooming_id();
+    let last = ctx.data(|d| d.get_temp::<Zooming>(id));
+    let until = match last {
+        Some(last) if last.zoom != zoom => now + ZOOM_SETTLE,
+        Some(last) => last.until,
+        None => now,
+    };
+    ctx.data_mut(|d| d.insert_temp(id, Zooming { zoom, until }));
+    if until > now {
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64(until - now));
+    }
+}
+
+/// 字号 `size` 这一帧要用的缩小倍数：按 `size / 倍数` 排字，再缩回来。不在缩放时为 1。
+fn zoom_scale(ctx: &egui::Context, size: f32) -> f32 {
+    let now = ctx.input(|i| i.time);
+    let moving = ctx
+        .data(|d| d.get_temp::<Zooming>(zooming_id()))
+        .is_some_and(|z| now < z.until);
+    if moving && size > 0.0 && size.is_finite() {
+        size / step_up(size)
+    } else {
+        1.0
+    }
+}
+
+/// 不小于 `size` 的最近一档，相邻两档差 √2 倍。只缩小不放大，字不会发糊。
+fn step_up(size: f32) -> f32 {
+    2f32.powf((size.log2() * 2.0).ceil() / 2.0).max(size)
+}
+
+fn add_galley(painter: &egui::Painter, at: Pos2, galley: std::sync::Arc<egui::Galley>, scale: f32) {
+    if scale == 1.0 {
+        painter.galley(at, galley, Color32::BLACK);
+        return;
+    }
+    let mut shape = egui::epaint::TextShape::new(Pos2::ZERO, galley, Color32::BLACK);
+    shape.transform(egui::emath::TSTransform::new(at.to_vec2(), scale));
+    painter.add(shape);
+}
+
+/// 随画布一起缩放的单行文字，用法与 `Painter::text` 相同。
+pub(crate) fn canvas_text(
+    painter: &egui::Painter,
+    at: Pos2,
+    anchor: Align2,
+    text: impl ToString,
+    font: FontId,
+    color: Color32,
+) {
+    let scale = zoom_scale(painter.ctx(), font.size);
+    let font = FontId::new(font.size / scale, font.family);
+    let galley = painter.layout_no_wrap(text.to_string(), font, color);
+    let origin = anchor.anchor_size(at, galley.size() * scale).min;
+    add_galley(painter, origin, galley, scale);
+}
+
 /// 文字的一段：内容、字号（屏幕像素）、颜色和字形。
 struct Run<'a> {
     text: &'a str,
@@ -79,16 +156,25 @@ fn paint_runs_aligned(
     decor: Decor,
     halign: egui::Align,
 ) {
+    let top = runs.iter().map(|r| r.size).fold(0.0, f32::max);
+    let scale = zoom_scale(painter.ctx(), top);
+    let stepped: Vec<Run> = runs
+        .iter()
+        .map(|r| Run {
+            size: r.size / scale,
+            ..*r
+        })
+        .collect();
     let aligned = |bold_pass: bool| {
-        let mut j = job(runs, decor, bold_pass);
+        let mut j = job(&stepped, decor, bold_pass);
         j.halign = halign;
         painter.layout_job(j)
     };
     let galley = aligned(false);
     // 居中、靠右对齐时排版框的左上角不在原点，先挪回来再按 anchor 摆放。
-    let shift = galley.rect.min.to_vec2();
-    let origin = anchor.anchor_size(at, galley.size()).min - shift;
-    painter.galley(origin, galley, Color32::BLACK);
+    let shift = galley.rect.min.to_vec2() * scale;
+    let origin = anchor.anchor_size(at, galley.size() * scale).min - shift;
+    add_galley(painter, origin, galley, scale);
     if let Some(size) = runs
         .iter()
         .filter(|r| r.bold)
@@ -96,10 +182,11 @@ fn paint_runs_aligned(
         .reduce(f32::max)
     {
         let bold = aligned(true);
-        painter.galley(
+        add_galley(
+            painter,
             origin + Vec2::new(bold_offset(size), 0.0),
             bold,
-            Color32::BLACK,
+            scale,
         );
     }
 }
@@ -208,7 +295,8 @@ pub(crate) fn paint_note_and_task(
         );
         painter.rect_filled(rect, 6. * zoom, Color32::from_rgb(239, 243, 249));
         if zoom >= 0.25 {
-            painter.text(
+            canvas_text(
+                painter,
                 rect.center(),
                 Align2::CENTER_CENTER,
                 label,
@@ -237,7 +325,8 @@ pub(crate) fn paint_note_and_task(
                 }
                 let at = box_min
                     + Vec2::new(note.text_x, note.text_y + note.line_height * i as f32) * zoom;
-                painter.text(
+                canvas_text(
+                    painter,
                     at,
                     Align2::LEFT_TOP,
                     line,
@@ -333,7 +422,8 @@ pub(crate) fn paint_table_cells(
             && size >= 3.0
             && let Some(label) = cell.text.as_deref().filter(|t| !t.is_empty())
         {
-            painter.text(
+            canvas_text(
+                painter,
                 rect.center(),
                 Align2::CENTER_CENTER,
                 label,
@@ -382,7 +472,8 @@ pub(crate) fn paint_legend(
     // 导出里的坐标是文字基线；egui 按左下角对齐，效果相同。
     let title = point(legend.title.0, legend.title.1);
     for dx in [0.0, bold_offset(14.0 * zoom)] {
-        painter.text(
+        canvas_text(
+            painter,
             title + Vec2::new(dx, 0.0),
             Align2::LEFT_BOTTOM,
             tr("图例"),
@@ -393,7 +484,8 @@ pub(crate) fn paint_legend(
     for row in &legend.rows {
         let (ix, iy, size) = row.icon;
         crate::canvas::paint_marker(painter, point(ix, iy), size * zoom, &row.marker_id);
-        painter.text(
+        canvas_text(
+            painter,
             point(row.text.0, row.text.1),
             Align2::LEFT_BOTTOM,
             &row.name,
@@ -406,6 +498,15 @@ pub(crate) fn paint_legend(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn steps_only_shrink_and_stay_close() {
+        for i in 1..4000 {
+            let size = i as f32 * 0.1;
+            let step = step_up(size);
+            assert!(step >= size && step <= size * 1.4143, "{size} → {step}");
+        }
+    }
 
     #[test]
     fn bold_weights_follow_css_rules() {

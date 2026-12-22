@@ -37,7 +37,7 @@ mod link_image;
 mod map_format;
 mod office;
 mod raster;
-pub(crate) use raster::thumbnail;
+pub(crate) use raster::{render_thumbnail, thumbnail_supported};
 mod relationship;
 mod resources;
 mod rich_elements;

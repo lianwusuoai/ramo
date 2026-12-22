@@ -34,6 +34,7 @@ mod outliner;
 mod overview;
 mod panel;
 mod pitch;
+mod preview_worker;
 mod raster;
 pub mod relzone_canvas;
 mod review;
@@ -520,6 +521,7 @@ pub struct App {
     agent: Option<mm_agent::bridge::Bridge>,
     /// 主题图片的纹理，按文件包里的条目名存。解不出来的记 `None`，不反复重试。
     images: image_loader::ImageLoader,
+    preview_worker: preview_worker::PreviewWorker,
     /// 纹理是给哪一份文档载入的。
     images_epoch: u64,
     /// 正在填的命令表单。
@@ -614,6 +616,7 @@ impl App {
             quit: false,
             agent: None,
             images: Default::default(),
+            preview_worker: Default::default(),
             images_epoch: 0,
             form: None,
             link_from: None,
@@ -2573,6 +2576,7 @@ impl App {
         if let Some(image) = self.copy_image.take() {
             ctx.copy_image(image);
         }
+        self.preview_worker.tick(&mut self.session, &ctx);
         self.flush_zoom(&ctx);
         self.flush_full_screen(&ctx);
         self.flush_minimize(&ctx);

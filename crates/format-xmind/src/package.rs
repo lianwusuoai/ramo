@@ -3,6 +3,7 @@ use mm_model::Document;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::io::{Cursor, Read, Write};
+use std::sync::Arc;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
@@ -48,7 +49,8 @@ pub struct Diagnostic {
 /// 一个 `.xmind` 文件包。持有原始字节，写回时未改动的条目直接复制。
 #[derive(Clone, Debug)]
 pub struct Package {
-    source: Option<Vec<u8>>,
+    /// 共享同一份字节：后台重画预览要复制整个包，不能把几十兆原文件也复制一遍。
+    source: Option<Arc<Vec<u8>>>,
     entries: Vec<EntryInfo>,
     staged: BTreeMap<String, Vec<u8>>,
     /// 打开加密包时解密出的非 content.json 条目明文（例如 resources/...、metadata.json）。
@@ -130,7 +132,7 @@ pub fn open(bytes: Vec<u8>) -> Result<Opened, FormatError> {
 
     Ok(Opened {
         package: Package {
-            source: Some(bytes),
+            source: Some(Arc::new(bytes)),
             entries,
             staged: BTreeMap::new(),
             decrypted: BTreeMap::new(),
@@ -207,7 +209,7 @@ pub fn open_with_password(bytes: Vec<u8>, password: &str) -> Result<Opened, Form
     };
     Ok(Opened {
         package: Package {
-            source: Some(bytes),
+            source: Some(Arc::new(bytes)),
             entries,
             staged: BTreeMap::new(),
             decrypted,
@@ -431,7 +433,7 @@ impl Package {
 
     /// 打开时的原始字节。没有改动的文档另存时直接写这份数据。
     pub fn source(&self) -> Option<&[u8]> {
-        self.source.as_deref()
+        self.source.as_ref().map(|s| s.as_slice())
     }
 
     /// 读出某个条目解压后的内容（优先返回暂存资源，其次已解密条目，最后原始未加密条目）。
@@ -442,7 +444,7 @@ impl Package {
         if let Some(plain) = self.decrypted.get(name) {
             return Ok(Some(plain.clone()));
         }
-        let Some(source) = self.source.as_deref() else {
+        let Some(source) = self.source() else {
             return Ok(None);
         };
         if !self.entries.iter().any(|e| e.name == name) {
@@ -511,7 +513,7 @@ impl Package {
             out.write_all(&manifest)?;
             return Ok(out.finish()?.into_inner());
         }
-        match self.source.as_deref() {
+        match self.source() {
             Some(source) => {
                 let mut archive = ZipArchive::new(Cursor::new(source))?;
                 let mut saw_manifest = false;
@@ -600,7 +602,7 @@ impl Package {
         let mut passthrough_entries: BTreeMap<String, Vec<u8>> = BTreeMap::new();
 
         // 收集原包条目（如果是加密源包则取 decrypted，否则读未加密字节）
-        if let Some(source) = self.source.as_deref() {
+        if let Some(source) = self.source() {
             let mut archive = ZipArchive::new(Cursor::new(source))?;
             for i in 0..archive.len() {
                 let name = archive.by_index_raw(i)?.name().to_string();

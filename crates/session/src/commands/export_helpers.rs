@@ -5,7 +5,7 @@
 use crate::{CommandError, Session};
 use mm_export::{Adornments, Overlays, TextWatermark, adorn_sheet};
 use mm_layout::{EstimateMeasurer, Metrics, Rect, SheetLayout, layout_sheet};
-use mm_model::TopicKey;
+use mm_model::{Document, TopicKey};
 use serde_json::Value;
 
 /// 计算一张画布的布局与附加物。附加物几何规则见 `mm_export::adorn` 模块文档。
@@ -13,16 +13,18 @@ pub(crate) fn layout_with_adornments(
     session: &Session,
     sheet_idx: usize,
 ) -> Result<(SheetLayout, Adornments), CommandError> {
-    let layout = layout_sheet(
-        session.doc(),
-        sheet_idx,
-        &EstimateMeasurer,
-        &Metrics::default(),
-    )
-    .ok_or_else(|| CommandError::BadArgs("无法计算布局".into()))?;
-    let styles = mm_style::resolve(session.doc(), sheet_idx);
+    layout_doc_with_adornments(session.doc(), sheet_idx)
+}
+
+pub(crate) fn layout_doc_with_adornments(
+    doc: &Document,
+    sheet_idx: usize,
+) -> Result<(SheetLayout, Adornments), CommandError> {
+    let layout = layout_sheet(doc, sheet_idx, &EstimateMeasurer, &Metrics::default())
+        .ok_or_else(|| CommandError::BadArgs("无法计算布局".into()))?;
+    let styles = mm_style::resolve(doc, sheet_idx);
     let adornments = adorn_sheet(
-        session.doc(),
+        doc,
         sheet_idx,
         &layout,
         &EstimateMeasurer,
