@@ -72,7 +72,8 @@ pub const LAYERS: &[Layer] = &[
         package: "mm-session",
         level: 4,
         // time：按系统本地日期划分专注时长，MIT OR Apache-2.0，仅调用系统时间接口。
-        external: &["serde_json", "time", "image"],
+        // xattr：保存时保留原文件的扩展属性，MIT OR Apache-2.0，只在 Unix 上编译。
+        external: &["serde_json", "time", "image", "xattr"],
     },
     // L5：给 AI Agent 的接口（MCP 服务、连到窗口的通道）
     // getrandom：生成连接口令，MIT OR Apache-2.0。
