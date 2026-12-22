@@ -787,7 +787,7 @@ impl App {
                 Some(value)
             }
             Err(error) => {
-                self.status = Some(error.to_string());
+                self.status = Some(i18n::explain(&error.to_string()));
                 None
             }
         }
@@ -1539,7 +1539,7 @@ impl App {
             return;
         };
         if let Access::ReadOnly(reason) = self.session.access() {
-            self.status = Some(message("文件只读：{reason}", &[&reason]));
+            self.status = Some(message("文件只读：{reason}", &[&i18n::explain(&reason)]));
             return;
         }
         let current = self
@@ -2219,7 +2219,8 @@ impl App {
                 if opened.is_some() {
                     self.document_replaced();
                     if let Access::ReadOnly(reason) = self.session.access() {
-                        self.status = Some(message("文件只读：{reason}", &[&reason]));
+                        self.status =
+                            Some(message("文件只读：{reason}", &[&i18n::explain(&reason)]));
                     }
                 }
             }
@@ -2611,7 +2612,10 @@ impl App {
                     .ok()
                     .and_then(|v| v["warning"].as_str().map(String::from))
                     .unwrap_or_else(|| {
-                        message("只读：{reason}。可以查看和另存，不能修改。", &[&reason])
+                        message(
+                            "只读：{reason}。可以查看和另存，不能修改。",
+                            &[&i18n::explain(&reason)],
+                        )
                     });
                 ui.colored_label(ui.visuals().warn_fg_color, message);
             });

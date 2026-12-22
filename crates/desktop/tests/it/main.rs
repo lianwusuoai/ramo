@@ -3018,7 +3018,7 @@ fn add_button_misses_outside() {
 }
 
 #[test]
-fn add_button_does_not_capture_clicks_for_locked_parent() {
+fn add_button_works_on_a_parent_with_a_summary() {
     let mut h = harness();
     h.state_mut().perform(Action::OpenPath(
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -3030,10 +3030,11 @@ fn add_button_does_not_capture_clicks_for_locked_parent() {
     h.run();
     let rect = h.state().topic_screen_rect(&venue).unwrap();
     click_at(&mut h, rect.right_top() + egui::vec2(12., -12.));
-    assert_eq!(h.state().selected(), None);
-    assert!(!h.state().is_editing());
-    assert!(!h.state().session().is_dirty());
-    assert!(!h.state().session().can_undo());
+    assert!(h.state().is_editing(), "新主题应直接进入编辑");
+    let key = doc(&h).find(&venue).unwrap();
+    let parent = doc(&h).topic(key).unwrap();
+    assert_eq!(parent.children().len(), 2);
+    assert_eq!(parent.extra["summaries"][0]["range"], "(0,0)");
 }
 
 #[test]

@@ -1075,7 +1075,7 @@ impl App {
         if self.view.fit_requested {
             self.view.fit_requested = false;
             if let Err(error) = self.fit_map(layout.bounds, area) {
-                self.status = Some(error.to_string());
+                self.status = Some(crate::i18n::explain(&error.to_string()));
             }
         }
         if self.center_root

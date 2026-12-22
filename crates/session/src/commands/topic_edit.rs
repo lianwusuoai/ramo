@@ -8,18 +8,18 @@ use serde_json::{Value, json};
 use std::collections::HashSet;
 
 /// 普通子主题在父主题里的位置。中心主题和自由主题、概要、标注这类子项没有。
-fn place(session: &Session, key: TopicKey, what: &str) -> Result<(TopicKey, usize), CommandError> {
+fn place(session: &Session, key: TopicKey) -> Result<(TopicKey, usize), CommandError> {
     let node = session
         .doc()
         .topic(key)
         .ok_or(mm_model::ModelError::NoSuchTopic)?;
     let Some(parent) = node.parent() else {
-        return Err(CommandError::BadArgs(format!("中心主题不能{what}")));
+        return Err(CommandError::BadArgs("中心主题不支持这个操作".into()));
     };
     if node.slot() != &Slot::Attached {
-        return Err(CommandError::BadArgs(format!(
-            "自由主题、概要、标注不能{what}"
-        )));
+        return Err(CommandError::BadArgs(
+            "自由主题、概要、标注不支持这个操作".into(),
+        ));
     }
     let at = super::position(session, parent, key)
         .ok_or_else(|| CommandError::Internal("主题不在父主题的子项里".into()))?;
@@ -43,7 +43,7 @@ fn unfold(session: &mut Session, key: TopicKey) -> Result<(), CommandError> {
 /// 插入上级主题：新主题占住原位置，原主题成为它唯一的子主题。
 pub(super) fn add_parent(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
     let key = required_topic(session, args, "topic")?;
-    place(session, key, "插入上级主题")?;
+    place(session, key)?;
     let (new, id) = session.new_topic(text(args, "title").unwrap_or_default().to_string())?;
     session.apply(Op::InsertParent { topic: key, new })?;
     Ok(json!({ "id": id }))
@@ -160,7 +160,7 @@ pub(super) fn clear_callout_placeholder(
 /// 原地复制主题（连同子树），副本紧跟在原主题之后。
 pub(super) fn duplicate(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
     let key = required_topic(session, args, "topic")?;
-    let (parent, at) = place(session, key, "复制")?;
+    let (parent, at) = place(session, key)?;
     let copy = session.copy_subtree(key)?;
     session.apply(Op::Attach {
         topic: copy,
@@ -182,7 +182,7 @@ pub(super) fn delete_single(session: &mut Session, args: &Args) -> Result<Value,
         super::removal::remove_topic(session, key)?;
         return Ok(json!({ "liftedChildren": 0 }));
     }
-    place(session, key, "单独删除")?;
+    place(session, key)?;
     let lifted = children_len(session, key);
     super::removal::dissolve_topic(session, key)?;
     Ok(json!({ "liftedChildren": lifted }))
@@ -209,7 +209,7 @@ fn reorder(
     target: impl Fn(usize, usize) -> usize,
 ) -> Result<Value, CommandError> {
     let key = required_topic(session, args, "topic")?;
-    let (parent, at) = place(session, key, "调整顺序")?;
+    let (parent, at) = place(session, key)?;
     let last = children_len(session, parent).saturating_sub(1);
     let to = target(at, last).min(last);
     if to != at {
@@ -245,7 +245,7 @@ fn move_horizontal(
     direction: mm_layout::Side,
 ) -> Result<Value, CommandError> {
     let key = required_topic(session, args, "topic")?;
-    let (parent, _) = place(session, key, "横向移动")?;
+    let (parent, _) = place(session, key)?;
 
     let page = session
         .doc()
@@ -553,7 +553,7 @@ pub(super) fn rich_text(session: &mut Session, args: &Args) -> Result<Value, Com
 /// 按常见大纲软件的做法实现，未经原版确认。
 pub(super) fn indent(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
     let key = required_topic(session, args, "topic")?;
-    let (parent, at) = place(session, key, "缩进")?;
+    let (parent, at) = place(session, key)?;
     let Some(previous) = at.checked_sub(1).and_then(|i| {
         session
             .doc()
@@ -578,8 +578,8 @@ pub(super) fn indent(session: &mut Session, args: &Args) -> Result<Value, Comman
 /// 按常见大纲软件的做法实现，未经原版确认。
 pub(super) fn outdent(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
     let key = required_topic(session, args, "topic")?;
-    let (parent, _) = place(session, key, "减少缩进")?;
-    let (grand, at) = place(session, parent, "再有上一级").map_err(|_| {
+    let (parent, _) = place(session, key)?;
+    let (grand, at) = place(session, parent).map_err(|_| {
         CommandError::BadArgs("中心主题和自由主题的直接子主题不能再减少缩进".into())
     })?;
     session.apply(Op::Move {
