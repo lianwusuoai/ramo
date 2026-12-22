@@ -32,7 +32,7 @@ Ramo reads and writes modern `.xmind` files directly. Edit without an account or
 
 **[Download 0.16](https://github.com/wang5333/ramo/releases/tag/0.16)** · Apple silicon Mac [DMG](https://github.com/wang5333/ramo/releases/download/0.16/Ramo-0.16-macos-arm64.dmg) or [ZIP](https://github.com/wang5333/ramo/releases/download/0.16/Ramo-0.16-macos-arm64.zip) · Windows x64 [portable EXE](https://github.com/wang5333/ramo/releases/download/0.16/Ramo-0.16-windows-x64.exe) · [SHA-256](https://github.com/wang5333/ramo/releases/download/0.16/SHA256SUMS.txt)
 
-The Mac app has an ad hoc signature and no Apple notarization. The Windows app is unsigned. Verify your download before opening. The optional `mm` CLI is built separately below.
+The Mac app has an ad hoc signature and no Apple notarization, so macOS blocks it the first time: [how to allow it](docs/install-unsigned.md) (Chinese). The Windows app is unsigned. Verify your download before opening. The optional `mm` CLI is built separately below.
 
 - **Build from source** — Install [Rustup](https://rustup.rs/) and your platform’s build tools. The repository pins the Rust toolchain. The first build needs internet access to download dependencies.
 

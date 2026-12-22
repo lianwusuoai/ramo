@@ -459,9 +459,9 @@ pub(crate) fn measure(
             markers: marker_list,
             wrapped_title,
             labels,
-            image: content.image.map(|(src, rect)| PlacedImage {
-                src,
-                rect: shift(rect),
+            image: content.image.map(|image| PlacedImage {
+                rect: shift(image.rect),
+                ..image
             }),
             numbering: content
                 .numbering
@@ -783,6 +783,7 @@ struct Picture {
     w: f32,
     h: f32,
     align: String,
+    video: bool,
 }
 
 impl Picture {
@@ -797,7 +798,9 @@ impl Picture {
 }
 
 fn picture_of(doc: &Document, topic: &mm_model::Topic) -> Option<Picture> {
-    let image = topic.extra.get("image")?;
+    let Some(image) = topic.extra.get("image") else {
+        return preview_of(doc, topic);
+    };
     let src = image.get("src")?.as_str()?.to_string();
     let side = |key: &str| {
         image
@@ -834,6 +837,42 @@ fn picture_of(doc: &Document, topic: &mm_model::Topic) -> Option<Picture> {
         w,
         h,
         align: align.to_string(),
+        video: false,
+    })
+}
+
+/// 网页卡片（docs/format/02 §13.2）缓存在文件里的预览图。网页本身不内嵌，
+/// 点链接图标用浏览器打开。只有远端地址、文件里没有图时不占位置。
+fn preview_of(doc: &Document, topic: &mm_model::Topic) -> Option<Picture> {
+    let card = topic
+        .extra
+        .get("extensions")?
+        .as_array()?
+        .iter()
+        .find(|e| e.get("provider").and_then(|p| p.as_str()) == Some("org.xmind.ui.linkPreview"))?
+        .get("content")?;
+    let text = |key: &str| card.get(key).and_then(|v| v.as_str());
+    let src = text("imageUrl").filter(|s| s.starts_with("xap:"))?;
+    let (nw, nh) = doc.image_size(src)?;
+    // 内嵌显示的卡片用文件里写的大小，缺省 480×271。
+    let (w, h) = if text("mode") == Some("embed") {
+        let side = |key: &str, fallback: f32| {
+            card.get(key)
+                .and_then(|v| v.as_f64())
+                .map_or(fallback, |v| v as f32)
+                .clamp(100.0, 1920.0)
+        };
+        (side("embedWidth", 480.0), side("embedHeight", 271.0))
+    } else {
+        (IMAGE_BOX, IMAGE_BOX)
+    };
+    let k = (w / nw).min(h / nh);
+    Some(Picture {
+        src: src.to_string(),
+        w: nw * k,
+        h: nh * k,
+        align: "bottom".to_string(),
+        video: text("embedMediaKind") == Some("video"),
     })
 }
 
@@ -842,7 +881,7 @@ struct Content {
     size: crate::Size,
     text: Rect,
     markers: Vec<(String, f32, f32, f32)>,
-    image: Option<(String, Rect)>,
+    image: Option<PlacedImage>,
     numbering: Option<(String, Rect)>,
 }
 
@@ -952,19 +991,16 @@ fn content(
             )
         }))
         .collect();
-    let image = picture
-        .zip(image_at)
-        .map(|(Picture { src, w, h, .. }, (x, y))| {
-            (
-                src,
-                Rect {
-                    x: x + prefix,
-                    y: y + lift,
-                    w,
-                    h,
-                },
-            )
-        });
+    let image = picture.zip(image_at).map(|(picture, (x, y))| PlacedImage {
+        src: picture.src,
+        rect: Rect {
+            x: x + prefix,
+            y: y + lift,
+            w: picture.w,
+            h: picture.h,
+        },
+        video: picture.video,
+    });
     let bottom = (group.1 + lift).max(title_center + lift + reach);
     let numbering_at = numbering.map(|(text, size)| {
         let w = size.w.min(300.);

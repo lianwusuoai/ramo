@@ -10,6 +10,7 @@ use crate::i18n::{message, tr};
 mod canvas;
 mod command_ui;
 pub mod drag_shortcut_hooks;
+mod file_tools;
 mod fonts;
 mod highlight;
 mod home;
@@ -43,6 +44,7 @@ pub mod relzone_canvas;
 mod review;
 mod search;
 mod system_clipboard;
+mod system_setup;
 mod theme;
 mod toolbar;
 mod topic_text;
@@ -201,6 +203,14 @@ pub enum Action {
     /// 打开「审阅 Agent 改动」窗口（`ai.agent.review`）。
     AgentReview,
     LocalHistory,
+    SetPassword,
+    Print,
+    MapShot,
+    Gantt,
+    /// 抓取所选主题链接的标题和预览图。
+    FetchPreview,
+    CheckUpdates,
+    DefaultApp,
 }
 
 /// 正在画布上编辑标题。
@@ -570,6 +580,16 @@ pub struct App {
     review: Option<((u64, u64), Value)>,
     /// 下一帧要写进系统剪贴板的图片。
     copy_image: Option<egui::ColorImage>,
+    tool: Option<file_tools::Tool>,
+    /// 已经为哪一份文档问过密码，取消后不再反复弹出。
+    asked_password: Option<u64>,
+    gantt: Option<file_tools::Gantt>,
+    /// 正在后台抓网页的主题编号，和抓取结果。
+    page_fetch: Option<(
+        String,
+        std::sync::mpsc::Receiver<Result<mm_session::commands::FetchedPage, String>>,
+    )>,
+    updates: Option<std::sync::mpsc::Receiver<Result<Value, String>>>,
     /// 下一帧要写进系统剪贴板的文字。
     copy_text: Option<String>,
     /// 下一帧要交给系统浏览器的网址。
@@ -667,6 +687,11 @@ impl App {
             show_review: false,
             review: None,
             copy_image: None,
+            tool: None,
+            asked_password: None,
+            gantt: None,
+            page_fetch: None,
+            updates: None,
             copy_text: None,
             open_url: None,
             launched: 0,
@@ -2063,6 +2088,20 @@ impl App {
             Action::Run(id) => self.invoke(id, ""),
             Action::RunWith(id, preset) => self.invoke(id, preset),
             Action::AgentReview => self.open_review(),
+            Action::SetPassword => self.open_lock(),
+            Action::Print => self.open_print(),
+            Action::MapShot => self.open_shot(),
+            Action::Gantt => {
+                let open = !self.session.view().gantt_open;
+                self.commit_edit();
+                self.run(
+                    "gantt.open",
+                    json!({ "sheet": self.sheet, "enabled": open }),
+                );
+            }
+            Action::FetchPreview => self.fetch_preview(),
+            Action::CheckUpdates => self.check_updates(),
+            Action::DefaultApp => self.make_default_app(),
             Action::LocalHistory => {
                 self.commit_edit();
                 self.version_diff = None;
@@ -2493,7 +2532,8 @@ impl App {
         if id == "home.recent" {
             self.recent_query.clear();
         }
-        if matches!(id, "file.new" | "file.open") {
+        let unlocked = id == "file.openEncrypted" && result.get("unlocked") == Some(&json!(true));
+        if unlocked || matches!(id, "file.new" | "file.open") {
             self.document_replaced();
         }
         self.status = Some(message("AI Agent 执行了：{id}", &[&id]));
@@ -2600,6 +2640,7 @@ impl App {
         }
         if self.note_draft.is_none()
             && self.form.is_none()
+            && !self.tool_open()
             && !self.show_home
             && !self.show_recent
             && !self.show_windows
@@ -2631,6 +2672,11 @@ impl App {
         self.result_window(&ctx);
         self.review_window(&ctx);
         self.versions_window(&ctx);
+        self.ask_password_if_locked();
+        self.tool_window(&ctx);
+        self.gantt_window(&ctx);
+        self.receive_updates(&ctx);
+        self.receive_preview(&ctx);
         if let Some(image) = self.copy_image.take() {
             ctx.copy_image(image);
         }

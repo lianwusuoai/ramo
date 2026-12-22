@@ -867,3 +867,45 @@ fn local_history_reports_sibling_order_and_sheet_properties() {
     assert_eq!(d["changedSheets"], 1);
     assert_eq!(d["changed"], 0);
 }
+
+#[test]
+fn every_template_opens_with_unique_ids_and_no_empty_titles() {
+    let mut s = Session::blank();
+    let list = ok(&mut s, "file.newFromTemplate", json!({ "list": true }));
+    let templates = list["templates"].as_array().unwrap().clone();
+    assert!(templates.len() >= 34, "{}", templates.len());
+    let mut seen = std::collections::BTreeSet::new();
+    for t in &templates {
+        assert!(seen.insert(t["id"].as_str().unwrap().to_string()));
+        ok(
+            &mut s,
+            "file.newFromTemplate",
+            json!({ "template": t["id"], "discardChanges": true }),
+        );
+        let doc = s.doc();
+        let mut stack = vec![doc.sheets()[0].root];
+        while let Some(key) = stack.pop() {
+            let topic = doc.topic(key).unwrap();
+            assert!(!topic.title_str().trim().is_empty(), "{}", t["id"]);
+            stack.extend(topic.children());
+        }
+        assert!(
+            mm_layout::layout_sheet(doc, 0, &mm_export::FontMeasurer, &Default::default())
+                .is_some()
+        );
+    }
+}
+
+#[test]
+fn every_palette_keeps_text_and_lines_readable() {
+    use mm_layout::Color;
+    let color = |text: &str| Color::parse(text).unwrap();
+    for p in mm_session::commands::PALETTES {
+        let (paper, ink) = (color(p.paper), color(p.ink));
+        assert!(paper.contrast(ink) >= 7.0, "{} 正文", p.id);
+        assert!(color(p.main).contrast(ink) >= 7.0, "{} 主分支", p.id);
+        for line in p.lines.split(' ') {
+            assert!(color(line).contrast(paper) >= 3.0, "{} 连线 {line}", p.id);
+        }
+    }
+}

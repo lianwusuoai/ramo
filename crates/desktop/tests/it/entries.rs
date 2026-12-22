@@ -18,6 +18,91 @@ fn topic_extra(h: &Harness<'_, App>, title: &str, field: &str) -> Option<Value> 
     doc.topic(key).unwrap().extra.get(field).cloned()
 }
 
+/// 本机起一个只认两个地址的小网站，不访问外网。
+fn preview_site(png: Vec<u8>) -> String {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        while let Ok((mut stream, _)) = listener.accept() {
+            let mut buf = [0; 4096];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            let (kind, body) = if buf[..n].starts_with(b"GET /cover.png") {
+                ("image/png", png.clone())
+            } else {
+                let page = "<html><head><title>测试页</title>\
+                    <meta property=\"og:image\" content=\"/cover.png\"></head></html>";
+                ("text/html; charset=utf-8", page.as_bytes().to_vec())
+            };
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = stream.write_all(head.as_bytes());
+            let _ = stream.write_all(&body);
+        }
+    });
+    base
+}
+
+#[test]
+fn fetching_a_web_preview_puts_the_picture_on_the_topic_and_undoes() {
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbImage::new(40, 20)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    let base = preview_site(png.into_inner());
+    let mut h = harness_dialogs(None, None);
+    build_small_tree(&mut h);
+    let id = h.state().selected().unwrap().to_owned();
+    h.state_mut()
+        .run_for_agent(
+            "insert.webLink",
+            json!({"topic": id, "url": format!("{base}/")})
+                .as_object()
+                .unwrap(),
+        )
+        .unwrap();
+    h.run();
+    let pictured = |h: &Harness<'_, App>| {
+        let key = doc(h).find(&id).unwrap();
+        let layout = h.state().layout().unwrap();
+        let node = layout.nodes.iter().find(|n| n.topic == key).unwrap();
+        node.image.is_some()
+    };
+    assert!(!pictured(&h));
+    let wait = |h: &mut Harness<'_, App>, done: &dyn Fn(&Harness<'_, App>) -> bool| {
+        for _ in 0..100 {
+            h.step();
+            if done(h) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        panic!("等不到结果：{:?}", h.state().status());
+    };
+    h.state_mut().perform(Action::FetchPreview);
+    wait(&mut h, &pictured);
+    h.state_mut().perform(Action::Undo);
+    h.run();
+    assert!(!pictured(&h), "一次撤销就回到没有预览图");
+
+    // 等网络时把链接改掉，抓到的旧网页不能写进来。
+    h.state_mut().perform(Action::FetchPreview);
+    h.state_mut()
+        .run_for_agent(
+            "insert.webLink",
+            json!({"topic": id, "url": format!("{base}/other")})
+                .as_object()
+                .unwrap(),
+        )
+        .unwrap();
+    wait(&mut h, &|h| {
+        h.state().status().is_some_and(|s| s.contains("没有写入"))
+    });
+    assert!(!pictured(&h));
+}
+
 fn select_title(h: &mut Harness<'_, App>, title: &str) {
     let id = id_by_title(h, title);
     h.state_mut().select(Some(&id));
@@ -507,4 +592,158 @@ fn local_history_window_compares_and_keeps_the_original_tab() {
     assert!(h.state().session().is_dirty());
     assert_eq!(doc(&h).live_count(), 1);
     assert_eq!(std::fs::read(&file).unwrap(), hash);
+}
+
+/// 一份放在临时文件夹里的加密文件。
+fn locked_file(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("ramo-ui-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("加密.xmind");
+    let mut s = Session::blank_seeded(11);
+    let mut run = |id: &str, args: serde_json::Value| {
+        s.run(id, args.as_object().unwrap()).unwrap();
+    };
+    run(
+        "file.setPassword",
+        json!({"password": "对的密码", "hint": "老地方"}),
+    );
+    run("file.saveAs", json!({"path": path, "overwrite": true}));
+    path
+}
+
+#[test]
+fn an_encrypted_file_asks_for_its_password_and_opens() {
+    let path = locked_file("unlock");
+    let mut h = harness();
+    h.state_mut().perform(Action::OpenPath(path.clone()));
+    h.run();
+    h.get_by_label_contains("老地方");
+    // 密码不对时留在窗口里说明原因。
+    h.get_by_label("密码").focus();
+    h.run();
+    type_text(&mut h, "错的");
+    h.get_by_label("打开").click();
+    h.run();
+    h.get_by_label_contains("密码错误");
+    assert!(!h.state().session().is_readable());
+    h.get_by_label("密码").focus();
+    h.run();
+    type_text(&mut h, "对的密码");
+    h.get_by_label("打开").click();
+    h.run();
+    assert!(h.state().session().is_readable());
+    assert_eq!(doc(&h).live_count(), 1);
+    assert_eq!(h.state().session().path(), Some(path.as_path()));
+    assert!(h.query_by_label("密码").is_none());
+
+    // 取消后不会每一帧都重新弹出来。
+    let mut h = harness();
+    h.state_mut().perform(Action::OpenPath(path));
+    h.run();
+    h.get_by_label("取消").click();
+    h.run();
+    h.run();
+    assert!(h.query_by_label("密码").is_none());
+}
+
+#[test]
+fn a_password_is_set_from_the_menu_only_when_both_entries_match() {
+    let mut h = harness();
+    h.state_mut().perform(Action::SetPassword);
+    h.run();
+    for (label, text) in [("新密码", "abc-123"), ("再输一次", "abc-124")] {
+        h.get_by_label(label).focus();
+        h.run();
+        type_text(&mut h, text);
+    }
+    h.get_by_label("确定").click();
+    h.run();
+    h.get_by_label_contains("两次输入的密码不一样");
+    assert!(h.state().session().active_encryption().is_none());
+    h.get_by_label("再输一次").focus();
+    h.run();
+    press_with(&mut h, Modifiers::COMMAND, Key::A);
+    type_text(&mut h, "abc-123");
+    h.get_by_label("确定").click();
+    h.run();
+    assert_eq!(
+        h.state().session().active_encryption().map(|(p, _)| p),
+        Some("abc-123".to_string())
+    );
+}
+
+#[test]
+fn print_and_map_shot_shortcuts_save_real_files() {
+    let dir = std::env::temp_dir().join(format!("ramo-ui-print-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (pdf, png) = (dir.join("a.pdf"), dir.join("a.png"));
+    let with = |save: &PathBuf| {
+        harness_with(App::new(
+            Session::blank_seeded(7),
+            Box::new(FakeDialogs {
+                save: Some(save.clone()),
+                ..FakeDialogs::default()
+            }),
+        ))
+    };
+    let mut h = with(&pdf);
+    press_with(&mut h, Modifiers::COMMAND, Key::P);
+    h.get_by_label("纵向").click();
+    h.run();
+    h.get_by_label("存为 PDF…").click();
+    h.run();
+    assert!(std::fs::read(&pdf).unwrap().starts_with(b"%PDF-"));
+
+    let mut h = with(&png);
+    press_with(&mut h, Modifiers::COMMAND | Modifiers::SHIFT, Key::P);
+    h.get_by_label("1:1").click();
+    h.run();
+    h.get_by_label("保存图片…").click();
+    h.run();
+    let shot = image::open(&png).unwrap();
+    assert_eq!(shot.width(), shot.height(), "比例真的用上了");
+}
+
+#[test]
+fn the_gantt_window_lists_tasks_and_dragging_a_bar_moves_its_dates() {
+    const DAY: u64 = 86_400_000;
+    let mut session = Session::blank_seeded(7);
+    let root = session
+        .doc()
+        .topic(session.doc().sheets()[0].root)
+        .unwrap()
+        .id
+        .clone();
+    let mut run =
+        |id: &str, args: serde_json::Value| session.run(id, args.as_object().unwrap()).unwrap();
+    let topic = run("topic.addChild", json!({"parent": root, "title": "写说明"}))["id"].clone();
+    run(
+        "gantt.edit",
+        json!({"topic": topic, "start": 20_000 * DAY, "due": 20_004 * DAY}),
+    );
+    let mut h = harness_with(App::new(session, Box::new(FakeDialogs::default())));
+    press_with(&mut h, Modifiers::COMMAND | Modifiers::ALT, Key::G);
+    let bar = h.get_by_label("写说明 的时间条").rect();
+    let day = bar.width() / 4.0;
+    let from = bar.center();
+    let to = from + egui::vec2(day * 2.0, 0.0);
+    h.drag_at(from);
+    h.run();
+    h.hover_at(from + egui::vec2(day, 0.0));
+    h.run();
+    h.hover_at(to);
+    h.run();
+    h.drop_at(to);
+    h.run();
+    let d = doc(&h);
+    let key = d.find(topic.as_str().unwrap()).unwrap();
+    let task = &d.topic(key).unwrap().extra["extensions"][0]["content"];
+    assert_eq!(task["start"], 20_002 * DAY);
+    assert_eq!(task["due"], 20_006 * DAY);
+    // 点任务名会在导图里选中它；再按一次快捷键关掉。
+    h.get_by_label("写说明").click();
+    h.run();
+    assert_eq!(h.state().selected(), topic.as_str());
+    press_with(&mut h, Modifiers::COMMAND | Modifiers::ALT, Key::G);
+    assert!(h.query_by_label("写说明 的时间条").is_none());
 }

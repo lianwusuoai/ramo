@@ -1688,6 +1688,21 @@ impl App {
                         );
                     }
                 }
+                if picture.video {
+                    let at = mm_layout::Rect {
+                        x: slot.left(),
+                        y: slot.top(),
+                        w: slot.width(),
+                        h: slot.height(),
+                    };
+                    let ((x, y), r, mark) = mm_layout::PlacedImage::play_mark(at);
+                    painter.circle_filled(Pos2::new(x, y), r, Color32::from_black_alpha(140));
+                    painter.add(egui::Shape::convex_polygon(
+                        mark.map(|(x, y)| Pos2::new(x, y)).to_vec(),
+                        Color32::WHITE,
+                        Stroke::NONE,
+                    ));
+                }
             }
             // 排在前面的标记画在上层，所以倒着画。
             for marker in node.markers.iter().rev() {

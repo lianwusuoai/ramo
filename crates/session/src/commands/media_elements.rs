@@ -1,5 +1,6 @@
 //! 媒体元素、自动填充、链接刷新、语音备注、自定义标记与图例、贴纸/插画/本地图片命令。
 
+use super::link_fetch::{FetchedPage, fetch_page};
 use super::{
     Args,
     fields::{Owner, array_field, set_array, set_extension, set_extension_with_refs, set_field},
@@ -209,71 +210,58 @@ fn split_trailing_number(s: &str) -> (String, Option<usize>) {
 
 // ---- 2. link.refresh ----
 
-/// 抓取网页元数据并把标题/描述/站点名/预览图写入 linkPreview 扩展的共享实现。
-/// 预览图与 favicon 真实下载并打包进文件包；下载失败的单项如实降级为远端 URL，不阻断整体刷新。
+/// 把抓到的标题、描述、站点名和预览图写入 linkPreview 扩展的共享实现。
+/// 预览图与 favicon 打包进文件包；没下载成功的单项如实降级为远端 URL，不阻断整体刷新。
 pub(super) fn apply_fetched_preview(
     session: &mut Session,
     key: mm_model::TopicKey,
     base_ext: Option<Map<String, Value>>,
-    meta: &Value,
-    timeout_ms: u64,
+    page: FetchedPage,
 ) -> Result<(bool, Value, Vec<String>), CommandError> {
+    let meta = &page.meta;
     let mut ext_map = base_ext.unwrap_or_default();
     let mut degraded = Vec::new();
 
-    for key_name in ["title", "description", "siteName", "ogType"] {
+    for key_name in ["title", "description", "siteName", "ogType", "embedUrl"] {
         if let Some(v) = meta.get(key_name).and_then(Value::as_str)
             && !v.is_empty()
         {
             ext_map.insert(key_name.into(), json!(v));
         }
     }
-    if let Some(embed_url) = meta.get("embedUrl").and_then(Value::as_str)
-        && !embed_url.is_empty()
-    {
-        ext_map.insert("embedUrl".into(), json!(embed_url));
-    }
 
-    // 预览图：真实抓取并打包进文件包，失败降级为远端 URL。
-    if let Some(image) = meta.get("imageUrl").and_then(Value::as_str)
-        && !image.is_empty()
-    {
-        match super::link_fetch::fetch_binary(image, timeout_ms, "链接预览图") {
-            Ok((bytes, _ct)) => {
-                let ext_name = image.rsplit('.').next().unwrap_or("png");
-                let clean_ext: String = ext_name
-                    .chars()
-                    .filter(|c| c.is_ascii_alphanumeric())
-                    .take(5)
-                    .collect();
-                let ext_or_default = if clean_ext.is_empty() {
-                    "png".to_string()
-                } else {
-                    clean_ext
-                };
-                let hint = format!("link-preview.{ext_or_default}");
-                let (_entry, uri) = session.stage_resource(bytes, Some(&hint));
-                ext_map.insert("imageUrl".into(), json!(uri));
-            }
-            Err(_) => {
-                ext_map.insert("imageUrl".into(), json!(image));
-                degraded.push("预览图下载失败，保留远端地址".into());
-            }
+    match page.image {
+        Some(Some(bytes)) => {
+            let remote = meta["imageUrl"].as_str().unwrap_or_default();
+            let clean_ext: String = remote
+                .rsplit('.')
+                .next()
+                .unwrap_or_default()
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric())
+                .take(5)
+                .collect();
+            let ext = if clean_ext.is_empty() {
+                "png"
+            } else {
+                &clean_ext
+            };
+            let (_entry, uri) = session.stage_resource(bytes, Some(&format!("link-preview.{ext}")));
+            ext_map.insert("imageUrl".into(), json!(uri));
         }
+        Some(None) => {
+            ext_map.insert("imageUrl".into(), meta["imageUrl"].clone());
+            degraded.push("预览图下载失败，保留远端地址".into());
+        }
+        None => {}
     }
-    // favicon：同样真实抓取打包，失败仅省略该字段。
-    if let Some(favicon) = meta.get("faviconUrl").and_then(Value::as_str)
-        && !favicon.is_empty()
-    {
-        match super::link_fetch::fetch_binary(favicon, timeout_ms, "站点图标") {
-            Ok((bytes, _ct)) => {
-                let (_entry, uri) = session.stage_resource(bytes, Some("favicon.ico"));
-                ext_map.insert("faviconUrl".into(), json!(uri));
-            }
-            Err(_) => {
-                degraded.push("站点图标下载失败，已省略".into());
-            }
+    match page.favicon {
+        Some(Some(bytes)) => {
+            let (_entry, uri) = session.stage_resource(bytes, Some("favicon.ico"));
+            ext_map.insert("faviconUrl".into(), json!(uri));
         }
+        Some(None) => degraded.push("站点图标下载失败，已省略".into()),
+        None => {}
     }
 
     let now_ms = std::time::SystemTime::now()
@@ -306,8 +294,13 @@ pub(super) fn link_refresh(session: &mut Session, args: &Args) -> Result<Value, 
 
     if want_fetch && (href.starts_with("http://") || href.starts_with("https://")) {
         // 真实抓取管线：目标不可达、非 2xx 或非网页时明确报错（命令事务整体回滚）。
-        let meta = super::link_fetch::fetch_link_metadata(&href, 10_000)?;
-        let (changed, ext, degraded) = apply_fetched_preview(session, key, None, &meta, 10_000)?;
+        // 窗口已经在后台抓好的直接用，免得执行命令时卡住界面。
+        let page = match session.fetched_page.take() {
+            Some(page) if page.url == href => page,
+            _ => fetch_page(&href)?,
+        };
+        let meta = page.meta.clone();
+        let (changed, ext, degraded) = apply_fetched_preview(session, key, None, page)?;
         return Ok(json!({
             "topic": id_of(session, key),
             "href": href,

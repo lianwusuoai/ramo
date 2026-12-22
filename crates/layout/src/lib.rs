@@ -531,12 +531,26 @@ pub struct PlacedImage {
     /// 文件里写的来源，例如 `xap:resources/a.png`。
     pub src: String,
     pub rect: Rect,
+    /// 视频网页的预览图，画面上加一个播放标记。
+    pub video: bool,
 }
 
 impl PlacedImage {
     /// 图片在文件包里的条目名。来源是网址等别的写法时返回 `None`。
     pub fn entry(&self) -> Option<&str> {
         self.src.strip_prefix("xap:")
+    }
+
+    /// 播放标记：圆心、半径和三角形，按图片在画面上的位置 `at` 算。
+    pub fn play_mark(at: Rect) -> ((f32, f32), f32, [(f32, f32); 3]) {
+        let (x, y) = (at.x + at.w / 2.0, at.center_y());
+        let r = (at.w.min(at.h) * 0.16).max(4.0);
+        let tip = |dx: f32, dy: f32| (x + r * dx, y + r * dy);
+        (
+            (x, y),
+            r,
+            [tip(-0.32, -0.5), tip(0.55, 0.0), tip(-0.32, 0.5)],
+        )
     }
 }
 

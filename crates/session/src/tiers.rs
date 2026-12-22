@@ -50,13 +50,17 @@ const HIDDEN: &[(&str, &str)] = &[(
 /// 从隐藏表的前缀里排除、照常提供的命令：审阅和撤回 Agent 的改动。
 const KEPT: &[&str] = &["ai.agent.review"];
 
-/// 可以用、但没验证到位的命令。
 /// 以前只写字段、现在画布和导出都画出效果的样式命令。画法按 docs/format 的说明实现，
 /// 还没有和原版画面逐项对照。
 const DRAWN_NOTE: &str = "实验：画布和导出已画出效果，画法还没有和原版画面逐项对照";
 /// 字体类命令：导出（SVG，以及装了该字体时的 PNG/PDF）用指定字体，桌面画布仍用默认字体。
 const FONT_NOTE: &str = "实验：导出使用指定字体（系统装有该字体时），桌面画布暂用默认字体显示";
 
+const PRINT_NOTE: &str =
+    "实验：能生成 PDF；系统打印机只在 macOS 和 Linux 经 lp 提交，Windows 上请先存成 PDF";
+const GANTT_NOTE: &str = "实验：引擎和导出可用，甘特图窗口里还没有这一项的入口";
+
+/// 可以用、但没验证到位的命令。
 const EXPERIMENTAL: &[(&str, &str)] = &[
     ("map.autoColorFloating", DRAWN_NOTE),
     ("map.branchLineWidth", DRAWN_NOTE),
@@ -94,25 +98,27 @@ const EXPERIMENTAL: &[(&str, &str)] = &[
     ("map.globalFont", FONT_NOTE),
     ("text.cjkFont", FONT_NOTE),
     ("text.fontFamily", FONT_NOTE),
-    (
-        "file.setPassword",
-        "实验：按原版加密规则实现，没有和原版互相打开验证过",
-    ),
-    (
-        "file.openEncrypted",
-        "实验：按原版加密规则实现，没有和原版互相打开验证过",
-    ),
     ("file.fileCache", "实验：没有在真实崩溃和损坏文件上验证过"),
     ("file.repairOpen", "实验：没有在真实崩溃和损坏文件上验证过"),
     (
         "file.versionHistory",
         "实验：没有在真实崩溃和损坏文件上验证过",
     ),
-    (
-        "print.",
-        "实验：能生成 PDF；系统打印机只在 macOS 和 Linux 经 lp 提交，Windows 报不支持",
-    ),
-    ("gantt.", "实验：引擎和导出可用，桌面还没有独立的甘特窗口"),
+    ("print.branch", PRINT_NOTE),
+    ("print.gantt", PRINT_NOTE),
+    ("print.scale", PRINT_NOTE),
+    ("print.split", PRINT_NOTE),
+    ("print.watermark", PRINT_NOTE),
+    ("print.zone", PRINT_NOTE),
+    ("gantt.columns", GANTT_NOTE),
+    ("gantt.navigate", GANTT_NOTE),
+    ("gantt.quickEditDuration", GANTT_NOTE),
+    ("gantt.quickEditStart", GANTT_NOTE),
+    ("gantt.editByPanel", GANTT_NOTE),
+    ("gantt.linkTasks", GANTT_NOTE),
+    ("gantt.summaryTask", GANTT_NOTE),
+    ("gantt.exportPdf", GANTT_NOTE),
+    ("gantt.exportImage", GANTT_NOTE),
     ("export.word", "实验：没有在 Office 里打开验收"),
     ("export.excel", "实验：没有在 Office 里打开验收"),
     ("export.powerpoint", "实验：没有在 Office 里打开验收"),
@@ -125,21 +131,19 @@ const EXPERIMENTAL: &[(&str, &str)] = &[
     ("import.customTheme", "实验：没有用原版主题文件验收"),
     (
         "link.webDisplayMode",
-        "实验：抓取网页需要联网，嵌入网页没有画面",
+        "实验：抓取网页需要联网；画面上显示预览图，网页和视频用浏览器打开，不在画布里播放",
     ),
-    ("link.refresh", "实验：抓取网页需要联网，嵌入网页没有画面"),
     (
         "link.resetEmbedSize",
-        "实验：抓取网页需要联网，嵌入网页没有画面",
+        "实验：抓取网页需要联网；画面上显示预览图，网页和视频用浏览器打开，不在画布里播放",
     ),
-    ("audio.", "实验：只管理文件里的音频，没有接系统音频播放"),
+    ("audio.", "实验：点录音图标用系统播放器播放，窗口里不能录音"),
     (
         "pitch.video",
         "实验：只验证过文件结构，没有生成可播放的视频画面",
     ),
     ("tools.mergeFiles", "实验：有实现，规则覆盖面有限"),
     ("tools.dataMasking", "实验：有实现，规则覆盖面有限"),
-    ("tools.mapShot", "实验：有实现，规则覆盖面有限"),
     ("tools.quickEntry", "实验：有实现，规则覆盖面有限"),
 ];
 

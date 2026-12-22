@@ -44,7 +44,9 @@ mod resources;
 mod rich_elements;
 pub use resources::{attachment_entry, display_image_bytes, topic_image_entry};
 mod palette;
+pub use link_fetch::{FetchedPage, fetch_page};
 pub use palette::PALETTES;
+pub use updates::latest_release;
 mod pdf;
 mod pitch;
 pub use pitch::{Pitch, PitchOptions};
@@ -57,6 +59,7 @@ pub(crate) use zone::autofit_continuous_pass;
 mod ai_account_ext;
 mod ai_ops_ext;
 pub(crate) mod cloud_ai_ext;
+mod default_app;
 mod media_elements;
 mod notes_ext;
 mod prefs_ext;
@@ -66,10 +69,12 @@ mod style;
 mod task;
 mod task_calc;
 mod task_ext;
+mod templates;
 mod theme_ext;
 mod tools_ext;
 mod topic_edit;
 mod transfer;
+mod updates;
 mod view_select_ext;
 mod window_pref_ext;
 mod zone;
@@ -826,6 +831,20 @@ static REGISTRY: &[CommandSpec] = &[
             }
             Ok(json!({"page": page, "query": query, "items": items}))
         },
+    },
+    CommandSpec {
+        id: "app.checkForUpdates",
+        title: "联网查询一次有没有新版本，只查询，不下载也不安装",
+        effect: Effect::Query,
+        params: &[],
+        run: updates::check,
+    },
+    CommandSpec {
+        id: "app.setDefaultApp",
+        title: "把千枝登记为 .xmind 文件的打开程序（系统只许用户自己选时返回做法）",
+        effect: Effect::File,
+        params: &[],
+        run: default_app::set_default_app,
     },
     CommandSpec {
         id: "app.about",
@@ -5270,7 +5289,6 @@ static REGISTRY: &[CommandSpec] = &[
             opt("frame", ParamKind::Text, "none/small/medium/large"),
             opt("aspectRatio", ParamKind::Text, "auto/1:1/4:3/16:9/3:4/9:16"),
             opt("shadow", ParamKind::Bool, "是否启用阴影，默认 true"),
-            opt("copy", ParamKind::Bool, "是否标记为复制到剪贴板"),
             OVERWRITE,
         ],
         run: tools_ext::map_shot,

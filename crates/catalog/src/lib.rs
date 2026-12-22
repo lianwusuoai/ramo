@@ -128,8 +128,7 @@ const DROPPED: &[(&str, &str)] = &[
     ("app.upgrade", "没有付费版本"),
     ("app.rateUs", "没有应用商店页面"),
     ("ai.credits", "没有付费额度"),
-    ("app.checkForUpdates", "没有更新服务器"),
-    ("pref.autoUpdate", "没有更新服务器"),
+    ("pref.autoUpdate", "没有更新服务器，只提供手动检查更新"),
     ("pref.usageStats", "不收集使用数据"),
     ("help.", "依赖外部服务"),
     ("window.mergeAll", "结果是模拟的"),
@@ -153,6 +152,11 @@ const SCRIPTING: &str = "脚本与 Agent";
 
 /// 额外实现的本机和脚本功能，不作为原版功能对等的依据。
 const ENGINE_ONLY: &[(&str, &str, &str)] = &[
+    (
+        "app.setDefaultApp",
+        "设为 .xmind 默认打开程序",
+        "Set as default app for .xmind",
+    ),
     (
         "file.localHistory",
         "本机自动保存历史、差异和副本恢复",

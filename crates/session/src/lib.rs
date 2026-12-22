@@ -190,6 +190,8 @@ pub struct Session {
     pub(crate) version_history: Vec<commands::file_ops::VersionEntry>,
     pub(crate) custom_themes: Vec<Value>,
     ephemeral_cloud_dir: Option<Arc<EphemeralDir>>,
+    /// 窗口在后台抓好、等着写进主题的网页预览。
+    fetched_page: Option<commands::FetchedPage>,
 }
 
 /// 主题图片没写宽高时，记下原图尺寸供排版用。
@@ -207,6 +209,18 @@ fn sized(mut doc: Document, package: &Package) -> Document {
             && let Some(src) = image.get("src").and_then(|v| v.as_str())
         {
             sources.insert(src.to_string());
+        }
+        // 网页卡片缓存的预览图。
+        for card in topic
+            .extra
+            .get("extensions")
+            .and_then(|v| v.as_array())
+            .into_iter()
+            .flatten()
+        {
+            if let Some(src) = card.pointer("/content/imageUrl").and_then(|v| v.as_str()) {
+                sources.insert(src.to_string());
+            }
         }
     }
     for src in sources {
@@ -270,6 +284,7 @@ impl Session {
             encryption_password: None,
             encryption_hint: None,
             encryption_removed: false,
+            fetched_page: None,
             inactive: Vec::new(),
             active: 0,
             tab_bar: None,
@@ -371,6 +386,7 @@ impl Session {
             encryption_password: is_enc.then(|| password.to_string()),
             encryption_hint: hint,
             encryption_removed: false,
+            fetched_page: None,
             inactive: Vec::new(),
             active: 0,
             tab_bar: None,
@@ -413,6 +429,7 @@ impl Session {
             encryption_password: None,
             encryption_hint: None,
             encryption_removed: false,
+            fetched_page: None,
             inactive: Vec::new(),
             active: 0,
             tab_bar: None,
@@ -703,7 +720,12 @@ impl Session {
         bytes: Vec<u8>,
         hint_name: Option<&str>,
     ) -> (String, String) {
-        self.package.stage_resource(bytes, hint_name)
+        let size = mm_export::image_natural_size(&bytes);
+        let staged = self.package.stage_resource(bytes, hint_name);
+        if let Some(size) = size {
+            self.doc.set_image_size(staged.1.clone(), size);
+        }
+        staged
     }
 
     /// 显式按条目路径暂存包内资源（供 `file.repairOpen` 恢复受损包内完好资源使用）。
@@ -760,7 +782,12 @@ impl Session {
 
     /// 判断当前文档状态是否应以真实加密格式保存，并返回 `(明文口令, 可选提示)`。
     /// 与撤销/重做联动：若 `file.setPassword` 被撤销则自动返回 `None`，重做后自动恢复。
-    pub(crate) fn active_encryption(&self) -> Option<(String, Option<String>)> {
+    /// 交来后台抓好的网页预览，下一次 `link.refresh` 用它，不再自己联网。
+    pub fn offer_page(&mut self, page: commands::FetchedPage) {
+        self.fetched_page = Some(page);
+    }
+
+    pub fn active_encryption(&self) -> Option<(String, Option<String>)> {
         let doc_pw_ext = self
             .doc
             .sheets()

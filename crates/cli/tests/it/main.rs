@@ -397,3 +397,73 @@ fn v1_cli_refuses_hidden_commands_unless_developer_switch_is_on() {
         "开发者开关下全部命令可见"
     );
 }
+
+/// 用假的 `curl` 代替外网：检查更新认得发布页的回复，网页预览会跟着 HTTPS 跳转走。
+#[cfg(unix)]
+#[test]
+fn https_commands_read_releases_and_follow_redirects() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = TempDir::new("fake-curl");
+    let curl = dir.path("curl");
+    std::fs::write(
+        &curl,
+        r#"#!/bin/sh
+for url; do :; done
+say() { printf '%s\n__MM_HTTP_META__%s\n%s\n%s' "$1" "$2" "$3" "$4"; }
+case "$url" in
+  https://api.github.com/*) say '{"tag_name":"v999.1","html_url":"https://github.com/wang5333/ramo/releases/tag/999.1"}' 200 'application/json; charset=utf-8' '' ;;
+  https://old.test/) say moved 301 text/html https://new.test/page ;;
+  https://new.test/page) say '<html><head><title>New home</title></head></html>' 200 'text/html; charset=utf-8' '' ;;
+  *) exit 6 ;;
+esac
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&curl, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mm = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_mm"))
+            .args(args)
+            .env("PATH", format!("{}:/usr/bin:/bin", dir.0.display()))
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        assert!(
+            out.status.success(),
+            "{text}{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        text
+    };
+
+    let found = mm(&["run", "-c", "app.checkForUpdates"]);
+    assert!(found.contains("999.1") && found.contains("releases/tag/999.1"));
+
+    let map = dir.path("link.xmind");
+    write_document(&map, "Root", "Page");
+    let s = Session::open(Path::new(&map)).unwrap();
+    let root = s.doc().topic(s.doc().sheets()[0].root).unwrap();
+    let page = s.doc().topic(root.children()[0]).unwrap().id.clone();
+    let link = format!(r#"insert.webLink {{"topic":"{page}","url":"https://old.test/"}}"#);
+    let fetch = format!(r#"link.refresh {{"topic":"{page}","fetch":true}}"#);
+    let got = mm(&["run", &map, "-c", &link, "-c", &fetch]);
+    assert!(
+        got.contains("New home") && got.contains("https://new.test/page"),
+        "{got}"
+    );
+}
+
+/// 命令行工具没有窗口，不能把自己登记成 .xmind 的打开程序。
+#[test]
+fn the_cli_refuses_to_register_itself_as_the_default_app() {
+    let dir = TempDir::new("default-app");
+    let out = Command::new(env!("CARGO_BIN_EXE_mm"))
+        .args(["run", "-c", "app.setDefaultApp"])
+        .env("HOME", &dir.0)
+        .env("XDG_DATA_HOME", &dir.0)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    for made in ["applications", "mime"] {
+        assert!(!dir.0.join(made).exists(), "不该登记 {made}");
+    }
+}

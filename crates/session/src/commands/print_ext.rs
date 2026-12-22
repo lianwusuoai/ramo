@@ -226,11 +226,12 @@ pub(crate) fn spool_pdf(
     bytes: &[u8],
     printer: Option<&str>,
     copies: u64,
+    duplex: &str,
     title: &str,
 ) -> Result<Value, CommandError> {
     #[cfg(target_os = "windows")]
     {
-        let _ = (bytes, printer, copies, title);
+        let _ = (bytes, printer, copies, duplex, title);
         Err(CommandError::BadArgs(
             "windows 暂不支持打印队列提交（macOS/Unix 经 lp 提交）".into(),
         ))
@@ -259,6 +260,7 @@ pub(crate) fn spool_pdf(
         let mut cmd = Command::new("lp");
         cmd.arg("-n").arg(copies.max(1).to_string());
         cmd.arg("-t").arg(title);
+        cmd.args(sides(duplex));
         if let Some(name) = printer.filter(|p| *p != "System Default") {
             cmd.arg("-d").arg(name);
         }
@@ -279,6 +281,17 @@ pub(crate) fn spool_pdf(
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
         Err(CommandError::BadArgs(format!("lp 拒绝打印作业：{stderr}")))
     }
+}
+
+/// 双面打印交给打印系统的标准选项。
+#[cfg(not(target_os = "windows"))]
+fn sides(duplex: &str) -> [&'static str; 2] {
+    let value = match duplex {
+        "longEdge" => "sides=two-sided-long-edge",
+        "shortEdge" => "sides=two-sided-short-edge",
+        _ => "sides=one-sided",
+    };
+    ["-o", value]
 }
 
 /// 打印临时文件名用的时间戳序号（只有非 Windows 的 lp 提交路径用到）。
@@ -309,7 +322,8 @@ fn maybe_spool(
         Some(printer.to_string())
     };
     let copies = cfg.get("copies").and_then(Value::as_u64).unwrap_or(1);
-    let receipt = spool_pdf(&bytes, printer.as_deref(), copies, job_title)?;
+    let duplex = cfg.get("duplex").and_then(Value::as_str).unwrap_or("none");
+    let receipt = spool_pdf(&bytes, printer.as_deref(), copies, duplex, job_title)?;
     Ok(Some(receipt))
 }
 

@@ -943,6 +943,14 @@ fn draw_node(
                 );
             }
         }
+        if picture.video {
+            let ((x, y), r, [a, b, c]) = mm_layout::PlacedImage::play_mark(at);
+            let _ = write!(
+                out,
+                r##"<circle cx="{x:.1}" cy="{y:.1}" r="{r:.1}" fill="#000000" fill-opacity="0.55"/><path d="M{:.1} {:.1}L{:.1} {:.1}L{:.1} {:.1}Z" fill="#ffffff"/>"##,
+                a.0, a.1, b.0, b.1, c.0, c.1
+            );
+        }
         if let (Some(color), true) = (border_color, border_width > 0.0) {
             let _ = write!(
                 out,

@@ -37,6 +37,110 @@ pub const PALETTES: &[Palette] = &[
         main: "#f6d9c8",
         lines: "#b54936 #965078 #b57222 #576e86",
     },
+    Palette {
+        id: "ink",
+        name: "水墨",
+        paper: "#fafaf8",
+        ink: "#26282b",
+        main: "#e3e4e1",
+        lines: "#5b6066 #8a4b3a #4a6b62 #7a6a3f",
+    },
+    Palette {
+        id: "berry",
+        name: "浆果",
+        paper: "#fdf4f8",
+        ink: "#4a1230",
+        main: "#f8d3e3",
+        lines: "#b8346e #7d4bb0 #c2552f #2f7f8f",
+    },
+    Palette {
+        id: "citrus",
+        name: "柑橘",
+        paper: "#fffaf0",
+        ink: "#4a2a06",
+        main: "#ffe2b0",
+        lines: "#c2620a #93720a #5a8020 #b5452f",
+    },
+    Palette {
+        id: "sky",
+        name: "晴空",
+        paper: "#f3f9ff",
+        ink: "#0e2c4f",
+        main: "#cfe4ff",
+        lines: "#1f6fd1 #0f85a0 #6a5fd0 #c0567a",
+    },
+    Palette {
+        id: "orchid",
+        name: "兰紫",
+        paper: "#f8f5fd",
+        ink: "#2f1d52",
+        main: "#e2d6f8",
+        lines: "#7549c4 #b0418f #3d72c4 #a3662a",
+    },
+    Palette {
+        id: "meadow",
+        name: "草甸",
+        paper: "#f7faee",
+        ink: "#25340d",
+        main: "#dcebb8",
+        lines: "#5b8514 #2f8a5a #a0740f #4c78a8",
+    },
+    Palette {
+        id: "harbor",
+        name: "港口",
+        paper: "#f2f8f8",
+        ink: "#0f3238",
+        main: "#c5e6e6",
+        lines: "#12808a #2c69a8 #b0602f #6c7a1f",
+    },
+    Palette {
+        id: "brick",
+        name: "红砖",
+        paper: "#fcf5f3",
+        ink: "#451812",
+        main: "#f5cec5",
+        lines: "#b83a28 #a8641a #7a4f8f #3f7a6a",
+    },
+    Palette {
+        id: "sand",
+        name: "沙丘",
+        paper: "#fbf8f1",
+        ink: "#3b3020",
+        main: "#ecdfc4",
+        lines: "#957038 #ad5538 #5f7d4a #5574a0",
+    },
+    Palette {
+        id: "candy",
+        name: "糖果",
+        paper: "#fffafd",
+        ink: "#33204a",
+        main: "#ffe0ee",
+        lines: "#d0417f #7a5ae0 #0c8896 #b96a08",
+    },
+    Palette {
+        id: "night",
+        name: "夜航",
+        paper: "#161b26",
+        ink: "#dfe8f7",
+        main: "#2b3850",
+        lines: "#6fa8ff #5fd0b5 #ffb56b #e58ad0",
+    },
+    Palette {
+        id: "forest-night",
+        name: "林夜",
+        paper: "#141d19",
+        ink: "#dff0e6",
+        main: "#28402f",
+        lines: "#7cd39a #d9c65c #6fc3d8 #f09a7a",
+    },
+    Palette {
+        id: "ember",
+        name: "余烬",
+        paper: "#1f1714",
+        ink: "#f7e6dc",
+        main: "#47291f",
+        lines: "#ff9166 #ffc65c #e57fa0 #8fc0e0",
+    },
 ];
 
 pub(super) fn apply(
@@ -82,7 +186,10 @@ fn paint(theme: &mut Value, p: &Palette) -> Result<(), CommandError> {
     put(theme, "map", "svg:fill", p.paper)?;
     put(theme, "map", "multi-line-colors", p.lines)?;
     put(theme, "centralTopic", "svg:fill", p.ink)?;
-    put(theme, "centralTopic", "fo:color", "#FFFFFF")?;
+    // 深色配色的墨色是浅的，中心主题的字反过来用底色。
+    let light_ink = mm_layout::Color::parse(p.ink).is_some_and(|c| !c.is_dark());
+    let on_ink = if light_ink { p.paper } else { "#FFFFFF" };
+    put(theme, "centralTopic", "fo:color", on_ink)?;
     put(theme, "centralTopic", "line-color", p.ink)?;
     put(theme, "mainTopic", "svg:fill", p.main)?;
     put(theme, "mainTopic", "fo:color", p.ink)?;

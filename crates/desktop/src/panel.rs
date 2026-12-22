@@ -248,6 +248,9 @@ fn color32(color: mm_layout::Color) -> egui::Color32 {
     egui::Color32::from_rgba_unmultiplied(color.r, color.g, color.b, color.a)
 }
 
+/// 配色列表的高度：露出三行多一点，其余往下滚，不把后面的设置挤出面板。
+const PALETTE_LIST: f32 = 84.0;
+
 impl App {
     /// 主题自身样式里的一个键（不含风格给的值）。
     fn own_style(&self, key: TopicKey, prop: &str) -> Option<String> {
@@ -352,23 +355,28 @@ impl App {
     fn palette_controls(&self, ui: &mut egui::Ui) -> Pick {
         let mut result = None;
         theme::section_title(ui, tr("画布配色"));
-        for palette in mm_session::commands::PALETTES {
-            ui.horizontal(|ui| {
-                let mut chosen = ui.button(tr(palette.name)).clicked();
-                for hex in [palette.paper, palette.ink, palette.main]
-                    .into_iter()
-                    .chain(palette.lines.split_whitespace())
-                {
-                    chosen |= swatch(ui, tr(palette.name), hex, false);
-                }
-                if chosen {
-                    result = Some((
-                        "map.background",
-                        json!({"sheet":self.sheet,"palette":palette.id}),
-                    ));
+        egui::ScrollArea::vertical()
+            .id_salt("palettes")
+            .max_height(PALETTE_LIST)
+            .show(ui, |ui| {
+                for palette in mm_session::commands::PALETTES {
+                    ui.horizontal(|ui| {
+                        let mut chosen = ui.button(tr(palette.name)).clicked();
+                        for hex in [palette.paper, palette.ink, palette.main]
+                            .into_iter()
+                            .chain(palette.lines.split_whitespace())
+                        {
+                            chosen |= swatch(ui, tr(palette.name), hex, false);
+                        }
+                        if chosen {
+                            result = Some((
+                                "map.background",
+                                json!({"sheet":self.sheet,"palette":palette.id}),
+                            ));
+                        }
+                    });
                 }
             });
-        }
         ui.label(tr("手动设置的背景和主题颜色优先。"));
         result
     }
@@ -691,22 +699,27 @@ impl App {
                 .get("theme")
                 .and_then(|v| v.pointer("/map/properties/multi-line-colors"))
                 .and_then(Value::as_str);
-            for palette in mm_session::commands::PALETTES {
-                ui.horizontal(|ui| {
-                    let active = current == Some(palette.lines);
-                    let label = message("分支·{}", &[&tr(palette.name)]);
-                    let mut clicked = ui.selectable_label(active, &label).clicked();
-                    for hex in palette.lines.split_whitespace() {
-                        clicked |= swatch(ui, &label, hex, active);
-                    }
-                    if clicked {
-                        pick = Some((
-                            "map.coloredBranch",
-                            json!({"sheet":sheet,"value":palette.id}),
-                        ));
+            egui::ScrollArea::vertical()
+                .id_salt("branch-palettes")
+                .max_height(PALETTE_LIST)
+                .show(ui, |ui| {
+                    for palette in mm_session::commands::PALETTES {
+                        ui.horizontal(|ui| {
+                            let active = current == Some(palette.lines);
+                            let label = message("分支·{}", &[&tr(palette.name)]);
+                            let mut clicked = ui.selectable_label(active, &label).clicked();
+                            for hex in palette.lines.split_whitespace() {
+                                clicked |= swatch(ui, &label, hex, active);
+                            }
+                            if clicked {
+                                pick = Some((
+                                    "map.coloredBranch",
+                                    json!({"sheet":sheet,"value":palette.id}),
+                                ));
+                            }
+                        });
                     }
                 });
-            }
             if ui
                 .selectable_label(current == Some("none"), tr("关闭彩虹分支"))
                 .clicked()

@@ -105,6 +105,7 @@ impl Action {
             Action::Save => "file.save",
             Action::SaveAs => "file.saveAs",
             Action::OpenLink => "link.open",
+            Action::FetchPreview => "link.refresh",
             Action::RemoveAttachment => "attachment.remove",
             Action::SaveAttachment => "export.saveAttachment",
             Action::PreviewImage => "image.preview",
@@ -214,6 +215,12 @@ impl Action {
             Action::Run(id) | Action::RunWith(id, _) => id,
             Action::AgentReview => "ai.agent.review",
             Action::LocalHistory => "file.localHistory",
+            Action::SetPassword => "file.setPassword",
+            Action::Print => "print.map",
+            Action::MapShot => "tools.mapShot",
+            Action::Gantt => "gantt.open",
+            Action::CheckUpdates => "app.checkForUpdates",
+            Action::DefaultApp => "app.setDefaultApp",
             Action::SwitchSheet(_) => {
                 return None;
             }
@@ -356,6 +363,9 @@ impl App {
                 .and_then(|t| t.extra.get(field))
                 .is_some_and(|v| !v.is_null() && v.as_array().is_none_or(|a| !a.is_empty()))
         };
+        let web_link = topic
+            .and_then(|t| t.extra.get("href")?.as_str())
+            .is_some_and(|u| u.starts_with("https://") || u.starts_with("http://"));
         let has_todo = topic
             .and_then(|t| t.extra.get("extensions"))
             .and_then(serde_json::Value::as_array)
@@ -479,6 +489,7 @@ impl App {
                         self.session.path().is_some(),
                         true,
                     ),
+                    entry("设置密码…", Action::SetPassword, None, editable, false),
                     run("文件属性…", "file.properties", true),
                     run("关闭文件", "file.closeFile", true),
                     entry(
@@ -525,6 +536,14 @@ impl App {
                             run("方程图片另存为…", "export.saveEquation", has_image),
                             run("语音备注另存为…", "export.saveAudio", selected),
                         ],
+                    ),
+                    entry("打印…", Action::Print, key(CMD, Key::P), true, false),
+                    entry(
+                        "截图分享…",
+                        Action::MapShot,
+                        key(CMD | SHIFT, Key::P),
+                        true,
+                        false,
                     ),
                     entry(
                         "拷贝画布为图片",
@@ -594,6 +613,14 @@ impl App {
                     ),
                     run("自定义快捷键…", "pref.shortcuts", true),
                     run("项目日历…", "pref.calendars", true),
+                    entry("检查更新…", Action::CheckUpdates, None, true, true),
+                    entry(
+                        "默认用千枝打开 .xmind…",
+                        Action::DefaultApp,
+                        None,
+                        true,
+                        true,
+                    ),
                     entry("关于千枝 · Ramo", Action::About, None, true, true),
                     entry("退出", Action::Quit, key(CMD, Key::Q), true, true),
                 ],
@@ -697,6 +724,13 @@ impl App {
                         false,
                     ),
                     entry("打开链接或附件", Action::OpenLink, None, has("href"), false),
+                    entry(
+                        "获取网页预览",
+                        Action::FetchPreview,
+                        None,
+                        edit_topic && web_link,
+                        false,
+                    ),
                     MenuItem::Submenu(
                         "移除",
                         vec![
@@ -1269,6 +1303,13 @@ impl App {
                         true,
                     ),
                     entry("适应窗口", Action::FitScreen, None, true, true),
+                    entry(
+                        "甘特图",
+                        Action::Gantt,
+                        key(CMD | Modifiers::ALT, Key::G),
+                        self.session.view().zen.is_none(),
+                        false,
+                    ),
                     MenuItem::Submenu("显示到第几级", levels),
                     run("过滤…", "view.filter", on_map),
                     with("清除过滤", "view.filter", r#"{"clear":true}"#, on_map),

@@ -3,12 +3,18 @@
 use mm_layout::{Color, EstimateMeasurer, LinePattern, Metrics, SheetLayout, layout_sheet};
 use serde_json::json;
 
-fn layout_of(root: serde_json::Value, extra: serde_json::Value) -> SheetLayout {
+fn doc_of(root: serde_json::Value, extra: serde_json::Value) -> mm_model::Document {
     let mut sheet = extra;
     sheet["id"] = "s".into();
     sheet["rootTopic"] = root;
-    let session = crate::from_content(&json!([sheet]).to_string());
-    layout_sheet(session.doc(), 0, &EstimateMeasurer, &Metrics::default()).unwrap()
+    crate::from_content(&json!([sheet]).to_string())
+        .doc()
+        .clone()
+}
+
+fn layout_of(root: serde_json::Value, extra: serde_json::Value) -> SheetLayout {
+    let doc = doc_of(root, extra);
+    layout_sheet(&doc, 0, &EstimateMeasurer, &Metrics::default()).unwrap()
 }
 
 fn theme() -> serde_json::Value {
@@ -150,4 +156,26 @@ fn special_shapes_dashes_and_sketches_reach_the_export() {
     assert!(!sketch.stroke_faces && sketch.lines.len() == 2);
     assert!(figure(5).is_none(), "普通矩形走快速画法");
     assert_eq!(l.nodes[2].style.border_pattern, LinePattern::Dash);
+}
+
+#[test]
+fn a_web_card_shows_the_preview_picture_kept_in_the_file() {
+    let picture = |url: &str| {
+        let mut doc = doc_of(
+            json!({"id": "r", "title": "网页", "extensions": [
+                {"provider": "org.xmind.ui.linkPreview", "content":
+                    {"mode": "preview", "imageUrl": url, "embedMediaKind": "video"}}]}),
+            theme(),
+        );
+        doc.set_image_size("xap:resources/p.png".into(), (400.0, 100.0));
+        layout_sheet(&doc, 0, &EstimateMeasurer, &Metrics::default())
+            .unwrap()
+            .nodes[0]
+            .image
+            .clone()
+    };
+    let shown = picture("xap:resources/p.png").unwrap();
+    assert!(shown.video);
+    assert_eq!((shown.rect.w, shown.rect.h), (200.0, 50.0), "按原图比例");
+    assert!(picture("https://example.com/a.png").is_none());
 }

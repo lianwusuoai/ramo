@@ -480,6 +480,22 @@ impl Form {
 }
 
 /// 把 base64 文本解成字节。只接受标准字母表；遇到别的字符返回 `None`。
+/// 命令结果 `dataUrl` 里的 PNG，解码成界面能用的图。
+pub(crate) fn data_url_image(result: &Value) -> Option<egui::ColorImage> {
+    let data = result
+        .get("dataUrl")?
+        .as_str()?
+        .strip_prefix("data:image/png;base64,")?;
+    let rgba = image::load_from_memory(&base64_decode(data)?)
+        .ok()?
+        .to_rgba8();
+    let size = [rgba.width() as usize, rgba.height() as usize];
+    Some(egui::ColorImage::from_rgba_unmultiplied(
+        size,
+        rgba.as_raw(),
+    ))
+}
+
 pub(super) fn base64_decode(text: &str) -> Option<Vec<u8>> {
     fn sextet(c: u8) -> Option<u32> {
         Some(match c {
@@ -789,20 +805,9 @@ impl App {
 
     /// 拷贝为图片：命令给出 PNG 数据，交给窗口写进系统剪贴板（跨平台）。
     fn copy_result_image(&mut self, result: &Value) {
-        let decoded = result
-            .get("dataUrl")
-            .and_then(Value::as_str)
-            .and_then(|url| url.strip_prefix("data:image/png;base64,"))
-            .and_then(base64_decode)
-            .and_then(|bytes| image::load_from_memory(&bytes).ok());
-        match decoded {
-            Some(img) => {
-                let rgba = img.to_rgba8();
-                let size = [rgba.width() as usize, rgba.height() as usize];
-                self.copy_image = Some(egui::ColorImage::from_rgba_unmultiplied(
-                    size,
-                    rgba.as_raw(),
-                ));
+        match data_url_image(result) {
+            Some(image) => {
+                self.copy_image = Some(image);
                 self.status = Some(tr("已拷贝为图片").into());
             }
             None => self.status = Some(tr("没有得到可拷贝的 PNG 图片").into()),
