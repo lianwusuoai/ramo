@@ -10,6 +10,7 @@ use crate::i18n::{message, tr};
 mod canvas;
 mod command_ui;
 pub mod drag_shortcut_hooks;
+mod element_panel;
 mod file_tools;
 mod fonts;
 mod highlight;
@@ -45,6 +46,7 @@ mod review;
 mod search;
 mod system_clipboard;
 mod system_setup;
+mod temp_files;
 mod theme;
 mod toolbar;
 mod topic_text;
@@ -365,6 +367,10 @@ pub trait Dialogs {
     fn open_file(&mut self, _kind: &str, _extensions: &[&str]) -> Option<PathBuf> {
         self.open()
     }
+    /// 一次选多个文件。
+    fn open_files(&mut self, kind: &str, extensions: &[&str]) -> Vec<PathBuf> {
+        self.open_file(kind, extensions).into_iter().collect()
+    }
     /// 用系统默认程序打开文件。默认不做任何事，测试不会真的启动别的软件。
     fn launch(&mut self, _path: &std::path::Path) -> std::io::Result<()> {
         Err(std::io::Error::other(tr("当前系统不支持")))
@@ -457,6 +463,13 @@ impl Dialogs for SystemDialogs {
         } else {
             dialog.add_filter(kind, extensions).pick_file()
         }
+    }
+
+    fn open_files(&mut self, kind: &str, extensions: &[&str]) -> Vec<PathBuf> {
+        rfd::FileDialog::new()
+            .add_filter(kind, extensions)
+            .pick_files()
+            .unwrap_or_default()
     }
 
     fn pick_folder(&mut self) -> Option<PathBuf> {
@@ -555,6 +568,8 @@ pub struct App {
     drag: Option<canvas::Drag>,
     /// W8：画布上选中的专区 id（点击专区本体/标题），用于显示 resize 手柄。
     zone_selected: Option<String>,
+    /// 选中的外框：父主题 ID 和外框 ID。
+    boundary_selected: Option<(String, String)>,
     /// W8：专区创建工具是否激活（激活时空白拖拽创建专区而非平移）。
     zone_tool: bool,
     /// 画布上一帧在窗口里的位置。
@@ -594,8 +609,8 @@ pub struct App {
     copy_text: Option<String>,
     /// 下一帧要交给系统浏览器的网址。
     open_url: Option<String>,
-    /// 打开过几次附件，用来给临时文件夹编号。
-    launched: usize,
+    /// 交给别的程序打开的临时副本，关窗口时清掉。
+    temp_files: temp_files::TempFiles,
     /// 上次复制主题时写进系统剪贴板的文字，用来认出「还是自己复制的」。
     copied_text: Option<String>,
     /// 查询类命令的结果（标题，按行展开的内容）。
@@ -672,6 +687,7 @@ impl App {
             blank_click: None,
             drag: None,
             zone_selected: None,
+            boundary_selected: None,
             zone_tool: false,
             canvas_area: egui::Rect::NOTHING,
             close_window: false,
@@ -694,7 +710,7 @@ impl App {
             updates: None,
             copy_text: None,
             open_url: None,
-            launched: 0,
+            temp_files: Default::default(),
             copied_text: None,
             result_view: None,
         }
@@ -714,12 +730,23 @@ impl App {
         &self.session
     }
 
+    /// 启动时在后台清掉以前崩溃留下的临时副本。
+    pub fn sweep_old_copies() {
+        std::thread::spawn(|| temp_files::TempFiles::default().sweep());
+    }
+
+    /// 窗口确定要关了：清掉交给别的程序打开过的临时副本。
+    pub fn clean_copies(&mut self) {
+        self.temp_files.clean();
+    }
+
     fn select_one(&mut self, id: Option<String>) {
         self.multiple.clear();
         self.summary_drag = None;
         self.summary_edge_drag = None;
         self.relationship_draft = None;
         self.relationships.clear();
+        self.boundary_selected = None;
         self.canvas_focus = None;
         self.outline_range = None;
         self.toolbar_reclicked = false;
@@ -2237,6 +2264,7 @@ impl App {
 
     fn delete_selected(&mut self) {
         let Some(key) = self.selected_key() else {
+            self.delete_element();
             return;
         };
         let Some(id) = self.id_of(key) else { return };

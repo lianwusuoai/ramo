@@ -71,7 +71,7 @@ const SHAPES: &[(&str, &str)] = &[
     ("云", "simpleCloud"),
 ];
 
-const FONT_SIZES: &[u32] = &[
+pub(crate) const FONT_SIZES: &[u32] = &[
     9, 10, 11, 12, 13, 14, 16, 18, 20, 24, 28, 32, 40, 48, 56, 64,
 ];
 
@@ -87,7 +87,7 @@ const BRANCH_SHAPES: &[(&str, &str)] = &[
     ("括号线（brace）", "brace"),
 ];
 
-const LINE_PATTERNS: &[(&str, &str)] = &[
+pub(crate) const LINE_PATTERNS: &[(&str, &str)] = &[
     ("实线", "solid"),
     ("虚线", "dash"),
     ("点线", "dot"),
@@ -100,11 +100,11 @@ const LINE_PATTERNS: &[(&str, &str)] = &[
 ];
 
 /// 跟随风格（清除主题自己的设置）。
-const DEFAULT: &str = "默认";
+pub(crate) const DEFAULT: &str = "默认";
 const FOLLOW_PARENT: &str = "跟随上级";
 
 /// 面板里点了什么：一条命令和它的参数。
-type Pick = Option<(&'static str, Value)>;
+pub(crate) type Pick = Option<(&'static str, Value)>;
 
 fn parse_hex(hex: &str) -> Option<egui::Color32> {
     let digits = hex.strip_prefix('#')?;
@@ -148,7 +148,7 @@ fn swatch(ui: &mut egui::Ui, name: &str, hex: &str, current: bool) -> bool {
 }
 
 /// 一组色块，外加「默认」和（可选的）「无」。返回选中的值：`Some(None)` 表示清除。
-fn color_row(
+pub(crate) fn color_row(
     ui: &mut egui::Ui,
     name: &str,
     current: Option<egui::Color32>,
@@ -206,7 +206,7 @@ fn color_row(
 }
 
 /// 下拉框。`options` 是（显示名，值）；返回选中的值，`Some(None)` 表示选了「默认」。
-fn choice(
+pub(crate) fn choice(
     ui: &mut egui::Ui,
     label: &str,
     current: Option<&str>,
@@ -244,7 +244,7 @@ fn choice(
     picked
 }
 
-fn color32(color: mm_layout::Color) -> egui::Color32 {
+pub(crate) fn color32(color: mm_layout::Color) -> egui::Color32 {
     egui::Color32::from_rgba_unmultiplied(color.r, color.g, color.b, color.a)
 }
 
@@ -343,7 +343,12 @@ impl App {
                 self.highlight_controls(ui);
                 ui.add_enabled_ui(editable, |ui| match self.selected_key() {
                     Some(key) => pick = self.topic_controls(ui, key),
-                    None => pick = self.sheet_controls(ui),
+                    None => {
+                        pick = match self.element_controls(ui) {
+                            Some(pick) => pick,
+                            None => self.sheet_controls(ui),
+                        }
+                    }
                 });
             });
         if let Some((command, args)) = pick {
@@ -486,7 +491,7 @@ impl App {
             .as_ref()
             .and_then(|layout| layout.nodes.iter().find(|n| n.topic == key))
             .map(|node| node.style.clone());
-        let mut pick: Pick = None;
+        let mut pick = self.summary_controls(ui, key);
 
         theme::section_title(ui, tr("主题"));
         theme::group(ui, |ui| {

@@ -46,13 +46,78 @@ struct Slot {
 /// 同一应用目录只允许一个恢复管理器操作自己的临时草稿。
 pub struct Recovery {
     dir: PathBuf,
-    _lock: File,
+    lock: File,
     available: Vec<String>,
     slots: Vec<Slot>,
     next: u64,
 }
 
+impl Drop for Recovery {
+    /// 主动放锁。只靠关闭文件的话，刚启动的子进程手里还有副本，锁会晚一点才放开。
+    fn drop(&mut self) {
+        let _ = self.lock.unlock();
+    }
+}
+
+/// 同时开着的窗口最多各占一个草稿目录。再多就不自动恢复，由界面提醒用户。
+const MAX_WINDOWS: usize = 16;
+
 impl Recovery {
+    /// 给一个窗口用的草稿目录。Windows 和 Linux 上每个窗口是一个独立进程，
+    /// 第一个用 `base` 本身，后面的各用一个子目录，互不影响。
+    /// 顺便接手已经崩溃的窗口留下的草稿：锁还在说明那个窗口活着，不去碰它。
+    pub fn open_window(base: PathBuf) -> std::io::Result<Self> {
+        let dirs: Vec<PathBuf> = std::iter::once(base.clone())
+            .chain((2..=MAX_WINDOWS).map(|n| base.join(format!("window-{n}"))))
+            .collect();
+        let mut own = None;
+        let mut failure = None;
+        for (i, dir) in dirs.iter().enumerate() {
+            match Self::open(dir.clone()) {
+                Ok(found) => {
+                    own = Some((i, found));
+                    break;
+                }
+                // 目录不能写时，换个子目录也没有用；只有被占用才往后找。
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => failure = Some(e),
+                Err(e) => return Err(e),
+            }
+        }
+        let Some((own_index, mut own)) = own else {
+            return Err(failure.unwrap_or_else(|| std::io::ErrorKind::WouldBlock.into()));
+        };
+        for (i, dir) in dirs.iter().enumerate() {
+            // 没建过的目录不用看，也不要因为查看而建出来。
+            if i != own_index
+                && dir.join("drafts.lock").exists()
+                && let Ok(left) = Self::open(dir.clone())
+            {
+                own.adopt(&left);
+            }
+        }
+        own.available.sort_unstable_by(|a, b| b.cmp(a));
+        Ok(own)
+    }
+
+    /// 把另一个目录里的草稿搬过来。搬不动的留在原处，下次启动再试。
+    fn adopt(&mut self, left: &Self) {
+        for id in &left.available {
+            // 两个窗口可能在同一毫秒起了同样的名字，不能盖掉已有的。
+            let free = std::iter::once(id.clone())
+                .chain((1..100).map(|n| format!("{id}-{n}")))
+                .find(|id| !self.dir.join(format!("{id}.xmind")).exists());
+            if let Some(new) = free
+                && fs::rename(
+                    left.dir.join(format!("{id}.xmind")),
+                    self.dir.join(format!("{new}.xmind")),
+                )
+                .is_ok()
+            {
+                self.available.push(new);
+            }
+        }
+    }
+
     pub fn open(dir: PathBuf) -> std::io::Result<Self> {
         let mut builder = fs::DirBuilder::new();
         builder.recursive(true);
@@ -86,7 +151,7 @@ impl Recovery {
         available.sort_unstable_by(|a, b| b.cmp(a));
         Ok(Self {
             dir,
-            _lock: lock,
+            lock,
             available,
             slots: vec![],
             next: 0,
@@ -202,4 +267,24 @@ fn clear_draft(dir: &Path, slot: &Slot) -> std::io::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 打开链接、播放声音会启动别的程序，那一瞬间子进程带着锁文件的副本。
+    /// 窗口关闭后锁必须立刻放开，否则下一个窗口接不到草稿。
+    #[test]
+    fn closing_releases_the_lock_even_if_a_copy_of_it_is_still_held() {
+        let dir = std::env::temp_dir().join(format!("ramo-lock-{}", std::process::id()));
+        let first = Recovery::open(dir.clone()).unwrap();
+        let held = first.lock.try_clone().unwrap();
+        drop(first);
+        let again = Recovery::open(dir.clone());
+        drop(held);
+        assert!(again.is_ok());
+        drop(again);
+        fs::remove_dir_all(dir).unwrap();
+    }
 }

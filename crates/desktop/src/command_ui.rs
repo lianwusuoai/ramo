@@ -29,6 +29,15 @@ fn open_filter(id: &str) -> Option<(&'static str, &'static [&'static str])> {
         "import.opml" => ("OPML", &["opml", "xml"]),
         "import.freeMind" => ("FreeMind", &["mm"]),
         "import.textBundle" => ("TextBundle", &["textbundle", "textpack"]),
+        "import.word" => ("Word", &["docx"]),
+        "import.otherMindMap" => (
+            tr("思维导图"),
+            &[
+                "mmap", "mindnode", "emmx", "itmz", "mind", "lighten", "mm", "opml",
+            ],
+        ),
+        "import.template" => (tr("模板"), &["xmt", "xmind"]),
+        "import.customTheme" => (tr("风格"), &["xtheme", "json"]),
         _ => return None,
     })
 }
@@ -47,6 +56,11 @@ fn save_target(id: &str, format: Option<&str>) -> Option<(String, String)> {
     let ext = match id {
         "export.pdf" => "pdf".to_string(),
         "export.textBundle" => "textpack".to_string(),
+        "export.word" => "docx".to_string(),
+        "export.excel" | "export.taskExcel" => "xlsx".to_string(),
+        "export.powerpoint" => "pptx".to_string(),
+        "export.taskCalendar" => "ics".to_string(),
+        "export.customTheme" => "xtheme".to_string(),
         "file.saveSheetAs" => "xmind".to_string(),
         "outline.exportPrint" => "pdf".to_string(),
         "export.saveEquation" => "png".to_string(),
@@ -65,6 +79,8 @@ fn save_target(id: &str, format: Option<&str>) -> Option<(String, String)> {
         "outline.exportPrint" => tr("大纲"),
         "export.saveEquation" => tr("方程"),
         "export.saveAudio" => tr("语音备注"),
+        "export.taskExcel" | "export.taskCalendar" => tr("任务"),
+        "export.customTheme" => tr("风格"),
         "file.openAttachment" => tr("附件"),
         _ => tr("导图"),
     };
@@ -664,7 +680,14 @@ impl App {
             return;
         }
         if !form_first(id) {
-            if let Some(param) = folder_param(id) {
+            if id == "tools.mergeFiles" {
+                let files = self.dialogs.open_files("Xmind", &["xmind"]);
+                if files.is_empty() {
+                    return;
+                }
+                let paths: Vec<String> = files.iter().map(|p| p.display().to_string()).collect();
+                args.insert("paths".into(), json!(paths));
+            } else if let Some(param) = folder_param(id) {
                 match self.dialogs.pick_folder() {
                     Some(path) => {
                         args.insert(param.into(), json!(path.display().to_string()));
@@ -774,6 +797,9 @@ impl App {
                     self.relationships = vec![rel.to_string()];
                 }
                 self.status = Some(tr("已添加联系").into());
+            }
+            "tools.mergeFiles" => {
+                self.status = Some(tr("已合并，内容在新的画布里").into());
             }
             "export.copyAsImage" => self.copy_result_image(&result),
             "doc.preview" => {

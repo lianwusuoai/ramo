@@ -537,6 +537,28 @@ impl App {
                             run("语音备注另存为…", "export.saveAudio", selected),
                         ],
                     ),
+                    // 实验档的命令只能放在写明「试用」的子菜单里，见 tiers.rs。
+                    MenuItem::Submenu(
+                        "更多导入（试用）",
+                        vec![
+                            run("Word 文档…", "import.word", editable),
+                            run("其他思维导图软件…", "import.otherMindMap", editable),
+                            run("合并其他 .xmind 文件…", "tools.mergeFiles", editable),
+                            run("模板文件…", "import.template", editable),
+                            run("风格文件…", "import.customTheme", editable),
+                        ],
+                    ),
+                    MenuItem::Submenu(
+                        "更多导出（试用）",
+                        vec![
+                            run("导出 Word…", "export.word", true),
+                            run("导出 Excel…", "export.excel", true),
+                            run("导出 PowerPoint…", "export.powerpoint", true),
+                            run("任务导出为 Excel…", "export.taskExcel", true),
+                            run("任务导出为日历…", "export.taskCalendar", true),
+                            run("导出风格文件…", "export.customTheme", true),
+                        ],
+                    ),
                     entry("打印…", Action::Print, key(CMD, Key::P), true, false),
                     entry(
                         "截图分享…",
@@ -713,7 +735,7 @@ impl App {
                         "删除",
                         Action::Delete,
                         key(NONE, Key::Backspace),
-                        edit_topic,
+                        edit_topic || (editable && self.element_deletable()),
                         false,
                     ),
                     entry(

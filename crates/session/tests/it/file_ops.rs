@@ -1,5 +1,31 @@
 use super::*;
 
+/// 英文界面从任何模板新建，内容里都不能混进中文；繁体用繁体。
+#[test]
+fn templates_are_filled_in_the_interface_language() {
+    let cjk = |s: &str| s.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c));
+    let mut s = Session::blank();
+    for (command, list, param) in [
+        ("file.newFromTemplate", "templates", "template"),
+        ("file.newFromLibrary", "items", "item"),
+    ] {
+        let all = ok(&mut s, command, json!({ "list": true }));
+        for entry in all[list].as_array().unwrap() {
+            for language in ["en", "de"] {
+                s.set_system_language(language);
+                let args = json!({ param: entry["id"], "discardChanges": true });
+                ok(&mut s, command, args);
+                let text = tree(&mut s, 0);
+                assert!(!cjk(&text), "{} {language}：{text}", entry["id"]);
+            }
+        }
+    }
+    s.set_system_language("zh-TW");
+    let args = json!({ "template": "project-plan", "discardChanges": true });
+    ok(&mut s, "file.newFromTemplate", args);
+    assert!(tree(&mut s, 0).contains("目標與範圍"));
+}
+
 #[test]
 fn new_from_template_and_library_build_structured_maps() {
     let mut s = Session::blank();
@@ -736,6 +762,43 @@ fn beta_recovery_restart_is_unsaved_and_preserves_original() {
     r.tick(&fresh, now).unwrap();
     assert_eq!(original, std::fs::read(path).unwrap());
     assert!(!PathBuf::from(dir.path(&format!("drafts/{draft}.xmind"))).exists());
+}
+
+/// 双击第二个文件会另开一个窗口：它也要有自动恢复，崩溃后草稿能找回，
+/// 而且不能拿走还开着的窗口的草稿。
+#[test]
+fn every_window_keeps_its_own_drafts_and_the_next_start_adopts_crashed_ones() {
+    use mm_session::recovery::Recovery;
+    use std::time::{Duration, Instant};
+    let dir = TempDir::new("recovery-windows");
+    let base = PathBuf::from(dir.path("drafts"));
+    let now = Instant::now();
+    let write = |r: &mut Recovery, title: &str| {
+        let mut s = Session::blank();
+        let parent = root(&mut s, 0);
+        add(&mut s, &parent, title);
+        r.tick(&s, now).unwrap();
+        r.tick(&s, now + Duration::from_secs(3)).unwrap();
+    };
+    let mut first = Recovery::open_window(base.clone()).unwrap();
+    let mut second = Recovery::open_window(base.clone()).unwrap();
+    write(&mut first, "第一个窗口");
+    write(&mut second, "第二个窗口");
+
+    // 第二个窗口崩溃。第一个还开着，它的草稿不能出现在新窗口里。
+    drop(second);
+    let mut third = Recovery::open_window(base.clone()).unwrap();
+    assert_eq!(third.available().len(), 1);
+    let draft = third.available()[0].clone();
+    let mut fresh = Session::blank();
+    third.restore(&mut fresh, &draft).unwrap();
+    assert!(tree(&mut fresh, 0).contains("第二个窗口"));
+
+    // 全部崩溃后重新启动，两份都在。
+    drop(first);
+    drop(third);
+    let all = Recovery::open_window(base).unwrap();
+    assert_eq!(all.available().len(), 2, "{:?}", all.available());
 }
 
 #[test]

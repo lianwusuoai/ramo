@@ -350,15 +350,25 @@ impl App {
                     && next.is_some()
                     && self.selected() == next.as_deref();
                 // W8：未命中主题时按层序命中专区（标题框或本体），选中用于显示手柄。
-                self.zone_selected = if next.is_none() {
-                    pointer.and_then(|pos| {
-                        let w = (pos - center - view.pan) / view.zoom;
+                // 画在上面的先命中：联系、外框、专区。
+                let blank = pointer
+                    .filter(|_| next.is_none())
+                    .map(|pos| (pos - center - view.pan) / view.zoom);
+                let line = blank.and_then(|w| {
+                    crate::relzone_canvas::relationship_at(&layout, (w.x, w.y), 7. / view.zoom)
+                });
+                let frame = blank.filter(|_| line.is_none()).and_then(|w| {
+                    crate::relzone_canvas::boundary_at(&rz_boundaries, w.x, w.y)
+                        .and_then(|b| Some((self.id_of(b.parent)?, b.file_id.clone())))
+                });
+                self.zone_selected = blank
+                    .filter(|_| line.is_none() && frame.is_none())
+                    .and_then(|w| {
                         crate::relzone_canvas::zone_hit_at(&rz_zones, w.x, w.y).map(|(id, _)| id)
-                    })
-                } else {
-                    None
-                };
+                    });
                 self.select_one(next);
+                self.relationships.extend(line);
+                self.boundary_selected = frame;
                 self.toolbar_reclicked = reclicked;
             }
         }
@@ -978,6 +988,11 @@ impl App {
                     &crate::relzone_canvas::OverlayState {
                         boundaries: &rz_boundaries,
                         zone_selection: self.zone_selected.as_deref(),
+                        boundary_selection: self
+                            .boundary_selected
+                            .as_ref()
+                            .map(|(_, id)| id.as_str()),
+                        rel_selection: &self.relationships,
                         rels: &rz_rels,
                         live_rel,
                         drag_preview: create_preview,

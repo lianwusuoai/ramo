@@ -3785,3 +3785,36 @@ fn omit_title_is_distinct_from_a_blank_title_and_is_undoable() {
         Some("")
     );
 }
+
+/// 删联系和外框：主题都在，连在外框上的联系一起走，一步撤销全部还原。
+#[test]
+fn lines_and_frames_can_be_deleted_and_undone() {
+    let mut s = from_content(
+        r#"[{"id":"s","class":"sheet","title":"画布",
+        "rootTopic":{"id":"r","class":"topic","title":"中心",
+          "boundaries":[{"id":"frame","range":"(0,0)"}],
+          "children":{"attached":[{"id":"a","title":"甲"},{"id":"b","title":"乙"}]}},
+        "relationships":[{"id":"line","end1Id":"a","end2Id":"b"},
+          {"id":"to-frame","end1Id":"frame","end2Id":"b"}]}]"#,
+    );
+    let state = |s: &Session| {
+        let lines = s.doc().sheets()[0].extra["relationships"].clone();
+        (lines, field(s, "r", "boundaries"))
+    };
+    let before = state(&s);
+    let topics = tree(&mut s, 0);
+
+    ok(&mut s, "rel.delete", json!({"relationship": "line"}));
+    assert_eq!(state(&s).0.as_array().unwrap().len(), 1);
+    assert!(run(&mut s, "rel.delete", json!({"relationship": "line"})).is_err());
+    ok(&mut s, "edit.undo", json!({}));
+    assert_eq!(state(&s), before);
+
+    let args = json!({"topic": "r", "boundary": "frame"});
+    let result = ok(&mut s, "boundary.delete", args);
+    assert_eq!(result["removedRelationships"], 1);
+    assert_eq!(state(&s).1, None);
+    assert_eq!(tree(&mut s, 0), topics, "主题不受影响");
+    ok(&mut s, "edit.undo", json!({}));
+    assert_eq!(state(&s), before);
+}

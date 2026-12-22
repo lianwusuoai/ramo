@@ -430,6 +430,45 @@ fn export_text_bundle_and_branch_entries_write_files() {
     assert!(!text.contains("B"), "只导出选中的分支");
 }
 
+/// 「试用」菜单里的导出：选好位置就写出文件，格式对得上扩展名。
+#[test]
+fn trial_exports_write_the_picked_file() {
+    for (id, name) in [
+        ("export.word", "t.docx"),
+        ("export.excel", "t.xlsx"),
+        ("export.powerpoint", "t.pptx"),
+    ] {
+        let path = temp_path(name);
+        let _ = std::fs::remove_file(&path);
+        let mut h = harness_dialogs(None, Some(path.clone()));
+        build_small_tree(&mut h);
+        run_entry(&mut h, id);
+        let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{id}：{e}"));
+        assert!(bytes.starts_with(b"PK"), "{id} 应写出 Office 文件包");
+    }
+}
+
+/// 合并文件：选中的文件变成当前文档里新的画布，能撤销。
+#[test]
+fn merge_entry_adds_the_picked_files_as_sheets() {
+    let path = temp_path("merge.xmind");
+    let _ = std::fs::remove_file(&path);
+    let mut other = harness_dialogs(None, Some(path.clone()));
+    build_small_tree(&mut other);
+    other.state_mut().perform(Action::SaveAs);
+    other.run();
+    let mut h = harness_dialogs(Some(path), None);
+    let sheets = doc(&h).sheets().len();
+    run_entry(&mut h, "tools.mergeFiles");
+    assert_eq!(doc(&h).sheets().len(), sheets + 1);
+    let doc_now = doc(&h);
+    let merged = doc_now.sheets()[sheets].root;
+    assert_eq!(doc_now.walk(merged).count(), 4);
+    h.state_mut().perform(Action::Undo);
+    h.run();
+    assert_eq!(doc(&h).sheets().len(), sheets);
+}
+
 #[test]
 fn import_markdown_entry_adds_a_sheet_and_switches_to_it() {
     let md = temp_path("import.md");

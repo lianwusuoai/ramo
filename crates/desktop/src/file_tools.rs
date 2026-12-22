@@ -508,12 +508,14 @@ impl App {
                 file = Some(path);
             }
             Out::Reader => {
-                let dir = std::env::temp_dir().join(format!("ramo-print-{}", std::process::id()));
-                if let Err(e) = std::fs::create_dir_all(&dir) {
-                    self.status = Some(message("无法打开：{e}", &[&e]));
-                    return Some(form);
+                // 先占好一份空的，导出时盖上去。
+                match self.temp_files.put("print.pdf", &[]) {
+                    Ok(path) => file = Some(path),
+                    Err(e) => {
+                        self.status = Some(message("无法打开：{e}", &[&e]));
+                        return Some(form);
+                    }
                 }
-                file = Some(dir.join("print.pdf"));
             }
         }
         if let Some(path) = &file {

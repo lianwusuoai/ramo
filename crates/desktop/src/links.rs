@@ -292,19 +292,13 @@ impl App {
             ));
             return;
         }
-        // 每次放进单独的文件夹，同名附件互不覆盖。
-        self.launched += 1;
-        let dir = std::env::temp_dir().join(format!(
-            "ramo-open-{}-{}",
-            std::process::id(),
-            self.launched
-        ));
         let bytes = self.session.package().entry_bytes(entry).ok().flatten();
         let opened = match bytes {
             None => Err(std::io::Error::other(tr("文件包里缺少这个附件"))),
-            Some(bytes) => std::fs::create_dir_all(&dir)
-                .and_then(|()| std::fs::write(dir.join(&name), bytes))
-                .and_then(|()| self.dialogs.launch(&dir.join(&name))),
+            Some(bytes) => self
+                .temp_files
+                .put(&name, &bytes)
+                .and_then(|path| self.dialogs.launch(&path)),
         };
         if let Err(e) = opened {
             self.status = Some(message("无法打开：{e}", &[&e]));

@@ -196,9 +196,11 @@
 关系与区域	rel.editTitle	编辑联系文字	Edit relationship title	Free	Space	界面:ctx-*.tsv 右键菜单(ctx-rel)
 关系与区域	rel.resetPoints	重设端点位置（控制点复位）	Reset Point Position	Free		界面:ctx-*.tsv 右键菜单(ctx-rel)；包内:编辑器动作表(editor.js)
 关系与区域	rel.dragControlPoint	拖动联系控制点/端点	Relationship control point	Free		包内:交互来源表(relationship-control-point)
+关系与区域	rel.delete	删除联系	Delete relationship	Free	⌫	界面:ctx-*.tsv 右键菜单(ctx-rel)
 关系与区域	boundary.add	插入外框	Boundary	Free	⇧⌘B	界面:m-*.tsv 菜单栏；包内:快捷键表(main.js)/快捷键助手
 关系与区域	boundary.editTitle	编辑外框标题	Boundary title	Free	Space	界面:ctx-*.tsv 右键菜单(ctx-boundary)；包内:交互来源表(boundary-title)
 关系与区域	boundary.resize	调整外框范围（拖动手柄）	Boundary resize	Free		包内:交互来源表(boundary-resize-handle)
+关系与区域	boundary.delete	删除外框	Delete boundary	Free	⌫	界面:ctx-*.tsv 右键菜单(ctx-boundary)
 关系与区域	summary.resize	调整概要范围（拖动手柄）	Summary resize	Free		包内:交互来源表(summary-resize-handle)
 关系与区域	zone.create	创建专区	Create Zone	Free	⌥⌘Z	界面:ctx-*.tsv 右键菜单(ctx-none)；包内:快捷键表(main.js)/快捷键助手
 关系与区域	zone.createByDrag	拖拽创建专区	Insert Zone by Dragging	Free		包内:编辑器动作表(editor.js)

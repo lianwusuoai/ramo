@@ -623,6 +623,49 @@ pub fn boundary_handle_at(
     None
 }
 
+/// 点中的外框：里层的后画，所以从后往前找。标题牌也算。
+pub fn boundary_at(boundaries: &[BoundaryGeo], x: f32, y: f32) -> Option<&BoundaryGeo> {
+    boundaries.iter().rev().find(|b| {
+        rect_contains(&b.body, x, y)
+            || b.look
+                .title
+                .as_ref()
+                .is_some_and(|t| rect_contains(&t.rect, x, y))
+    })
+}
+
+/// 点中的联系：线（折线按拐点算）或标题。
+pub fn relationship_at(layout: &SheetLayout, p: (f32, f32), tol: f32) -> Option<String> {
+    let near = |r: &mm_layout::Relationship| match &r.bends {
+        Some(bends) => bends
+            .windows(2)
+            .any(|w| segment_distance(p, w[0], w[1]) <= tol),
+        None => {
+            let [end1, ctrl1, ctrl2, end2] = r.points;
+            RelGeo {
+                end1,
+                ctrl1,
+                ctrl2,
+                end2,
+                stroke: r.stroke,
+                width: r.width,
+            }
+            .hit(p, tol)
+        }
+    };
+    layout
+        .relationships
+        .iter()
+        .rev()
+        .find(|r| {
+            near(r)
+                || r.title
+                    .as_ref()
+                    .is_some_and(|(_, rect)| rect_contains(rect, p.0, p.1))
+        })
+        .map(|r| r.id.clone())
+}
+
 /// 外框范围拖动换算：把指针位置映射为最近的兄弟下标（竖排按 y 中线距离）。
 /// 返回新的 range 下标（含 clamp 到 [0, len-1]）。
 pub fn boundary_drag_index(
@@ -854,6 +897,10 @@ pub struct OverlayState<'a> {
     pub boundaries: &'a [BoundaryGeo],
     /// 选中的专区 id，画缩放手柄。
     pub zone_selection: Option<&'a str>,
+    /// 选中的外框 id，描一圈强调色。
+    pub boundary_selection: Option<&'a str>,
+    /// 选中的关系线，一直显示控制点。
+    pub rel_selection: &'a [String],
     /// 要画的关系线（id 与几何）。
     pub rels: &'a [(String, RelGeo)],
     /// 正在拖动的控制点：(关系线 id, 控制点 "0"/"1", 指针的文档坐标)。
@@ -878,6 +925,8 @@ pub fn paint_overlay(
     let OverlayState {
         boundaries,
         zone_selection,
+        boundary_selection,
+        rel_selection,
         rels,
         live_rel,
         drag_preview,
@@ -948,7 +997,7 @@ pub fn paint_overlay(
             let delta = (p - point(0., 0.)) / zoom;
             g.hit((delta.x, delta.y), 7. / zoom) || p.distance(p1) < 12. || p.distance(p2) < 12.
         });
-        if !hovering && !live_rel.is_some_and(|(key, _, _)| key == id) {
+        if !hovering && !rel_selection.contains(id) && !live {
             continue;
         }
         for ctrl in [g.ctrl1, g.ctrl2] {
@@ -962,6 +1011,18 @@ pub fn paint_overlay(
                 (REL_HANDLE_RADIUS * 0.7 * zoom).max(2.5),
                 Color32::WHITE,
                 Stroke::new(1.2, c32(g.stroke)),
+            );
+        }
+    }
+    // 选中的外框。
+    for b in boundaries {
+        if boundary_selection == Some(b.file_id.as_str()) {
+            let r = b.body;
+            painter.rect_stroke(
+                egui::Rect::from_min_max(point(r.x, r.y), point(r.right(), r.bottom())).expand(3.0),
+                4.0,
+                Stroke::new(1.5, Color32::from_rgb(0x2f, 0x7b, 0xf6)),
+                egui::StrokeKind::Outside,
             );
         }
     }

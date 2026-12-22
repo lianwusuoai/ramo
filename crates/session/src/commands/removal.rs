@@ -4,6 +4,7 @@
 //! 关系线（端点没了，线一起删）、专区成员、层序数组、主题上的 `xmind:#` 链接。
 //! 其余看不懂的引用不动，由模型拒绝删除并说明原因。
 
+use super::Args;
 use super::clipboard::extra_strings;
 use super::fields::{Owner, field, set_field};
 use crate::{CommandError, Session};
@@ -45,6 +46,49 @@ pub(super) fn remove_topic(
     let released = release(session, &gone, removal.boundaries, None)?;
     session.apply(Op::Detach { topic: key })?;
     Ok((gone.len(), released))
+}
+
+/// 删除一条联系。两端的主题不动。
+pub(super) fn relationship(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
+    let sheet = super::sheet(session, args)?;
+    let id = super::text(args, "relationship")
+        .ok_or_else(|| CommandError::BadArgs("缺少联系 ID".into()))?;
+    let Some(Value::Array(lines)) = field(session, Owner::Sheet(sheet), "relationships") else {
+        return Err(CommandError::BadArgs("画布没有联系".into()));
+    };
+    let is_it = |v: &Value| v.get("id").and_then(Value::as_str) == Some(id);
+    let kept: Vec<Value> = lines.iter().filter(|v| !is_it(v)).cloned().collect();
+    if kept.len() == lines.len() {
+        return Err(CommandError::BadArgs(format!("找不到联系 {id}")));
+    }
+    session.apply(Op::SetRelationshipList {
+        sheet,
+        value: Some(Value::Array(kept)),
+    })?;
+    Ok(json!({ "deleted": id }))
+}
+
+/// 删除一个外框。框住的主题不动；连在外框上的联系没了端点，一起删掉。
+pub(super) fn boundary(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
+    let owner = super::required_topic(session, args, "topic")?;
+    let id =
+        super::text(args, "boundary").ok_or_else(|| CommandError::BadArgs("缺少外框 ID".into()))?;
+    let Some(Value::Array(items)) = field(session, Owner::Topic(owner), "boundaries") else {
+        return Err(CommandError::BadArgs("这个主题没有外框".into()));
+    };
+    let is_it = |v: &Value| v.get("id").and_then(Value::as_str) == Some(id);
+    let kept: Vec<Value> = items.iter().filter(|v| !is_it(v)).cloned().collect();
+    if kept.len() == items.len() {
+        return Err(CommandError::BadArgs(format!("找不到外框 {id}")));
+    }
+    let released = release(session, &[], vec![id.to_owned()], None)?;
+    session.apply(Op::SetBoundaryList {
+        topic: owner,
+        value: (!kept.is_empty()).then_some(Value::Array(kept)),
+    })?;
+    let mut result = json!({ "deleted": id });
+    released.report(&mut result);
+    Ok(result)
 }
 
 /// 只删这一个主题，子主题上移到它的位置。

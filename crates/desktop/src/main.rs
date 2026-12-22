@@ -56,6 +56,7 @@ impl eframe::App for Shell {
         self.app.ui(ui);
         if let Some(drafts) = &mut self.recovery {
             if self.app.should_quit() || self.app.should_close_window() {
+                self.app.clean_copies();
                 if let Err(e) = drafts.finish() {
                     eprintln!("无法清理本次临时草稿 {e}");
                 }
@@ -206,9 +207,10 @@ fn main() -> eframe::Result {
                 app.use_native_menu(menu.is_some());
                 menu
             };
+            App::sweep_old_copies();
             let (recovery, draft_error) = match endpoint_file()
                 .filter(|p| p.is_absolute())
-                .map(|p| mm_session::recovery::Recovery::open(p.with_file_name("Recovery")))
+                .map(|p| mm_session::recovery::Recovery::open_window(p.with_file_name("Recovery")))
             {
                 Some(Ok(r)) => (Some(r), None),
                 _ => (

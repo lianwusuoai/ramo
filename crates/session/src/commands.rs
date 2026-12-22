@@ -2150,6 +2150,24 @@ static REGISTRY: &[CommandSpec] = &[
         run: boundary::resize,
     },
     CommandSpec {
+        id: "boundary.delete",
+        title: "删除一个外框，被框住的主题不变；连在这个外框上的联系一起删除",
+        effect: Effect::Edit,
+        params: &[
+            req(
+                "topic",
+                ParamKind::Topic,
+                "外框所在的主题 ID（外框记在父主题上）",
+            ),
+            req(
+                "boundary",
+                ParamKind::Text,
+                "外框 ID，boundary.add 的返回值",
+            ),
+        ],
+        run: removal::boundary,
+    },
+    CommandSpec {
         id: "rel.add",
         title: "在两个主题之间插入一条联系（关系线），返回联系 ID",
         effect: Effect::Edit,
@@ -2159,6 +2177,24 @@ static REGISTRY: &[CommandSpec] = &[
             "恰好两个同一画布上的主题 ID：第一个是起点 end1，第二个是终点 end2",
         )],
         run: relationship::add,
+    },
+    CommandSpec {
+        id: "rel.delete",
+        title: "删除一条联系，两端的主题不变",
+        effect: Effect::Edit,
+        params: &[
+            opt(
+                "sheet",
+                ParamKind::Sheet,
+                "画布 ID 或序号，窗口默认当前画布，无窗口默认第一张",
+            ),
+            req(
+                "relationship",
+                ParamKind::Text,
+                "select.relationships 返回的联系 ID",
+            ),
+        ],
+        run: removal::relationship,
     },
     CommandSpec {
         id: "rel.resetPoints",
