@@ -358,6 +358,15 @@ fn menu_entry(ui: &mut egui::Ui, entry: &MenuEntry, chosen: &mut Option<Action>)
     }
 }
 
+/// 列表里显示的主题标题：换行换成空格，没有标题的说明一声，不留一行空白。
+pub(crate) fn listed_title(title: &str) -> String {
+    let line = title.replace(['\r', '\n'], " ");
+    if line.trim().is_empty() {
+        return tr("（无标题）").into();
+    }
+    line
+}
+
 /// 画一组菜单项（含二级菜单），被点的动作写进 `chosen`。菜单栏和工具栏下拉共用。
 pub(crate) fn menu_items(ui: &mut egui::Ui, items: &[MenuItem], chosen: &mut Option<Action>) {
     for item in items {
@@ -3538,7 +3547,11 @@ impl App {
                 } else {
                     tr("标记")
                 };
-                let label = format!("{category} · {value}　{} · {}", page + 1, topic.title_str());
+                let label = format!(
+                    "{category} · {value}　{} · {}",
+                    page + 1,
+                    listed_title(topic.title_str())
+                );
                 if ui
                     .selectable_label(self.selected.as_deref() == Some(&topic.id), label)
                     .clicked()
@@ -3752,7 +3765,7 @@ impl App {
                 let label = format!(
                     "{} · {}\n{}",
                     r.sheet + 1,
-                    r.topic.title_str(),
+                    listed_title(r.topic.title_str()),
                     r.content.unwrap_or(tr("该笔记没有纯文本预览"))
                 );
                 if ui
@@ -3792,10 +3805,7 @@ impl App {
                     };
                     ui.horizontal(|ui| {
                         ui.add_space(node.depth.min(24) as f32 * 14.0);
-                        let mut title = topic.title_str().replace('\n', " ");
-                        if title.is_empty() {
-                            title = tr("（空）").into();
-                        }
+                        let mut title = listed_title(topic.title_str());
                         if node.depth == 0
                             && let Some(sheet) = doc
                                 .sheets()
@@ -4417,8 +4427,10 @@ impl App {
         };
         let mut done = None;
         egui::Modal::new(egui::Id::unique("rename-sheet")).show(ctx, |ui| {
-            ui.heading(tr("重命名画布"));
-            let field = ui.text_edit_singleline(&mut rename.text);
+            let title = ui.heading(tr("重命名画布"));
+            let field = ui
+                .text_edit_singleline(&mut rename.text)
+                .labelled_by(title.id);
             if rename.focus {
                 field.request_focus();
                 rename.focus = false;

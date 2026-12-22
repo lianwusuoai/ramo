@@ -209,7 +209,7 @@ impl App {
                             ui.strong(name.as_ref())
                                 .on_hover_text(hit.path.display().to_string());
                         }
-                        let title = hit.title.replace(['\r', '\n'], " ");
+                        let title = crate::listed_title(&hit.title);
                         let line = ui.add(
                             egui::Button::selectable(i == view.row, title.as_str()).truncate(),
                         );

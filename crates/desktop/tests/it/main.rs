@@ -5351,6 +5351,7 @@ fn zen_popovers_without_selection() {
     assert!(!h.state().session().is_dirty());
 }
 
+mod chaos;
 mod entries;
 mod entries_bc;
 mod guard;

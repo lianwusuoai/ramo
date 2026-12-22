@@ -114,14 +114,10 @@ impl App {
                         {
                             picked = Some((topic.id.clone(), Some(Action::ToggleFold)));
                         }
-                        let title = topic.title_str().replace('\n', " ");
+                        let title = crate::listed_title(topic.title_str());
                         let r = ui.selectable_label(
                             selected == Some(key) || self.multiple.contains(&key),
-                            if title.is_empty() {
-                                tr("（无标题）")
-                            } else {
-                                &title
-                            },
+                            title,
                         );
                         if r.clicked() {
                             picked = Some((
