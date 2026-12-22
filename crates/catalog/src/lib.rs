@@ -128,7 +128,10 @@ const DROPPED: &[(&str, &str)] = &[
     ("app.upgrade", "没有付费版本"),
     ("app.rateUs", "没有应用商店页面"),
     ("ai.credits", "没有付费额度"),
-    ("pref.autoUpdate", "没有更新服务器，只提供手动检查更新"),
+    (
+        "pref.autoUpdate",
+        "没有签名证书，不自动安装；改为自动检查并提示（pref.updateReminder）",
+    ),
     ("pref.usageStats", "不收集使用数据"),
     ("help.", "依赖外部服务"),
     ("window.mergeAll", "结果是模拟的"),

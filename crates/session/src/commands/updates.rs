@@ -1,5 +1,5 @@
-//! 检查更新：只在用户点了「检查更新」时访问一次本项目的发布页接口。
-//! 请求不带任何用户信息，也不会自动下载或安装。
+//! 检查更新：访问一次本项目的发布页接口。用户点「检查更新」时查，桌面启动时也会自动查，
+//! 每天最多一次，可以关掉。请求不带任何用户信息，也不会自动下载或安装。
 
 use super::Args;
 use crate::{CommandError, Session};
@@ -51,6 +51,25 @@ fn compare(current: &str, release: &Value) -> Result<Value, CommandError> {
         "newer": latest > mine,
         "url": url,
     }))
+}
+
+/// 自动检查的开关，和「跳过这一版」。
+pub(super) fn reminder(s: &mut Session, args: &Args) -> Result<Value, CommandError> {
+    let enabled = super::flag(args, "enabled");
+    match super::text(args, "skip") {
+        Some(version) if parts(version).is_none() => {
+            return Err(CommandError::BadArgs(format!(
+                "{version} 不是有效的版本号（如 0.17）"
+            )));
+        }
+        Some(version) => s.set_preference("skippedUpdate", json!(version))?,
+        None => {}
+    }
+    if enabled.is_some() || !args.contains_key("skip") {
+        let enabled = enabled.unwrap_or_else(|| !s.update_reminder());
+        s.set_preference("updateReminder", json!(enabled))?;
+    }
+    Ok(json!({"enabled": s.update_reminder(), "skipped": s.skipped_update()}))
 }
 
 pub(super) fn check(_: &mut Session, _: &Args) -> Result<Value, CommandError> {

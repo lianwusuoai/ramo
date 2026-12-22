@@ -208,6 +208,7 @@ fn main() -> eframe::Result {
                 menu
             };
             App::sweep_old_copies();
+            app.auto_check_updates();
             let (recovery, draft_error) = match endpoint_file()
                 .filter(|p| p.is_absolute())
                 .map(|p| mm_session::recovery::Recovery::open_window(p.with_file_name("Recovery")))

@@ -604,7 +604,9 @@ pub struct App {
         String,
         std::sync::mpsc::Receiver<Result<mm_session::commands::FetchedPage, String>>,
     )>,
-    updates: Option<std::sync::mpsc::Receiver<Result<Value, String>>>,
+    updates: Option<system_setup::UpdateCheck>,
+    /// 自动检查发现的新版本：版本号和下载页。
+    new_version: Option<(String, String)>,
     /// 下一帧要写进系统剪贴板的文字。
     copy_text: Option<String>,
     /// 下一帧要交给系统浏览器的网址。
@@ -708,6 +710,7 @@ impl App {
             gantt: None,
             page_fetch: None,
             updates: None,
+            new_version: None,
             copy_text: None,
             open_url: None,
             temp_files: Default::default(),
@@ -2704,6 +2707,7 @@ impl App {
         self.tool_window(&ctx);
         self.gantt_window(&ctx);
         self.receive_updates(&ctx);
+        self.new_version_notice(&ctx);
         self.receive_preview(&ctx);
         if let Some(image) = self.copy_image.take() {
             ctx.copy_image(image);
@@ -3991,6 +3995,13 @@ impl App {
                 .changed()
             {
                 self.run("pref.addTopicButton", json!({"enabled": add_topic}));
+            }
+            let mut remind = self.session.update_reminder();
+            if ui
+                .checkbox(&mut remind, tr("自动检查更新（每天最多一次）"))
+                .changed()
+            {
+                self.run("pref.updateReminder", json!({"enabled": remind}));
             }
             ui.add_space(8.0);
             ui.button(tr("完成设置")).clicked()

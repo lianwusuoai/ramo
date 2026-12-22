@@ -855,3 +855,4 @@ action 只能是 list、compare 或 copy	action 只能是 list、compare 或 cop
 序列化后偏好设置超过 65536 字节	序列化後偏好設置超過 65536 位元組	The preferences would be larger than 65536 bytes
 受保护或不可读取的文档不能写入明文缓存	受保護或不可讀取的文件不能寫入明文快取	Protected or unreadable documents cannot be written to an unencrypted cache
 请在空白文档中恢复草稿	請在空白文件中恢復草稿	Restore the draft into a blank document
+{version} 不是有效的版本号（如 0.17）	{version} 不是有效的版本號（如 0.17）	{version} is not a valid version number (such as 0.17)

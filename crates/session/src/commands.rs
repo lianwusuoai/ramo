@@ -3939,6 +3939,16 @@ static REGISTRY: &[CommandSpec] = &[
         },
     },
     CommandSpec {
+        id: "pref.updateReminder",
+        title: "桌面启动时自动检查有没有新版本，默认打开，每天最多一次，只提示不下载。省略 enabled 则切换；填 skip 则不再提示那一版，不改开关",
+        effect: Effect::View,
+        params: &[
+            ENABLED,
+            opt("skip", ParamKind::Text, "不再提示的版本号，如 0.17"),
+        ],
+        run: updates::reminder,
+    },
+    CommandSpec {
         id: "pref.guideline",
         title: "始终显示智能辅助线，省略 enabled 则切换。开启时覆盖各标签页开关，关闭后恢复各页设置。桌面持久保存，独立会话仅本次有效",
         effect: Effect::View,

@@ -972,3 +972,32 @@ fn every_palette_keeps_text_and_lines_readable() {
         }
     }
 }
+
+/// 默认每天自动查一次更新；关掉就不查，跳过的版本记得住，重启后也一样。
+#[test]
+fn update_reminder_is_on_by_default_and_checks_at_most_once_a_day() {
+    let dir = TempDir::new("update-reminder");
+    let path = PathBuf::from(dir.path("preferences.json"));
+    let day = 24 * 60 * 60;
+    let now = 1_800_000_000;
+    // 没有配置文件的会话（测试、命令行）从不自动联网。
+    assert!(!Session::blank().claim_update_check(now));
+
+    let mut s = Session::blank();
+    s.load_preferences(path.clone()).unwrap();
+    assert!(s.update_reminder() && s.claim_update_check(now));
+    let mut next = Session::blank();
+    next.load_preferences(path.clone()).unwrap();
+    assert!(!next.claim_update_check(now + day - 1));
+    assert!(next.claim_update_check(now + day));
+    assert!(next.claim_update_check(now), "时钟往回调过，照常查");
+
+    let skip = ok(&mut next, "pref.updateReminder", json!({"skip": "0.17"}));
+    assert_eq!(skip, json!({"enabled": true, "skipped": "0.17"}));
+    assert!(run(&mut next, "pref.updateReminder", json!({"skip": "新版"})).is_err());
+    ok(&mut next, "pref.updateReminder", json!({"enabled": false}));
+    let mut last = Session::blank();
+    last.load_preferences(path).unwrap();
+    assert!(!last.claim_update_check(now + 9 * day));
+    assert_eq!(last.skipped_update(), Some("0.17"));
+}

@@ -803,3 +803,47 @@ fn the_gantt_window_lists_tasks_and_dragging_a_bar_moves_its_dates() {
     press_with(&mut h, Modifiers::COMMAND | Modifiers::ALT, Key::G);
     assert!(h.query_by_label("写说明 的时间条").is_none());
 }
+
+/// 自动检查只在有新版本时出声；点了才打开下载页；跳过的版本不再提示。
+#[test]
+fn automatic_update_check_only_speaks_up_for_a_new_version() {
+    let url = "https://github.com/wang5333/ramo/releases/tag/9.9";
+    let mut h = harness_dialogs(None, None);
+    let answer = |h: &mut Harness<'static, App>, reply: Result<Value, String>| {
+        let (send, receive) = std::sync::mpsc::channel();
+        send.send(reply).unwrap();
+        h.state_mut().watch_updates(receive);
+        h.run();
+    };
+    let new = || Ok(json!({"newer": true, "latest": "9.9", "url": url}));
+    let notice = "千枝有新版本 9.9";
+
+    let before = h.state().status().map(str::to_owned);
+    answer(&mut h, Err("没有网络".into()));
+    answer(
+        &mut h,
+        Ok(json!({"newer": false, "latest": "0.1", "url": url})),
+    );
+    assert!(h.query_by_label(notice).is_none());
+    assert_eq!(h.state().status().map(str::to_owned), before);
+
+    answer(&mut h, new());
+    h.get_by_label(notice);
+    h.get_by_label("查看并下载").click();
+    h.step();
+    let opened = h
+        .output()
+        .platform_output
+        .commands
+        .iter()
+        .any(|c| matches!(c, egui::OutputCommand::OpenUrl(open) if open.url == url));
+    assert!(opened, "点了才打开下载页");
+    h.run();
+    assert!(h.query_by_label(notice).is_none());
+
+    answer(&mut h, new());
+    h.get_by_label("跳过这一版").click();
+    h.run();
+    answer(&mut h, new());
+    assert!(h.query_by_label(notice).is_none(), "跳过的版本不再提示");
+}

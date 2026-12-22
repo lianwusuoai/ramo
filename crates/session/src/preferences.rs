@@ -273,6 +273,39 @@ impl Session {
             .unwrap_or(true)
     }
 
+    /// 启动时要不要自动看一眼有没有新版本，默认要。
+    pub fn update_reminder(&self) -> bool {
+        self.prefs
+            .data
+            .get("updateReminder")
+            .and_then(Value::as_bool)
+            .unwrap_or(true)
+    }
+
+    /// 用户选了「跳过这一版」的版本号。
+    pub fn skipped_update(&self) -> Option<&str> {
+        self.prefs.data.get("skippedUpdate")?.as_str()
+    }
+
+    /// 现在该不该自动查一次更新（`now` 是 1970 年以来的秒数）。该查就当场记下时间，
+    /// 所以没联上网也不会反复去试。记不下来就不查，免得每次启动都联网。
+    pub fn claim_update_check(&mut self, now: u64) -> bool {
+        const DAY: u64 = 24 * 60 * 60;
+        if self.prefs.path.is_none() || !self.update_reminder() {
+            return false;
+        }
+        let last = self
+            .prefs
+            .data
+            .get("updateCheckedAt")
+            .and_then(Value::as_u64);
+        // 上次的时间比现在还晚，说明系统时钟调过，照常查。
+        if last.is_some_and(|last| last <= now && now - last < DAY) {
+            return false;
+        }
+        self.set_preference("updateCheckedAt", now.into()).is_ok()
+    }
+
     pub(crate) fn preference(&self, key: &str) -> Option<&Value> {
         self.prefs.data.get(key)
     }

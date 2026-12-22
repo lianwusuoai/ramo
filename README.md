@@ -33,6 +33,8 @@ You see these warnings because Ramo doesn’t have a paid developer certificate 
 
 Ramo follows your system language. You can also choose from 15 languages on the home screen. Some templates and messages are still in Chinese.
 
+Starting with 0.17, Ramo checks this project’s GitHub release page for a new version at most once a day. It sends none of your map content and never downloads anything by itself. Ramo works without a connection, and you can turn the check off in Preferences.
+
 ## Before you start
 
 - **Try it on a copy** and keep a backup of important files. Ramo is changing quickly.
