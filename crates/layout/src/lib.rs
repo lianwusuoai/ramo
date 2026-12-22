@@ -688,6 +688,9 @@ pub fn layout_reusing(
     let styles = mm_style::resolve(doc, sheet)?;
     let s = t.elapsed();
     let mut tree = tidy::measure(doc, root, measurer, metrics, &styles, nodes);
+    if tidy::uniform_width(doc, sheet) {
+        tidy::equalize_siblings(&mut tree);
+    }
     let m = t.elapsed();
     let arranged = engine::arrange(doc, &mut tree, links, None);
 
@@ -818,6 +821,10 @@ impl SheetLayout {
         previous: u64,
         measurer: &dyn TextMeasurer,
     ) -> Option<bool> {
+        // 一个主题变宽，兄弟都要跟着变，交回完整布局。
+        if tidy::uniform_width(doc, sheet) {
+            return None;
+        }
         if let Some(key) = doc.single_branch_since(previous) {
             self.splice_branch(doc, sheet, key, measurer)?;
         } else {

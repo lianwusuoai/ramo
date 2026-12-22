@@ -201,6 +201,29 @@ fn map_switches_uniform_free_hand_drawn_and_boundary_title() {
     assert!(sheet_field(&s, 0, "showBoundaryTitle").is_none());
 }
 
+/// 一键手绘要让分支线、边框、填充都变成手绘；斜线填充这类已经选好的样式不动，关掉能换回来。
+#[test]
+fn hand_drawn_covers_lines_borders_and_fills_and_keeps_other_patterns() {
+    let mut s = Session::blank_seeded(306);
+    let r = root(&mut s, 0);
+    add(&mut s, &r, "分支");
+    let before = layout_of(&s);
+    ok(&mut s, "map.handDrawn", json!({"enabled": true}));
+    let l = layout_of(&s);
+    assert!(l.nodes.iter().all(|n| n.style.border_sketch));
+    assert!(
+        l.nodes
+            .iter()
+            .skip(1)
+            .all(|n| n.style.fill_pattern == mm_layout::FillPattern::Sketch)
+    );
+    assert!(before.nodes.iter().all(|n| !n.style.border_sketch));
+    ok(&mut s, "map.handDrawn", json!({"enabled": false}));
+    let l = layout_of(&s);
+    assert!(l.nodes.iter().all(|n| !n.style.border_sketch));
+    assert_eq!(l.nodes, before.nodes, "关掉后外观和原来一样");
+}
+
 // ==================== P1 批次：任务显示、全局设置、工作日历（W3） ====================
 
 fn layout_of(s: &Session) -> mm_layout::SheetLayout {

@@ -61,7 +61,7 @@ fn save_target(id: &str, format: Option<&str>) -> Option<(String, String)> {
         "export.powerpoint" => "pptx".to_string(),
         "export.taskCalendar" => "ics".to_string(),
         "export.customTheme" => "xtheme".to_string(),
-        "file.saveSheetAs" => "xmind".to_string(),
+        "file.saveSheetAs" | "tools.dataMasking" => "xmind".to_string(),
         "outline.exportPrint" => "pdf".to_string(),
         "export.saveEquation" => "png".to_string(),
         "export.saveAudio" => "m4a".to_string(),
@@ -76,6 +76,7 @@ fn save_target(id: &str, format: Option<&str>) -> Option<(String, String)> {
         "export.branch" => tr("分支"),
         "export.zone" => tr("专区"),
         "file.saveSheetAs" => tr("画布"),
+        "tools.dataMasking" => tr("打码副本"),
         "outline.exportPrint" => tr("大纲"),
         "export.saveEquation" => tr("方程"),
         "export.saveAudio" => tr("语音备注"),
@@ -108,6 +109,7 @@ fn form_first(id: &str) -> bool {
             | "file.newFromLibrary"
             | "file.securityPrompt"
             | "view.filter"
+            | "map.watermark"
             | "text.fontWeight"
             | "style.borderWidth"
             | "style.borderPattern"
@@ -225,6 +227,9 @@ fn choices(id: &str, param: &str) -> Option<&'static [(&'static str, &'static st
             ("branchAlignedRight", "分支对齐（右）"),
             ("branchAlignedLeft", "分支对齐（左）"),
         ],
+        ("map.watermark", "density") => {
+            &[("sparse", "稀疏"), ("normal", "普通"), ("dense", "密集")]
+        }
         ("structure.timeline", "variant") => &[
             ("horizontal", "水平"),
             ("horizontalUp", "水平向上"),
@@ -444,6 +449,10 @@ fn field_name(param: &ParamSpec) -> &'static str {
         "kind" => tr("元素"),
         "html" => "HTML",
         "display" => tr("显示方式"),
+        "fontFamily" => tr("字体"),
+        "fontSize" => tr("字号"),
+        "rotation" => tr("旋转角度"),
+        "density" => tr("疏密"),
         "discardFormatting" => tr("丢掉格式"),
         _ => {
             if crate::i18n::source_language() {
@@ -733,6 +742,8 @@ impl App {
             .iter()
             .filter(|p| !fixed.contains_key(p.name))
             .filter(|p| !matches!(p.name, "sheet" | "overwrite"))
+            // 窗口里只做文字水印。
+            .filter(|p| id != "map.watermark" || p.name != "src")
             .map(|spec| {
                 let text = choices(id, spec.name)
                     .and_then(|c| c.first())

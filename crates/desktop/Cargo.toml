@@ -35,6 +35,13 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 [target.'cfg(target_os = "macos")'.dependencies]
 muda = { version = "0.22", default-features = false }
 
+# Linux：窗口走 X11（Wayland 桌面自带兼容层，这样标题栏和剪贴板都正常）；
+# 文件对话框走系统的桌面门户，不链接 GTK。
+[target.'cfg(target_os = "linux")'.dependencies]
+# winit 是 eframe 已经带进来的同一个版本，这里只打开它的 X11 开关。
+winit = { version = "0.30", default-features = false, features = ["x11"] }
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
+
 [dev-dependencies]
 egui_kittest = { version = "0.38", features = ["wgpu", "snapshot"] }
 

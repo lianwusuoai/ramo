@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Ramo
+Name[zh_CN]=千枝
+Name[zh_TW]=千枝
+Comment=Mind maps that open and save .xmind files
+Comment[zh_CN]=思维导图，直接打开和保存 .xmind 文件
+Comment[zh_TW]=心智圖，直接開啟和儲存 .xmind 檔案
+Exec=ramo %f
+Icon=ramo
+MimeType=application/vnd.xmind.workbook;
+Categories=Office;

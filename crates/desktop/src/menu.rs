@@ -399,6 +399,10 @@ impl App {
         let outliner = self.session.view().outliner;
         let has_image = has("image");
         let edit_zone = editable && has_zones;
+        let matrix = edit_topic
+            && topic
+                .and_then(|t| t.structure.as_deref())
+                .is_some_and(|s| s.starts_with("org.xmind.ui.spreadsheet"));
         let can_note = edit_topic;
         // ⌘1…⌘7 标记优先级（与原版一致）。
         let priorities: Vec<MenuItem> = [
@@ -561,6 +565,24 @@ impl App {
                             run("任务导出为 Excel…", "export.taskExcel", true),
                             run("任务导出为日历…", "export.taskCalendar", true),
                             run("导出风格文件…", "export.customTheme", true),
+                        ],
+                    ),
+                    // 打码规则只认得常见写法，发出去之前要自己看一遍，所以也标试用。
+                    MenuItem::Submenu(
+                        "隐私打码（试用）",
+                        vec![
+                            with(
+                                "打码副本：邮箱、电话和数字…",
+                                "tools.dataMasking",
+                                r#"{"level":"sensitive"}"#,
+                                editable,
+                            ),
+                            with(
+                                "打码副本：全部文字…",
+                                "tools.dataMasking",
+                                r#"{"level":"strict"}"#,
+                                editable,
+                            ),
                         ],
                     ),
                     entry("打印…", Action::Print, key(CMD, Key::P), true, false),
@@ -1639,6 +1661,41 @@ impl App {
                             MenuItem::Separator,
                             run("清空专区内容", "zone.clearContent", edit_zone),
                             run("只删除专区", "zone.deleteOnly", edit_zone),
+                        ],
+                    ),
+                    // 都是开关：再点一次就关掉。
+                    MenuItem::Submenu(
+                        "画面效果（试用）",
+                        vec![
+                            run("手绘风格", "map.handDrawn", editable),
+                            run("同级主题一样长", "map.uniformLength", editable),
+                            run("紧凑排版", "map.compact", editable),
+                            run("主分支线条渐细", "map.taperedLine", editable),
+                            run("主分支可以随意摆放", "map.freeBranch", editable),
+                            run("主题可以叠放", "map.topicOverlap", editable),
+                            run("自由主题自动上色", "map.autoColorFloating", editable),
+                            MenuItem::Separator,
+                            run("显示外框标题", "map.showBoundaryTitle", editable),
+                            run("显示联系标题", "map.showRelTitle", editable),
+                            run("联系线颜色跟随主题", "map.relLineFollowTopic", editable),
+                            MenuItem::Separator,
+                            with("方格背景", "map.texture", r#"{"style":"grid"}"#, editable),
+                            with("圆点背景", "map.texture", r#"{"style":"dots"}"#, editable),
+                            with("去掉背景", "map.texture", r#"{"style":"none"}"#, editable),
+                            with("画布水印…", "map.watermark", r#"{"kind":"text"}"#, editable),
+                            MenuItem::Separator,
+                            with(
+                                "矩阵：每个主题单独成格",
+                                "style.matrix.borders",
+                                r#"{"value":"unmerged"}"#,
+                                matrix,
+                            ),
+                            with(
+                                "矩阵：同类主题合成一格",
+                                "style.matrix.borders",
+                                r#"{"value":"merged"}"#,
+                                matrix,
+                            ),
                         ],
                     ),
                     run("画布大纲文本", "doc.outline", true),

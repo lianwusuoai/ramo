@@ -56,13 +56,13 @@
 
 新增 13 个回归测试（`crates/session/tests/it/field_render.rs`）。
 
-仍是「只写字段」的 33 条里，与画面有关的有 4 条：
+当时仍是「只写字段」的 33 条里，与画面有关的有 4 条（后三条在 0.17 画出了效果）：
 - `map.flexibleFloating`：原版对布局的影响没查明。
 - `map.uniformLength`：字段没有资料。
 - `map.handDrawn`：手绘描边没实现。
 - `style.matrix.borders`：矩阵不合并子格的排布没实现。
 
-字体类 3 条的桌面画布仍用默认字体显示，导出按指定字体。
+字体类 3 条后来也接上了桌面画布，画布和导出都按指定字体。
 
 ### 其他
 

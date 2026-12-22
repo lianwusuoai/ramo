@@ -628,6 +628,96 @@ fn p1_345_matrix_groups_grandchildren_by_labels() {
     );
 }
 
+/// 「更多边框」：同一格里的主题各占一个小格，小格首尾相接铺满原来的格子，主题在小格中间。
+#[test]
+fn matrix_more_borders_gives_every_topic_its_own_cell() {
+    let mut s = Session::blank_seeded(1110);
+    let r = root(&mut s, 0);
+    let h1 = add(&mut s, &r, "行头一");
+    for name in ["甲", "乙", "丙"] {
+        add(&mut s, &h1, name);
+    }
+    for (variant, down) in [("row", true), ("column", false)] {
+        ok(
+            &mut s,
+            "structure.matrix",
+            json!({ "topic": r, "variant": variant }),
+        );
+        ok(
+            &mut s,
+            "style.matrix.borders",
+            json!({ "topic": r, "value": "merged" }),
+        );
+        let before = layout(&s).table_cells.len();
+        ok(
+            &mut s,
+            "style.matrix.borders",
+            json!({ "topic": r, "value": "unmerged" }),
+        );
+        let l = layout(&s);
+        assert_eq!(l.table_cells.len(), before + 2, "一格拆成三格");
+        let mut end = None;
+        for name in ["甲", "乙", "丙"] {
+            let topic = rect_of(&mut s, &l, name);
+            let cell = l
+                .table_cells
+                .iter()
+                .find(|c| {
+                    c.rect.x <= topic.x
+                        && c.rect.y <= topic.y
+                        && c.rect.right() >= topic.right()
+                        && c.rect.bottom() >= topic.bottom()
+                })
+                .unwrap_or_else(|| panic!("{name} 不在任何格子里"))
+                .rect;
+            let (from, to, before, after) = if down {
+                (cell.y, cell.bottom(), topic.y, topic.bottom())
+            } else {
+                (cell.x, cell.right(), topic.x, topic.right())
+            };
+            assert!(
+                end.is_none_or(|e: f32| (e - from).abs() < 0.01),
+                "小格要相接"
+            );
+            assert!(
+                ((before - from) - (to - after)).abs() < 1.5,
+                "{name} 要在小格中间：{cell:?} {topic:?}"
+            );
+            end = Some(to);
+        }
+    }
+}
+
+/// 统一同级主题长度：只和同一个父主题下的兄弟看齐，文字按原来的对齐方式摆。
+#[test]
+fn uniform_length_matches_siblings_only() {
+    let mut s = Session::blank_seeded(1111);
+    let r = root(&mut s, 0);
+    let long = add(&mut s, &r, "一个标题特别特别特别长的分支主题");
+    add(&mut s, &r, "短");
+    add(&mut s, &long, "孙");
+    let before = layout(&s);
+    let (a, b, c) = (
+        rect_of(&mut s, &before, &long),
+        rect_of(&mut s, &before, "短"),
+        rect_of(&mut s, &before, "孙"),
+    );
+    assert!(a.w > b.w + 20.0);
+    ok(&mut s, "map.uniformLength", json!({ "enabled": true }));
+    let l = layout(&s);
+    assert_eq!(rect_of(&mut s, &l, "短").w, a.w);
+    assert_eq!(rect_of(&mut s, &l, &long).w, a.w);
+    assert_eq!(rect_of(&mut s, &l, "孙").w, c.w, "别的层级不受影响");
+    let short = l
+        .nodes
+        .iter()
+        .find(|n| s.doc().topic(n.topic).unwrap().title_str() == "短")
+        .unwrap();
+    // 默认风格的分支主题文字靠左，放宽后仍然靠左。
+    assert_eq!(short.text.x, short.pad_x);
+    assert!(short.text.right() < short.rect.w - 20.0);
+}
+
 /// #346：网格按行优先把子主题排进 N 列，同列等宽、同行等高，
 /// 根在跨 N 列的标题格里。
 #[test]

@@ -1,16 +1,12 @@
-//! 几个独立的小窗口：输入密码、设置密码、打印、截图分享、甘特图。
+//! 几个独立的小窗口：输入密码、设置密码、打印、截图分享。
 //! 窗口只收集选项，实际工作都交给引擎命令。
 
 use crate::App;
 use crate::i18n::{message, tr};
 use crate::theme;
-use eframe::egui::{self, Color32, Sense, Stroke, StrokeKind, pos2, vec2};
+use eframe::egui::{self, vec2};
 use serde_json::{Value, json};
 use std::path::PathBuf;
-
-const DAY: i64 = 86_400_000;
-const ROW: f32 = 28.0;
-const NAMES: f32 = 200.0;
 
 /// 同一时间只开一个的小窗口。
 pub(crate) enum Tool {
@@ -48,7 +44,14 @@ pub(crate) struct Print {
     size: String,
     orientation: String,
     margins: String,
-    all: bool,
+    /// current、all、branch 或 gantt。
+    scope: &'static str,
+    scale: String,
+    percent: u32,
+    columns: u32,
+    rows: u32,
+    watermark: bool,
+    watermark_text: String,
     background: bool,
     monochrome: bool,
 }
@@ -59,20 +62,6 @@ pub(crate) struct Shot {
     shadow: bool,
     image: Option<egui::ColorImage>,
     texture: Option<egui::TextureHandle>,
-}
-
-/// 甘特图窗口的数据，文档改动或换画布后重新取。
-pub(crate) struct Gantt {
-    stamp: (u64, u64, usize),
-    view: Value,
-    drag: Option<Drag>,
-}
-
-struct Drag {
-    topic: String,
-    /// 拖条的右端只改截止日期，拖中间整体平移。
-    resize: bool,
-    moved: f32,
 }
 
 /// 开关偏好的取值：命令返回的字符串，缺了就用后备值。
@@ -144,7 +133,8 @@ impl App {
         }));
     }
 
-    pub(crate) fn open_print(&mut self) {
+    /// `scope` 是一开始选中的范围。
+    pub(crate) fn open_print(&mut self, scope: &'static str) {
         self.commit_edit();
         let Some(printer) = self.run("print.printer", json!({})) else {
             return;
@@ -158,6 +148,14 @@ impl App {
         };
         let background = on(self, "print.background");
         let monochrome = on(self, "print.monochrome");
+        // 缩放、分页和水印存在同一份打印设置里，读出来接着上次的用。
+        let saved = self
+            .session
+            .preference_value("printConfig")
+            .cloned()
+            .unwrap_or_default();
+        let count = |key: &str, fallback: u64| saved[key].as_u64().unwrap_or(fallback) as u32;
+        let split = saved["splitEnabled"] == true;
         let mut printers = vec!["System Default".to_string()];
         printers.extend(
             printer["availablePrinters"]
@@ -181,7 +179,21 @@ impl App {
             size: field(&page, "size", "A4"),
             orientation: field(&page, "orientation", "landscape"),
             margins: field(&page, "margins", "normal"),
-            all: false,
+            scope,
+            scale: field(&saved, "scaleMode", "fit"),
+            percent: count("scalePercent", 100).clamp(10, 400),
+            columns: if split {
+                count("splitColumns", 1).clamp(1, 20)
+            } else {
+                1
+            },
+            rows: if split {
+                count("splitRows", 1).clamp(1, 20)
+            } else {
+                1
+            },
+            watermark: saved["watermark"]["enabled"] == true,
+            watermark_text: field(&saved["watermark"], "text", ""),
             background,
             monochrome,
         }));
@@ -370,14 +382,20 @@ impl App {
             ui.set_width(420.0);
             ui.heading(tr("打印"));
             ui.add_space(theme::GRID);
-            let mut scope = if form.all { "all" } else { "current" }.to_string();
-            pick(
-                ui,
-                tr("范围"),
-                &mut scope,
-                &[("current", tr("当前画布")), ("all", tr("全部画布"))],
-            );
-            form.all = scope == "all";
+            ui.horizontal(|ui| {
+                ui.add_sized(vec2(96.0, 20.0), egui::Label::new(tr("范围")));
+                let mut scopes = vec![("current", tr("当前画布")), ("all", tr("全部画布"))];
+                if self.selected.is_some() {
+                    scopes.push(("branch", tr("选中的分支")));
+                }
+                if self.zone_selected.is_some() {
+                    scopes.push(("zone", tr("选中的专区")));
+                }
+                scopes.push(("gantt", tr("甘特图")));
+                if let Some(scope) = theme::segmented(ui, Some(form.scope), &scopes) {
+                    form.scope = scope;
+                }
+            });
             ui.horizontal(|ui| {
                 let label = ui.add_sized(vec2(96.0, 20.0), egui::Label::new(tr("纸张")));
                 egui::ComboBox::from_id_salt("paper")
@@ -407,6 +425,45 @@ impl App {
                     ("wide", tr("宽")),
                 ],
             );
+            pick(
+                ui,
+                tr("缩放"),
+                &mut form.scale,
+                &[
+                    ("fit", tr("适合纸张")),
+                    ("actual", tr("实际大小")),
+                    ("custom", tr("自定义")),
+                ],
+            );
+            if form.scale == "custom" {
+                ui.horizontal(|ui| {
+                    let label = ui.add_sized(vec2(96.0, 20.0), egui::Label::new(tr("比例")));
+                    ui.add(
+                        egui::DragValue::new(&mut form.percent)
+                            .range(10..=400)
+                            .suffix("%"),
+                    )
+                    .labelled_by(label.id);
+                });
+            }
+            ui.horizontal(|ui| {
+                let label = ui.add_sized(vec2(96.0, 20.0), egui::Label::new(tr("拆成多页")));
+                ui.add(egui::DragValue::new(&mut form.columns).range(1..=20))
+                    .labelled_by(label.id);
+                ui.label("×");
+                ui.add(egui::DragValue::new(&mut form.rows).range(1..=20))
+                    .labelled_by(label.id);
+            });
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut form.watermark, tr("加水印"));
+                if form.watermark {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut form.watermark_text)
+                            .hint_text(tr("水印文字"))
+                            .desired_width(200.0),
+                    );
+                }
+            });
             ui.checkbox(&mut form.background, tr("打印背景颜色"));
             ui.checkbox(&mut form.monochrome, tr("黑白打印"));
             if cfg!(not(target_os = "windows")) {
@@ -487,17 +544,43 @@ impl App {
             ),
             ("print.background", json!({"enabled": form.background})),
             ("print.monochrome", json!({"enabled": form.monochrome})),
+            (
+                "print.scale",
+                json!({"mode": form.scale, "percent": form.percent}),
+            ),
+            (
+                "print.split",
+                json!({"columns": form.columns, "rows": form.rows}),
+            ),
+            (
+                "print.watermark",
+                json!({"enabled": form.watermark, "text": form.watermark_text}),
+            ),
         ];
         for (id, args) in settings {
             if self.run(id, args).is_none() {
                 return Some(form);
             }
         }
-        let mut args = json!({
-            "scope": if form.all { "all" } else { "current" },
-            "sheet": self.sheet,
-            "overwrite": true,
-        });
+        let mut args = json!({"overwrite": true});
+        let command = match form.scope {
+            "branch" => {
+                args["topic"] = json!(self.selected);
+                "print.branch"
+            }
+            scope => {
+                args["sheet"] = json!(self.sheet);
+                if scope == "gantt" {
+                    "print.gantt"
+                } else if scope == "zone" {
+                    args["zone"] = json!(self.zone_selected);
+                    "print.zone"
+                } else {
+                    args["scope"] = json!(scope);
+                    "print.map"
+                }
+            }
+        };
         let mut file = None;
         match out {
             Out::Printer => args["spool"] = json!(true),
@@ -521,7 +604,7 @@ impl App {
         if let Some(path) = &file {
             args["path"] = json!(path.display().to_string());
         }
-        if self.run("print.map", args).is_none() {
+        if self.run(command, args).is_none() {
             return Some(form);
         }
         self.status = match (out, file) {
@@ -631,230 +714,5 @@ impl App {
             form.image = None;
         }
         Some(form)
-    }
-
-    /// 甘特图窗口。左边是任务名，右边是时间条：拖中间改日期，拖右端改截止日期。
-    pub(crate) fn gantt_window(&mut self, ctx: &egui::Context) {
-        if !self.session.view().gantt_open {
-            self.gantt = None;
-            return;
-        }
-        let stamp = (self.epoch, self.session.doc().revision(), self.sheet);
-        if self.gantt.as_ref().is_none_or(|g| g.stamp != stamp) {
-            // 只读取数据，不动状态栏里的提示。
-            let args = [
-                ("sheet".to_string(), json!(self.sheet)),
-                ("enabled".to_string(), json!(true)),
-            ];
-            let Ok(mut data) = self.session.run("gantt.open", &args.into_iter().collect()) else {
-                return;
-            };
-            self.gantt = Some(Gantt {
-                stamp,
-                view: data["view"].take(),
-                drag: None,
-            });
-        }
-        let Some(mut gantt) = self.gantt.take() else {
-            return;
-        };
-        let t = theme::tokens(ctx.theme() == egui::Theme::Dark);
-        let editable = matches!(self.session.access(), mm_format_xmind::Access::Editable);
-        let mut open = true;
-        let mut chosen = None;
-        let mut edit = None;
-        let selected = self.selected.clone();
-        egui::Window::new(tr("甘特图"))
-            .open(&mut open)
-            .default_size(vec2(760.0, 360.0))
-            .show(ctx, |ui| {
-                let view = &gantt.view;
-                let bars = view["bars"].as_array().map_or(&[][..], Vec::as_slice);
-                if bars.is_empty() {
-                    ui.label(tr("这张画布还没有任务"));
-                    ui.weak(tr(
-                        "先选中主题，用「插入」菜单添加任务并填写日期，再回到这里。",
-                    ));
-                    return;
-                }
-                let number = |v: &Value| v.as_f64().unwrap_or(0.0) as f32;
-                let table = number(&view["scale"]["tableWidth"]);
-                let day = number(&view["scale"]["dayPx"]).max(0.1);
-                let rows = view["rows"].as_array().map_or(&[][..], Vec::as_slice);
-                let ticks = view["ticks"].as_array().map_or(&[][..], Vec::as_slice);
-                let right = ticks
-                    .iter()
-                    .map(|v| number(&v["x"]))
-                    .chain(bars.iter().map(|b| number(&b["x"]) + number(&b["width"])))
-                    .fold(table, f32::max)
-                    - table
-                    + 40.0;
-                egui::ScrollArea::both().show(ui, |ui| {
-                    let size = vec2(NAMES + right, ROW * (bars.len() as f32 + 1.0));
-                    let (area, _) = ui.allocate_exact_size(size, Sense::hover());
-                    let painter = ui.painter_at(area.intersect(ui.clip_rect()));
-                    let font = egui::FontId::proportional(theme::size::CAPTION);
-                    let x = |v: f32| area.left() + NAMES + v - table;
-                    let y = |row: usize| area.top() + ROW * (row as f32 + 1.0);
-                    let mut label_end = f32::MIN;
-                    for tick in ticks {
-                        let at = x(number(&tick["x"]));
-                        painter.vline(at, area.y_range(), Stroke::new(1.0, t.separator));
-                        // 刻度太密时隔几个写一次日期。
-                        if at > label_end {
-                            let text = tick["date"].as_str().unwrap_or_default();
-                            let drawn = painter.text(
-                                pos2(at + 3.0, area.top() + ROW / 2.0),
-                                egui::Align2::LEFT_CENTER,
-                                text,
-                                font.clone(),
-                                t.secondary,
-                            );
-                            label_end = drawn.right() + 6.0;
-                        }
-                    }
-                    for link in view["dependencies"].as_array().into_iter().flatten() {
-                        let row = |key: &str| {
-                            rows.iter()
-                                .position(|r| r["topic"] == link[key])
-                                .unwrap_or(0)
-                        };
-                        let from = pos2(x(number(&link["fromX"])), y(row("from")) + ROW / 2.0);
-                        let to = pos2(x(number(&link["toX"])), y(row("to")) + ROW / 2.0);
-                        let turn = from.x + 8.0;
-                        painter.add(egui::Shape::line(
-                            vec![from, pos2(turn, from.y), pos2(turn, to.y), to],
-                            Stroke::new(1.0, t.secondary),
-                        ));
-                    }
-                    for (i, (bar, row)) in bars.iter().zip(rows).enumerate() {
-                        let id = bar["id"].as_str().unwrap_or_default();
-                        let title = row["title"].as_str().unwrap_or_default();
-                        let line = egui::Rect::from_min_size(
-                            pos2(area.left(), y(i)),
-                            vec2(area.width(), ROW),
-                        );
-                        let name_rect = line.with_max_x(area.left() + NAMES - 8.0);
-                        let name = ui
-                            .interact(name_rect, ui.scope_id().with(("name", id)), Sense::click())
-                            .on_hover_text(title);
-                        name.widget_info(|| {
-                            egui::WidgetInfo::labeled(egui::Role::Button, true, title)
-                        });
-                        if selected.as_deref() == Some(id) {
-                            painter.rect_filled(line, 4.0, t.control_active);
-                        }
-                        let indent = (number(&row["depth"]) * 10.0).min(60.0);
-                        painter
-                            .with_clip_rect(name_rect.intersect(painter.clip_rect()))
-                            .text(
-                                pos2(name_rect.left() + 6.0 + indent, line.center().y),
-                                egui::Align2::LEFT_CENTER,
-                                title,
-                                egui::FontId::proportional(theme::size::BODY),
-                                t.label,
-                            );
-
-                        let summary = bar["summary"] == true;
-                        let mut rect = egui::Rect::from_min_size(
-                            pos2(x(number(&bar["x"])), line.top() + 6.0),
-                            vec2(number(&bar["width"]), ROW - 12.0),
-                        );
-                        let (start, due) = (
-                            bar["startMs"].as_i64().unwrap_or(0),
-                            bar["dueMs"].as_i64().unwrap_or(0),
-                        );
-                        if let Some(drag) = &gantt.drag
-                            && drag.topic == id
-                        {
-                            if drag.resize {
-                                rect.max.x = (rect.max.x + drag.moved).max(rect.min.x + 4.0);
-                            } else {
-                                rect = rect.translate(vec2(drag.moved, 0.0));
-                            }
-                        }
-                        let sense = if editable && !summary {
-                            Sense::click_and_drag()
-                        } else {
-                            Sense::click()
-                        };
-                        let body = ui.interact(rect, ui.scope_id().with(("bar", id)), sense);
-                        body.widget_info(|| {
-                            egui::WidgetInfo::labeled(
-                                egui::Role::Slider,
-                                true,
-                                message("{} 的时间条", &[&title]),
-                            )
-                        });
-                        if body.drag_started() {
-                            let press = ui.input(|i| i.pointer.press_origin());
-                            gantt.drag = Some(Drag {
-                                topic: id.to_string(),
-                                resize: press.is_some_and(|p| p.x > rect.right() - 7.0),
-                                moved: 0.0,
-                            });
-                        }
-                        if let Some(drag) = &mut gantt.drag
-                            && drag.topic == id
-                        {
-                            drag.moved += body.drag_delta().x;
-                            if body.drag_stopped() {
-                                // 按整天取整，最短一天。
-                                let shift = (drag.moved / day).round() as i64 * DAY;
-                                let (from, to) = if drag.resize {
-                                    (start, (due + shift).max(start + DAY))
-                                } else {
-                                    (start + shift, due + shift)
-                                };
-                                if shift != 0 && from >= 0 {
-                                    edit = Some(json!({
-                                        "topic": id, "start": from, "due": to,
-                                        "duration": to - from,
-                                    }));
-                                }
-                                gantt.drag = None;
-                            }
-                        }
-                        if editable && !summary && body.hovered() {
-                            let near_end = ui
-                                .input(|i| i.pointer.hover_pos())
-                                .is_some_and(|p| p.x > rect.right() - 7.0);
-                            ui.ctx().set_cursor_icon(if near_end {
-                                egui::CursorIcon::ResizeHorizontal
-                            } else {
-                                egui::CursorIcon::Grab
-                            });
-                        }
-                        if name.clicked() || body.clicked() {
-                            chosen = Some(id.to_string());
-                        }
-                        let color = match bar["status"].as_str() {
-                            Some("done") => Color32::from_rgb(0x4C, 0xA9, 0x6B),
-                            Some("cancelled") => t.tertiary,
-                            _ if summary => t.secondary,
-                            _ => Color32::from_rgb(0x4A, 0x86, 0xD8),
-                        };
-                        painter.rect_filled(rect, 4.0, color.gamma_multiply(0.45));
-                        let done = number(&bar["progress"]).clamp(0.0, 1.0);
-                        painter.rect_filled(
-                            rect.with_max_x(rect.left() + rect.width() * done),
-                            4.0,
-                            color,
-                        );
-                        painter.rect_stroke(rect, 4.0, Stroke::new(1.0, color), StrokeKind::Inside);
-                    }
-                });
-            });
-        self.gantt = Some(gantt);
-        if let Some(args) = edit {
-            self.run("gantt.edit", args);
-        }
-        if let Some(id) = chosen {
-            self.reveal = Some(id.clone());
-            self.select_one(Some(id));
-        }
-        if !open {
-            self.run("gantt.open", json!({ "enabled": false }));
-        }
     }
 }

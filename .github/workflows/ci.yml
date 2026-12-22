@@ -74,21 +74,60 @@ jobs:
       - name: 打包（macOS）
         if: runner.os == 'macOS'
         run: |
-          cargo xtask bundle
-          cargo build --release --locked --package mm-cli
+          # 一个包同时支持苹果芯片和 Intel。
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          cargo xtask bundle --universal
           mkdir -p dist
           ditto -c -k --keepParent target/release/macos/Ramo.app dist/Ramo-macos.zip
           cp target/release/mm dist/mm
       # Windows：没有签名，首次运行会弹「Windows 已保护你的电脑」，点「更多信息 → 仍要运行」。
+      # 安装程序和免安装的 Ramo.exe 都给。
       - name: 打包（Windows）
         if: runner.os == 'Windows'
         run: |
-          cargo build --release --locked --package mm-desktop --package mm-cli
+          [ -x "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ] || choco install innosetup --no-progress -y
+          cargo xtask bundle
           mkdir -p dist
           cp target/release/Ramo.exe dist/Ramo.exe
+          cp target/release/Ramo-setup.exe dist/
           cp target/release/mm.exe dist/
       - uses: actions/upload-artifact@v4
         with:
           name: Ramo-${{ runner.os }}-${{ github.sha }}
+          path: dist/
+          retention-days: 14
+
+  # Linux：没有显卡和各语言字体，窗口的画面测试交给上面两个系统；这里检查代码、
+  # 跑引擎的全部测试，再打安装包。用旧一点的系统编译，新旧发行版都能装。
+  linux:
+    needs: dedupe
+    if: needs.dedupe.outputs.skip != 'true'
+    name: Linux 包
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: 安装工具链
+        run: rustup toolchain install && rustc --version
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: linux-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: linux-
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --exclude mm-desktop --locked
+      - name: 打包（Linux）
+        run: |
+          cargo xtask bundle
+          sudo apt-get update
+          sudo apt-get install -y ./target/release/Ramo-*-linux-amd64.deb
+          printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}' | ramo mcp | grep -q serverInfo
+          mkdir -p dist
+          cp target/release/Ramo-*-linux-* dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ramo-Linux-${{ github.sha }}
           path: dist/
           retention-days: 14

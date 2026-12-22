@@ -17,7 +17,7 @@ fn v1_tier_table_names_only_registered_commands() {
 }
 
 /// 界面上写明「试用」的命令：文件菜单的「更多导入/导出（试用）」，以及联系、外框、专区、
-/// 概要括号的样式面板。加进来之前先确认界面上标了「试用」。
+/// 概要括号的样式面板，画布菜单的「画面效果（试用）」，文件菜单的「隐私打码（试用）」。加进来之前先确认界面上标了「试用」。
 const TRIAL: &[&str] = &[
     "export.customTheme",
     "export.excel",
@@ -29,10 +29,23 @@ const TRIAL: &[&str] = &[
     "import.otherMindMap",
     "import.template",
     "import.word",
+    "map.autoColorFloating",
+    "map.compact",
+    "map.freeBranch",
+    "map.handDrawn",
+    "map.relLineFollowTopic",
+    "map.showBoundaryTitle",
+    "map.showRelTitle",
+    "map.taperedLine",
+    "map.texture",
+    "map.topicOverlap",
+    "map.uniformLength",
+    "map.watermark",
     "style.boundary.border",
     "style.boundary.fill",
     "style.boundary.shape",
     "style.boundary.text",
+    "style.matrix.borders",
     "style.rel.arrows",
     "style.rel.line",
     "style.rel.shape",
@@ -41,6 +54,7 @@ const TRIAL: &[&str] = &[
     "style.summary.shape",
     "style.zone.border",
     "style.zone.fill",
+    "tools.dataMasking",
     "tools.mergeFiles",
 ];
 

@@ -118,6 +118,8 @@ pub const LAYERS: &[Layer] = &[
             // arboard：系统剪贴板的图片和文件，MIT OR Apache-2.0，eframe 已在用。
             "arboard",
             "image",
+            // winit：窗口，Apache-2.0，eframe 已在用；只为在 Linux 上打开它的 X11 支持。
+            "winit",
         ],
     },
     // 工具

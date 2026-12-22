@@ -30,7 +30,9 @@ cargo xtask <子命令>
                     原版行为对照：按 conformance/cases/ 的用例重做操作并比对，生成 docs/conformance.md；
                     --check 只检查报告是否过期、已锁定的用例有没有退步；--lock 把新一致的用例锁定；
                     给筛选词时只打印 ID 含该词的用例结果，不写文件
-  bundle            把桌面端打成 macOS 应用包（仅供本机试用）
+  bundle [--universal]
+                    打安装包：macOS 是 Ramo.app（--universal 同时支持 Intel），Windows 是安装程序
+                    （需要 Inno Setup 6），Linux 是 .deb 和 .tar.gz
   icon              从 crates/desktop/assets/icon.svg 重新生成各尺寸图标位图
   compare [文件或目录...] [--only] [--sheet N] [--out 目录]
                     把样本库里每份原版文件的缩略图和我们的渲染并排输出到 tmp/compare/；
@@ -52,7 +54,7 @@ fn main() -> ExitCode {
         Some("editable") => editable::run(&root, &args[1..]),
         Some("corpus") => corpus::run(&root),
         Some("conform") => conform::run(&root, &args[1..]),
-        Some("bundle") => bundle::run(&root),
+        Some("bundle") => bundle::run(&root, &args[1..]),
         Some("icon") => icon::run(&root),
         Some("compare") => compare::run(&root, &args[1..]),
         Some("visual") => visual::run(&root, &args[1..]),

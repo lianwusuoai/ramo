@@ -66,6 +66,70 @@ pub(crate) fn floating_position(topic: &mm_model::Topic) -> Option<(f32, f32)> {
     }
 }
 
+/// 画布是否要求同级主题一样宽（`uniformTopicWidth`）。
+pub(crate) fn uniform_width(doc: &Document, sheet: usize) -> bool {
+    doc.sheets()
+        .get(sheet)
+        .and_then(|s| s.extra.get("uniformTopicWidth"))
+        .and_then(|v| v.as_bool())
+        == Some(true)
+}
+
+/// 同一个父主题下的普通子主题都放宽到最宽的那个，高度和折行不变。
+pub(crate) fn equalize_siblings(tree: &mut Tree) {
+    let Tree {
+        nodes, children, ..
+    } = tree;
+    for kids in children.iter() {
+        let same = |n: &Placed| n.aux.is_none();
+        let widest = kids
+            .iter()
+            .map(|&k| &nodes[k])
+            .filter(|n| same(n))
+            .map(|n| n.rect.w)
+            .fold(0.0, f32::max);
+        for &k in kids {
+            if same(&nodes[k]) {
+                widen(&mut nodes[k], widest);
+            }
+        }
+    }
+}
+
+/// 把盒子放宽到 `width`，里面的东西按文字对齐方式跟着挪。
+fn widen(node: &mut Placed, width: f32) {
+    let spare = width - node.rect.w;
+    if spare <= 0.0 {
+        return;
+    }
+    let dx = match node.style.align {
+        crate::Align::Left => 0.0,
+        crate::Align::Center => spare / 2.0,
+        crate::Align::Right => spare,
+    };
+    node.rect.w = width;
+    node.pad_x += dx;
+    node.text.x += dx;
+    for marker in &mut node.markers {
+        marker.x += dx;
+    }
+    for span in node.spans.iter_mut().flatten() {
+        span.rect.x += dx;
+    }
+    if let Some(image) = &mut node.image {
+        image.rect.x += dx;
+    }
+    if let Some(numbering) = &mut node.numbering {
+        numbering.rect.x += dx;
+    }
+    if let Some(task) = &mut node.task {
+        task.rect.x += spare / 2.0;
+    }
+    for (_, rect) in &mut node.labels {
+        rect.x += spare / 2.0;
+    }
+}
+
 pub(crate) fn measure(
     doc: &Document,
     root: TopicKey,

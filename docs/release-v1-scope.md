@@ -10,7 +10,7 @@
 
 ## 命令档位
 
-0.17 新增 `app.checkForUpdates`（用户点了才访问一次 GitHub 发布页，不带用户信息）和 `app.setDefaultApp`，并把有了窗口入口的命令转正：`file.setPassword` `file.openEncrypted` `print.map` `print.printer` `print.pageSize` `print.background` `print.monochrome` `gantt.open` `gantt.edit` `tools.mapShot` `link.refresh`。转正只表示能用：加密文件仍没有和原版真机互相打开过，设置窗口里写明了这一点；直接打印在 macOS 和 Linux 上经 `lp` 提交，Windows 上先生成 PDF，再用系统的 PDF 程序打印。
+0.17 新增 `app.checkForUpdates`（用户点了才访问一次 GitHub 发布页，不带用户信息）和 `app.setDefaultApp`，并把有了窗口入口的命令转正：`file.setPassword` `file.openEncrypted` `print.map` `print.printer` `print.pageSize` `print.background` `print.monochrome` `print.branch` `print.gantt` `print.scale` `print.split` `print.watermark` `print.zone` `gantt.*` `tools.mapShot` `link.refresh`。转正只表示能用：加密文件仍没有和原版真机互相打开过，设置窗口里写明了这一点；直接打印在 macOS 和 Linux 上经 `lp` 提交，Windows 上先生成 PDF，再用系统的 PDF 程序打印。
 
 0.16 将 `pref.language` 从只写字段调整为正式命令。桌面界面和连接窗口的 Agent 现在可以即时切换语言。
 
@@ -39,25 +39,22 @@
 - **导入**：Markdown、OPML、FreeMind、TextBundle，拖入文件和文件夹。
 - **Agent**：`mm mcp`、`mm mcp --attach`、`mm run`，以及 `doc.*` 查询命令；`ai.agent.review` 用于审阅和撤回 Agent 的改动，作为 Agent 控制的安全阀归入正式档。
 
-## 实验（72 条：可以用，但没验证到位）
+## 实验（60 条：可以用，但没验证到位）
 
 | 类别 | 命令 | 原因 |
 |---|---|---|
 | 恢复与版本 | `file.fileCache` `file.repairOpen` `file.versionHistory` | 自动草稿已实测强制退出和恢复，手动修复及历史版本仍需更多真实样本 |
-| 打印 | `print.branch` `print.gantt` `print.scale` `print.split` `print.watermark` `print.zone` | 能出 PDF，打印窗口里还没有入口 |
-| 甘特图 | `gantt.*` 中除 `gantt.open`、`gantt.edit` 外的 9 条 | 引擎和导出可用，甘特图窗口里还没有入口 |
 | Office 与其他格式 | `export.word` `export.excel` `export.powerpoint` `export.taskExcel` `export.taskCalendar` `export.customTheme` `import.word` `import.otherMindMap` `import.template` `import.customTheme` | 没在 Office 或原版软件里打开验收 |
 | 联网与媒体 | `link.webDisplayMode` `link.resetEmbedSize` `audio.play` `audio.remove` `pitch.video` | 抓取网页要联网；声音用系统播放器播放，窗口里不能录音；视频只验证过文件结构 |
 | 工具 | `tools.mergeFiles` `tools.dataMasking` `tools.quickEntry` | 有实现，规则覆盖面有限 |
-| 画布与附属对象样式（2026-12-20 从「只写字段」转来） | `map.*` 中 11 条（纹理、水印、线宽、渐细线、紧凑、自由分支、重叠、自由主题跟随配色、联系跟随主题色、显示外框/联系标题），`style.boundary.*` `style.summary.*` `style.callout.shape` `style.rel.*` `style.zone.*` `style.grid.*` `style.branchColored` `style.branchEndArrow`，`text.align` `text.transform` `text.colorFollowBranch` | 画布和导出都画出了效果，画法按 docs/format 实现，还没和原版画面逐项对照 |
+| 画布与附属对象样式（2026-12-20 从「只写字段」转来） | `map.*` 中 13 条（手绘风格、同级主题一样长、纹理、水印、线宽、渐细线、紧凑、自由分支、重叠、自由主题跟随配色、联系跟随主题色、显示外框/联系标题），`style.boundary.*` `style.summary.*` `style.callout.shape` `style.rel.*` `style.zone.*` `style.grid.*` `style.matrix.borders` `style.branchColored` `style.branchEndArrow`，`text.align` `text.transform` `text.colorFollowBranch` | 画布和导出都画出了效果，画法按 docs/format 实现，还没和原版画面逐项对照。`map.uniformLength` 用的字段是千枝自己定的，原版的字段没有查到 |
 | 字体 | `text.fontFamily` `text.cjkFont` `map.globalFont` | 画布和导出都用指定字体（系统装有时），没装就换成默认字体；画面还没和原版逐项对照 |
 
-### 实验 · 只写文件字段（32 条）
+### 实验 · 只写文件字段（29 条）
 
 这些命令会把原版认识的字段写进文件（原版打开能看到效果），但**本软件自己还不显示效果**。保留给 Agent 用，说明里写清楚。
 
-- 画布：`map.flexibleFloating`（原版对布局的影响未查明）、`map.uniformLength`（字段含义没有资料）、`map.handDrawn`（手绘描边未实现）
-- 矩阵：`style.matrix.borders`（不合并子格的排布未实现，见 docs/format/05 §9.4）
+- 画布：`map.flexibleFloating`（原版对布局的影响未查明）
 - 演说设置：`pitch.theme` `pitch.aspectRatio` `pitch.imagePosition` `pitch.listSlide` `pitch.delivery` `pitch.layout` `pitch.branding`
 - 偏好与窗口：`pref.*` 中 9 条、`app.hide` `app.hideOthers` `app.showAll` `app.openQuickEntry` `app.quitKeepWindows` `window.tile`
 - 其他：`theme.defaultForNew` `theme.themeEditor.preview` `view.formatPanel.pitch` `view.formatPanel.skeleton` `view.stickerPanel` `view.illustrationPanel`

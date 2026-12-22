@@ -13,6 +13,7 @@ pub mod drag_shortcut_hooks;
 mod element_panel;
 mod file_tools;
 mod fonts;
+mod gantt_window;
 mod highlight;
 mod home;
 pub mod i18n;
@@ -606,7 +607,7 @@ pub struct App {
     tool: Option<file_tools::Tool>,
     /// 已经为哪一份文档问过密码，取消后不再反复弹出。
     asked_password: Option<u64>,
-    gantt: Option<file_tools::Gantt>,
+    gantt: Option<gantt_window::Gantt>,
     /// 正在后台抓网页的主题编号，和抓取结果。
     page_fetch: Option<(
         String,
@@ -2134,7 +2135,7 @@ impl App {
             Action::RunWith(id, preset) => self.invoke(id, preset),
             Action::AgentReview => self.open_review(),
             Action::SetPassword => self.open_lock(),
-            Action::Print => self.open_print(),
+            Action::Print => self.open_print("current"),
             Action::MapShot => self.open_shot(),
             Action::Gantt => {
                 let open = !self.session.view().gantt_open;

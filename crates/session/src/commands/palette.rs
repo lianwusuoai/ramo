@@ -197,7 +197,7 @@ fn paint(theme: &mut Value, p: &Palette) -> Result<(), CommandError> {
     Ok(())
 }
 
-fn load_theme(s: &Session, owner: Owner) -> Result<Value, CommandError> {
+pub(super) fn load_theme(s: &Session, owner: Owner) -> Result<Value, CommandError> {
     Ok(object_field(s, owner, "theme")?
         .map(Value::Object)
         .unwrap_or_else(mm_layout::builtin_theme))

@@ -472,7 +472,59 @@ pub(super) fn map_free_branch(session: &mut Session, args: &Args) -> Result<Valu
     sheet_switch(session, args, "topicPositioning", json!("free"))
 }
 
-/// 9. `map.handDrawn`：切换画布手绘风格（`style.properties["line-pattern"] = "handdrawn-solid"`）。
+/// 手绘风格涉及的样式键，和「普通写法 → 手绘写法」。第一对是没写时用的默认值。
+const SKETCHED: &[(&str, &[(&str, &str)])] = &[
+    (
+        "line-pattern",
+        &[("solid", "handdrawn-solid"), ("dash", "handdrawn-dash")],
+    ),
+    (
+        "border-line-pattern",
+        &[("solid", "handdrawn-solid"), ("dash", "handdrawn-dash")],
+    ),
+    ("fill-pattern", &[("solid", "solid-hand-drawn")]),
+];
+
+/// 把画布风格里各类主题的分支线、边框和填充换成手绘写法，或换回来。
+/// 只换认得的取值：点线、斜线填充等原样留着。
+fn sketch_theme(theme: &mut Value, on: bool) -> Result<(), CommandError> {
+    let classes = theme
+        .as_object_mut()
+        .ok_or_else(|| unknown_shape("theme"))?;
+    for class in [
+        "centralTopic",
+        "mainTopic",
+        "subTopic",
+        "floatingTopic",
+        "summaryTopic",
+    ] {
+        let entry = classes.entry(class).or_insert_with(|| json!({}));
+        let props = entry
+            .as_object_mut()
+            .ok_or_else(|| unknown_shape("theme"))?
+            .entry("properties")
+            .or_insert_with(|| json!({}))
+            .as_object_mut()
+            .ok_or_else(|| unknown_shape("theme"))?;
+        for (key, pairs) in SKETCHED {
+            let now = props
+                .get(*key)
+                .and_then(Value::as_str)
+                .unwrap_or(pairs[0].0);
+            let next = pairs
+                .iter()
+                .find(|(plain, drawn)| now == if on { *plain } else { *drawn })
+                .map(|(plain, drawn)| if on { *drawn } else { *plain });
+            if let Some(next) = next {
+                props.insert((*key).into(), json!(next));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `map.handDrawn`：切换画布手绘风格。画布分支线写 `handdrawn-solid`，
+/// 画布风格里各类主题的分支线、边框、填充换成对应的手绘写法。
 pub(super) fn map_hand_drawn(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
     let sheet_idx = sheet(session, args)?;
     let owner = Owner::Sheet(sheet_idx);
@@ -480,7 +532,15 @@ pub(super) fn map_hand_drawn(session: &mut Session, args: &Args) -> Result<Value
     let enabled = flag(args, "enabled").unwrap_or(!current);
     let changed = if enabled != current {
         let next = enabled.then(|| "handdrawn-solid".to_string());
-        set_style(session, owner, "line-pattern", next)?
+        set_style(session, owner, "line-pattern", next)?;
+        let mut theme = super::palette::load_theme(session, owner)?;
+        sketch_theme(&mut theme, enabled)?;
+        // 原来没有画布风格的文件，关掉手绘后恢复成没有，外观才和原来完全一样。
+        let mut plain = mm_layout::builtin_theme();
+        sketch_theme(&mut plain, true)?;
+        sketch_theme(&mut plain, false)?;
+        set_field(session, owner, "theme", (theme != plain).then_some(theme))?;
+        true
     } else {
         false
     };

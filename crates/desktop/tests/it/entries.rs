@@ -804,6 +804,62 @@ fn the_gantt_window_lists_tasks_and_dragging_a_bar_moves_its_dates() {
     assert!(h.query_by_label("写说明 的时间条").is_none());
 }
 
+/// 从一个时间条右边的圆点拖到另一个任务，建立依赖；右键能取消；上下键换任务。
+#[test]
+fn gantt_tasks_are_linked_by_dragging_and_browsed_with_arrow_keys() {
+    const DAY: u64 = 86_400_000;
+    let mut session = Session::blank_seeded(7);
+    let root = session
+        .doc()
+        .topic(session.doc().sheets()[0].root)
+        .unwrap()
+        .id
+        .clone();
+    let mut run =
+        |id: &str, args: serde_json::Value| session.run(id, args.as_object().unwrap()).unwrap();
+    let mut ids = Vec::new();
+    for (i, title) in ["设计", "开发"].into_iter().enumerate() {
+        let id = run("topic.addChild", json!({"parent": root, "title": title}))["id"].clone();
+        let start = 20_000 + i as u64 * 6;
+        run(
+            "gantt.edit",
+            json!({"topic": id, "start": start * DAY, "due": (start + 3) * DAY}),
+        );
+        ids.push(id);
+    }
+    let mut h = harness_with(App::new(session, Box::new(FakeDialogs::default())));
+    press_with(&mut h, Modifiers::COMMAND | Modifiers::ALT, Key::G);
+    let from = h.get_by_label("从 设计 连到后续任务").rect().center();
+    let to = h.get_by_label("开发 的时间条").rect().center();
+    h.drag_at(from);
+    h.run();
+    h.hover_at(from + egui::vec2(12.0, 6.0));
+    h.run();
+    h.hover_at(to);
+    h.run();
+    h.drop_at(to);
+    h.run();
+    let links = |h: &Harness<'_, App>| {
+        let d = doc(h);
+        let key = d.find(ids[1].as_str().unwrap()).unwrap();
+        d.topic(key).unwrap().extra["extensions"][0]["content"]["dependencies"].clone()
+    };
+    assert_eq!(links(&h)[0]["id"], ids[0]);
+
+    h.get_by_label("设计").click();
+    h.run();
+    h.key_press(Key::ArrowDown);
+    h.run();
+    assert_eq!(h.state().selected(), ids[1].as_str(), "下键到下一个任务");
+
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "开发")
+        .click_secondary();
+    h.run();
+    h.get_by_label("取消依赖「设计」").click();
+    h.run();
+    assert!(links(&h).as_array().is_none_or(Vec::is_empty));
+}
+
 /// 自动检查只在有新版本时出声；点了才打开下载页；跳过的版本不再提示。
 #[test]
 fn automatic_update_check_only_speaks_up_for_a_new_version() {

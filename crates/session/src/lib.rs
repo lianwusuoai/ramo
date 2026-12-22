@@ -38,6 +38,11 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+/// 1970-01-01 起的天数换成年月日。
+pub fn civil_date(day: i64) -> (i64, u32, u32) {
+    mm_export::gantt_civil_from_days(day)
+}
+
 /// 对外版本号省略为零的补丁位，命令和文件元数据仍保留完整的语义化版本号。
 pub fn display_version() -> &'static str {
     let version = env!("CARGO_PKG_VERSION");

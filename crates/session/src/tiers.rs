@@ -53,9 +53,6 @@ const KEPT: &[&str] = &["ai.agent.review"];
 /// 以前只写字段、现在画布和导出都画出效果的样式命令。画法按 docs/format 的说明实现，
 /// 还没有和原版画面逐项对照。
 const DRAWN_NOTE: &str = "实验：画布和导出已画出效果，画法还没有和原版画面逐项对照";
-const PRINT_NOTE: &str =
-    "实验：能生成 PDF；系统打印机只在 macOS 和 Linux 经 lp 提交，Windows 上请先存成 PDF";
-const GANTT_NOTE: &str = "实验：引擎和导出可用，甘特图窗口里还没有这一项的入口";
 
 /// 可以用、但没验证到位的命令。
 const EXPERIMENTAL: &[(&str, &str)] = &[
@@ -63,12 +60,17 @@ const EXPERIMENTAL: &[(&str, &str)] = &[
     ("map.branchLineWidth", DRAWN_NOTE),
     ("map.compact", DRAWN_NOTE),
     ("map.freeBranch", DRAWN_NOTE),
+    ("map.handDrawn", DRAWN_NOTE),
     ("map.relLineFollowTopic", DRAWN_NOTE),
     ("map.showBoundaryTitle", DRAWN_NOTE),
     ("map.showRelTitle", DRAWN_NOTE),
     ("map.taperedLine", DRAWN_NOTE),
     ("map.texture", DRAWN_NOTE),
     ("map.topicOverlap", DRAWN_NOTE),
+    (
+        "map.uniformLength",
+        "实验：在千枝里有效果；原版存在哪个字段没有查到，用 Xmind 打开时不会变宽",
+    ),
     ("map.watermark", DRAWN_NOTE),
     ("style.boundary.border", DRAWN_NOTE),
     ("style.boundary.fill", DRAWN_NOTE),
@@ -78,6 +80,7 @@ const EXPERIMENTAL: &[(&str, &str)] = &[
     ("style.branchEndArrow", DRAWN_NOTE),
     ("style.callout.shape", DRAWN_NOTE),
     ("style.grid.cellAlign", DRAWN_NOTE),
+    ("style.matrix.borders", DRAWN_NOTE),
     ("style.grid.cellBorder", DRAWN_NOTE),
     ("style.grid.cellFill", DRAWN_NOTE),
     ("style.grid.columns", DRAWN_NOTE),
@@ -101,21 +104,6 @@ const EXPERIMENTAL: &[(&str, &str)] = &[
         "file.versionHistory",
         "实验：没有在真实崩溃和损坏文件上验证过",
     ),
-    ("print.branch", PRINT_NOTE),
-    ("print.gantt", PRINT_NOTE),
-    ("print.scale", PRINT_NOTE),
-    ("print.split", PRINT_NOTE),
-    ("print.watermark", PRINT_NOTE),
-    ("print.zone", PRINT_NOTE),
-    ("gantt.columns", GANTT_NOTE),
-    ("gantt.navigate", GANTT_NOTE),
-    ("gantt.quickEditDuration", GANTT_NOTE),
-    ("gantt.quickEditStart", GANTT_NOTE),
-    ("gantt.editByPanel", GANTT_NOTE),
-    ("gantt.linkTasks", GANTT_NOTE),
-    ("gantt.summaryTask", GANTT_NOTE),
-    ("gantt.exportPdf", GANTT_NOTE),
-    ("gantt.exportImage", GANTT_NOTE),
     ("export.word", "实验：没有在 Office 里打开验收"),
     ("export.excel", "实验：没有在 Office 里打开验收"),
     ("export.powerpoint", "实验：没有在 Office 里打开验收"),
@@ -154,8 +142,6 @@ const FIELD_ONLY: &[&str] = &[
     "app.quitKeepWindows",
     "app.showAll",
     "map.flexibleFloating",
-    "map.handDrawn",
-    "map.uniformLength",
     "pitch.aspectRatio",
     "pitch.branding",
     "pitch.delivery",
@@ -172,7 +158,6 @@ const FIELD_ONLY: &[&str] = &[
     "pref.toolbarEffect",
     "pref.watermark",
     "pref.weekStart",
-    "style.matrix.borders",
     "theme.defaultForNew",
     "theme.themeEditor.preview",
     "view.formatPanel.pitch",
