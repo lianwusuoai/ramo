@@ -104,3 +104,26 @@ pub(crate) fn topic_count(h: &Harness<'_, App>) -> usize {
     let doc = h.state().session().doc();
     doc.walk(doc.sheets()[0].root).count()
 }
+
+/// 设置文件坏了：恢复默认、说清楚原文件在哪，之后的设置要能存住。
+#[test]
+fn a_damaged_settings_file_is_set_aside_and_settings_work_again() {
+    let dir = std::env::temp_dir().join(format!("ramo-damaged-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let prefs = dir.join("preferences.json");
+    std::fs::write(&prefs, "{\"appearance\":\"da").unwrap();
+    let mut h = plain();
+    let app = h.state_mut();
+    app.load_preferences(prefs.clone());
+    let told = app.status().unwrap_or_default().to_owned();
+    assert!(told.contains("damaged-1.json"), "{told}");
+    let kept = std::fs::read_to_string(dir.join("preferences.damaged-1.json")).unwrap();
+    assert_eq!(kept, "{\"appearance\":\"da");
+    let mut s = Session::blank();
+    s.load_preferences(prefs.clone()).unwrap();
+    let args = serde_json::json!({"mode": "dark"});
+    s.run("pref.appearance", args.as_object().unwrap()).unwrap();
+    app.load_preferences(prefs);
+    assert_eq!(app.session().appearance(), "dark");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

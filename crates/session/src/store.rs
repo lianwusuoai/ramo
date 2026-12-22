@@ -188,17 +188,19 @@ fn create_directly(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 fn temp_path(path: &Path) -> io::Result<PathBuf> {
-    let name = path
-        .file_name()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "保存路径没有文件名"))?;
+    if path.file_name().is_none() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "保存路径没有文件名",
+        ));
+    }
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
     let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let mut temp_name = std::ffi::OsString::from(".");
-    temp_name.push(name);
-    temp_name.push(format!(".{}.{stamp}.{seq}.tmp", std::process::id()));
-    Ok(path.with_file_name(temp_name))
+    // 不带上原文件名：原名可能已经贴着系统的长度上限（汉字约 85 个），再加长就建不出来。
+    let pid = std::process::id();
+    Ok(path.with_file_name(format!(".ramo-{pid}.{stamp}.{seq}.tmp")))
 }
 
 #[cfg(test)]

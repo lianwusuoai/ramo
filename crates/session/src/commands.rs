@@ -7497,7 +7497,12 @@ fn resize_summary(s: &mut Session, args: &Args) -> Result<Value, CommandError> {
     let topic = required_topic(s, args, "topic")?;
     let start = index(args, "start").ok_or_else(|| CommandError::BadArgs("start".into()))?;
     let end = index(args, "end").ok_or_else(|| CommandError::BadArgs("end".into()))?;
-    let (_, _, old_s, old_e) = s.doc().summary_range(topic)?;
+    let (_, _, old_s, old_e) = s.doc().summary_range(topic).map_err(|e| match e {
+        mm_model::ModelError::ReservedField(_) => {
+            CommandError::BadArgs("这个主题不是概要，没有可以调整的范围".into())
+        }
+        other => other.into(),
+    })?;
     let changed = old_s != start || old_e != end;
     if changed {
         s.apply(Op::SetSummaryRange { topic, start, end })?;

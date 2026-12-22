@@ -792,10 +792,19 @@ impl App {
     /// 仅由桌面入口指定偏好路径，测试和独立命令默认只改内存。
     pub fn load_preferences(&mut self, path: PathBuf) {
         let _language = self.language_scope();
-        if let Err(error) = self.session.load_preferences(path) {
-            self.status = Some(message("读取偏好设置失败：{error}", &[&error]));
-        } else {
-            self.view.set_zoom(self.session.zoom(), None);
+        match self.session.load_or_reset_preferences(path) {
+            Err(error) => {
+                self.status = Some(message("读取偏好设置失败：{error}", &[&error]));
+            }
+            Ok(damaged) => {
+                self.view.set_zoom(self.session.zoom(), None);
+                if let Some(kept) = damaged {
+                    self.status = Some(message(
+                        "设置文件损坏，已恢复默认设置。原文件留在 {}",
+                        &[&kept.display()],
+                    ));
+                }
+            }
         }
     }
 

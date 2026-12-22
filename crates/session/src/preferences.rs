@@ -252,6 +252,28 @@ impl Session {
         Ok(())
     }
 
+    /// 同上，但文件内容坏了时把它改名留在原处，换一份新的重新开始，返回留下的文件。
+    /// 否则之后改任何设置都会失败，用户也不知道该去删哪个文件。
+    pub fn load_or_reset_preferences(
+        &mut self,
+        path: PathBuf,
+    ) -> Result<Option<PathBuf>, CommandError> {
+        let Err(error) = self.load_preferences(path.clone()) else {
+            return Ok(None);
+        };
+        // 没有权限之类的读不出来，不是内容坏了，不去动它。
+        if std::fs::read(&path).is_err() {
+            return Err(error);
+        }
+        let kept = (1..100)
+            .map(|n| path.with_extension(format!("damaged-{n}.json")))
+            .find(|kept| !kept.exists())
+            .ok_or(error)?;
+        std::fs::rename(&path, &kept)?;
+        self.load_preferences(path)?;
+        Ok(Some(kept))
+    }
+
     pub fn always_guideline(&self) -> bool {
         self.prefs
             .data

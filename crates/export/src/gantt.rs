@@ -94,8 +94,11 @@ pub fn resolve_gantt_scale(tasks: &[GanttTask]) -> GanttScale {
         28.0
     } else if span_days <= 90 {
         14.0
-    } else {
+    } else if span_days <= 5_000 {
         (960.0 / span_days as f64).clamp(4.0, 12.0)
+    } else {
+        // 跨度十几年以上：总宽封顶，不让一个写错的年份撑出几百万像素。
+        20_000.0 / span_days as f64
     };
     let tick_step: i64 = if day_px >= 40.0 {
         1
@@ -104,7 +107,8 @@ pub fn resolve_gantt_scale(tasks: &[GanttTask]) -> GanttScale {
     } else if day_px >= 10.0 {
         7
     } else {
-        14
+        // 刻度最多千把个，再宽就隔更多周画一条。
+        14 * (span_days / 14_000 + 1)
     };
     GanttScale {
         resolved,

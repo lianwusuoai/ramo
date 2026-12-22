@@ -223,7 +223,9 @@ impl Document {
         }
         let mut stack = Vec::new();
         for (a, b) in self.sheets.iter().zip(&other.sheets) {
-            if a.id != b.id || a.title != b.title || a.extra != b.extra {
+            // 名字已经有了，附加数据里那份类型不对的旧值不会写进文件。
+            let stale = |key: &str| key == "title" && a.title.is_some();
+            if a.id != b.id || a.title != b.title || !same_extra(&a.extra, &b.extra, stale) {
                 return false;
             }
             stack.push((a.root, b.root));
@@ -232,11 +234,18 @@ impl Document {
             let (Some(a), Some(b)) = (self.topic(ka), other.topic(kb)) else {
                 return false;
             };
+            // 同样的规则见写文件处：模型里有值，就盖住附加数据里类型不对的旧值。
+            let stale = |key: &str| match key {
+                "title" => a.title.is_some(),
+                "structureClass" => a.structure.is_some(),
+                "branch" => a.folded,
+                _ => false,
+            };
             if a.id != b.id
                 || a.title != b.title
                 || a.folded != b.folded
                 || a.structure != b.structure
-                || a.extra != b.extra
+                || !same_extra(&a.extra, &b.extra, stale)
                 || a.children.len() != b.children.len()
             {
                 return false;
@@ -414,5 +423,16 @@ impl Iterator for Walk<'_> {
             self.stack.extend(topic.children.iter().rev());
         }
         Some(key)
+    }
+}
+
+/// 附加数据是否相同，不看被盖住、不会写进文件的键。
+fn same_extra(a: &Extra, b: &Extra, stale: impl Fn(&str) -> bool) -> bool {
+    a == b || {
+        let kept = |m: &Extra| m.keys().filter(|k| !stale(k)).count();
+        kept(a) == kept(b)
+            && a.iter()
+                .filter(|(k, _)| !stale(k))
+                .all(|(k, v)| b.get(k) == Some(v))
     }
 }

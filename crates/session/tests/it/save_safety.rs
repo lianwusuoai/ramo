@@ -4,6 +4,7 @@
 use super::*;
 use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+use std::path::Path;
 
 fn edited(path: &str) -> Session {
     let mut s = Session::blank();
@@ -128,4 +129,89 @@ fn auto_save_keeps_history_sparse_and_isolates_failures() {
     ok(&mut s, "file.reload", json!({"discardChanges": true}));
     id(&mut s, "别处");
     assert_eq!(ok(&mut s, "file.diskState", json!({}))["state"], "same");
+}
+
+/// 别的工具写出的标题可能是数字。改了名，新标题盖住旧值，必须存得下去。
+#[test]
+fn a_field_of_the_wrong_type_can_be_overwritten_and_saved() {
+    let dir = TempDir::new("wrong-type");
+    let mut s = from_content(
+        r#"[{"id":"s","title":7,"rootTopic":{"id":"r","title":2026,"structureClass":3,"branch":1,
+            "children":{"attached":[{"id":"a","title":{},"branch":[]}]}}}]"#,
+    );
+    ok(
+        &mut s,
+        "topic.setTitle",
+        json!({"topic": "r", "title": "年报"}),
+    );
+    ok(
+        &mut s,
+        "topic.setTitle",
+        json!({"topic": "a", "title": "一月"}),
+    );
+    ok(
+        &mut s,
+        "structure.set",
+        json!({"topic": "r", "structure": "org.xmind.ui.logic.right"}),
+    );
+    ok(&mut s, "sheet.rename", json!({"sheet": "s", "title": "页"}));
+    let to = dir.path("named.xmind");
+    ok(&mut s, "file.saveAs", json!({"path": to}));
+    let back = Session::open(Path::new(&to)).unwrap();
+    assert_eq!(back.doc().sheets()[0].title.as_deref(), Some("页"));
+    assert!(back.doc().content_eq(s.doc()));
+}
+
+/// 文件名快到系统上限（255 字节，汉字约 85 个）时，也要能新建、覆盖、留历史版本。
+#[test]
+fn a_very_long_file_name_can_still_be_saved() {
+    let dir = TempDir::new("long-name");
+    let path = dir.path(&format!("{}.xmind", "很长的名字".repeat(16)));
+    let mut s = edited(&path);
+    ok(&mut s, "file.save", json!({}));
+    let r = root(&mut s, 0);
+    add(&mut s, &r, "再改");
+    ok(&mut s, "file.save", json!({}));
+    assert!(
+        Session::open(Path::new(&path))
+            .unwrap()
+            .doc()
+            .content_eq(s.doc())
+    );
+}
+
+/// 存不成的时候：磁盘上的旧文件一个字节不动，改动还在、还算没存，能另存到别处。
+#[test]
+fn a_failed_save_keeps_the_old_file_and_the_edits() {
+    let dir = TempDir::new("failed-save");
+    fs::create_dir_all(dir.path("in")).unwrap();
+    let path = dir.path("in/map.xmind");
+    let mut s = edited(&path);
+    let old = fs::read(&path).unwrap();
+    fs::set_permissions(dir.path("in"), fs::Permissions::from_mode(0o555)).unwrap();
+    let refused = run(&mut s, "file.save", json!({}));
+    fs::set_permissions(dir.path("in"), fs::Permissions::from_mode(0o755)).unwrap();
+    // 以管理员身份跑测试时拦不住写入，这一段就没有意义。
+    if refused.is_err() {
+        assert_eq!(fs::read(&path).unwrap(), old);
+        assert!(s.is_dirty());
+        assert_eq!(
+            fs::read_dir(dir.path("in")).unwrap().count(),
+            1,
+            "留下了临时文件"
+        );
+    }
+    // 整个文件夹被挪走。
+    fs::rename(dir.path("in"), dir.path("gone")).unwrap();
+    add_one(&mut s);
+    assert!(run(&mut s, "file.save", json!({})).is_err());
+    assert!(s.is_dirty());
+    let other = dir.path("other.xmind");
+    ok(&mut s, "file.saveAs", json!({"path": other}));
+    assert!(!s.is_dirty());
+}
+
+fn add_one(s: &mut Session) {
+    let r = root(s, 0);
+    add(s, &r, "又一个");
 }

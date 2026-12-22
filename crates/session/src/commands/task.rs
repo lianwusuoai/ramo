@@ -110,6 +110,16 @@ fn parse_priority(args: &Args) -> Result<u64, CommandError> {
     Ok(priority)
 }
 
+/// 日期和时长都不能超出公元 9999 年。
+pub(super) fn within_calendar(ms: u64) -> Result<u64, CommandError> {
+    if ms > super::task_calc::LAST_MS {
+        return Err(CommandError::BadArgs(
+            "日期或时长超出范围，最晚到 9999 年".into(),
+        ));
+    }
+    Ok(ms)
+}
+
 fn parse_u64_arg(args: &Args, name: &str) -> Result<Option<u64>, CommandError> {
     let Some(raw) = args.get(name) else {
         return Ok(None);
@@ -117,7 +127,7 @@ fn parse_u64_arg(args: &Args, name: &str) -> Result<Option<u64>, CommandError> {
     let val = raw
         .as_u64()
         .ok_or_else(|| CommandError::BadArgs(format!("{name} 必须是非负整数")))?;
-    Ok(Some(val))
+    within_calendar(val).map(Some)
 }
 
 /// 1. `insert.todo`：插入待办事项（保留已有/未知字段）。
@@ -263,10 +273,14 @@ pub(super) fn insert_task(session: &mut Session, args: &Args) -> Result<Value, C
     let cur_duration = next.get("duration").and_then(Value::as_u64);
     match (cur_start, cur_due, cur_duration) {
         (Some(s), Some(d), None) => {
-            next.insert("duration".into(), Value::Number(Number::from(d - s)));
+            next.insert(
+                "duration".into(),
+                Value::Number(Number::from(d.saturating_sub(s))),
+            );
         }
         (Some(s), None, Some(dur)) => {
-            next.insert("due".into(), Value::Number(Number::from(s + dur)));
+            let due = within_calendar(s.saturating_add(dur))?;
+            next.insert("due".into(), Value::Number(Number::from(due)));
         }
         (None, Some(d), Some(dur)) => {
             next.insert(
@@ -281,10 +295,8 @@ pub(super) fn insert_task(session: &mut Session, args: &Args) -> Result<Value, C
                 "duration".into(),
                 Value::Number(Number::from(DEFAULT_DURATION_MS)),
             );
-            next.insert(
-                "due".into(),
-                Value::Number(Number::from(s + DEFAULT_DURATION_MS)),
-            );
+            let due = within_calendar(s.saturating_add(DEFAULT_DURATION_MS))?;
+            next.insert("due".into(), Value::Number(Number::from(due)));
         }
         _ => {}
     }
@@ -848,10 +860,16 @@ struct Dates {
 }
 
 fn dates_of(content: &serde_json::Map<String, Value>) -> Dates {
+    let ms = |name: &str| {
+        content
+            .get(name)
+            .and_then(Value::as_u64)
+            .filter(|ms| *ms <= super::task_calc::LAST_MS)
+    };
     Dates {
-        start: content.get("start").and_then(Value::as_u64),
-        due: content.get("due").and_then(Value::as_u64),
-        duration: content.get("duration").and_then(Value::as_u64),
+        start: ms("start"),
+        due: ms("due"),
+        duration: ms("duration"),
     }
 }
 

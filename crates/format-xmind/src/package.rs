@@ -13,6 +13,8 @@ const MANIFEST_JSON: &str = "manifest.json";
 const THUMBNAIL_PNG: &str = "Thumbnails/thumbnail.png";
 const MAX_ENTRIES: usize = 20_000;
 const MAX_CONTENT_BYTES: u64 = 1 << 30;
+/// 条目头里写的大小，最多信到这里，先按它准备内存。
+const MAX_TRUSTED_BYTES: u64 = 16 << 20;
 
 /// 文件属于哪一代格式。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -311,7 +313,8 @@ fn read_entry(archive: &mut ZipArchive<Cursor<&[u8]>>, name: &str) -> Result<Vec
             limit: MAX_CONTENT_BYTES,
         });
     }
-    let mut bytes = Vec::with_capacity(usize::try_from(file.size()).unwrap_or(0));
+    let mut bytes =
+        Vec::with_capacity(usize::try_from(file.size().min(MAX_TRUSTED_BYTES)).unwrap_or(0));
     // 条目头里的大小可以伪造，读取时再限一次。
     file.take(MAX_CONTENT_BYTES + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > MAX_CONTENT_BYTES {
@@ -758,6 +761,11 @@ pub struct SalvagedZip {
 /// 逐条抢救受损 ZIP 包中所有可读条目。
 /// 若连 ZIP 目录都打不开则返回 `FormatError::NotZip`。
 pub fn salvage_zip_entries(bytes: &[u8]) -> Result<SalvagedZip, FormatError> {
+    salvage_within(bytes, MAX_CONTENT_BYTES)
+}
+
+/// 解出来的内容加起来不超过 `limit`：几兆的压缩包可以膨胀成几百个 1 GB 的条目。
+fn salvage_within(bytes: &[u8], limit: u64) -> Result<SalvagedZip, FormatError> {
     let mut archive =
         ZipArchive::new(Cursor::new(bytes)).map_err(|e| FormatError::NotZip(e.to_string()))?;
     if archive.len() > MAX_ENTRIES {
@@ -772,6 +780,7 @@ pub fn salvage_zip_entries(bytes: &[u8]) -> Result<SalvagedZip, FormatError> {
     }
     let mut entries = BTreeMap::new();
     let mut failed = Vec::new();
+    let mut total = 0;
     for name in names {
         if name.starts_with("<corrupt-entry-") {
             failed.push(name);
@@ -779,6 +788,10 @@ pub fn salvage_zip_entries(bytes: &[u8]) -> Result<SalvagedZip, FormatError> {
         }
         match read_entry(&mut archive, &name) {
             Ok(data) => {
+                total += data.len() as u64;
+                if total > limit {
+                    return Err(FormatError::TooLarge { name, limit });
+                }
                 entries.insert(name, data);
             }
             Err(e) => {
@@ -787,4 +800,23 @@ pub fn salvage_zip_entries(bytes: &[u8]) -> Result<SalvagedZip, FormatError> {
         }
     }
     Ok(SalvagedZip { entries, failed })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 每个条目都不大、加起来超限的包也要拒绝，不能一直解到内存用完。
+    #[test]
+    fn salvage_stops_when_the_whole_package_is_too_big() {
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for i in 0..5 {
+            zip.start_file(format!("{i}.xml"), zip::write::SimpleFileOptions::default())
+                .unwrap();
+            std::io::Write::write_all(&mut zip, &[0; 1000]).unwrap();
+        }
+        let bytes = zip.finish().unwrap().into_inner();
+        assert_eq!(salvage_within(&bytes, 5000).unwrap().entries.len(), 5);
+        assert!(salvage_within(&bytes, 4999).is_err());
+    }
 }

@@ -18,6 +18,10 @@ use serde_json::Value;
 /// 一天毫秒数。
 pub(super) const DAY_MS: u64 = 86_400_000;
 
+/// 公元 9999 年最后一毫秒。再往后的日期没有意义，加减还可能溢出：
+/// 命令不接受，文件里读到的当作没填。
+pub(super) const LAST_MS: u64 = 253_402_300_799_999;
+
 /// 从毫秒时间戳取「自 1970-01-01 起的整日数」（UTC，向下取整语义只对非负值有意义，
 /// 任务日期均为非负时间戳）。
 pub(super) fn day_of(ms: u64) -> u64 {
@@ -46,7 +50,7 @@ pub(super) fn civil_from_days(z: u64) -> (i64, u32, u32) {
 
 /// (年, 月, 日) 回算整日数；非法输入返回 `None`（2 月 30 日之类）。
 pub(super) fn days_from_civil(y: i64, m: u32, d: u32) -> Option<u64> {
-    if !(1..=12).contains(&m) || d == 0 {
+    if !(0..=9999).contains(&y) || !(1..=12).contains(&m) || d == 0 {
         return None;
     }
     let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
@@ -311,7 +315,7 @@ impl Calendar {
     /// 任务排期按天粒度，未经原版确认。
     pub(super) fn due_after(&self, start: u64, duration: u64, skip: bool) -> Option<u64> {
         if !skip {
-            return Some(start + duration);
+            return start.checked_add(duration);
         }
         let days_needed = duration.div_ceil(DAY_MS).max(1);
         let mut counted = 0u64;

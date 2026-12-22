@@ -406,6 +406,13 @@ pub(super) fn gantt_export_image(
     }))
 }
 
+/// 时间轴只画公元 1970 到 9999 年；文件里别的数当作没填日期。
+fn plausible(ms: &Value) -> Option<i64> {
+    ms.as_u64()
+        .filter(|ms| *ms <= super::task_calc::LAST_MS)
+        .and_then(|ms| i64::try_from(ms).ok())
+}
+
 pub(super) fn collect_gantt_tasks(session: &Session, sheet_idx: usize) -> Vec<GanttTask> {
     let doc = session.doc();
     let root = doc.sheets()[sheet_idx].root;
@@ -433,13 +440,11 @@ pub(super) fn collect_gantt_tasks(session: &Session, sheet_idx: usize) -> Vec<Ga
         let content = ext.get("content");
         let start_ms = content
             .and_then(|c| c.get("start").or_else(|| c.get("startDate")))
-            .and_then(Value::as_i64);
+            .and_then(plausible);
         let due_ms = content
             .and_then(|c| c.get("due").or_else(|| c.get("dueDate")))
-            .and_then(Value::as_i64);
-        let duration_ms = content
-            .and_then(|c| c.get("duration"))
-            .and_then(Value::as_i64);
+            .and_then(plausible);
+        let duration_ms = content.and_then(|c| c.get("duration")).and_then(plausible);
         let progress = content
             .and_then(|c| c.get("progress"))
             .and_then(Value::as_f64)

@@ -1001,3 +1001,37 @@ fn update_reminder_is_on_by_default_and_checks_at_most_once_a_day() {
     assert!(!last.claim_update_check(now + 9 * day));
     assert_eq!(last.skipped_update(), Some("0.17"));
 }
+
+/// 一个标签页的草稿写不进去时，别的标签页照样要有草稿。
+#[test]
+fn one_tab_that_cannot_be_drafted_does_not_stop_the_others() {
+    let dir = TempDir::new("draft-one-fails");
+    let drafts = PathBuf::from(dir.path("Recovery"));
+    let mut r = mm_session::recovery::Recovery::open(drafts.clone()).unwrap();
+    let mut s = Session::blank();
+    let id = root(&mut s, 0);
+    add(&mut s, &id, "第一页");
+    let now = std::time::Instant::now();
+    let later = |n: u64| now + std::time::Duration::from_secs(n);
+    r.tick(&s, now).unwrap();
+    r.tick(&s, later(3)).unwrap();
+    // 第一页的草稿位置被一个文件夹占住，再也写不进去。
+    let first = std::fs::read_dir(&drafts)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.extension().is_some_and(|e| e == "xmind"))
+        .unwrap();
+    std::fs::remove_file(&first).unwrap();
+    std::fs::create_dir(&first).unwrap();
+    add(&mut s, &id, "第一页又改了");
+    ok(&mut s, "file.newTab", json!({}));
+    let id = root(&mut s, 0);
+    add(&mut s, &id, "第二页");
+    r.tick(&s, later(4)).unwrap();
+    assert!(r.tick(&s, later(7)).is_err());
+    let files = std::fs::read_dir(&drafts)
+        .unwrap()
+        .filter(|e| e.as_ref().unwrap().path().is_file())
+        .count();
+    assert_eq!(files, 2, "锁文件之外应该有第二页的草稿");
+}

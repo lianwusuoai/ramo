@@ -193,6 +193,7 @@ impl Recovery {
         now: Instant,
     ) -> Result<Option<Duration>, CommandError> {
         let mut next = None;
+        let mut failure = None;
         let dir = &self.dir;
         for slot in &self.slots {
             if !session.tabs().any(|t| {
@@ -241,12 +242,18 @@ impl Recovery {
                 continue;
             }
             let file = dir.join(format!("{}.xmind", slot.id));
-            let bytes = tab.recovery_bytes()?;
-            store::write_file(&file, &bytes, slot.state.is_some())?;
+            // 一个标签页存不下草稿，不能连累后面的。
+            let written = tab.recovery_bytes().and_then(|bytes| {
+                store::write_file(&file, &bytes, slot.state.is_some()).map_err(Into::into)
+            });
+            if let Err(e) = written {
+                failure = failure.or(Some(e));
+                continue;
+            }
             slot.state = Some(tab.doc_state());
             slot.pending = None;
         }
-        Ok(next)
+        failure.map_or(Ok(next), Err)
     }
 
     /// 窗口明确同意退出后才清理本次会话自己的草稿，崩溃、强制退出和未认领的副本不走这里。
