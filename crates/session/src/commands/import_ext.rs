@@ -1284,7 +1284,21 @@ pub(super) fn paste_content(session: &mut Session, args: &Args) -> Result<Value,
     }
 
     let mut created_ids = Vec::new();
-    if let Some(content) = raw_text {
+    let table = match text(args, "table") {
+        None | Some("auto") => raw_text.and_then(super::table::rows),
+        Some("off") => None,
+        Some("levels" | "records") => Some(super::table::cells(raw_text.unwrap_or_default())),
+        Some(_) => {
+            return Err(CommandError::BadArgs(
+                "table 只能是 auto、levels、records 或 off".into(),
+            ));
+        }
+    };
+    let as_table = table.is_some();
+    if let Some(rows) = table {
+        created_ids = super::table::insert(session, parent_key, &rows, text(args, "table"))?;
+    }
+    if let Some(content) = raw_text.filter(|_| !as_table) {
         // 解析按缩进分层的文本行（Tab 或 2 空格为一级）
         let mut stack: Vec<(usize, TopicKey)> = vec![(0, parent_key)];
         for raw_line in content.lines() {

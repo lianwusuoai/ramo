@@ -894,3 +894,60 @@ column 只能是 todo、doing、done、cancelled	column 只能是 todo、doing�
 action 只能是 list、compare、copy 或 clear	action 只能是 list、compare、copy 或 clear	action must be list, compare, copy, or clear
 读取 HTTP 响应超时	讀取 HTTP 回應逾時	The website took too long to respond
 日历文件名要以 .ics 结尾	日曆檔名要以 .ics 結尾	The calendar file name must end in .ics
+{name} 要在 {} 到 {} 之间	{name} 要在 {} 到 {} 之間	{name} must be between {} and {}
+生长回放的路径要以 .mp4 或 .gif 结尾	生長回放的路徑要以 .mp4 或 .gif 結尾	The growth replay path must end in .mp4 or .gif
+aspect 只能是 16:9、9:16 或 1:1，不能是 {other}	aspect 只能是 16:9、9:16 或 1:1，不能是 {other}	aspect must be 16:9, 9:16, or 1:1, not {other}
+录制中途停了	錄製中途停了	Recording stopped before it finished
+这个主题上的选择数据看不懂，为免损坏不修改它	這個主題上的選擇資料看不懂，為免損壞不修改它	The decision data on this topic isn’t recognized, so it was left unchanged
+请写上看重的是哪一条	請寫上看重的是哪一條	Enter the criterion name
+标准的名字最多 {MAX_NAME} 个字，不能换行	標準的名字最多 {MAX_NAME} 個字，不能換行	A criterion name can have at most {MAX_NAME} characters and no line breaks
+已经有「{name}」这一条了	已經有「{name}」這一條了	“{name}” is already on the list
+没有「{name}」这一条	沒有「{name}」這一條	There is no criterion named “{name}”
+先给这个主题加几个子主题当候选，再来选	先給這個主題加幾個子主題當候選，再來選	Add a few subtopics as options first
+最多看 {MAX_CRITERIA} 条	最多看 {MAX_CRITERIA} 條	You can use at most {MAX_CRITERIA} criteria
+要打分的主题得是某个主题的子主题	要打分的主題得是某個主題的子主題	Only a subtopic can be scored as an option
+这个主题下面还没有开始选，先用 decide.criterion 加一条看重的	這個主題下面還沒有開始選，先用 decide.criterion 加一條看重的	No decision has been started here. Add a criterion with decide.criterion first
+这个主题上的方案数据看不懂，为免损坏不修改它	這個主題上的方案資料看不懂，為免損壞不修改它	The alternatives data on this topic isn’t recognized, so it was left unchanged
+这个主题还没有别的方案	這個主題還沒有別的方案	This topic has no alternatives yet
+没有叫「{wanted}」的方案	沒有叫「{wanted}」的方案	There is no alternative named “{wanted}”
+方案的名字要有 1 到 {MAX_NAME} 个字，不能换行	方案的名字要有 1 到 {MAX_NAME} 個字，不能換行	A name needs 1 to {MAX_NAME} characters and no line breaks
+已经有叫「{new}」的方案了	已經有叫「{new}」的方案了	An alternative named “{new}” already exists
+主题「{}」下面有看不懂的数据，不能搬动	主題「{}」下面有看不懂的資料，不能搬動	“{}” contains data that isn’t recognized, so it can’t be moved
+这个主题下面有看不懂的数据，不能做平行方案	這個主題下面有看不懂的資料，不能做平行方案	This topic contains data that isn’t recognized, so it can’t have alternatives
+同步主题的下级要几处一样，不能做平行方案；先取消同步	同步主題的下級要幾處一樣，不能做平行方案；先取消同步	A synced topic must stay the same everywhere. Stop syncing it before adding alternatives
+这个主题的下级上有概要，先去掉概要再做平行方案	這個主題的下級上有概要，先去掉概要再做平行方案	Remove the summary on this topic’s subtopics before adding alternatives
+一个方案最多 {MAX_TOPICS} 个主题	一個方案最多 {MAX_TOPICS} 個主題	An alternative can have at most {MAX_TOPICS} topics
+这个主题下面还没有内容，先写第一个方案	這個主題下面還沒有內容，先寫第一個方案	There’s nothing under this topic yet. Write the first version first
+一个主题最多 {MAX_VARIANTS} 个方案	一個主題最多 {MAX_VARIANTS} 個方案	A topic can have at most {MAX_VARIANTS} alternatives
+请写上是哪个方案	請寫上是哪個方案	Enter which alternative
+正在用的方案不能删，先换到别的方案	正在用的方案不能刪，先換到別的方案	The current alternative can’t be removed. Switch to another one first
+请给出另一份 .xmind 导图的完整路径	請給出另一份 .xmind 導圖的完整路徑	Enter the full path of another .xmind map
+这就是当前的导图，导图里的链接用 insert.topicLink	這就是目前的導圖，導圖裡的連結用 insert.topicLink	That is the current map. Use insert.topicLink for links inside it
+那份导图里没有这个主题，刚加的要先保存	那份導圖裡沒有這個主題，剛加的要先儲存	That map has no such topic. Save it first if you just added the topic
+要拆出去的得是带子主题的分支，不能是中心主题	要拆出去的得是帶子主題的分支，不能是中心主題	Choose a branch that has subtopics; the central topic can’t be split off
+请给出新导图的完整路径，以 .xmind 结尾	請給出新導圖的完整路徑，以 .xmind 結尾	Give the full path of the new map, ending in .xmind
+不能拆到当前文件里	不能拆到目前檔案裡	A branch can’t be split into the current file
+没有设置目录，存不了常用分支	沒有設定目錄，存不了常用分支	Branches can’t be saved because there is no settings folder
+已经有叫「{name}」的常用分支了	已經有叫「{name}」的常用分支了	A saved branch named “{name}” already exists
+没有叫「{name}」的常用分支	沒有叫「{name}」的常用分支	There is no saved branch named “{name}”
+打不开 {}	打不開 {}	Could not open {}
+找不到文件夹 {}	找不到資料夾 {}	Folder not found: {}
+请给出要采用哪几处	請給出要採用哪幾處	Choose which changes to take
+自由主题、概要、标注和整张画布不能单独采用，请打开那份导图拷过来	自由主題、概要、標註和整張畫布不能單獨採用，請開啟那份導圖拷貝過來	Floating topics, summaries, callouts and whole sheets can’t be taken one by one. Open that map and copy them over
+「{}」要挪到的上级这边还没有，先采用那一处	「{}」要挪到的上級這邊還沒有，先採用那一處	“{}” moves under a topic this map doesn’t have yet. Take that change first
+请给出要并进来的主题	請給出要併進來的主題	Choose the topics to merge
+中心主题、自由主题、概要和标注不能并进别的主题	中心主題、自由主題、概要和標註不能併進別的主題	Central topics, floating topics, summaries and callouts can’t be merged into another topic
+一个在另一个下面，不能合并	一個在另一個下面，不能合併	One topic is inside the other, so they can’t be merged
+「{}」带着概要、外框或标注，合并会弄丢，先去掉	「{}」帶著概要、外框或標註，合併會弄丟，先移除	“{}” has a summary, boundary or callout that merging would lose. Remove it first
+算式写得不对，例子：[单价] * [数量]、合计()、花费 * 1.06	算式寫得不對，例子：[單價] * [數量]、合計()、花費 * 1.06	The formula isn’t valid. Examples: [Price] * [Quantity], sum(), cost * 1.06
+这张画布上没有叫「{name}」的主题	這張畫布上沒有叫「{name}」的主題	No topic on this sheet is named “{name}”
+「{name}」里没有数，写成「{name}：100」这样	「{name}」裡沒有數，寫成「{name}：100」這樣	“{name}” has no number. Write it like “{name}: 100”
+几个公式互相用到对方，算不出来	幾個公式互相用到對方，算不出來	These formulas depend on each other, so they can’t be calculated
+除数是 0，或者没有数可以算	除數是 0，或者沒有數可以算	Division by zero, or there are no numbers to use
+子主题上有概要或外框，排序会框错内容，先去掉再排	子主題上有概要或外框，排序會框錯內容，先移除再排	The subtopics have a summary or boundary that sorting would misplace. Remove it first
+表格太大，一次最多 {MAX_CELLS} 格	表格太大，一次最多 {MAX_CELLS} 格	The table is too large. The limit is {MAX_CELLS} cells at a time
+日期要写成 2026-12-23 这样	日期要寫成 2026-12-23 這樣	Write the date like 2026-12-23
+汇总任务的日期由下级算出来，改下级就行	彙總任務的日期由下級算出來，改下級就行	A summary task takes its dates from its subtasks. Change those instead
+日期超出范围	日期超出範圍	The date is out of range
+table 只能是 auto、levels、records 或 off	table 只能是 auto、levels、records 或 off	table must be auto, levels, records or off
+名字要有 1 到 60 个字，不能有 / \ : * ? " < > |，也不能以点开头	名稱要有 1 到 60 個字，不能有 / \ : * ? " < > |，也不能以點開頭	Names need 1 to 60 characters, can’t contain / \ : * ? " < > | and can’t start with a dot

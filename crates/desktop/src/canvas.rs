@@ -255,7 +255,13 @@ impl App {
     pub(crate) fn canvas(&mut self, ui: &mut egui::Ui) {
         let area = ui.available_rect_before_wrap();
         self.canvas_area = area;
-        let response = ui.allocate_rect(area, Sense::click_and_drag());
+        // 生长回放时画布只看不动。
+        let sense = if self.growth.is_some() {
+            Sense::hover()
+        } else {
+            Sense::click_and_drag()
+        };
+        let response = ui.allocate_rect(area, sense);
         let painter = ui.painter_at(area);
         let Some(layout) = self.layout.take() else {
             painter.rect_filled(area, 0.0, Color32::WHITE);
@@ -270,7 +276,9 @@ impl App {
         let center = area.center();
 
         self.place_view(&layout, area);
-        let overview = self.session.view().zen.is_none() && self.session.view().overview;
+        let overview = self.session.view().zen.is_none()
+            && self.session.view().overview
+            && self.growth.is_none();
         if overview
             && let Some(map) = crate::overview::Overview::new(area, layout.bounds, self.view)
         {
@@ -281,7 +289,7 @@ impl App {
             .input(|i| i.pointer.interact_pos())
             .filter(|pos| area.contains(*pos));
         // 滚动平移，捏合或按住 Command 滚动缩放。
-        if response.hovered() {
+        if response.hovered() && self.growth.is_none() {
             let (scroll, zoom) = ui.input(|i| (i.smooth_scroll_delta(), i.zoom_delta()));
             if scroll.is_finite() {
                 self.view.pan += scroll;
@@ -843,6 +851,7 @@ impl App {
                         Action::Run("insert.task"),
                         Action::Run("insert.webLink"),
                         Action::Run("insert.topicLink"),
+                        Action::LinkMap,
                         Action::Run("insert.fileLink"),
                         Action::Run("insert.localImage"),
                         Action::Run("insert.attachment"),
@@ -875,9 +884,17 @@ impl App {
                 items.extend(submenu(tr("快速样式")));
                 items.extend(submenu(tr("结构")));
                 items.extend(submenu(tr("排列")));
+                items.extend(submenu(tr("排序子主题")));
                 items.push(MenuItem::Separator);
                 items.extend(pick(&[
-                    &[Action::OpenLink],
+                    &[Action::OpenLink, Action::Mentions],
+                    &[
+                        Action::RunWith("bookmark.set", r#"{"topic":"$selected"}"#),
+                        Action::Formula,
+                        Action::Branches,
+                        Action::SplitMap,
+                    ],
+                    &[Action::Variants, Action::Decide],
                     &[
                         Action::StartEdit,
                         Action::ToggleFold,
@@ -1130,6 +1147,9 @@ impl App {
 
     /// 处理「居中」「适应窗口」「把某个主题移进画面」这几种一次性的视图调整。
     fn place_view(&mut self, layout: &SheetLayout, area: Rect) {
+        if self.growth_camera(area) {
+            return;
+        }
         if self.view.fit_requested {
             self.view.fit_requested = false;
             if let Err(error) = self.fit_map(layout.bounds, area) {
@@ -1497,7 +1517,7 @@ impl App {
             crate::relzone_canvas::paint_underlay(
                 painter,
                 self.session.doc(),
-                self.sheet,
+                (!self.growth_unfinished()).then_some(self.sheet),
                 &self.viewport_index.boundaries,
                 point,
                 view.zoom,
@@ -1809,7 +1829,7 @@ impl App {
         }
 
         // 标记图例（#263）画在主题之上，几何与导出共用 mm_layout::legend_layout。
-        if zen.is_none() {
+        if zen.is_none() && !self.growth_unfinished() {
             crate::topic_text::paint_legend(painter, doc, self.sheet, layout, view.zoom, |r| {
                 view.to_screen(center, r)
             });

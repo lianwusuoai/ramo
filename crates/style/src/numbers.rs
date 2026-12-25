@@ -38,7 +38,7 @@ impl Numbers {
         self.cost.is_none() && self.hours.is_none()
     }
 
-    fn add(&mut self, other: Numbers) {
+    pub fn add(&mut self, other: Numbers) {
         let sum = |a: Option<f64>, b: Option<f64>| match (a, b) {
             (None, None) => None,
             (a, b) => Some(a.unwrap_or(0.0) + b.unwrap_or(0.0)),
@@ -119,7 +119,7 @@ pub fn totals(doc: &Document, root: TopicKey) -> HashMap<TopicKey, Numbers> {
 }
 
 /// 最多两位小数，整数部分加千位分隔。
-fn plain(value: f64) -> String {
+pub fn plain(value: f64) -> String {
     let text = format!("{:.2}", value.abs());
     let (whole, part) = text.split_once('.').unwrap_or((&text, ""));
     let mut out = String::new();

@@ -82,7 +82,7 @@ fn cell_text(column: &str, row: &Value, rows: &[Value]) -> String {
     let value = &row[column];
     match column {
         "start" | "due" => value.as_i64().map_or_else(String::new, |ms| {
-            let (y, m, d) = mm_session::civil_date(ms.div_euclid(DAY));
+            let (y, m, d) = mm_session::civil_date(mm_layout::dates::civil_ms(ms).div_euclid(DAY));
             format!("{y:04}-{m:02}-{d:02}")
         }),
         "duration" => value

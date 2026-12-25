@@ -23,7 +23,7 @@ impl RasterFormat {
         }
     }
 
-    fn encode(self, pixmap: &tiny_skia::Pixmap) -> Result<Vec<u8>, String> {
+    pub(crate) fn encode(self, pixmap: &tiny_skia::Pixmap) -> Result<Vec<u8>, String> {
         match self {
             RasterFormat::Png => pixmap.encode_png().map_err(|e| e.to_string()),
             RasterFormat::Jpeg => {

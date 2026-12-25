@@ -143,7 +143,7 @@ fn render_slide_svg(slide: &PitchSlide, total: usize, theme: &str, w: u32, h: u3
 }
 
 /// 纯 Rust ISO BMFF / QuickTime `.mp4` 封装器（Photo-JPEG `jpeg` 视频轨）。
-fn mux_mjpeg_mp4(
+pub(crate) fn mux_mjpeg_mp4(
     frames: &[Vec<u8>],
     width: u32,
     height: u32,

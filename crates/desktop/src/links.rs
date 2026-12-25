@@ -59,29 +59,6 @@ fn runs_when_opened(path: &Path) -> bool {
         })
 }
 
-fn percent_decode(text: &str) -> String {
-    let bytes = text.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        let hex = (bytes[i] == b'%')
-            .then(|| text.get(i + 1..i + 3))
-            .flatten()
-            .and_then(|h| u8::from_str_radix(h, 16).ok());
-        match hex {
-            Some(b) => {
-                out.push(b);
-                i += 3;
-            }
-            None => {
-                out.push(bytes[i]);
-                i += 1;
-            }
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
 /// `base` 是导图文件所在的文件夹，相对路径按它解释。
 fn target(href: &str, base: Option<&Path>) -> Target {
     let href = href.trim();
@@ -95,13 +72,8 @@ fn target(href: &str, base: Option<&Path>) -> Target {
     {
         return Target::Web(href.to_string());
     }
-    if lower.starts_with("file:") {
-        let rest = percent_decode(&href[5..]);
-        // `file:///路径`、`file://localhost/路径`、`file:相对路径` 都有人写。
-        let rest = rest.strip_prefix("//localhost").unwrap_or(&rest);
-        let rest = rest.strip_prefix("//").unwrap_or(rest);
-        let drive = rest.strip_prefix('/').filter(|r| r.get(1..2) == Some(":"));
-        return local(Path::new(drive.unwrap_or(rest)), base);
+    if let Some(path) = mm_session::map_link::file_path(href) {
+        return local(&path, base);
     }
     // 冒号前有两个以上字母的是别的协议，单个字母是 Windows 盘符。
     let scheme = href.split(':').next().filter(|s| s.len() < href.len());
@@ -168,6 +140,7 @@ impl App {
             "mm-comment" => self.show_comments(topic),
             "mm-audio" => self.play_topic_audio(topic),
             "mm-sync" => self.next_place(),
+            "mm-bookmark" => self.perform(crate::Action::Bookmarks),
             _ => self.open_link(),
         }
     }
@@ -184,16 +157,31 @@ impl App {
                 }
                 Some(short)
             }
-            "mm-link" => Some(extra.get("href")?.as_str()?.to_string()),
+            "mm-link" => {
+                if let Some(link) = mm_session::map_link::of(extra, self.folder()) {
+                    let map = link.path.file_stem()?.to_string_lossy().into_owned();
+                    return Some(match link.title {
+                        Some(title) => format!("{map} › {title}"),
+                        None => map,
+                    });
+                }
+                Some(extra.get("href")?.as_str()?.to_string())
+            }
             "mm-topic-link" => {
                 let id = extra.get("href")?.as_str()?.strip_prefix("xmind:#")?;
                 let doc = self.session.doc();
                 Some(doc.topic(doc.find(id)?)?.title_str().to_string())
             }
             "mm-attachment" => Some(tr("打开附件").to_string()),
+            "mm-bookmark" => Some(tr("书签").to_string()),
             "mm-sync" => Some(tr("同步主题：改一处，别处都变。点一下去下一处").to_string()),
             _ => None,
         }
+    }
+
+    /// 当前文件所在的文件夹。
+    fn folder(&self) -> Option<&Path> {
+        self.session.path().and_then(Path::parent)
     }
 
     /// 打开选中主题的链接或附件。
@@ -214,10 +202,19 @@ impl App {
         let Some(href) = href else {
             return;
         };
-        let base = self
-            .session
-            .path()
-            .and_then(|p| p.parent().map(Path::to_path_buf));
+        let base = self.folder().map(Path::to_path_buf);
+        // 链接的是导图，就在这里打开，指明了主题就跳过去。
+        let map = self
+            .selected_topic()
+            .and_then(|t| mm_session::map_link::of(&t.extra, base.as_deref()));
+        if let Some(link) = map {
+            if link.path.exists() {
+                self.go_to(link.path, link.topic);
+            } else {
+                self.status = Some(message("找不到文件：{path}", &[&link.path.display()]));
+            }
+            return;
+        }
         match target(&href, base.as_deref()) {
             Target::Web(url) => self.open_url = Some(url),
             Target::Topic(id) => self.jump_to(&id),
@@ -234,6 +231,19 @@ impl App {
             self.status = Some(tr("链接指向的主题已经不在了").to_string());
             return;
         };
+        self.remember_place();
+        self.show_at(key, id);
+    }
+
+    /// 只跳过去，不记进后退的历史。
+    pub(crate) fn show_topic(&mut self, id: &str) {
+        if let Some(key) = self.session.doc().find(id) {
+            self.show_at(key, id);
+        }
+    }
+
+    fn show_at(&mut self, key: mm_model::TopicKey, id: &str) {
+        let doc = self.session.doc();
         if let Some(sheet) = doc.sheet_of(key) {
             self.switch_sheet(sheet);
         }

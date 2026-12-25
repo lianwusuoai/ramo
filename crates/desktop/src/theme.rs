@@ -226,6 +226,9 @@ pub(crate) fn install(ctx: &egui::Context) {
     }
 }
 
+/// 小窗口第一次打开的位置：让开菜单栏和工具栏。
+pub(crate) const BELOW_BARS: [f32; 2] = [16.0, 88.0];
+
 /// 检查器、对话框里的分组标题：小号、次要颜色、加粗。
 pub(crate) fn section_title(ui: &mut egui::Ui, text: &str) {
     let t = of(ui);

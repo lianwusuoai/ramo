@@ -175,6 +175,18 @@ impl Document {
         self.live.get(id).copied()
     }
 
+    /// 已经从文档里摘下来、撤销时还能接回的主题。它是摘下来的那棵子树的根。
+    pub fn find_detached(&self, id: &str) -> Option<TopicKey> {
+        if self.live.contains_key(id) || !self.known_ids.contains(id) {
+            return None;
+        }
+        self.topics
+            .iter()
+            .rposition(|t| t.id == id && t.parent.is_none())
+            .and_then(|i| u32::try_from(i).ok())
+            .map(TopicKey)
+    }
+
     pub fn is_live(&self, key: TopicKey) -> bool {
         self.topic(key)
             .is_some_and(|t| self.live.get(&t.id) == Some(&key))

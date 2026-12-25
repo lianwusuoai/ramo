@@ -9,6 +9,17 @@ use crate::{Action, App};
 use eframe::egui::{Key, KeyboardShortcut, Modifiers};
 use mm_format_xmind::Access;
 
+// 排序的几种方式。
+const BY_TITLE: &str = r#"{"topic":"$selected","by":"title"}"#;
+const BY_TITLE_DOWN: &str = r#"{"topic":"$selected","by":"title","descending":true}"#;
+const BY_PRIORITY: &str = r#"{"topic":"$selected","by":"priority"}"#;
+const BY_DUE: &str = r#"{"topic":"$selected","by":"due"}"#;
+const BY_PROGRESS: &str = r#"{"topic":"$selected","by":"progress"}"#;
+const BY_COST: &str = r#"{"topic":"$selected","by":"cost","descending":true}"#;
+const BY_HOURS: &str = r#"{"topic":"$selected","by":"hours","descending":true}"#;
+const BY_SIZE: &str = r#"{"topic":"$selected","by":"size","descending":true}"#;
+const BY_TITLE_DEEP: &str = r#"{"topic":"$selected","by":"title","deep":true}"#;
+
 /// 一个快捷键。`modifiers.command` 在 macOS 上是 ⌘，其他系统是 Ctrl。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Shortcut {
@@ -102,7 +113,19 @@ impl Action {
             Action::OpenHome => "file.openHome",
             Action::OpenRecent => "file.openRecent",
             Action::SearchMaps => "home.searchContent",
+            Action::LinkMap => "insert.mapLink",
+            Action::Mentions => "link.mentions",
             Action::StartReview => "review.start",
+            Action::PlayGrowth => "export.growth",
+            Action::Decide => "decide.report",
+            Action::Variants => "variant.compare",
+            Action::Bookmarks => "bookmark.list",
+            Action::Branches => "branch.list",
+            Action::SplitMap => "topic.splitToMap",
+            Action::Duplicates => "tools.duplicates",
+            Action::CompareMaps => "tools.compareMaps",
+            Action::Formula => "formula.set",
+            Action::AllTodos | Action::TaskCalendar => "home.tasks",
             Action::ColorRules => "rules.list",
             Action::SpellCheck => "edit.spellCheck",
             Action::QuickNote => "app.openQuickEntry",
@@ -238,7 +261,7 @@ impl Action {
             | Action::ReportProblem
             | Action::ConnectAgents => return None,
             // W8：纯窗口交互动作，不对应引擎命令。
-            Action::ZoneTool => {
+            Action::ZoneTool | Action::GoBack | Action::GoForward => {
                 return None;
             }
         })
@@ -405,6 +428,7 @@ impl App {
         let alt_shift = mods(false, true, true);
         let floating =
             topic.is_some_and(|t| matches!(t.slot(), mm_model::Slot::Aux(k) if k == "detached"));
+        let sortable = edit_topic && topic.is_some_and(|t| t.children().len() > 1);
         let outliner = self.session.view().outliner;
         let has_image = has("image");
         let edit_zone = editable && has_zones;
@@ -475,6 +499,8 @@ impl App {
                         true,
                         true,
                     ),
+                    entry("所有导图的待办…", Action::AllTodos, None, true, false),
+                    entry("任务月历…", Action::TaskCalendar, None, true, false),
                     entry(
                         "打开主页",
                         Action::OpenHome,
@@ -735,6 +761,21 @@ impl App {
                         edit_topic && self.session.can_paste_synced(),
                     ),
                     MenuItem::Submenu(
+                        "排序子主题",
+                        vec![
+                            with("按名称", "topic.sort", BY_TITLE, sortable),
+                            with("按名称倒着排", "topic.sort", BY_TITLE_DOWN, sortable),
+                            with("按优先级", "topic.sort", BY_PRIORITY, sortable),
+                            with("按截止日期", "topic.sort", BY_DUE, sortable),
+                            with("按进度", "topic.sort", BY_PROGRESS, sortable),
+                            with("按花费（多的在前）", "topic.sort", BY_COST, sortable),
+                            with("按工时（多的在前）", "topic.sort", BY_HOURS, sortable),
+                            with("按下级多少（多的在前）", "topic.sort", BY_SIZE, sortable),
+                            MenuItem::Separator,
+                            with("每一级都按名称排", "topic.sort", BY_TITLE_DEEP, sortable),
+                        ],
+                    ),
+                    MenuItem::Submenu(
                         "同步主题",
                         vec![
                             entry(
@@ -811,6 +852,13 @@ impl App {
                         false,
                     ),
                     entry("打开链接或附件", Action::OpenLink, None, has("href"), false),
+                    entry(
+                        "谁提到了我…",
+                        Action::Mentions,
+                        None,
+                        self.selected_topic().is_some(),
+                        false,
+                    ),
                     entry(
                         "获取网页预览",
                         Action::FetchPreview,
@@ -1071,6 +1119,7 @@ impl App {
                         vec![
                             run_key("网页链接…", "insert.webLink", key(CMD, Key::K), edit_topic),
                             run("主题链接…", "insert.topicLink", edit_topic),
+                            entry("链接到别的导图…", Action::LinkMap, None, edit_topic, false),
                             run("本地文件链接…", "insert.fileLink", edit_topic),
                             run("本地文件夹链接…", "insert.folderLink", edit_topic),
                             MenuItem::Separator,
@@ -1112,6 +1161,8 @@ impl App {
                         ],
                     ),
                     run("花费和工时…", "numbers.set", edit_topic),
+                    entry("公式…", Action::Formula, None, edit_topic, false),
+                    entry("常用分支…", Action::Branches, None, true, false),
                     run_key(
                         "待办",
                         "insert.todo",
@@ -1601,6 +1652,40 @@ impl App {
                             run("此主题单独成页", "pitch.topicSlide", selected),
                         ],
                     ),
+                    MenuItem::Submenu(
+                        "书签和跳转",
+                        vec![
+                            with(
+                                "加上或去掉书签",
+                                "bookmark.set",
+                                r#"{"topic":"$selected"}"#,
+                                edit_topic,
+                            ),
+                            entry("书签列表…", Action::Bookmarks, None, true, false),
+                            MenuItem::Separator,
+                            entry(
+                                "后退",
+                                Action::GoBack,
+                                key(alt_cmd, Key::ArrowLeft),
+                                self.can_travel(true),
+                                false,
+                            ),
+                            entry(
+                                "前进",
+                                Action::GoForward,
+                                key(alt_cmd, Key::ArrowRight),
+                                self.can_travel(false),
+                                false,
+                            ),
+                        ],
+                    ),
+                    entry(
+                        "生长回放（可导出视频）",
+                        Action::PlayGrowth,
+                        None,
+                        on_map && self.session.view().zen.is_none(),
+                        false,
+                    ),
                     entry(
                         "复习模式（遮住答案）",
                         Action::StartReview,
@@ -1732,6 +1817,29 @@ impl App {
                             run("只删除专区", "zone.deleteOnly", edit_zone),
                         ],
                     ),
+                    entry(
+                        "帮我选…",
+                        Action::Decide,
+                        None,
+                        self.decision_topic().is_some(),
+                        false,
+                    ),
+                    entry(
+                        "平行方案…",
+                        Action::Variants,
+                        None,
+                        self.variant_topic().is_some(),
+                        false,
+                    ),
+                    entry(
+                        "拆成新导图…",
+                        Action::SplitMap,
+                        None,
+                        edit_topic && not_root,
+                        false,
+                    ),
+                    entry("找重复的主题…", Action::Duplicates, None, true, false),
+                    entry("和另一份导图对比…", Action::CompareMaps, None, true, false),
                     entry("按条件变色…", Action::ColorRules, None, editable, false),
                     entry("花费和工时汇总…", Action::Totals, None, true, false),
                     run("花费和工时的显示…", "numbers.display", editable),

@@ -15,6 +15,13 @@ pub(crate) struct Preferences {
     data: Map<String, Value>,
 }
 
+impl Preferences {
+    /// 偏好设置文件所在的文件夹。
+    pub(crate) fn folder(&self) -> Option<&Path> {
+        self.path.as_deref().and_then(Path::parent)
+    }
+}
+
 /// 从指定路径读取偏好设置文件。
 /// 文件不存在时返回空 Map；超过 `MAX_SIZE` 时返回错误；
 /// 反序列化失败时返回错误，绝不忽略坏配置。

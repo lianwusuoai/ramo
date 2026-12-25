@@ -10,6 +10,7 @@ license.workspace = true
 [dependencies]
 mm-model.workspace = true
 serde_json.workspace = true
+time = { version = "0.3.55", features = ["local-offset"] }
 
 [[test]]
 name = "it"

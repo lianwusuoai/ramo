@@ -35,6 +35,16 @@ fn status_of(task: &Map<String, Value>) -> &'static str {
     }
 }
 
+/// 按进展排先后：没开始、做了多少、做完、取消。
+pub(super) fn status_rank(task: &Map<String, Value>) -> f64 {
+    match status_of(task) {
+        "todo" => 0.0,
+        "doing" => task.get("progress").and_then(Value::as_f64).unwrap_or(0.5),
+        "done" => 1.0,
+        _ => 2.0,
+    }
+}
+
 fn labels(session: &Session, key: TopicKey) -> Vec<String> {
     session
         .doc()
@@ -93,8 +103,9 @@ pub(super) fn open(session: &mut Session, args: &Args) -> Result<Value, CommandE
             "status": status_of(&task),
             "progress": task.get("progress"),
             "priority": task.get("priority"),
-            "due": task.get("due").and_then(Value::as_u64).map(|ms| {
-                let (y, m, d) = mm_export::gantt_civil_from_days((ms / 86_400_000) as i64);
+            "due": task.get("due").and_then(Value::as_i64).map(|ms| {
+                let day = mm_layout::dates::civil_ms(ms).div_euclid(86_400_000);
+                let (y, m, d) = mm_export::gantt_civil_from_days(day);
                 format!("{y}-{m:02}-{d:02}")
             }),
             // 汇总任务的进度由下级算出来，不能直接拖。

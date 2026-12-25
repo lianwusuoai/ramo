@@ -9,7 +9,9 @@ mod agent_ops;
 pub(super) mod alignment;
 mod app_ext;
 mod art_assets;
+mod bookmark;
 mod boundary;
+mod branch;
 pub(crate) mod clipboard;
 mod element_style;
 mod elements;
@@ -24,6 +26,9 @@ pub use sheet_fields::notes_display_all as legacy_notes_display_all;
 pub use map_format::{
     legacy_task_display_in_topic, legacy_task_global_settings, legacy_task_working_days,
 };
+mod decide;
+mod diff_maps;
+mod duplicates;
 mod edit_ext;
 mod export_edit_ext;
 mod export_helpers;
@@ -31,15 +36,20 @@ mod export_words;
 mod fields;
 pub(crate) mod file_ops;
 mod find_replace;
+mod formula;
 mod gantt;
+pub(crate) mod growth;
 mod import_ext;
 mod kanban;
 mod library;
 mod numbers;
 mod quick_note;
 mod review;
+mod sort;
 mod spelling;
 pub(crate) mod sync;
+mod table;
+mod variants;
 mod web_page;
 pub use review::Review;
 mod link_fetch;
@@ -70,6 +80,7 @@ mod ai_account_ext;
 mod ai_ops_ext;
 pub(crate) mod cloud_ai_ext;
 mod default_app;
+mod map_link;
 mod media_elements;
 mod notes_ext;
 mod prefs_ext;
@@ -79,6 +90,7 @@ mod style;
 mod task;
 mod task_calc;
 mod task_ext;
+pub(crate) mod tasks;
 mod templates;
 mod theme_ext;
 mod tools_ext;
@@ -1514,6 +1526,274 @@ static REGISTRY: &[CommandSpec] = &[
         run: numbers::report,
     },
     CommandSpec {
+        id: "formula.set",
+        title: "主题里写公式，得数显示在主题下面，用到的数变了它跟着变。返回 value，算不出来返回 problem",
+        effect: Effect::Edit,
+        params: &[
+            TOPIC,
+            opt(
+                "expr",
+                ParamKind::Text,
+                "[名字] 取同画布主题的数（标题写成「单价：12」），合计() 平均() 最大() 最小() 个数() 不写参数时算子主题，花费、工时是含下级的合计，支持 + - * / % 括号和 round(数, 位数)；空的去掉公式",
+            ),
+        ],
+        run: formula::set,
+    },
+    CommandSpec {
+        id: "formula.list",
+        title: "列出画布上的公式和得数",
+        effect: Effect::Query,
+        params: &[SHEET],
+        run: formula::list,
+    },
+    CommandSpec {
+        id: "bookmark.set",
+        title: "给主题加书签、改书签名字或去掉。没给 on 时有就去掉、没有就加上",
+        effect: Effect::Edit,
+        params: &[
+            TOPIC,
+            opt("name", ParamKind::Text, "书签名字，默认用主题标题"),
+            opt("on", ParamKind::Bool, "true 加上，false 去掉"),
+        ],
+        run: bookmark::set,
+    },
+    CommandSpec {
+        id: "bookmark.list",
+        title: "列出整份导图的书签",
+        effect: Effect::Query,
+        params: &[],
+        run: bookmark::list,
+    },
+    CommandSpec {
+        id: "tools.duplicates",
+        title: "找重复：标题一样的主题一组一组列出来，不看大小写、空格和标点",
+        effect: Effect::Query,
+        params: &[SHEET],
+        run: duplicates::find,
+    },
+    CommandSpec {
+        id: "topic.merge",
+        title: "把几个主题并成一个：子主题搬过来，标签标记合在一起，线和链接改指留下的；笔记等冲突时原主题留作子主题，不丢内容",
+        effect: Effect::Edit,
+        params: &[
+            req("topic", ParamKind::Topic, "留下的主题"),
+            req("others", ParamKind::Json, "要并进来的主题 ID 数组"),
+        ],
+        run: duplicates::merge,
+    },
+    CommandSpec {
+        id: "home.tasks",
+        title: "所有导图里没做完的待办和任务，按截止日期排，daysLeft 小于 0 是过期。别的文件只读已保存的内容",
+        effect: Effect::Query,
+        params: &[
+            opt(
+                "folder",
+                ParamKind::Path,
+                "只看这个文件夹（含子文件夹），默认看打开的、最近的文件和记住的文件夹",
+            ),
+            opt("done", ParamKind::Bool, "做完的也列出来"),
+        ],
+        run: tasks::all,
+    },
+    CommandSpec {
+        id: "task.setDue",
+        title: "改任务的截止日期；有开始日期时整段一起挪，时长不变",
+        effect: Effect::Edit,
+        params: &[TOPIC, req("date", ParamKind::Text, "日期，写成 2026-12-23")],
+        run: tasks::set_due,
+    },
+    CommandSpec {
+        id: "tools.compareMaps",
+        title: "和另一份 .xmind 对比，列出只有对方有的、只有这边有的和改过的主题",
+        effect: Effect::Query,
+        params: &[req("path", ParamKind::Path, "另一份导图")],
+        run: diff_maps::compare,
+    },
+    CommandSpec {
+        id: "tools.takeChanges",
+        title: "采用另一份导图里的几处改动：对方多的加进来，改过的照对方改，只有这边有的删掉",
+        effect: Effect::Edit,
+        params: &[
+            req("path", ParamKind::Path, "另一份导图"),
+            req("ids", ParamKind::Json, "tools.compareMaps 返回的 id 数组"),
+        ],
+        run: diff_maps::take,
+    },
+    CommandSpec {
+        id: "topic.sort",
+        title: "给子主题排序：按标题（数字按大小、汉字按拼音）、优先级、进度、截止日期、花费、工时或主题多少",
+        effect: Effect::Edit,
+        params: &[
+            req("topic", ParamKind::Topic, "排它的子主题"),
+            opt(
+                "by",
+                ParamKind::Text,
+                "title（默认）、priority、progress、due、cost、hours 或 size；没填的排最后",
+            ),
+            opt("descending", ParamKind::Bool, "从大到小"),
+            opt("deep", ParamKind::Bool, "下面每一级都排"),
+        ],
+        run: sort::run,
+    },
+    CommandSpec {
+        id: "topic.splitToMap",
+        title: "把一支拆成新的 .xmind 导图，原处留一个链接，两边能互相跳。撤销只还原这份导图，新文件留着",
+        effect: Effect::Edit,
+        params: &[
+            req("topic", ParamKind::Topic, "要拆出去的分支"),
+            req("path", ParamKind::Path, "新导图的绝对路径"),
+            OVERWRITE,
+        ],
+        run: branch::split,
+    },
+    CommandSpec {
+        id: "branch.save",
+        title: "常用分支：把一支存起来，以后在任何导图里一下就能加",
+        effect: Effect::File,
+        params: &[
+            req("topic", ParamKind::Topic, "要存的分支"),
+            opt("name", ParamKind::Text, "名字，默认用主题的标题"),
+            OVERWRITE,
+        ],
+        run: branch::save,
+    },
+    CommandSpec {
+        id: "branch.list",
+        title: "常用分支：列出存着的",
+        effect: Effect::Query,
+        params: &[],
+        run: branch::list,
+    },
+    CommandSpec {
+        id: "branch.insert",
+        title: "常用分支：加到主题下面",
+        effect: Effect::Edit,
+        params: &[
+            req("topic", ParamKind::Topic, "加到哪个主题下面"),
+            req("name", ParamKind::Text, "常用分支的名字"),
+        ],
+        run: branch::insert,
+    },
+    CommandSpec {
+        id: "branch.remove",
+        title: "常用分支：删掉存着的一个，已经用在导图里的不受影响",
+        effect: Effect::File,
+        params: &[req("name", ParamKind::Text, "常用分支的名字")],
+        run: branch::remove,
+    },
+    CommandSpec {
+        id: "variant.add",
+        title: "平行方案：把主题现在的下级留作一个方案，再开一个新的来改。导图里只显示当前方案",
+        effect: Effect::Edit,
+        params: &[
+            req("topic", ParamKind::Topic, "给哪个主题的下级做几版"),
+            opt("name", ParamKind::Text, "新方案的名字，默认 A、B、C 往下排"),
+            opt(
+                "empty",
+                ParamKind::Bool,
+                "从空白开始；默认先拷一份现在的内容",
+            ),
+        ],
+        run: variants::add,
+    },
+    CommandSpec {
+        id: "variant.switch",
+        title: "平行方案：换成另一个方案，现在的收起来，随时能换回",
+        effect: Effect::Edit,
+        params: &[
+            req("topic", ParamKind::Topic, "哪个主题下面的方案"),
+            req("variant", ParamKind::Text, "方案的名字或 ID"),
+            opt(
+                "settle",
+                ParamKind::Bool,
+                "true 就用它了：画布上不再标方案，其余仍收着；false 取消选定",
+            ),
+        ],
+        run: variants::switch,
+    },
+    CommandSpec {
+        id: "variant.compare",
+        title: "平行方案：并排比较各方案的主题数、花费、工时和内容，标出只有它才有的",
+        effect: Effect::Query,
+        params: &[req("topic", ParamKind::Topic, "哪个主题下面的方案")],
+        run: variants::compare,
+    },
+    CommandSpec {
+        id: "variant.rename",
+        title: "平行方案：改名",
+        effect: Effect::Edit,
+        params: &[
+            req("topic", ParamKind::Topic, "哪个主题下面的方案"),
+            req("variant", ParamKind::Text, "方案的名字或 ID"),
+            req("name", ParamKind::Text, "新名字"),
+        ],
+        run: variants::rename,
+    },
+    CommandSpec {
+        id: "variant.remove",
+        title: "平行方案：扔掉一个收起来的方案",
+        effect: Effect::Edit,
+        params: &[
+            req("topic", ParamKind::Topic, "哪个主题下面的方案"),
+            req(
+                "variant",
+                ParamKind::Text,
+                "方案的名字或 ID，不能是正在用的",
+            ),
+        ],
+        run: variants::remove,
+    },
+    CommandSpec {
+        id: "decide.criterion",
+        title: "帮我选：给一个主题加一条看重的标准，或改它的重要程度。它的子主题就是候选，总分最高的自动亮起",
+        effect: Effect::Edit,
+        params: &[
+            req("topic", ParamKind::Topic, "要做选择的主题，子主题是候选"),
+            req(
+                "criterion",
+                ParamKind::Text,
+                "标准的名字，如「价格」；已有就是改它",
+            ),
+            opt("weight", ParamKind::Number, "重要程度 0–10，新加时默认 5"),
+            opt("rename", ParamKind::Text, "改成新的名字"),
+            opt(
+                "remove",
+                ParamKind::Bool,
+                "删掉这一条和各候选在这一条上的分数",
+            ),
+        ],
+        run: decide::criterion,
+    },
+    CommandSpec {
+        id: "decide.score",
+        title: "帮我选：给一个候选在某条标准上打分",
+        effect: Effect::Edit,
+        params: &[
+            req("topic", ParamKind::Topic, "候选主题"),
+            req("criterion", ParamKind::Text, "标准的名字"),
+            opt(
+                "score",
+                ParamKind::Number,
+                "0–5，越高越好（价格便宜就给高分）；不给或 null 是清掉",
+            ),
+        ],
+        run: decide::score,
+    },
+    CommandSpec {
+        id: "decide.report",
+        title: "帮我选：排名、每项得分，以及哪一条的重要程度改到几结果就会换",
+        effect: Effect::Query,
+        params: &[req("topic", ParamKind::Topic, "要做选择的主题")],
+        run: decide::report,
+    },
+    CommandSpec {
+        id: "decide.clear",
+        title: "帮我选：不选了，清掉标准和分数，候选主题不动",
+        effect: Effect::Edit,
+        params: &[req("topic", ParamKind::Topic, "要做选择的主题")],
+        run: decide::clear,
+    },
+    CommandSpec {
         id: "rules.add",
         title: "加一条变色规则：条件成立的主题自动变色，不成立就变回来。从上到下，先对上的生效",
         effect: Effect::Edit,
@@ -2181,6 +2461,37 @@ static REGISTRY: &[CommandSpec] = &[
             OVERWRITE,
         ],
         run: web_page::export,
+    },
+    CommandSpec {
+        id: "export.growth",
+        title: "导出生长回放：导图从中心主题一枝一枝长出来，录成视频（.mp4）或动图（.gif），不改导图",
+        effect: Effect::File,
+        params: &[
+            req("path", ParamKind::Path, "保存位置，以 .mp4 或 .gif 结尾"),
+            opt(
+                "topic",
+                ParamKind::Topic,
+                "只录这个主题和它的下级；不给就录整张画布",
+            ),
+            SHEET,
+            opt(
+                "seconds",
+                ParamKind::Index,
+                "总时长 2–180 秒；不给就按主题多少定，6–60 秒",
+            ),
+            opt(
+                "aspect",
+                ParamKind::Text,
+                "画幅：16:9 横屏（默认）、9:16 竖屏、1:1 方形",
+            ),
+            opt(
+                "fps",
+                ParamKind::Index,
+                "每秒几帧：视频 5–60，默认 30；动图 5–25，默认 10",
+            ),
+            OVERWRITE,
+        ],
+        run: growth::export,
     },
     CommandSpec {
         id: "export.markdown",
@@ -3573,6 +3884,36 @@ static REGISTRY: &[CommandSpec] = &[
             req("path", ParamKind::Path, "本地文件绝对路径或 file: URI"),
         ],
         run: link_image::insert_file_link,
+    },
+    CommandSpec {
+        id: "insert.mapLink",
+        title: "链接到另一份导图，可以指到里面的某个主题；点开时直接在千枝里跳过去",
+        effect: Effect::Edit,
+        params: &[
+            TOPIC,
+            req("path", ParamKind::Path, "另一份 .xmind 的绝对路径"),
+            opt(
+                "target",
+                ParamKind::Text,
+                "那份导图里的主题 ID，可用 home.searchContent 查到；不给就链接整份导图",
+            ),
+        ],
+        run: map_link::insert,
+    },
+    CommandSpec {
+        id: "link.mentions",
+        title: "谁提到了我：本导图和别的导图里，哪些主题链接到这里。只读已保存的文件",
+        effect: Effect::Query,
+        params: &[
+            opt("topic", ParamKind::Topic, "被链接的主题；不给就查整份导图"),
+            opt(
+                "folder",
+                ParamKind::Path,
+                "只在这个文件夹（含子文件夹）里找，默认找打开的、最近的文件和记住的文件夹",
+            ),
+            opt("limit", ParamKind::Index, "最多返回多少处，默认 100"),
+        ],
+        run: map_link::mentions,
     },
     CommandSpec {
         id: "insert.folderLink",
@@ -5240,12 +5581,17 @@ static REGISTRY: &[CommandSpec] = &[
     },
     CommandSpec {
         id: "import.pasteContent",
-        title: "粘贴外部缩进文本或图片在父主题下生成主题子树",
+        title: "粘贴外部缩进文本、Excel 表格或图片，在父主题下生成主题子树",
         effect: Effect::Edit,
         params: &[
             req("parent", ParamKind::Topic, "父主题 ID"),
             opt("text", ParamKind::Text, "多行缩进文本或列表"),
             opt("image", ParamKind::Text, "图片资源地址或路径"),
+            opt(
+                "table",
+                ParamKind::Text,
+                "text 是用 Tab 隔开的表格时怎么变：levels 一列一级，records 一行一个主题、第一行当表头，off 当普通文字；默认 auto 自己判断",
+            ),
         ],
         run: import_ext::paste_content,
     },

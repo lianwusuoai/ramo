@@ -160,6 +160,12 @@ pub(crate) fn measure(
     } else {
         Default::default()
     };
+    // 帮我选：候选下面写总分。
+    let picks = mm_style::decide::marks(doc, root);
+    tree.summed |= !picks.is_empty();
+    // 公式：得数写在主题下面，改了别处的数这里跟着变。
+    let answers = mm_style::formula::results(doc, root);
+    tree.summed |= !answers.is_empty();
     // 画布级笔记/任务显示设置与 task.highlight 集合（见 docs/format/02 §1、§13.1）。
     let mut sheet_notes_display = "icon";
     let mut sheet_tasks_display = "block";
@@ -300,6 +306,18 @@ pub(crate) fn measure(
             (Some(task), Some(numbers)) => Some(format!("{task} · {numbers}")),
             (task, numbers) => task.or(numbers),
         };
+        let task_info = match (picks.get(&key).map(|mark| mark.line()), task_info) {
+            (Some(score), Some(rest)) => Some(format!("{score} · {rest}")),
+            (score, rest) => score.or(rest),
+        };
+        let task_info = match (answers.get(&key).map(mm_style::formula::line), task_info) {
+            (Some(answer), Some(rest)) => Some(format!("{answer} · {rest}")),
+            (answer, rest) => answer.or(rest),
+        };
+        let task_info = match (mm_style::variants::line(&topic.extra), task_info) {
+            (Some(variant), Some(rest)) => Some(format!("{variant} · {rest}")),
+            (variant, rest) => variant.or(rest),
+        };
         let mut ids: Vec<String> = topic
             .extra
             .get("markers")
@@ -313,6 +331,9 @@ pub(crate) fn measure(
             ids.push("mm-task-cancelled".into());
         }
         let mut infos = info_icons(topic, want_note_icon);
+        if mm_style::numbers::extension(&topic.extra, "ramo.bookmark").is_some() {
+            infos.push("mm-bookmark");
+        }
         // 同步主题的图标只画在每一份的最上面，下级不重复画。
         let synced = |t: &mm_model::Topic| mm_style::numbers::sync_group(&t.extra).is_some();
         if synced(topic)
@@ -1219,7 +1240,7 @@ fn task_row(topic: &mm_model::Topic, hide_creator: bool) -> Option<String> {
     }
     let mut parts: Vec<String> = Vec::new();
     let fmt_ms = |ms: u64| -> String {
-        let days = (ms / 86_400_000) as i64;
+        let days = mm_style::dates::civil_ms(i64::try_from(ms).unwrap_or(0)).div_euclid(86_400_000);
         let (_, m, d) = civil_from_days(days);
         format!("{m:02}-{d:02}")
     };

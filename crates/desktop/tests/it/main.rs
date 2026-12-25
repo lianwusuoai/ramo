@@ -53,6 +53,17 @@ fn harness() -> Harness<'static, App> {
     ))
 }
 
+/// 设了环境变量 RAMO_SHOTS 就把画面存到那个文件夹，给人看。
+fn shot(h: &mut Harness<'_, App>, name: &str) {
+    if let Some(folder) = std::env::var_os("RAMO_SHOTS")
+        && let Ok(image) = h.render()
+    {
+        image
+            .save(PathBuf::from(folder).join(format!("{name}.png")))
+            .unwrap();
+    }
+}
+
 fn doc<'a>(harness: &'a Harness<'_, App>) -> &'a Document {
     harness.state().session().doc()
 }
@@ -680,6 +691,9 @@ fn every_menu_item_maps_to_a_registered_command_or_a_window_action() {
         Action::ReleaseNotes,
         Action::ReportProblem,
         Action::ConnectAgents,
+        // 在跳过的地方之间来回，只动画面。
+        Action::GoBack,
+        Action::GoForward,
     ];
     let mut shortcuts = Vec::new();
     for menu in &menus {
@@ -5352,14 +5366,18 @@ fn zen_popovers_without_selection() {
 }
 
 mod chaos;
+mod decide;
 mod entries;
 mod entries_bc;
+mod growth;
 mod guard;
 mod help;
 mod kanban;
 mod library;
+mod organize;
 mod quick;
 mod rules;
+mod variants;
 
 mod pitch;
 

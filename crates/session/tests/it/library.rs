@@ -185,3 +185,74 @@ fn review_hides_answers_and_repeats_only_what_was_missed() {
         .is_err()
     );
 }
+
+#[test]
+fn a_link_into_another_map_is_found_from_the_other_side_even_after_the_folder_moves() {
+    let dir = folder("互联");
+    let (plan, budget) = (dir.join("计划 #1.xmind"), dir.join("子目录/预算.xmind"));
+    let mut b = Session::blank_seeded(2);
+    let r = root(&mut b, 0);
+    let hotel = add(&mut b, &r, "酒店");
+    let other = add(&mut b, &r, "机票");
+    ok(
+        &mut b,
+        "insert.topicLink",
+        json!({"topic": other, "target": hotel}),
+    );
+    save(&mut b, &budget);
+
+    let mut a = Session::blank_seeded(1);
+    let r = root(&mut a, 0);
+    let stay = add(&mut a, &r, "住哪儿");
+    save(&mut a, &plan);
+    let link = json!({"topic": stay, "path": budget.to_str(), "target": hotel});
+    assert_eq!(ok(&mut a, "insert.mapLink", link.clone())["title"], "酒店");
+    // 没有这个主题、链接到自己，都说明原因，不改文件。
+    let mut bad = link.clone();
+    bad["target"] = json!("没有");
+    assert!(run(&mut a, "insert.mapLink", bad).is_err());
+    let own = json!({"topic": stay, "path": plan.to_str()});
+    assert!(run(&mut a, "insert.mapLink", own).is_err());
+    save(&mut a, &dir.join("另一份.xmind"));
+    std::fs::rename(dir.join("另一份.xmind"), &plan).unwrap();
+
+    let mut who = |topic: &str| {
+        let out = ok(
+            &mut b,
+            "link.mentions",
+            json!({"topic": topic, "folder": dir.to_str()}),
+        );
+        out["hits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|h| (h["title"].clone(), h["path"].is_null()))
+            .collect::<Vec<_>>()
+    };
+    // 本导图里的和别的导图里的都找得到。
+    assert_eq!(
+        who(&hotel),
+        [(json!("机票"), true), (json!("住哪儿"), false)]
+    );
+    assert_eq!(who(&other), []);
+
+    // 整个文件夹搬走，相对位置没变就还认得。
+    let moved = dir.with_extension("搬走了");
+    let _ = std::fs::remove_dir_all(&moved);
+    std::fs::rename(&dir, &moved).unwrap();
+    let mut b = Session::open(&moved.join("子目录/预算.xmind")).unwrap();
+    let args = json!({"topic": hotel, "folder": moved.to_str()});
+    let out = ok(&mut b, "link.mentions", args);
+    assert_eq!(out["total"], 2);
+
+    // 换成别的链接以后，旧的记录不再算数。
+    let mut a = Session::open(&moved.join("计划 #1.xmind")).unwrap();
+    ok(
+        &mut a,
+        "insert.webLink",
+        json!({"topic": stay, "url": "https://example.com"}),
+    );
+    let key = a.doc().find(&stay).unwrap();
+    let extra = &a.doc().topic(key).unwrap().extra;
+    assert_eq!(mm_session::map_link::of(extra, None), None);
+}

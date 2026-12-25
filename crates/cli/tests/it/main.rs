@@ -485,3 +485,82 @@ fn closing_the_pipe_early_is_not_a_crash() {
         String::from_utf8_lossy(&out.stderr)
     );
 }
+
+/// 建一张只有一个任务的图，返回文件路径和任务主题的 ID。
+#[cfg(unix)]
+fn one_task(dir: &TempDir, start: u64, due: u64, extra: &[(&str, Value)]) -> (String, String) {
+    let path = dir.path("task.xmind");
+    let mut s = Session::blank_seeded(1);
+    let root = run(&mut s, "doc.stats", json!({}))["sheets"][0]["rootTopic"].clone();
+    let added = run(
+        &mut s,
+        "topic.addChild",
+        json!({"parent": root, "title": "交稿"}),
+    );
+    let topic = added["id"].as_str().unwrap().to_owned();
+    run(&mut s, "insert.task", json!({"topic": topic}));
+    run(
+        &mut s,
+        "gantt.edit",
+        json!({"topic": topic, "start": start, "due": due}),
+    );
+    for (id, args) in extra {
+        run(&mut s, id, args.clone());
+    }
+    run(
+        &mut s,
+        "file.saveAs",
+        json!({"path": path, "overwrite": true}),
+    );
+    (path, topic)
+}
+
+#[cfg(unix)]
+fn run_in_zone(zone: &str, path: &str, command: &str) -> String {
+    let out = Command::new(env!("CARGO_BIN_EXE_mm"))
+        .args(["run", path, "-c", command])
+        .env("TZ", zone)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    String::from_utf8(out.stdout).unwrap()
+}
+
+/// 「今天」按用户所在的时区算。东十四区和西十二区差 26 小时，西边的今天在东边一定已经过去。
+#[cfg(unix)]
+#[test]
+fn overdue_colors_follow_the_local_calendar_day() {
+    let dir = TempDir::new("local-day");
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let west_today = (now - 12 * 3600) / 86_400 * 86_400_000;
+    let rule = json!({"when": "overdue", "fill": "#FF0000"});
+    let (path, topic) = one_task(&dir, west_today, west_today, &[("rules.add", rule)]);
+    // POSIX 的 TZ 写法里正负号是反的：<+14>-14 是东十四区。
+    let overdue = |zone| run_in_zone(zone, &path, "rules.list {}").contains(&topic);
+    assert!(overdue("<+14>-14"), "东十四区已经是第二天，算逾期");
+    assert!(!overdue("<-12>12"), "西十二区还在当天，不算逾期");
+}
+
+/// 按当地零点存的日期（东八区的 1 月 5 日零点是 UTC 的 4 日 16 点）不能显示成前一天；
+/// 千枝自己按 UTC 零点存的，换时区也不变。
+#[cfg(unix)]
+#[test]
+fn dates_stored_as_local_midnight_keep_their_day() {
+    let jan_5 = 1_799_107_200_000u64;
+    let dir = TempDir::new("local-midnight");
+    let east = jan_5 - 8 * 3_600_000;
+    let (path, _) = one_task(&dir, east, east + 86_400_000, &[]);
+    let model = run_in_zone("<+08>-8", &path, "gantt.open {}");
+    assert!(model.contains(&format!("\"startMs\":{jan_5}")), "{model}");
+    let board = run_in_zone("<+08>-8", &path, "kanban.open {}");
+    assert!(board.contains("2027-01-06"), "{board}");
+
+    let (path, _) = one_task(&dir, jan_5, jan_5, &[]);
+    for zone in ["<+08>-8", "<-08>8", "UTC0"] {
+        let board = run_in_zone(zone, &path, "kanban.open {}");
+        assert!(board.contains("2027-01-05"), "{zone} {board}");
+    }
+}

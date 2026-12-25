@@ -15,6 +15,7 @@ mod ids;
 pub use auto_save::{AutoSaved, DiskState};
 pub mod library;
 mod local_history;
+pub mod map_link;
 pub mod pinyin;
 mod preferences;
 mod preview;
@@ -27,6 +28,8 @@ use preferences::Preferences;
 
 pub use preview::{Preview, PreviewJob};
 
+pub use commands::growth::GrowthJob;
+pub use commands::tasks::{day_text, parse_day};
 pub use commands::{Args, CommandSpec, Effect, ParamKind, ParamSpec};
 pub use error::CommandError;
 pub use mm_format_xmind::{Access, Diagnostic, Generation};
