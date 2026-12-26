@@ -71,8 +71,17 @@ pub(crate) fn convert(
     for node in elements(xml.root_element()) {
         match name(&node) {
             "sheet" => sheets.push(run.sheet(node)?),
+            // 旧版会留下只有名字、没有内容的扩展，不算丢东西。
+            "extensions" if elements(node).all(|ext| !ext.has_children()) => {}
             other => run.skip(other),
         }
+    }
+    // 剩下的批注挂在画布或已经不存在的主题上，没有地方放。
+    for _ in run.comments.values().flatten() {
+        skip(&mut run.skipped, "不属于任何主题的批注");
+    }
+    if (run.entry)("markers/markerSheet.xml").is_some() {
+        run.skip("自定义标记的图片");
     }
     let built = read::build(Value::Array(sheets)).map_err(FormatError::ReadOnly)?;
     if !built.blockers.is_empty() {
@@ -281,6 +290,50 @@ fn read_comments(raw: &str) -> HashMap<String, Vec<Value>> {
     found
 }
 
+/// 写进 HTML 文字或属性里，换行变成 `<br/>`。
+fn escape_into(out: &mut String, text: &str) {
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\n' => out.push_str("<br/>"),
+            '\r' => {}
+            other => out.push(other),
+        }
+    }
+}
+
+fn position(node: Node<'_, '_>) -> Option<Value> {
+    let x = attr(node, "x").and_then(number)?;
+    let y = attr(node, "y").and_then(number)?;
+    Some(json!({"x": number_value(x), "y": number_value(y)}))
+}
+
+/// 图例：是否显示、位置和每个标记的说明。一项都没有时返回 `None`。
+fn legend(node: Node<'_, '_>) -> Option<Value> {
+    let mut legend = Map::new();
+    if let Some(value) = attr(node, "visibility") {
+        legend.insert("visibility".into(), json!(value));
+    }
+    if let Some(place) = child(node, "position").and_then(position) {
+        legend.insert("position".into(), place);
+    }
+    let markers: BTreeMap<&str, Value> = child(node, "marker-descriptions")
+        .into_iter()
+        .flat_map(elements)
+        .filter_map(|n| {
+            let name = attr(n, "description")?;
+            Some((attr(n, "marker-id")?, json!({"name": name})))
+        })
+        .collect();
+    if !markers.is_empty() {
+        legend.insert("markers".into(), json!(markers));
+    }
+    (!legend.is_empty()).then_some(Value::Object(legend))
+}
+
 /// 扩展内容的「名称 / 内容」嵌套列表。
 fn extension_content(node: Node<'_, '_>, depth: usize) -> Vec<Value> {
     elements(node)
@@ -394,6 +447,12 @@ impl Conversion<'_> {
                         .collect();
                     sheet.insert("relationships".into(), Value::Array(list));
                 }
+                "legend" => match legend(item) {
+                    Some(legend) => {
+                        sheet.insert("legend".into(), legend);
+                    }
+                    None => self.skip("legend"),
+                },
                 other => self.skip(other),
             }
         }
@@ -490,11 +549,7 @@ impl Conversion<'_> {
                     }
                 }
                 "position" => {
-                    if let (Some(x), Some(y)) = (
-                        attr(item, "x").and_then(number),
-                        attr(item, "y").and_then(number),
-                    ) {
-                        let position = json!({"x": number_value(x), "y": number_value(y)});
+                    if let Some(position) = position(item) {
                         topic.insert("position".into(), position);
                     }
                 }
@@ -525,6 +580,13 @@ impl Conversion<'_> {
                         let Some(provider) = attr(ext, "provider") else {
                             continue;
                         };
+                        // 附件的登记方式没有真实样本可对照，先如实计数。
+                        for _ in ext
+                            .descendants()
+                            .filter(|n| n.has_tag_name_local("resource-ref"))
+                        {
+                            self.skip("扩展里的附件");
+                        }
                         let content = child(ext, "content")
                             .map(|n| extension_content(n, 0))
                             .unwrap_or_default();
@@ -560,19 +622,112 @@ impl Conversion<'_> {
     fn notes(&mut self, node: Node<'_, '_>, topic: &mut Map<String, Value>) {
         let plain = child(node, "plain").map(text);
         let html = child(node, "html");
-        if html.is_some_and(|h| {
-            h.descendants()
-                .any(|n| n.has_tag_name_local("img") || attr(n, "style-id").is_some())
-        }) {
-            self.skip("笔记里的图片和文字格式");
-        }
+        let rich = html.and_then(|h| self.rich_note(h));
         let content = plain.filter(|p| !p.trim().is_empty()).or_else(|| {
             let lines: Vec<String> = elements(html?).map(text).collect();
             Some(lines.join("\n"))
         });
         if let Some(content) = content.filter(|c| !c.trim().is_empty()) {
-            topic.insert("notes".into(), json!({"plain": {"content": content}}));
+            let mut notes = json!({"plain": {"content": content}});
+            if let (Some(rich), Some(notes)) = (rich, notes.as_object_mut()) {
+                notes.insert("realHTML".into(), json!({"content": rich}));
+            }
+            topic.insert("notes".into(), notes);
         }
+    }
+
+    /// 笔记的格式版本：加粗、斜体、下划线、删除线和网页链接。没有这些格式时返回
+    /// `None`，只写纯文本，笔记照样能直接编辑。其余格式按类别计数。
+    ///
+    /// 标签写法和 `note.richText` 相同；原版会把旧笔记转成什么样，未经原版确认。
+    fn rich_note(&mut self, html: Node<'_, '_>) -> Option<String> {
+        let mut out = String::new();
+        let mut formatted = false;
+        let mut looks = false;
+        // 待处理的节点，或一个元素处理完后要补的结束标签。
+        let mut stack: Vec<Result<Node<'_, '_>, String>> = html.children().rev().map(Ok).collect();
+        while let Some(next) = stack.pop() {
+            let node = match next {
+                Ok(node) => node,
+                Err(end) => {
+                    out.push_str(&end);
+                    continue;
+                }
+            };
+            if node.is_text() {
+                escape_into(&mut out, node.text().unwrap_or_default());
+                continue;
+            }
+            if !node.is_element() {
+                continue;
+            }
+            let block = node.parent() == Some(html);
+            let (mut tags, rest) = self.note_tags(node);
+            looks |= rest;
+            formatted |= !tags.is_empty();
+            if block {
+                tags.insert(0, "p");
+            }
+            let mut end = String::new();
+            for tag in tags {
+                out.push_str(&format!("<{tag}>"));
+                end.insert_str(0, &format!("</{tag}>"));
+            }
+            if let Some(href) = attr(node, "href").map(str::trim) {
+                let lower = href.to_ascii_lowercase();
+                if lower.starts_with("http://") || lower.starts_with("https://") {
+                    out.push_str("<a href=\"");
+                    escape_into(&mut out, href);
+                    out.push_str("\">");
+                    end.insert_str(0, "</a>");
+                    formatted = true;
+                } else {
+                    self.skip("笔记里不能识别的链接");
+                }
+            }
+            if node.has_tag_name_local("img") {
+                self.skip("笔记里的图片");
+            }
+            if (block && !node.has_children()) || node.has_tag_name_local("br") {
+                out.push_str("<br/>");
+            }
+            stack.push(Err(end));
+            stack.extend(node.children().rev().map(Ok));
+        }
+        if looks {
+            self.skip("笔记里的颜色、字体和对齐");
+        }
+        formatted.then_some(out)
+    }
+
+    /// 样式里能用标签表达的部分，以及是否还有表达不了的。
+    fn note_tags(&self, node: Node<'_, '_>) -> (Vec<&'static str>, bool) {
+        let mut tags = Vec::new();
+        let mut rest = false;
+        let style = attr(node, "style-id").and_then(|id| self.styles.styles.get(id));
+        let properties = style.and_then(|s| s["properties"].as_object());
+        for (key, value) in properties.into_iter().flatten() {
+            let value = value.as_str().unwrap_or_default();
+            match (key.as_str(), value) {
+                ("fo:font-weight" | "fo:font-style" | "fo:text-decoration", "normal" | "none") => {}
+                ("fo:font-weight", "bold") => tags.push("strong"),
+                ("fo:font-style", "italic") => tags.push("em"),
+                ("fo:text-decoration", lines) => {
+                    for line in lines.split_whitespace() {
+                        match line {
+                            "underline" => tags.push("u"),
+                            "line-through" => tags.push("s"),
+                            _ => rest = true,
+                        }
+                    }
+                }
+                _ => rest = true,
+            }
+        }
+        // 属性在文件里的先后不影响结果。
+        tags.sort_by_key(|tag| ["strong", "em", "u", "s"].iter().position(|t| t == tag));
+        tags.dedup();
+        (tags, rest)
     }
 
     /// 概要和外框：都是「范围 + 标题 + 样式」，概要另有指向概要主题的 id。
