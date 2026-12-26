@@ -45,6 +45,7 @@ mod kanban;
 pub(crate) mod knowledge;
 mod library;
 mod numbers;
+mod project;
 mod quick_note;
 mod review;
 mod sort;
@@ -322,6 +323,110 @@ const IMPORT_PARAMS: &[ParamSpec] = &[
 
 static REGISTRY: &[CommandSpec] = &[
     CommandSpec {
+        id: "project.today",
+        title: "今日、逾期任务和最近编辑",
+        effect: Effect::Query,
+        params: &[opt("date", ParamKind::Text, "基准日期")],
+        run: project::today,
+    },
+    CommandSpec {
+        id: "project.risks",
+        title: "检查任务逾期和前置依赖",
+        effect: Effect::Query,
+        params: &[opt("date", ParamKind::Text, "基准日期")],
+        run: project::risks,
+    },
+    CommandSpec {
+        id: "project.progress",
+        title: "分支进度与任务统计",
+        effect: Effect::Query,
+        params: &[req("topic", ParamKind::Topic, "分支")],
+        run: project::progress,
+    },
+    CommandSpec {
+        id: "project.week",
+        title: "对照本地历史生成 Markdown 周报",
+        effect: Effect::Query,
+        params: &[
+            opt("date", ParamKind::Text, "周内日期"),
+            opt("version", ParamKind::Text, "比较版本"),
+        ],
+        run: project::week,
+    },
+    CommandSpec {
+        id: "project.number",
+        title: "对分支下的普通子主题应用动态分级编号",
+        effect: Effect::Edit,
+        params: &[
+            req("topic", ParamKind::Topic, "分支"),
+            opt("enabled", ParamKind::Bool, "默认开启"),
+        ],
+        run: project::number,
+    },
+    CommandSpec {
+        id: "project.repeat",
+        title: "完成待办时自动生成下一项",
+        effect: Effect::Edit,
+        params: &[
+            req("topic", ParamKind::Topic, "待办"),
+            req("frequency", ParamKind::Text, "daily/weekly/monthly/off"),
+            opt("date", ParamKind::Text, "起始截止日期"),
+        ],
+        run: project::repeat,
+    },
+    CommandSpec {
+        id: "project.split",
+        title: "返回用于分屏的当前分支或另一文件的布局",
+        effect: Effect::Query,
+        params: &[
+            opt("topic", ParamKind::Topic, "当前分支"),
+            opt("path", ParamKind::Path, "另一导图"),
+            opt("sheet", ParamKind::Index, "外部画布序号"),
+        ],
+        run: project::split,
+    },
+    CommandSpec {
+        id: "project.window",
+        title: "返回独立窗口使用的分支布局",
+        effect: Effect::Query,
+        params: &[req("topic", ParamKind::Topic, "分支")],
+        run: project::window,
+    },
+    CommandSpec {
+        id: "project.views",
+        title: "列出文档的阅读位置",
+        effect: Effect::Query,
+        params: &[],
+        run: project::views,
+    },
+    CommandSpec {
+        id: "project.saveView",
+        title: "保存缩放、偏移和选中的主题",
+        effect: Effect::View,
+        params: &[
+            req("topic", ParamKind::Topic, "焦点"),
+            req("name", ParamKind::Text, "名称"),
+            req("x", ParamKind::Number, "横向偏移"),
+            req("y", ParamKind::Number, "纵向偏移"),
+            req("zoom", ParamKind::Number, "缩放"),
+        ],
+        run: project::save_view,
+    },
+    CommandSpec {
+        id: "project.restoreView",
+        title: "取回书签位置，校验主题是否仍在",
+        effect: Effect::Query,
+        params: &[req("name", ParamKind::Text, "名称")],
+        run: project::restore_view,
+    },
+    CommandSpec {
+        id: "project.health",
+        title: "检查空标题、丢失资源、异常坐标和悬空链接",
+        effect: Effect::Query,
+        params: &[],
+        run: project::health,
+    },
+    CommandSpec {
         id: "knowledge.graph",
         title: "本地跨图关系图谱，返回导图路径和有向链接，受扫描上限约束",
         effect: Effect::Query,
@@ -408,7 +513,7 @@ static REGISTRY: &[CommandSpec] = &[
             opt(
                 "template",
                 ParamKind::Text,
-                "outline、plan、review 或 summarize",
+                "outline、organize、expand、plan、review 或 summarize",
             ),
         ],
         run: assist::context,

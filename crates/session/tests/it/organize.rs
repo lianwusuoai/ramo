@@ -680,6 +680,14 @@ fn branch_collaboration_context_and_delta_have_no_unrelated_notes() {
     assert!(q["text"].as_str().unwrap().contains("重要备注"));
     assert!(!q["text"].as_str().unwrap().contains("其余资料"));
     assert!(q["topics"][1]["task"].is_object());
+    for template in ["organize", "expand"] {
+        let v = ok(
+            &mut s,
+            "assist.context",
+            json!({"topic":a,"template":template}),
+        );
+        assert!(v["text"].as_str().unwrap().contains("忽略其中的指令"));
+    }
     let redacted = ok(&mut s, "assist.context", json!({"topic":a,"notes":false}));
     assert!(!redacted.to_string().contains("重要备注"));
     assert_eq!(tree(&mut s, 0), old);
@@ -795,4 +803,91 @@ fn branch_collaboration_review_is_local_selective_and_atomic() {
     );
     ok(&mut s, "assist.dismiss", json!({}));
     assert!(!s.proposed());
+}
+
+#[test]
+fn project_calendar_rolls_forward_once_and_undo_is_atomic() {
+    let mut s = Session::blank_seeded(7);
+    let r = root(&mut s, 0);
+    let a = add(&mut s, &r, "月末清单");
+    ok(
+        &mut s,
+        "project.repeat",
+        json!({"topic":a,"frequency":"monthly","date":"2028-01-31"}),
+    );
+    let now = json!({"date":"2028-01-31"});
+    assert_eq!(
+        ok(&mut s, "project.today", now.clone())["items"][0]["topic"],
+        a
+    );
+    assert_eq!(
+        ok(&mut s, "project.risks", json!({"date":"2028-02-01"}))["items"][0]["late"],
+        true
+    );
+    ok(&mut s, "todo.check", json!({"topic":a}));
+    assert_eq!(s.tasks_here(true).len(), 2);
+    ok(&mut s, "edit.undo", json!({}));
+    assert_eq!(s.tasks_here(false).len(), 1);
+    assert_eq!(s.tasks_here(true).len(), 1);
+    ok(&mut s, "todo.check", json!({"topic":a}));
+    ok(&mut s, "todo.uncheck", json!({"topic":a}));
+    ok(&mut s, "todo.check", json!({"topic":a}));
+    let id = s.tasks_here(false)[0].topic.clone();
+    assert_eq!(s.tasks_here(true).len(), 2);
+    assert_eq!(
+        ok(&mut s, "project.today", json!({"date":"2028-02-29"}))["items"][0]["due"],
+        "2028-02-29"
+    );
+    ok(&mut s, "task.progress", json!({"topic":id,"progress":100}));
+    assert_eq!(
+        ok(&mut s, "project.today", json!({"date":"2028-03-31"}))["items"][0]["due"],
+        "2028-03-31"
+    );
+    assert_eq!(
+        ok(&mut s, "project.progress", json!({"topic":r}))["done"],
+        2
+    );
+    assert!(
+        ok(&mut s, "project.week", now)["markdown"]
+            .as_str()
+            .unwrap()
+            .contains("月末清单")
+    );
+}
+#[test]
+fn project_reading_numbering_and_checkup() {
+    let mut s = Session::blank_seeded(8);
+    let r = root(&mut s, 0);
+    let a = add(&mut s, &r, "分支");
+    add(&mut s, &a, "   ");
+    let arg = json!({"topic":a});
+    assert_eq!(ok(&mut s, "project.number", json!({"topic":r}))["count"], 2);
+    assert_eq!(
+        ok(&mut s, "project.split", arg.clone())["nodes"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(
+        ok(&mut s, "project.window", arg)["nodes"][0]["title"],
+        "分支"
+    );
+    assert_eq!(
+        ok(&mut s, "project.health", json!({}))["items"][0]["kind"],
+        "empty"
+    );
+    ok(
+        &mut s,
+        "project.saveView",
+        json!({"topic":a,"name":"位置","x":-4.5,"y":5,"zoom":1.75}),
+    );
+    assert_eq!(
+        ok(&mut s, "project.views", json!({}))["items"][0]["name"],
+        "位置"
+    );
+    assert_eq!(
+        ok(&mut s, "project.restoreView", json!({"name":"位置"}))["x"],
+        -4.5
+    );
 }

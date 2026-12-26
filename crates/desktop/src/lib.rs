@@ -55,6 +55,7 @@ mod panel;
 mod pitch;
 mod pitch_slide;
 mod preview_worker;
+mod project;
 pub mod quick;
 mod raster;
 mod recording;
@@ -709,6 +710,9 @@ pub struct App {
     title_form: Option<title_window::Form>,
     collab: Option<collab::Panel>,
     knowledge: Option<knowledge::Panel>,
+    project: Option<project::Panel>,
+    branch_reader: Option<project::Reader>,
+    compare_reader: Option<project::Reader>,
     link_check: Option<link_check::Window>,
     compare: Option<compare_window::CompareForm>,
     todos: Option<todo_window::TodoView>,
@@ -844,6 +848,9 @@ impl App {
             title_form: None,
             collab: None,
             knowledge: None,
+            project: None,
+            branch_reader: None,
+            compare_reader: None,
             link_check: None,
             compare: None,
             todos: None,
@@ -2995,6 +3002,7 @@ impl App {
         self.title_window(&ctx);
         self.collab_window(&ctx);
         self.knowledge_window(&ctx);
+        self.project_window(&ctx);
         self.compare_window(&ctx);
         self.check_window(&ctx);
         self.todo_window(&ctx);
@@ -3144,6 +3152,9 @@ impl App {
                         }
                     });
             }
+        }
+        if !zen {
+            self.compare_panel(ui);
         }
         // 画布自己铺设导图底色，大纲要使用当前主题的不透明背景。
         let frame = if self.session.view().outliner {

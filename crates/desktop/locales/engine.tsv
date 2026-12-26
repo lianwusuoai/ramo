@@ -1021,3 +1021,44 @@ AI 操作记录…	AI 操作記錄…	Agent activity…
 标题包含	標題包含	Title contains
 请使用新的收藏名称	請使用新的收藏名稱	Use a new collection name
 至少需要一个收藏条件	至少需要一個收藏條件	Set at least one condition
+任务与阅读	任務與閱讀	Tasks & Reading
+今日工作台	今日工作台	Today
+甘特图风险	甘特圖風險	Schedule risks
+分支进度	分支進度	Branch progress
+重复任务	重複任務	Repeat task
+任务周报	任務週報	Weekly report
+分支分级编号	分支分級編號	Number descendants
+分屏对照	分割畫面對照	Split view
+分支独立窗口	分支獨立視窗	Branch window
+阅读位置	閱讀位置	Reading positions
+导图健康检查	心智圖健康檢查	Map health
+完成后生成下一期，沿用截止日、标题和优先级。无截止日从今天开始。	完成後建立下一期，沿用截止日、標題和優先級。無截止日從今天開始。	Create the next task on completion, keeping the title and priority. Dates start today if no due date is set.
+每日	每日	Daily
+每周	每週	Weekly
+每月	每月	Monthly
+停止重复	停止重複	Stop repeating
+为下级主题设置分级编号，顺序调整后自动更新。	為下級主題設定分級編號，順序調整後自動更新。	Number descendants by level. Numbers follow the topic order.
+应用分级编号	套用分級編號	Apply numbering
+移除下级编号	移除下級編號	Remove numbering
+复制周报	複製週報	Copy report
+保存阅读位置	儲存閱讀位置	Save position
+同名位置将更新为当前视图。	同名位置將更新為目前視圖。	Saving with the same name updates that position.
+完成 {} / {} · 平均进度 {}%	完成 {} / {} · 平均進度 {}%	Completed {} / {} · Average progress {}%
+打开甘特图	開啟甘特圖	Open Gantt chart
+逾期	逾期	Overdue
+空标题	空標題	Empty title
+坐标异常	座標異常	Invalid coordinates
+缺少附件	缺少附件	Missing attachment
+位置重合	位置重合	Overlapping positions
+失效链接	失效連結	Broken link
+定位主题	定位主題	Go to topic
+标记完成	標記完成	Mark done
+前置任务未完成或不存在 · {}	前置任務未完成或不存在 · {}	Pending or missing dependencies · {}
+最近编辑	最近編輯	Recent edits
+打开对照导图…	開啟對照心智圖…	Open map for comparison…
+关闭对照	關閉對照	Close comparison
+重新加载	重新載入	Reload
+适应分支	符合分支大小	Fit branch
+只读 · 拖动平移，滚轮缩放	唯讀 · 拖曳平移，滾輪縮放	Read only · Drag to pan, scroll to zoom
+整理层级	整理層級	Organize hierarchy
+扩写分支	擴寫分支	Expand branch

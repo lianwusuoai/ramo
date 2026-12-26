@@ -22,6 +22,10 @@ pub(super) struct Panel {
 impl App {
     pub(super) fn workspace(&mut self, id: &'static str) {
         self.commit_edit();
+        if id.starts_with("project.") {
+            self.open_project(id);
+            return;
+        }
         if id.starts_with("knowledge.") {
             self.open_knowledge(id, String::new());
             return;
@@ -86,7 +90,7 @@ impl App {
                     ui.strong(message("已选 {} 个主题",&[&ids.len()]));
                     ui.label(tr("选择一个主题，复制该分支及折叠内容。不会自动发送。"));
                     ui.checkbox(&mut p.notes,tr("包含纯文本备注"));
-                    let modes=[("原始数据","outline"),("提炼摘要","summarize"),("制定计划","plan"),("检查遗漏","review")];
+                    let modes=[("原始数据","outline"),("提炼摘要","summarize"),("制定计划","plan"),("检查遗漏","review"),("整理层级","organize"),("扩写分支","expand")];
                     ui.horizontal_wrapped(|ui|{for (i,(label,_)) in modes.iter().enumerate(){ui.selectable_value(&mut p.template,i,tr(label));}});
                     ui.horizontal_wrapped(|ui|{
                         if ui.add_enabled(current.is_some(),egui::Button::new(tr("复制 AI 上下文"))).clicked()

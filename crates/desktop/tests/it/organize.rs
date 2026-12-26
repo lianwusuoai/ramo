@@ -456,3 +456,30 @@ fn knowledge_link_picker_connects_both_ways_without_renaming() {
     open(&mut h, Action::Workspace("knowledge.orphans"));
     h.get_by_label("没有匹配结果");
 }
+
+#[test]
+fn project_workbench_to_repeat_report_and_read() {
+    let mut h = harness();
+    let r = root_id(&h);
+    let a = add(&mut h, &r, "复习");
+    h.run();
+    h.state_mut().select(Some(&a));
+    open(&mut h, Action::Workspace("project.repeat"));
+    press_button(&mut h, "每日");
+    open(&mut h, Action::Workspace("project.today"));
+    press_button(&mut h, "标记完成");
+    assert_eq!(h.state().session().tasks_here(true).len(), 2);
+    open(&mut h, Action::Workspace("project.week"));
+    press_button(&mut h, "复制周报");
+    h.state_mut().select(Some(&a));
+    open(&mut h, Action::Workspace("project.views"));
+    press_button(&mut h, "保存阅读位置");
+    h.state_mut().select(Some(&r));
+    press_button(&mut h, "复习");
+    assert_eq!(h.state().selected(), Some(a.as_str()));
+    open(&mut h, Action::Workspace("project.split"));
+    h.get_by_label("打开对照导图…");
+    press_button(&mut h, "关闭对照");
+    open(&mut h, Action::Workspace("project.window"));
+    h.get_by_label("适应分支");
+}

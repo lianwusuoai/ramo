@@ -406,3 +406,61 @@ fn knowledge_recovers_old_branch_without_overwriting_current_content() {
     assert_eq!(tree(&mut s, 0), old);
     assert!(!s.is_dirty());
 }
+
+#[test]
+fn project_saved_baseline_tasks_and_reading_positions_survive_reopen() {
+    let dir = folder("project-week");
+    let path = dir.join("工作.xmind");
+    let prefs = dir.join("settings.json");
+    let mut s = Session::blank_seeded(503);
+    s.load_preferences(prefs.clone()).unwrap();
+    let r = root(&mut s, 0);
+    let a = add(&mut s, &r, "整理资料");
+    let b = add(&mut s, &r, "复核");
+    ok(
+        &mut s,
+        "project.repeat",
+        json!({"topic":a,"frequency":"weekly","date":"2026-12-28"}),
+    );
+    ok(&mut s, "insert.todo", json!({"topic":b}));
+    ok(&mut s, "task.dependency", json!({"topic":b,"target":a}));
+    save(&mut s, &path);
+    ok(
+        &mut s,
+        "project.saveView",
+        json!({"topic":b,"name":"复核","x":37,"y":-81,"zoom":1.25}),
+    );
+    let mut loaded = Session::blank_seeded(508);
+    loaded.load_preferences(prefs).unwrap();
+    ok(&mut loaded, "file.open", json!({"path":path}));
+    assert_eq!(
+        ok(&mut loaded, "project.restoreView", json!({"name":"复核"}))["y"],
+        -81.0
+    );
+    let when = json!({"date":"2026-12-28"});
+    assert_eq!(
+        ok(&mut loaded, "project.risks", when.clone())["items"][0]["waiting"][0],
+        "整理资料"
+    );
+    ok(&mut loaded, "todo.check", json!({"topic":a}));
+    assert_eq!(
+        ok(&mut loaded, "project.risks", when.clone())["items"],
+        json!([])
+    );
+    assert_eq!(
+        ok(&mut loaded, "project.today", json!({"date":"2027-01-04"}))["items"][0]["due"],
+        "2027-01-04"
+    );
+    ok(&mut loaded, "file.save", json!({}));
+    let report = ok(&mut loaded, "project.week", when);
+    assert!(report["baseline"].is_string());
+    assert!(
+        report["markdown"]
+            .as_str()
+            .unwrap()
+            .contains("完成 · 整理资料")
+    );
+    let paired = ok(&mut s, "project.split", json!({"path":path}));
+    assert_eq!(paired["nodes"].as_array().unwrap().len(), 4);
+    assert_eq!(s.tasks_here(true).len(), 2);
+}

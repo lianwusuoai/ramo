@@ -306,6 +306,9 @@ impl App {
                 }
                 ui.horizontal(|ui| {
                     edit = columns_menu(ui, &gantt.columns);
+                    if ui.button(tr("甘特图风险")).clicked() {
+                        self.open_project("project.risks");
+                    }
                     for (label, file, extension, id) in [
                         ("导出图片…", "甘特图.png", "png", "gantt.exportImage"),
                         ("导出 PDF…", "甘特图.pdf", "pdf", "gantt.exportPdf"),
