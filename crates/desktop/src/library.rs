@@ -22,7 +22,11 @@ pub(crate) enum Purpose {
     /// 搜内容，选中就跳过去。
     Search,
     /// 给这个主题挑一个链接的目标。
-    Link { topic: String },
+    Link {
+        topic: String,
+        epoch: u64,
+        revision: u64,
+    },
     /// 看谁链接到了这个主题。
     Mentions { topic: String, title: String },
 }
@@ -158,6 +162,14 @@ impl App {
         let Some(mut view) = self.library.take() else {
             return;
         };
+        if let Purpose::Link {
+            epoch, revision, ..
+        } = &view.purpose
+            && (*epoch != self.epoch || *revision != self.session.doc().revision())
+        {
+            self.status = Some(tr("导图已修改，请重新检查").into());
+            return;
+        }
         view.poll();
         let (down, up, enter) = ctx.input_mut(|i| {
             let mut pressed = |key| i.consume_key(egui::Modifiers::NONE, key);
@@ -268,6 +280,19 @@ impl App {
                         let line = ui.add(
                             egui::Button::selectable(i == view.row, title.as_str()).truncate(),
                         );
+                        if matches!(view.purpose, Purpose::Link { .. }) {
+                            let context = std::iter::once(&hit.sheet)
+                                .chain(&hit.parents)
+                                .filter(|s| !s.is_empty())
+                                .map(String::as_str)
+                                .collect::<Vec<_>>()
+                                .join(" › ");
+                            ui.weak(format!(
+                                "{context} · {}",
+                                hit.topic.chars().take(8).collect::<String>()
+                            ))
+                            .on_hover_text(&hit.topic);
+                        }
                         if let Some((kind, text)) = &hit.excerpt {
                             ui.weak(format!("    {}  {text}", kind_name(kind)));
                         }
@@ -329,7 +354,7 @@ impl App {
         }
         if let Some(hit) = chosen {
             match &view.purpose {
-                Purpose::Link { topic } => self.link_to_hit(topic, &hit),
+                Purpose::Link { topic, .. } => self.link_to_hit(topic, &hit),
                 _ if hit.path.as_os_str().is_empty() => {
                     self.unfold_to(&hit.topic);
                     self.jump_to(&hit.topic);
@@ -389,7 +414,11 @@ impl App {
         };
         let (id, title) = (topic.id.clone(), topic.title_str().to_owned());
         self.open_library = Some(if link {
-            Purpose::Link { topic: id }
+            Purpose::Link {
+                topic: id,
+                epoch: self.epoch,
+                revision: self.session.doc().revision(),
+            }
         } else {
             Purpose::Mentions { topic: id, title }
         });

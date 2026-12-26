@@ -200,3 +200,26 @@ fn a_topic_is_linked_to_another_map_followed_and_found_from_the_other_side() {
     h.run_steps(6);
     assert_eq!(h.state().selected(), Some(stay.as_str()));
 }
+
+#[test]
+fn link_check_locates_a_missing_link_without_saving() {
+    let dir = std::env::temp_dir().join(format!("ramo-link-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("map.xmind");
+    let mut other = Session::blank_seeded(33);
+    other
+        .run("file.saveAs", &args(json!({"path":path})))
+        .unwrap();
+    let mut h = plain();
+    let root = root_id(&h);
+    h.state_mut()
+        .run_for_agent("insert.mapLink", &args(json!({"topic":root,"path":path})))
+        .unwrap();
+    std::fs::rename(&path, dir.join("moved.xmind")).unwrap();
+    h.state_mut().perform(Action::CheckMapLinks);
+    wait_for(&mut h, "文件找不到");
+    h.get_by_label("定位").click();
+    h.run();
+    assert_eq!(h.state().selected(), Some(root.as_str()));
+    assert!(h.state().session().is_dirty());
+}

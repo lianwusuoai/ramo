@@ -283,3 +283,79 @@ fn tasks_of_every_map_are_ticked_off_and_dragged_on_the_calendar() {
     assert_eq!(h.state().session().path(), Some(path.as_path()));
     assert_eq!(h.state().selected(), far.as_str());
 }
+#[test]
+fn preview_must_not_turn_rename_into_delete() {
+    let dir = folder("preview");
+    let other = dir.join("other.xmind");
+    let mut h = opened(Session::blank_seeded(7), Some(other.clone()), None);
+    let root = root_id(&h);
+    let a = add(&mut h, &root, "开场");
+    add(&mut h, &a, "要保留的备注");
+    run(
+        &mut h,
+        "file.saveAs",
+        json!({"path":dir.join("mine.xmind")}),
+    );
+    std::fs::copy(dir.join("mine.xmind"), &other).unwrap();
+    let mut theirs = Session::open(&other).unwrap();
+    theirs
+        .run(
+            "topic.setTitle",
+            json!({"topic":a,"title":"开场白"}).as_object().unwrap(),
+        )
+        .unwrap();
+    theirs.run("file.save", &Default::default()).unwrap();
+    open(&mut h, Action::CompareMaps);
+    h.get_by_role_and_label(Role::CheckBox, "开场 → 开场白")
+        .click();
+    h.run_steps(3);
+    theirs
+        .run("topic.delete", json!({"topic":a}).as_object().unwrap())
+        .unwrap();
+    theirs.run("file.save", &Default::default()).unwrap();
+    press_button(&mut h, "采用选中的 1 处");
+    assert_eq!(children_of(&h, "开场"), ["要保留的备注"]);
+    assert!(titles(&h).iter().any(|s| s == "要保留的备注"));
+}
+
+#[test]
+fn focus_branch_keeps_ancestors_and_restores_the_view() {
+    let mut h = harness();
+    let root = root_id(&h);
+    let a = add(&mut h, &root, "分支");
+    let b = add(&mut h, &a, "下层");
+    let c = add(&mut h, &root, "相邻");
+    h.run();
+    h.state_mut().select(Some(&a));
+    let before = h.state().view();
+    h.state_mut().perform(Action::FocusBranch);
+    h.run();
+    h.get_by_label("退出聚焦");
+    h.get_by_label("适应选中分支").click();
+    h.run();
+    assert_ne!(h.state().view(), before);
+    h.state_mut().perform(Action::ZoomOut);
+    h.run();
+    let out = run(&mut h, "view.focusBranch", json!({"topic":b}));
+    let keys = out["topics"].as_array().unwrap();
+    assert!(keys.contains(&json!(a)) && keys.contains(&json!(root)) && !keys.contains(&json!(c)));
+    h.state_mut().select(Some(&b));
+    h.key_press(Key::Escape);
+    h.run();
+    assert_eq!(h.state().selected(), Some(a.as_str()));
+    assert_eq!(h.state().view(), before);
+    let revision = h.state().session().doc().revision();
+    for _ in 0..20 {
+        run(&mut h, "view.focusBranch", json!({"topic":a}));
+        run(&mut h, "view.fitMap", json!({"topic":a}));
+        run(&mut h, "view.focusBranch", json!({}));
+        assert_eq!(h.state().view(), before);
+        assert_eq!(h.state().selected(), Some(a.as_str()));
+    }
+    assert_eq!(h.state().session().doc().revision(), revision);
+    h.state_mut().perform(Action::FocusBranch);
+    h.run();
+    run(&mut h, "topic.delete", json!({"topic":a}));
+    h.run();
+    assert!(h.query_by_label("退出聚焦").is_none());
+}

@@ -35,6 +35,9 @@ impl App {
     }
 
     pub(super) fn is_dimmed(&self, key: TopicKey) -> bool {
+        if let Some(branch) = &self.focus_branch {
+            return !branch.keys.contains(&key);
+        }
         self.highlight
             .as_ref()
             .is_some_and(|h| !h.keys.is_empty() && !h.keys.contains(&key))
@@ -119,6 +122,104 @@ impl App {
         if let Some((id, args)) = picked {
             self.commit_edit();
             self.run(id, args);
+        }
+    }
+}
+
+/// 聚焦只改变阅读状态。每个标签页单独保存第一次进入时的视口和选区。
+pub(super) struct Branch {
+    root: String,
+    revision: u64,
+    keys: HashSet<TopicKey>,
+    view: crate::View,
+    selected: Option<String>,
+    multiple: HashSet<TopicKey>,
+}
+impl App {
+    pub(super) fn focused_on(&self, id: &str) -> bool {
+        self.focus_branch.as_ref().is_some_and(|b| b.root == id)
+    }
+    pub(super) fn leave_branch(&mut self) {
+        if let Some(b) = self.focus_branch.take() {
+            self.view = b.view;
+            self.session.sync_zoom(self.view.zoom);
+            self.reveal = None;
+            self.center_root = false;
+            self.select_one(
+                b.selected
+                    .filter(|id| self.session.doc().find(id).is_some()),
+            );
+            self.multiple = b
+                .multiple
+                .into_iter()
+                .filter(|&k| self.session.doc().topic(k).is_some())
+                .collect();
+        }
+    }
+    pub(super) fn focus_result(&mut self, result: &Value) {
+        let Some(id) = result["topic"].as_str() else {
+            self.leave_branch();
+            return;
+        };
+        let doc = self.session.doc();
+        let keys = result["topics"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|t| doc.find(t.as_str()?))
+            .collect();
+        let first = self.focus_branch.get_or_insert_with(|| Branch {
+            root: String::new(),
+            revision: 0,
+            keys: HashSet::new(),
+            view: self.view,
+            selected: self.selected.clone(),
+            multiple: self.multiple.clone(),
+        });
+        first.keys = keys;
+        first.root = id.into();
+        first.revision = doc.revision();
+    }
+    pub(super) fn branch_bar(&mut self, ui: &mut egui::Ui) {
+        let Some(branch) = &self.focus_branch else {
+            return;
+        };
+        let id = branch.root.clone();
+        let doc = self.session.doc();
+        let Some(key) = doc
+            .find(&id)
+            .filter(|k| doc.sheet_of(*k) == Some(self.sheet))
+        else {
+            self.leave_branch();
+            return;
+        };
+        let title = doc
+            .topic(key)
+            .map(|t| crate::listed_title(t.title_str()))
+            .unwrap_or_default();
+        if branch.revision != doc.revision() {
+            let mut args = Args::new();
+            args.insert("topic".into(), json!(id));
+            if let Ok(r) = self.session.run("view.focusBranch", &args) {
+                self.focus_result(&r)
+            } else {
+                self.leave_branch();
+                return;
+            }
+        }
+        let mut close = false;
+        let mut fit = false;
+        egui::Panel::top("focus_branch").show(ui, |ui| {
+            ui.horizontal(|ui| {
+                close = ui.button(tr("退出聚焦")).on_hover_text("Esc").clicked();
+                fit = ui.button(tr("适应选中分支")).clicked();
+                ui.add(egui::Label::new(title).truncate());
+            });
+        });
+        if close {
+            self.run("view.focusBranch", json!({}));
+        } else if fit {
+            self.run("view.fitMap", json!({"topic":id}));
         }
     }
 }

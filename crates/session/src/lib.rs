@@ -173,6 +173,7 @@ impl Drop for EphemeralDir {
 }
 
 pub struct Session {
+    last_comparison: Option<String>,
     // 只有活动页持有其他会话，按标签顺序存放，跳过自身位置。
     inactive: Vec<Session>,
     active: usize,
@@ -293,6 +294,7 @@ impl Session {
             let _ = doc.push_sheet(sheet);
         }
         Self {
+            last_comparison: None,
             view: ViewState::default(),
             zoom: 1.0,
             doc,
@@ -400,6 +402,7 @@ impl Session {
         let hint = package.password_hint().map(str::to_string);
         Ok(Self {
             readable: document.is_some(),
+            last_comparison: None,
             view: ViewState::default(),
             zoom: 1.0,
             doc: sized(document.unwrap_or_default(), &package),
@@ -447,6 +450,7 @@ impl Session {
         } = mm_format_xmind::open(bytes)?;
         Ok(Self {
             readable: document.is_some(),
+            last_comparison: None,
             view: ViewState::default(),
             zoom: 1.0,
             doc: sized(document.unwrap_or_default(), &package),

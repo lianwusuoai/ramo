@@ -37,6 +37,7 @@ pub(crate) enum Organize {
         saved: Vec<String>,
     },
     Duplicates {
+        loose: bool,
         /// 每一组留哪一个。
         keep: HashMap<String, String>,
         report: Option<(u64, u64, usize, Value)>,
@@ -193,7 +194,11 @@ impl App {
         let open = match &mut what {
             Organize::Bookmarks { renaming } => self.bookmarks(ctx, renaming),
             Organize::Branches { name, saved } => self.branches(ctx, name, saved),
-            Organize::Duplicates { keep, report } => self.duplicates(ctx, keep, report),
+            Organize::Duplicates {
+                keep,
+                report,
+                loose,
+            } => self.duplicates(ctx, keep, loose, report),
             Organize::Formula {
                 topic,
                 epoch,
@@ -212,7 +217,7 @@ impl App {
         }
     }
 
-    fn editable(&self) -> bool {
+    pub(super) fn editable(&self) -> bool {
         matches!(self.session.access(), mm_format_xmind::Access::Editable)
     }
 
@@ -406,16 +411,17 @@ impl App {
         &mut self,
         ctx: &egui::Context,
         keep: &mut HashMap<String, String>,
+        loose: &mut bool,
         report: &mut Option<(u64, u64, usize, Value)>,
     ) -> bool {
         let now = (self.epoch, self.session.doc().revision(), self.sheet);
         if report.as_ref().is_none_or(|r| (r.0, r.1, r.2) != now) {
-            let args = json!({"sheet": self.sheet});
+            let args = json!({"sheet": self.sheet,"loose":*loose});
             let args = args.as_object().cloned().unwrap_or_default();
             let found = self.session.run("tools.duplicates", &args);
             *report = Some((now.0, now.1, now.2, found.unwrap_or_default()));
         }
-        let groups = report.as_ref().and_then(|r| r.3["groups"].as_array());
+
         let editable = self.editable();
         let (mut step, mut go): (Option<Step>, Option<String>) = (None, None);
         let mut open = true;
@@ -425,6 +431,16 @@ impl App {
             .open(&mut open)
             .default_width(400.0)
             .show(ctx, |ui| {
+                if ui
+                    .checkbox(loose, tr("宽松匹配（忽略标点和符号）"))
+                    .changed()
+                {
+                    *report = None;
+                    keep.clear();
+                    ctx.request_repaint();
+                    return;
+                }
+                let groups = report.as_ref().and_then(|r| r.3["groups"].as_array());
                 let Some(groups) = groups.filter(|g| !g.is_empty()) else {
                     ui.label(tr("这张画布上没有标题一样的主题"));
                     return;
@@ -472,6 +488,14 @@ impl App {
                                         || tr("中心主题").to_owned(),
                                         |u| message("在「{}」下面", &[&crate::listed_title(u)]),
                                     );
+                                    let under = if *loose {
+                                        format!(
+                                            "{} · {under}",
+                                            topic["title"].as_str().unwrap_or_default()
+                                        )
+                                    } else {
+                                        under
+                                    };
                                     let under = match topic["children"].as_u64() {
                                         Some(n) if n > 0 => {
                                             format!("{under} · {}", message("{} 个子主题", &[&n]))

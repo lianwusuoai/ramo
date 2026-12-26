@@ -72,8 +72,43 @@ fn pair(here: &Document, there: &Document) -> Pairs {
     out
 }
 
+// 每个包内条目只解压并计算一次摘要。即使主题本身是新增项也要核对其附件。
+type Resources = std::collections::BTreeMap<String, Option<String>>;
+fn resources(source: &Session) -> Resources {
+    let mut entries = Resources::new();
+    let doc = source.doc();
+    for sheet in doc.sheets() {
+        for t in doc.walk(sheet.root).filter_map(|k| doc.topic(k)) {
+            let mut stack = t.extra.values().collect::<Vec<_>>();
+            while let Some(value) = stack.pop() {
+                match value {
+                    Value::Object(m) => stack.extend(m.values()),
+                    Value::Array(items) => stack.extend(items),
+                    Value::String(uri) if uri.starts_with("xap:resources/") => {
+                        let path = &uri[4..];
+                        entries.entry(path.to_owned()).or_insert_with(|| {
+                            source
+                                .package()
+                                .entry_bytes(path)
+                                .ok()
+                                .flatten()
+                                .map(|data| mm_format_xmind::sha256_hex(&data))
+                        });
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    entries
+}
+struct Attachments {
+    here: Resources,
+    there: Resources,
+}
+
 /// 两边的值一样吗。包内附件名字不同、内容相同也算一样。
-fn same(a: &Value, b: &Value, here: &Session, there: &Session) -> bool {
+fn same(a: &Value, b: &Value, files: &Attachments) -> bool {
     let mut stack = vec![(a, b)];
     while let Some((a, b)) = stack.pop() {
         match (a, b) {
@@ -97,12 +132,12 @@ fn same(a: &Value, b: &Value, here: &Session, there: &Session) -> bool {
                 }
                 stack.extend(x.iter().zip(y));
             }
-            (Value::String(x), Value::String(y)) if x != y => {
+            (Value::String(x), Value::String(y)) if x != y || x.starts_with("xap:resources/") => {
                 let (Some(p), Some(q)) = (x.strip_prefix("xap:"), y.strip_prefix("xap:")) else {
                     return false;
                 };
-                let one = there.package().entry_bytes(p).ok().flatten();
-                let two = here.package().entry_bytes(q).ok().flatten();
+                let one = files.there.get(p).and_then(Option::as_ref);
+                let two = files.here.get(q).and_then(Option::as_ref);
                 if one.is_none() || one != two {
                     return false;
                 }
@@ -134,9 +169,58 @@ fn local_href(value: &Value, there: &Document, here: &Document, pairs: &Pairs) -
 
 /// `tools.compareMaps`：和另一份导图比，列出不一样的地方。
 pub(super) fn compare(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
+    session.last_comparison = None;
     let other = open(args)?;
+    let (report, _) = build_report(session, &other);
+    session.last_comparison = report["preview"].as_str().map(str::to_owned);
+    Ok(report)
+}
+
+// 只比较两边共有且仍在原上级的主题。插入或删除一项不应让后面所有主题报换序。
+fn reordered(here: &Document, there: &Document, pairs: &Pairs) -> HashSet<TopicKey> {
+    let mut result = HashSet::new();
+    for (&remote, &local) in &pairs.here {
+        let (Some(a), Some(b)) = (there.topic(remote), here.topic(local)) else {
+            continue;
+        };
+        let left = a.children().iter().copied().filter(|k| {
+            pairs
+                .here
+                .get(k)
+                .and_then(|v| here.topic(*v))
+                .and_then(|t| t.parent())
+                == Some(local)
+        });
+        let right = b
+            .children()
+            .iter()
+            .filter_map(|k| pairs.there.get(k).copied())
+            .filter(|k| there.topic(*k).and_then(|t| t.parent()) == Some(remote));
+        for (x, y) in left.zip(right) {
+            if x != y {
+                result.insert(x);
+            }
+        }
+    }
+    result
+}
+
+fn build_report(session: &Session, other: &Session) -> (Value, Attachments) {
+    let files = Attachments {
+        here: resources(session),
+        there: resources(other),
+    };
+    let mut unreadable = Vec::new();
+    for (side, entries) in [("here", &files.here), ("there", &files.there)] {
+        for (path, hash) in entries {
+            if hash.is_none() && unreadable.len() < LISTED {
+                unreadable.push(json!({"side":side,"path":path}));
+            }
+        }
+    }
     let (here, there) = (session.doc(), other.doc());
     let pairs = pair(here, there);
+    let order = reordered(here, there, &pairs);
     let mut out = Vec::new();
     let mut total = 0;
     let mut note = |row: Value| {
@@ -172,6 +256,8 @@ pub(super) fn compare(session: &mut Session, args: &Args) -> Result<Value, Comma
                 || a.slot() != b.slot()
             {
                 kinds.push("place");
+            } else if order.contains(&key) {
+                kinds.push("order");
             }
             let empty = Value::Null;
             let names: HashSet<&String> = a.extra.keys().chain(b.extra.keys()).collect();
@@ -183,12 +269,7 @@ pub(super) fn compare(session: &mut Session, args: &Args) -> Result<Value, Comma
                     theirs.clone()
                 };
                 !SKIPPED.contains(&name.as_str())
-                    && !same(
-                        &theirs,
-                        b.extra.get(name).unwrap_or(&empty),
-                        session,
-                        &other,
-                    )
+                    && !same(&theirs, b.extra.get(name).unwrap_or(&empty), &files)
             });
             if differs || a.structure != b.structure {
                 kinds.push("content");
@@ -215,7 +296,19 @@ pub(super) fn compare(session: &mut Session, args: &Args) -> Result<Value, Comma
             }
         }
     }
-    Ok(json!({"changes": out, "total": total}))
+    // 指纹绑定本地版本、源文件内容和具体预览。采用时复用刚核对过的内存副本。
+    let mut report = json!({"changes": out, "total": total,"unreadable":unreadable});
+    let digest = mm_format_xmind::sha256_hex;
+    let stamp = json!([
+        session.path(),
+        here.revision(),
+        digest(session.package().source().unwrap_or_default()),
+        other.path(),
+        digest(other.package().source().unwrap_or_default()),
+        report
+    ]);
+    report["preview"] = json!(digest(stamp.to_string().as_bytes()));
+    (report, files)
 }
 
 /// `tools.takeChanges`：采用对方的几处改动。`ids` 是 `tools.compareMaps` 给的。
@@ -231,14 +324,63 @@ pub(super) fn take(session: &mut Session, args: &Args) -> Result<Value, CommandE
     if wanted.is_empty() {
         return Err(CommandError::BadArgs("请给出要采用哪几处".into()));
     }
+    let expected = text(args, "preview").or(session.last_comparison.as_deref());
+    let (report, files) = build_report(session, &other);
+    if report["unreadable"]
+        .as_array()
+        .is_some_and(|v| !v.is_empty())
+    {
+        return Err(CommandError::BadArgs("附件无法核对，已暂停采用".into()));
+    }
+    if expected != report["preview"].as_str() {
+        return Err(CommandError::BadArgs(
+            "导图已变化或没有对应预览，请重新对比并选择".into(),
+        ));
+    }
+    let rows = report["changes"]
+        .as_array()
+        .ok_or(CommandError::Internal("缺少对比结果".into()))?;
+    let selected: HashSet<_> = wanted.iter().copied().collect();
+    if selected.len() != wanted.len()
+        || wanted.len() != args["ids"].as_array().map_or(0, Vec::len)
+        || selected
+            .iter()
+            .any(|id| !rows.iter().any(|r| r["id"] == *id))
+    {
+        return Err(CommandError::BadArgs("请只选择这次对比列出的改动".into()));
+    }
     let mut done = 0;
-    for id in wanted {
+    for row in rows
+        .iter()
+        .filter(|r| r["id"].as_str().is_some_and(|id| selected.contains(id)))
+    {
+        let id = row["id"].as_str().ok_or_else(odd_place)?;
         // 每采用一处，配对都可能变，重新配。
         let pairs = pair(session.doc(), other.doc());
         match other.doc().find(id) {
             Some(theirs) => match pairs.here.get(&theirs).copied() {
-                Some(ours) => update(session, &other, theirs, ours, &pairs)?,
-                None => add(session, &other, theirs, &pairs)?,
+                Some(ours)
+                    if row["kind"] == "changed"
+                        && session
+                            .doc()
+                            .topic(ours)
+                            .is_some_and(|t| row["topic"] == t.id) =>
+                {
+                    update(
+                        session,
+                        &other,
+                        theirs,
+                        ours,
+                        &pairs,
+                        &files,
+                        row["changes"]
+                            .as_array()
+                            .is_some_and(|v| v.iter().any(|c| c == "order")),
+                    )?
+                }
+                Some(_) => return Err(odd_place()),
+                None if row["kind"] == "onlyThere" => add(session, &other, theirs, &pairs)?,
+                None => return Err(odd_place()),
             },
             None => {
                 // 对方没有的，采用对方的意思就是这边也删掉。
@@ -279,6 +421,11 @@ fn place(
             index = at + 1;
         }
     }
+    if let Some(me) = pairs.here.get(&theirs)
+        && siblings[..index].contains(me)
+    {
+        index -= 1;
+    }
     Some((parent, index))
 }
 
@@ -312,6 +459,8 @@ fn update(
     theirs: TopicKey,
     ours: TopicKey,
     pairs: &Pairs,
+    files: &Attachments,
+    reorder: bool,
 ) -> Result<(), CommandError> {
     let there = other.doc();
     let a = there
@@ -322,7 +471,10 @@ fn update(
         .topic(ours)
         .cloned()
         .ok_or(mm_model::ModelError::NoSuchTopic)?;
-    if a.parent().and_then(|p| pairs.here.get(&p).copied()) != b.parent() || a.slot() != b.slot() {
+    if reorder
+        || a.parent().and_then(|p| pairs.here.get(&p).copied()) != b.parent()
+        || a.slot() != b.slot()
+    {
         if a.slot() != &Slot::Attached || b.slot() != &Slot::Attached {
             return Err(odd_place());
         }
@@ -363,7 +515,7 @@ fn update(
         }
         let mine = b.extra.get(&name);
         if let (Some(value), Some(mine)) = (&value, mine)
-            && same(value, mine, session, other)
+            && same(value, mine, files)
         {
             continue;
         }

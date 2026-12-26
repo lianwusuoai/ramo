@@ -40,6 +40,7 @@ impl App {
         let path = form.path.display().to_string();
         let revision = self.session.doc().revision();
         if form.report.as_ref().is_none_or(|(at, _)| *at != revision) {
+            form.picked.clear();
             let args = json!({"path": path});
             let args = args.as_object().cloned().unwrap_or_default();
             let report = self.session.run("tools.compareMaps", &args);
@@ -64,10 +65,40 @@ impl App {
                     }
                     None => return,
                 };
+                if let Some(error) = &form.error {
+                    ui.colored_label(ui.visuals().error_fg_color, error);
+                }
+                ui.weak(tr("对比主题、顺序和附件，不含自由位置、外框和概要范围"));
+                let missing = report["unreadable"]
+                    .as_array()
+                    .map(Vec::as_slice)
+                    .unwrap_or_default();
+                if !missing.is_empty() {
+                    ui.colored_label(ui.visuals().warn_fg_color, tr("附件无法核对，已暂停采用"));
+                    egui::ScrollArea::vertical()
+                        .id_salt("missing_files")
+                        .max_height(90.)
+                        .show(ui, |ui| {
+                            for entry in missing {
+                                let side = if entry["side"] == "here" {
+                                    tr("本导图")
+                                } else {
+                                    name.as_ref()
+                                };
+                                ui.label(format!(
+                                    "{side} · {}",
+                                    entry["path"].as_str().unwrap_or_default()
+                                ));
+                            }
+                        });
+                }
+                let editable = editable && missing.is_empty();
                 let rows = report["changes"].as_array().map(Vec::as_slice);
                 let rows = rows.unwrap_or_default();
                 if rows.is_empty() {
-                    ui.strong(tr("内容一样"));
+                    if missing.is_empty() {
+                        ui.strong(tr("内容一样"));
+                    }
                     return;
                 }
                 let ids: Vec<&str> = rows.iter().filter_map(|r| r["id"].as_str()).collect();
@@ -132,9 +163,6 @@ impl App {
                     });
                 });
                 ui.weak(tr("只改这份导图，对方的文件不动；不满意可以撤销"));
-                if let Some(error) = &form.error {
-                    ui.colored_label(ui.visuals().error_fg_color, error);
-                }
             });
         if take && let Some((_, Ok(report))) = &form.report {
             // 按列出来的顺序，上级在前。
@@ -145,14 +173,18 @@ impl App {
                 .map(|r| &r["id"])
                 .filter(|id| id.as_str().is_some_and(|id| form.picked.contains(id)))
                 .collect();
-            let args = json!({"path": path, "ids": ids});
+            let args = json!({"path": path, "ids": ids,"preview":report["preview"]});
             let args = args.as_object().cloned().unwrap_or_default();
             form.error = match self.session.run("tools.takeChanges", &args) {
                 Ok(_) => {
                     form.picked.clear();
                     None
                 }
-                Err(error) => Some(i18n::explain(&error.to_string())),
+                Err(error) => {
+                    form.report = None;
+                    form.picked.clear();
+                    Some(i18n::explain(&error.to_string()))
+                }
             };
         }
         if let Some(id) = go {
@@ -174,6 +206,7 @@ fn describe(row: &Value) -> String {
         _ => {
             for change in row["changes"].as_array().into_iter().flatten() {
                 match change.as_str() {
+                    Some("order") => notes.push(tr("同级顺序").to_owned()),
                     Some("place") => notes.push(match row["movedTo"].as_str() {
                         Some(to) => message("挪到「{}」下面", &[&crate::listed_title(to)]),
                         None => tr("位置").to_owned(),

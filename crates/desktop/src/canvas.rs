@@ -392,6 +392,13 @@ impl App {
                     .and_then(|w| {
                         crate::relzone_canvas::zone_hit_at(&rz_zones, w.x, w.y).map(|(id, _)| id)
                     });
+                if response.clicked()
+                    && self.focus_branch.is_some()
+                    && let Some(id) = &next
+                    && !self.focused_on(id)
+                {
+                    self.run("view.focusBranch", serde_json::json!({"topic":id}));
+                }
                 self.select_one(next);
                 self.relationships.extend(line);
                 self.boundary_selected = frame;
@@ -862,6 +869,7 @@ impl App {
                 )
                 .into_iter()
                 .collect();
+                items.extend(pick(&[&[Action::FocusBranch]]));
                 items.extend(submenu(tr("标记")));
                 items.push(MenuItem::Separator);
                 items.extend(pick(&[

@@ -23,6 +23,7 @@ mod icons;
 mod image_loader;
 mod kanban_window;
 mod library;
+mod link_check;
 mod links;
 mod measure;
 mod variant_window;
@@ -99,6 +100,7 @@ pub enum Action {
     OpenRecent,
     SearchMaps,
     LinkMap,
+    CheckMapLinks,
     Mentions,
     StartReview,
     PlayGrowth,
@@ -195,6 +197,7 @@ pub enum Action {
     ToolbarStyle(bool),
     ToggleBeginner,
     ToggleAddTopicButton,
+    FocusBranch,
     ShowBranchOnly,
     ToggleOverview,
     ToggleGuideline,
@@ -560,6 +563,7 @@ struct TabUi {
     view: View,
     center_root: bool,
     search: Option<Search>,
+    focus_branch: Option<highlight::Branch>,
     highlight: Option<highlight::Highlight>,
     reveal: Option<String>,
 }
@@ -624,6 +628,7 @@ pub struct App {
     pending: Option<Pending>,
     rename: Option<Rename>,
     search: Option<Search>,
+    focus_branch: Option<highlight::Branch>,
     highlight: Option<highlight::Highlight>,
     /// 只在文档、画布或版本变化时重新统计隐藏分支。
     counts: Option<((u64, usize, u64), String)>,
@@ -695,6 +700,7 @@ pub struct App {
     decide: Option<decide_window::DecideForm>,
     variants: Option<variant_window::VariantForm>,
     organize: Option<organize_window::Organize>,
+    link_check: Option<link_check::Window>,
     compare: Option<compare_window::CompareForm>,
     todos: Option<todo_window::TodoView>,
     /// 这一帧要打开待办窗口；真表示先看月历。
@@ -777,6 +783,7 @@ impl App {
             pending: None,
             rename: None,
             search: None,
+            focus_branch: None,
             highlight: None,
             counts: None,
             maximized: false,
@@ -825,6 +832,7 @@ impl App {
             decide: None,
             variants: None,
             organize: None,
+            link_check: None,
             compare: None,
             todos: None,
             open_todo: None,
@@ -1198,7 +1206,19 @@ impl App {
             }
             return Ok(result);
         }
+        if id == "view.focusBranch" {
+            if self.is_editing() || self.rename.is_some() {
+                return Err(mm_session::CommandError::BadArgs(tr("请先结束编辑").into()));
+            }
+            let result = self.session.run(id, args)?;
+            if let Some(index) = result["sheetIndex"].as_u64() {
+                self.switch_sheet(index as usize);
+            }
+            self.focus_result(&result);
+            return Ok(result);
+        }
         if id == "view.showBranchOnly" {
+            self.leave_branch();
             if self.editing.is_some() || self.rename.is_some() {
                 return Err(mm_session::CommandError::BadArgs(tr("请先结束编辑").into()));
             }
@@ -1325,12 +1345,12 @@ impl App {
                     tr("请先切回导图视图再适应画布").into(),
                 ));
             }
-            if !args.is_empty() {
+            if args.keys().any(|k| k != "topic") {
                 return Err(mm_session::CommandError::BadArgs(
-                    tr("连接窗口时适应当前画布，无须传参").into(),
+                    tr("连接窗口时仅可指定分支主题").into(),
                 ));
             }
-            let bounds = self
+            let layout = self
                 .layout
                 .as_ref()
                 .filter(|_| {
@@ -1340,8 +1360,17 @@ impl App {
                 })
                 .ok_or_else(|| {
                     mm_session::CommandError::BadArgs(tr("画布布局尚未更新，请稍后重试").into())
-                })?
-                .bounds;
+                })?;
+            let bounds = match args.get("topic") {
+                None => layout.bounds,
+                Some(topic) => topic
+                    .as_str()
+                    .and_then(|id| self.session.doc().find(id))
+                    .and_then(|key| layout.branch_bounds(self.session.doc(), key))
+                    .ok_or_else(|| {
+                        mm_session::CommandError::BadArgs(tr("分支在当前画布不可见").into())
+                    })?,
+            };
             return self.fit_map(bounds, self.canvas_area);
         }
         if matches!(
@@ -1724,6 +1753,7 @@ impl App {
     }
 
     fn document_replaced(&mut self) {
+        self.focus_branch = None;
         self.preview = None;
         self.preview_texture = None;
         self.layout_stamp = None;
@@ -2130,6 +2160,13 @@ impl App {
             Action::ToggleGuideline => {
                 self.run("topic.smartGuideline", json!({}));
             }
+            Action::FocusBranch => {
+                let topic = self.selected_id().filter(|id| !self.focused_on(id));
+                self.run(
+                    "view.focusBranch",
+                    topic.map_or_else(|| json!({}), |id| json!({"topic":id})),
+                );
+            }
             Action::ShowBranchOnly => {
                 if self.session.branch_root(self.sheet).is_some() {
                     self.run("view.showBranchOnly", json!({}));
@@ -2287,6 +2324,7 @@ impl App {
             Action::FetchPreview => self.fetch_preview(),
             Action::CheckUpdates => self.check_updates(),
             Action::SearchMaps => self.open_library = Some(library::Purpose::Search),
+            Action::CheckMapLinks => self.start_check(None),
             Action::LinkMap | Action::Mentions => self.open_map_links(action == Action::LinkMap),
             Action::StartReview => self.start_review(),
             Action::PlayGrowth => self.start_growth(),
@@ -2299,6 +2337,7 @@ impl App {
             Action::Branches => self.open_branches(),
             Action::SplitMap => self.split_map(),
             Action::Duplicates => self.open_organize(organize_window::Organize::Duplicates {
+                loose: false,
                 keep: Default::default(),
                 report: None,
             }),
@@ -2360,6 +2399,7 @@ impl App {
 
     fn switch_sheet(&mut self, index: usize) {
         if index < self.session.doc().sheets().len() && index != self.sheet {
+            self.leave_branch();
             self.remember_view();
             self.blank_click = None;
             self.drag = None;
@@ -2928,6 +2968,7 @@ impl App {
         self.variant_window(&ctx);
         self.organize_window(&ctx);
         self.compare_window(&ctx);
+        self.check_window(&ctx);
         self.todo_window(&ctx);
         self.quick_window(&ctx);
         self.spelling_window(&ctx);
@@ -3021,7 +3062,10 @@ impl App {
             self.auxiliary_selection(ui);
             self.relationship_selection(ui);
             self.summary_handles(ui);
-            self.highlight_bar(ui);
+            self.branch_bar(ui);
+            if self.focus_branch.is_none() {
+                self.highlight_bar(ui);
+            }
             self.review_bar(ui);
         }
         self.check_growth();
@@ -3330,6 +3374,10 @@ impl App {
         }
         if ctx.input_mut(|i| i.consume_key(none, Key::Escape)) {
             if self.cancel_link() {
+                return;
+            }
+            if self.focus_branch.is_some() {
+                self.leave_branch();
                 return;
             }
             if self.session.view().zen.is_some() {
@@ -4586,6 +4634,7 @@ impl App {
                 view: std::mem::take(&mut self.view),
                 center_root: std::mem::take(&mut self.center_root),
                 search: std::mem::take(&mut self.search),
+                focus_branch: self.focus_branch.take(),
                 highlight: std::mem::take(&mut self.highlight),
                 reveal: std::mem::take(&mut self.reveal),
             };
@@ -4713,6 +4762,7 @@ impl App {
         self.view = page.view;
         self.center_root = page.center_root;
         self.search = page.search;
+        self.focus_branch = page.focus_branch;
         self.highlight = page.highlight;
         self.reveal = page.reveal;
         self.drag = None;

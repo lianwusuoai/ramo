@@ -311,3 +311,213 @@ fn two_maps_are_compared_and_chosen_changes_are_taken() {
         ]
     );
 }
+
+#[test]
+fn reviewed_changes_must_not_change_meaning() {
+    let file = folder("revision").join("peer.xmind");
+    let mut local = Session::blank_seeded(1);
+    let r = root(&mut local, 0);
+    let a = add(&mut local, &r, "原文");
+    add(&mut local, &a, "子主题");
+    ok(&mut local, "file.saveAs", json!({"path":file}));
+    let mut peer = Session::open(&file).unwrap();
+    ok(
+        &mut peer,
+        "topic.setTitle",
+        json!({"topic":a,"title":"修改"}),
+    );
+    ok(&mut peer, "file.save", json!({}));
+    let preview = ok(&mut local, "tools.compareMaps", json!({"path":file}));
+    assert_eq!(preview["changes"][0]["changes"], json!(["title"]));
+    ok(&mut peer, "topic.delete", json!({"topic":a}));
+    ok(&mut peer, "file.save", json!({}));
+    let before = tree(&mut local, 0);
+    assert!(
+        run(
+            &mut local,
+            "tools.takeChanges",
+            json!({"path":file,"ids":[a]})
+        )
+        .is_err()
+    );
+    assert_eq!(tree(&mut local, 0), before);
+    ok(&mut local, "tools.compareMaps", json!({"path":file}));
+    add(&mut local, &a, "刚编辑");
+    assert!(
+        run(
+            &mut local,
+            "tools.takeChanges",
+            json!({"path":file,"ids":[a]})
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn reviewed_attachment_compares_actual_bytes_and_undo() {
+    let bytes = |data: &[u8]| {
+        stored_zip(&[("content.json",br#"[{"id":"s","rootTopic":{"id":"r","href":"xap:resources/data.bin"}}]"#),("metadata.json",b"{}"),("manifest.json",br#"{"file-entries":{"content.json":{},"metadata.json":{},"resources/data.bin":{}}}"#),("resources/data.bin",data)])
+    };
+    let dir = folder("binary");
+    let file = dir.join("new.xmind");
+    let mut s = Session::from_bytes(bytes(b"old")).unwrap();
+    std::fs::write(&file, bytes(b"new")).unwrap();
+    let report = ok(&mut s, "tools.compareMaps", json!({"path":file}));
+    assert_eq!(report["total"], 1);
+    ok(
+        &mut s,
+        "tools.takeChanges",
+        json!({"path":file,"ids":["r"]}),
+    );
+    assert_eq!(
+        ok(&mut s, "tools.compareMaps", json!({"path":file}))["total"],
+        0
+    );
+    let dest = dir.join("saved.xmind");
+    ok(&mut s, "file.saveAs", json!({"path":dest}));
+    let mut reopened = Session::open(&dest).unwrap();
+    assert_eq!(
+        ok(&mut reopened, "tools.compareMaps", json!({"path":file}))["total"],
+        0
+    );
+    ok(&mut s, "edit.undo", json!({}));
+    assert_eq!(
+        ok(&mut s, "tools.compareMaps", json!({"path":file}))["total"],
+        1
+    );
+}
+
+#[test]
+fn reviewed_sibling_order_and_distinct_symbols() {
+    let mut s = Session::blank_seeded(1);
+    let r = root(&mut s, 0);
+    let ids = ["C", "C++", "C#", "A/B", "AB"].map(|t| add(&mut s, &r, t));
+    let file = folder("sequence").join("peer.xmind");
+    ok(&mut s, "file.saveAs", json!({"path":file}));
+    let mut peer = Session::open(&file).unwrap();
+    ok(
+        &mut peer,
+        "topic.move",
+        json!({"topic":ids[2],"parent":r,"index":0}),
+    );
+    ok(&mut peer, "file.save", json!({}));
+    let report = ok(&mut s, "tools.compareMaps", json!({"path":file}));
+    assert_ne!(report["total"], 0);
+    let changes: Vec<_> = report["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| &c["id"])
+        .collect();
+    ok(
+        &mut s,
+        "tools.takeChanges",
+        json!({"path":file,"ids":changes}),
+    );
+    assert_eq!(tree(&mut s, 0), tree(&mut peer, 0));
+    ok(&mut s, "edit.undo", json!({}));
+    assert_eq!(
+        ok(&mut s, "tools.duplicates", json!({}))["groups"],
+        json!([])
+    );
+}
+#[test]
+fn reviewed_symbols_are_significant() {
+    let mut s = Session::blank_seeded(1);
+    let r = root(&mut s, 0);
+    for name in ["C", "C++", "C#", "A/B", "AB", "1", "-1", "C--"] {
+        add(&mut s, &r, name);
+    }
+    assert_eq!(
+        ok(&mut s, "tools.duplicates", json!({}))["groups"],
+        json!([])
+    );
+    assert_eq!(
+        ok(&mut s, "tools.duplicates", json!({"loose":true}))["groups"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+}
+#[test]
+fn reviewed_missing_attachment_cannot_be_adopted() {
+    let file = folder("missing-resource").join("peer.xmind");
+    let broken = stored_zip(&[
+        (
+            "content.json",
+            br#"[{"id":"s","rootTopic":{"id":"r","href":"xap:resources/missing.bin"}}]"#,
+        ),
+        ("metadata.json", b"{}"),
+        (
+            "manifest.json",
+            br#"{"file-entries":{"content.json":{},"metadata.json":{}}}"#,
+        ),
+    ]);
+    std::fs::write(&file, broken).unwrap();
+    let mut s = Session::blank_seeded(1);
+    let before = tree(&mut s, 0);
+    let report = ok(&mut s, "tools.compareMaps", json!({"path":file}));
+    assert_eq!(report["unreadable"][0]["path"], "resources/missing.bin");
+    assert!(
+        run(
+            &mut s,
+            "tools.takeChanges",
+            json!({"path":file,"ids":["r"]})
+        )
+        .is_err()
+    );
+    assert_eq!(tree(&mut s, 0), before);
+}
+
+#[test]
+fn reviewed_batch_rolls_back_when_last_move_is_impossible() {
+    let mut s = Session::blank_seeded(923);
+    let root_id = root(&mut s, 0);
+    let first = add(&mut s, &root_id, "第一项");
+    let second = add(&mut s, &root_id, "第二项");
+    let file = folder("batch-change").join("peer.xmind");
+    ok(&mut s, "file.saveAs", json!({"path":file}));
+    let mut peer = Session::open(&file).unwrap();
+    ok(
+        &mut peer,
+        "topic.setTitle",
+        json!({"topic":first,"title":"另一版本"}),
+    );
+    let destination = add(&mut peer, &root_id, "新上级");
+    ok(
+        &mut peer,
+        "topic.move",
+        json!({"topic":second,"parent":destination,"index":0}),
+    );
+    ok(&mut peer, "file.save", json!({}));
+    let report = ok(&mut s, "tools.compareMaps", json!({"path":file}));
+    let before = tree(&mut s, 0);
+    assert!(
+        run(
+            &mut s,
+            "tools.takeChanges",
+            json!({"path":file,"ids":[first,second],"preview":report["preview"]})
+        )
+        .is_err()
+    );
+    assert_eq!(tree(&mut s, 0), before);
+    assert!(!s.is_dirty());
+}
+
+#[test]
+fn fitting_one_branch_ignores_the_other_visible_siblings() {
+    let mut s = Session::blank_seeded(808);
+    let r = root(&mut s, 0);
+    let a = add(&mut s, &r, "要看的分支");
+    for i in 0..40 {
+        add(&mut s, &r, &format!("其他分支 {i}"));
+    }
+    let all = ok(&mut s, "view.fitMap", json!({"width":900,"height":600}));
+    let part = ok(
+        &mut s,
+        "view.fitMap",
+        json!({"width":900,"height":600,"topic":a}),
+    );
+    assert!(part["zoom"].as_f64().unwrap() > all["zoom"].as_f64().unwrap());
+}

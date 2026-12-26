@@ -152,6 +152,7 @@ impl Session {
                         topic: topic.id.clone(),
                         title: topic.title_str().to_owned(),
                         excerpt: None,
+                        parents: Vec::new(),
                     });
                 }
             }

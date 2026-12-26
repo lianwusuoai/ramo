@@ -28,6 +28,7 @@ pub struct Hit {
     pub topic: String,
     pub title: String,
     /// 命中的不是标题时，是哪一种内容和它的片段。
+    pub parents: Vec<String>,
     pub excerpt: Option<(&'static str, String)>,
 }
 
@@ -43,6 +44,7 @@ pub struct Found {
 }
 
 struct Line {
+    parent: Option<usize>,
     sheet: String,
     topic: String,
     title: String,
@@ -151,13 +153,22 @@ pub fn collect(files: &[PathBuf], folders: &[PathBuf]) -> (Vec<PathBuf>, bool) {
     let (mut seen, mut cut) = (0, false);
     while let Some((folder, depth)) = stack.pop() {
         let Ok(entries) = std::fs::read_dir(&folder) else {
+            cut = true;
             continue;
         };
-        for entry in entries.flatten() {
+        for entry in entries {
             seen += 1;
+            if seen > MAX_SEEN {
+                break;
+            }
+            let Ok(entry) = entry else {
+                cut = true;
+                continue;
+            };
             let hidden = entry.file_name().to_string_lossy().starts_with('.');
             // 不跟随符号链接，免得绕圈。
             let Ok(kind) = entry.file_type() else {
+                cut = true;
                 continue;
             };
             let path = entry.path();
@@ -222,7 +233,8 @@ fn more_of(topic: &Topic) -> Vec<(&'static str, String)> {
 
 /// 只读地打开一份导图。加密、损坏、太大的打不开。
 pub(crate) fn read_map(path: &Path) -> Option<Document> {
-    if std::fs::metadata(path).ok()?.len() > MAX_BYTES {
+    let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > MAX_BYTES {
         return None;
     }
     mm_format_xmind::open(std::fs::read(path).ok()?)
@@ -232,6 +244,7 @@ pub(crate) fn read_map(path: &Path) -> Option<Document> {
 
 fn lines(doc: &Document, folder: Option<&Path>) -> Vec<Line> {
     let mut out = Vec::new();
+    let mut indices = HashMap::new();
     for sheet in doc.sheets() {
         for key in doc.walk(sheet.root) {
             let Some(topic) = doc.topic(key) else {
@@ -239,10 +252,9 @@ fn lines(doc: &Document, folder: Option<&Path>) -> Vec<Line> {
             };
             let more = more_of(topic);
             let to = map_link::of(&topic.extra, folder);
-            if topic.title_str().is_empty() && more.is_empty() && to.is_none() {
-                continue;
-            }
+            indices.insert(key, out.len());
             out.push(Line {
+                parent: topic.parent().and_then(|k| indices.get(&k).copied()),
                 sheet: sheet.title.clone().unwrap_or_default(),
                 topic: topic.id.clone(),
                 title: topic.title_str().to_owned(),
@@ -252,6 +264,22 @@ fn lines(doc: &Document, folder: Option<&Path>) -> Vec<Line> {
         }
     }
     out
+}
+
+// 只给实际列出的结果生成路径，避免为深层树的每个节点重复存储整条路径。
+fn parents(lines: &[Line], line: &Line) -> Vec<String> {
+    let mut result = Vec::new();
+    let mut p = line.parent;
+    while let Some(parent) = p.and_then(|i| lines.get(i)) {
+        if result.len() >= 32 {
+            result.push("…".into());
+            break;
+        }
+        result.push(parent.title.clone());
+        p = parent.parent;
+    }
+    result.reverse();
+    result
 }
 
 /// 命中位置前后各留一小段。
@@ -352,6 +380,7 @@ impl Library {
                     out.hits.push(Hit {
                         path: path.clone(),
                         sheet: line.sheet.clone(),
+                        parents: parents(&text.lines, line),
                         topic: line.topic.clone(),
                         title: line.title.clone(),
                         excerpt: None,
@@ -409,6 +438,7 @@ impl Library {
                         out.hits.push(Hit {
                             path: path.clone(),
                             sheet: line.sheet.clone(),
+                            parents: parents(&text.lines, line),
                             topic: line.topic.clone(),
                             title: line.title.clone(),
                             excerpt: shown,
@@ -419,4 +449,99 @@ impl Library {
         }
         out
     }
+}
+
+/// 当前画布所在文件用内存版本。其余导图只看已保存的版本，按目标文件合并读取请求。
+pub fn check_maps(
+    doc: &Document,
+    own: Option<&Path>,
+    folder: Option<&Path>,
+    stop: &dyn Fn() -> bool,
+) -> Value {
+    use serde_json::json;
+    const MAX_LINKS: usize = 20_000;
+    const MAX_ROWS: usize = 500;
+    let (files, mut cut) =
+        folder.map_or_else(|| (Vec::new(), false), |p| collect(&[], &[p.into()]));
+    let mut by_file: HashMap<PathBuf, Vec<(Value, Option<String>)>> = HashMap::new();
+    let mut problems = Vec::new();
+    let mut scanned = 0usize;
+    let mut links = 0;
+    let mut total = 0usize;
+    let mut note = |mut row: Value, kind: &str| {
+        total += 1;
+        if problems.len() < MAX_ROWS {
+            row["reason"] = json!(kind);
+            problems.push(row);
+        }
+    };
+    'files: for source in std::iter::once(None).chain(files.iter().map(Some)) {
+        if stop() {
+            cut = true;
+            break;
+        }
+        let disk;
+        let (map, path) = if let Some(file) = source {
+            if own.is_some_and(|p| same_file(p, file)) {
+                continue;
+            }
+            let Some(loaded) = read_map(file) else {
+                note(json!({"source":file}), "unreadable");
+                continue;
+            };
+            disk = loaded;
+            (&disk, Some(file.as_path()))
+        } else {
+            (doc, own)
+        };
+        scanned += 1;
+        for sheet in map.sheets() {
+            for key in map.walk(sheet.root) {
+                if stop() {
+                    cut = true;
+                    break 'files;
+                }
+                let Some(t) = map.topic(key) else { continue };
+                let Some(target) = map_link::of(&t.extra, path.and_then(Path::parent)) else {
+                    continue;
+                };
+                if links >= MAX_LINKS {
+                    cut = true;
+                    break 'files;
+                }
+                links += 1;
+                let row = json!({"source":path,"current":source.is_none(),"sheet":sheet.title,"topic":t.id,"title":t.title_str(),"path":target.path,"target":target.topic,"targetTitle":target.title});
+                by_file
+                    .entry(target.path)
+                    .or_default()
+                    .push((row, target.topic));
+            }
+        }
+    }
+    let mut targets = by_file.into_iter().collect::<Vec<_>>();
+    targets.sort_by(|a, b| a.0.cmp(&b.0));
+    for (index, (path, rows)) in targets.into_iter().enumerate() {
+        if stop() || index >= MAX_FILES {
+            cut = true;
+            break;
+        }
+        let disk;
+        let target = if own.is_some_and(|p| same_file(p, &path)) {
+            Some(doc)
+        } else {
+            disk = read_map(&path);
+            disk.as_ref()
+        };
+        let missing = target.is_none() && matches!(path.try_exists(), Ok(false));
+        for (row, id) in rows {
+            match target {
+                None => note(row, if missing { "missingFile" } else { "unreadable" }),
+                Some(map) if id.is_some_and(|id| map.find(&id).is_none()) => {
+                    note(row, "missingTopic")
+                }
+                _ => {}
+            }
+        }
+    }
+    json!({"files":scanned,"links":links,"total":total,"incomplete":cut||total>MAX_ROWS,"issues":problems})
 }

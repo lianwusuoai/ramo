@@ -8,13 +8,24 @@ use mm_model::{Op, Slot, TopicKey};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
-/// 比较时不看大小写、空白和标点。
-fn plain(title: &str) -> String {
-    title
-        .chars()
-        .filter(|c| c.is_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect()
+/// 普通模式只统一大小写、空白和分隔横线，保留 C++、C#、A/B 等。
+fn plain(title: &str, loose: bool) -> String {
+    let mut chars = title.chars().peekable();
+    let mut result = String::new();
+    let mut previous = false;
+    while let Some(c) = chars.next() {
+        let separator =
+            c == '-' && previous && chars.peek().is_some_and(|next| next.is_alphanumeric());
+        if if loose {
+            c.is_alphanumeric()
+        } else {
+            !c.is_whitespace() && !separator
+        } {
+            result.extend(c.to_lowercase());
+        }
+        previous = c.is_alphanumeric();
+    }
+    result
 }
 
 /// `tools.duplicates`：标题一样的主题，一组一组列出来。
@@ -22,14 +33,15 @@ pub(super) fn find(session: &mut Session, args: &Args) -> Result<Value, CommandE
     let page = sheet(session, args)?;
     let doc = session.doc();
     let names = session.new_names();
-    let boring = [names.summary, names.floating, names.callout].map(plain);
+    let loose = super::flag(args, "loose").unwrap_or(false);
+    let boring = [names.summary, names.floating, names.callout].map(|s| plain(s, loose));
     let mut groups: HashMap<String, Vec<TopicKey>> = HashMap::new();
     let mut order = Vec::new();
     for key in doc.walk(doc.sheets()[page].root) {
         let Some(topic) = doc.topic(key) else {
             continue;
         };
-        let title = plain(topic.title_str());
+        let title = plain(topic.title_str(), loose);
         // 没改过的默认标题不算重复。
         if title.is_empty()
             || boring.contains(&title)

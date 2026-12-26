@@ -951,3 +951,15 @@ aspect 只能是 16:9、9:16 或 1:1，不能是 {other}	aspect 只能是 16:9�
 日期超出范围	日期超出範圍	The date is out of range
 table 只能是 auto、levels、records 或 off	table 只能是 auto、levels、records 或 off	table must be auto, levels, records or off
 名字要有 1 到 60 个字，不能有 / \ : * ? " < > |，也不能以点开头	名稱要有 1 到 60 個字，不能有 / \ : * ? " < > |，也不能以點開頭	Names need 1 to 60 characters, can’t contain / \ : * ? " < > | and can’t start with a dot
+无法启动检查	無法啟動檢查	Could not start the check
+当前图包含未保存的修改，其他图检查已保存版本	目前導圖包含未儲存的修改，其他導圖檢查已儲存的版本	Includes unsaved edits in this map. Other maps are checked as saved.
+导图已修改，请重新检查	導圖已修改，請重新檢查	The map changed. Check again.
+{} 份导图 · {} 个链接 · {} 处需核对	{} 份導圖 · {} 個連結 · {} 處需核對	{} maps · {} links · {} to review
+未全部列出，请缩小检查范围	未全部列出，請縮小檢查範圍	Results are incomplete. Try a smaller folder.
+附件无法核对，已暂停采用	附件無法核對，已暫停採用	Changes blocked because an attachment could not be verified.
+对比主题、顺序和附件，不含自由位置、外框和概要范围	比對主題、順序和附件，不含自由位置、外框和概要範圍	Compares topics, order and attachments. Floating positions, boundaries and summary ranges are excluded.
+导图已变化或没有对应预览，请重新对比并选择	導圖已變更或沒有對應預覽，請重新比對並選擇	The map changed or there is no matching preview. Compare again and reselect changes.
+请只选择这次对比列出的改动	請只選擇這次比對列出的改動	Select only changes listed in this comparison.
+连接窗口时仅可指定分支主题	連接視窗時僅可指定分支主題	When connected to a window, specify only the branch topic.
+选中分支时请省略内容尺寸	選取分支時請省略內容尺寸	Omit content dimensions when fitting a branch.
+分支在当前画布不可见	分支在目前畫布不可見	This branch is not visible on the current sheet.

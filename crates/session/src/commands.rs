@@ -586,6 +586,24 @@ static REGISTRY: &[CommandSpec] = &[
         },
     },
     CommandSpec {
+        id: "view.focusBranch",
+        title: "聚焦分支，保留祖先和子树、淡化周围主题。省略主题时退出。",
+        effect: Effect::View,
+        params: &[opt("topic", ParamKind::Topic, "要聚焦的主题")],
+        run: |s, args| {
+            let Some(key) = topic(s, args, "topic")? else {
+                return Ok(json!({"topic":null}));
+            };
+            let mut keys = s.doc().walk(key).map(|k| id_of(s, k)).collect::<Vec<_>>();
+            let mut parent = s.doc().topic(key).and_then(|t| t.parent());
+            while let Some(k) = parent {
+                keys.push(id_of(s, k));
+                parent = s.doc().topic(k).and_then(|t| t.parent());
+            }
+            Ok(json!({"topic":id_of(s,key),"sheetIndex":s.doc().sheet_of(key),"topics":keys}))
+        },
+    },
+    CommandSpec {
         id: "view.showBranchOnly",
         title: "仅显示分支",
         effect: Effect::View,
@@ -1333,10 +1351,11 @@ static REGISTRY: &[CommandSpec] = &[
     },
     CommandSpec {
         id: "view.fitMap",
-        title: "适应画布，缩放至 10%–400%。连接窗口时不传参数并居中，无窗口时须给视口宽高",
+        title: "适应画布或选中分支，缩放至 10%–400%。连接窗口时自动居中，无窗口时须给视口宽高",
         effect: Effect::View,
         params: &[
             SHEET,
+            opt("topic", ParamKind::Topic, "只适应这支可见的内容"),
             opt("width", ParamKind::Index, "视口宽度（逻辑像素，须大于 80）"),
             opt(
                 "height",
@@ -1566,9 +1585,9 @@ static REGISTRY: &[CommandSpec] = &[
     },
     CommandSpec {
         id: "tools.duplicates",
-        title: "找重复：标题一样的主题一组一组列出来，不看大小写、空格和标点",
+        title: "找重复，默认保留有意义的符号。宽松匹配可忽略所有标点",
         effect: Effect::Query,
-        params: &[SHEET],
+        params: &[SHEET, opt("loose", ParamKind::Bool, "忽略标点和符号")],
         run: duplicates::find,
     },
     CommandSpec {
@@ -1616,6 +1635,11 @@ static REGISTRY: &[CommandSpec] = &[
         params: &[
             req("path", ParamKind::Path, "另一份导图"),
             req("ids", ParamKind::Json, "tools.compareMaps 返回的 id 数组"),
+            opt(
+                "preview",
+                ParamKind::Text,
+                "对比结果的 preview，跨进程采用时必填；省略时使用本会话上次对比",
+            ),
         ],
         run: diff_maps::take,
     },
@@ -3899,6 +3923,29 @@ static REGISTRY: &[CommandSpec] = &[
             ),
         ],
         run: map_link::insert,
+    },
+    CommandSpec {
+        id: "link.checkMaps",
+        title: "只读检查当前图的跨图链接，可另选文件夹检查其中已保存的导图。列出文件缺失、主题缺失和无法核对的项目。",
+        effect: Effect::Query,
+        params: &[opt("folder", ParamKind::Path, "另查该本地文件夹及其子目录")],
+        run: |s, args| {
+            let folder = text(args, "folder").map(std::path::PathBuf::from);
+            if let Some(path) = &folder
+                && !path.is_dir()
+            {
+                return Err(CommandError::BadArgs(format!(
+                    "找不到文件夹 {}",
+                    path.display()
+                )));
+            }
+            Ok(crate::library::check_maps(
+                s.doc(),
+                s.path(),
+                folder.as_deref(),
+                &|| false,
+            ))
+        },
     },
     CommandSpec {
         id: "link.mentions",
@@ -8286,6 +8333,10 @@ fn fit_map(s: &mut Session, args: &Args) -> Result<Value, CommandError> {
     let (avail_w, avail_h) = (viewport("width")?, viewport("height")?);
     let cw = args.get("contentWidth").and_then(Value::as_u64);
     let ch = args.get("contentHeight").and_then(Value::as_u64);
+    let branch = topic(s, args, "topic")?;
+    if branch.is_some() && (cw.is_some() || ch.is_some()) {
+        return Err(CommandError::BadArgs("选中分支时请省略内容尺寸".into()));
+    }
     let (cw, ch) = match (cw, ch) {
         (Some(cw), Some(ch)) if cw > 0 && ch > 0 => (cw as f64, ch as f64),
         (None, None) => {
@@ -8297,7 +8348,13 @@ fn fit_map(s: &mut Session, args: &Args) -> Result<Value, CommandError> {
                 &Metrics::default(),
             )
             .ok_or_else(|| CommandError::BadArgs("无法获取画布布局".into()))?;
-            (f64::from(layout.bounds.w), f64::from(layout.bounds.h))
+            let bounds = match branch {
+                None => layout.bounds,
+                Some(k) => layout
+                    .branch_bounds(s.doc(), k)
+                    .ok_or_else(|| CommandError::BadArgs("分支在当前画布不可见".into()))?,
+            };
+            (f64::from(bounds.w), f64::from(bounds.h))
         }
         _ => {
             return Err(CommandError::BadArgs(

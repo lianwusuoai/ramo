@@ -54,6 +54,7 @@ fn content_is_found_across_files_in_titles_notes_and_labels() {
     assert!(note["excerpt"].as_str().unwrap().contains("确认供应商报价"));
     let title = hits.iter().find(|h| h["topic"] == json!(u)).unwrap();
     assert_eq!(title["in"], "title");
+    assert_eq!(title["parents"], json!(["中心主题"]));
     // 两个词分别在标题和笔记里，也算同一个主题。
     assert_eq!(find("预算 报价")["total"], 1);
     assert_eq!(find("jdys")["hits"][0]["topic"], json!(t), "拼音首字母");
@@ -255,4 +256,52 @@ fn a_link_into_another_map_is_found_from_the_other_side_even_after_the_folder_mo
     let key = a.doc().find(&stay).unwrap();
     let extra = &a.doc().topic(key).unwrap().extra;
     assert_eq!(mm_session::map_link::of(extra, None), None);
+}
+
+#[test]
+fn link_check_distinguishes_missing_files_topics_and_unreadable_maps() {
+    let dir = folder("链接检查");
+    let file = dir.join("目标.xmind");
+    let mut peer = Session::blank_seeded(44);
+    let root_id = root(&mut peer, 0);
+    let child = add(&mut peer, &root_id, "目标");
+    save(&mut peer, &file);
+    let mut s = Session::blank_seeded(45);
+    let r = root(&mut s, 0);
+    let a = add(&mut s, &r, "来自当前图");
+    save(&mut s, &dir.join("来源.xmind"));
+    ok(
+        &mut s,
+        "insert.mapLink",
+        json!({"topic":a,"path":file,"target":child}),
+    );
+    let check = |s: &mut Session| ok(s, "link.checkMaps", json!({}));
+    assert_eq!(check(&mut s)["total"], 0);
+    ok(&mut peer, "topic.delete", json!({"topic":child}));
+    ok(&mut peer, "file.save", json!({}));
+    let before = tree(&mut s, 0);
+    let report = check(&mut s);
+    assert_eq!(report["issues"][0]["reason"], "missingTopic");
+    assert_eq!(report["issues"][0]["topic"], a);
+    assert_eq!(report["links"], 1);
+    assert_eq!(tree(&mut s, 0), before);
+    ok(
+        &mut s,
+        "insert.mapLink",
+        json!({"topic":a,"path":file,"target":root_id}),
+    );
+    assert_eq!(check(&mut s)["total"], 0);
+    ok(&mut s, "file.save", json!({}));
+    let mut reopened = Session::open(&dir.join("来源.xmind")).unwrap();
+    assert_eq!(check(&mut reopened)["total"], 0);
+    assert_eq!(check(&mut reopened)["links"], 1);
+    ok(&mut s, "edit.undo", json!({}));
+    assert_eq!(check(&mut s)["issues"][0]["reason"], "missingTopic");
+    std::fs::write(&file, b"bad").unwrap();
+    assert_eq!(check(&mut s)["issues"][0]["reason"], "unreadable");
+    std::fs::rename(&file, dir.join("elsewhere.xmind")).unwrap();
+    assert_eq!(check(&mut s)["issues"][0]["reason"], "missingFile");
+    let all = ok(&mut s, "link.checkMaps", json!({"folder":dir}));
+    assert_eq!(all["total"], 2);
+    assert_eq!(all["links"], 1);
 }

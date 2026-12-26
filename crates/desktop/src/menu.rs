@@ -114,6 +114,7 @@ impl Action {
             Action::OpenRecent => "file.openRecent",
             Action::SearchMaps => "home.searchContent",
             Action::LinkMap => "insert.mapLink",
+            Action::CheckMapLinks => "link.checkMaps",
             Action::Mentions => "link.mentions",
             Action::StartReview => "review.start",
             Action::PlayGrowth => "export.growth",
@@ -202,6 +203,7 @@ impl Action {
             Action::ToggleAddTopicButton => "pref.addTopicButton",
             Action::ToggleAlwaysGuideline => "pref.guideline",
             Action::ToggleGuideline => "topic.smartGuideline",
+            Action::FocusBranch => "view.focusBranch",
             Action::ShowBranchOnly => "view.showBranchOnly",
             Action::ToggleOverview => "map.overview",
             Action::ToggleTabBar => "view.tabBar",
@@ -1495,6 +1497,13 @@ impl App {
                         false,
                     ),
                     entry(
+                        "聚焦分支",
+                        Action::FocusBranch,
+                        None,
+                        selected || self.focus_branch.is_some(),
+                        false,
+                    ),
+                    entry(
                         if self.native_menu {
                             "仅显示该分支 / 显示全部内容"
                         } else if self.session.branch_root(sheet).is_some() {
@@ -1839,6 +1848,7 @@ impl App {
                         false,
                     ),
                     entry("找重复的主题…", Action::Duplicates, None, true, false),
+                    entry("检查跨图链接…", Action::CheckMapLinks, None, true, false),
                     entry("和另一份导图对比…", Action::CompareMaps, None, true, false),
                     entry("按条件变色…", Action::ColorRules, None, editable, false),
                     entry("花费和工时汇总…", Action::Totals, None, true, false),

@@ -818,6 +818,16 @@ enum Resize {
     Rebuild,
 }
 impl SheetLayout {
+    /// 当前布局中，该分支可见的主题、标签和笔记卡片的范围。不展开折叠节点。
+    pub fn branch_bounds(&self, doc: &Document, root: TopicKey) -> Option<Rect> {
+        let keys: std::collections::HashSet<_> = doc.walk(root).collect();
+        self.nodes
+            .iter()
+            .filter(|n| keys.contains(&n.topic))
+            .map(Placed::occupied)
+            .reduce(|a, b| a.union(&b))
+    }
+
     /// 仅适用于同一文档、画布、分支、量字环境和默认间距下的连续版本。
     /// 返回是否需要重建视口索引。复杂标题、表格或多步修改交回完整布局。
     pub fn refresh_edit(
