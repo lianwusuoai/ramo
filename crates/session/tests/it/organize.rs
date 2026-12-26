@@ -891,3 +891,75 @@ fn project_reading_numbering_and_checkup() {
         -4.5
     );
 }
+
+#[test]
+fn upgrade_private_branch_hides_notes_siblings_and_old_snapshots() {
+    let mut s = Session::blank_seeded(920);
+    let r = root(&mut s, 0);
+    let a = add(&mut s, &r, "公开");
+    let b = add(&mut s, &r, "机密");
+    let c = add(&mut s, &a, "附录");
+    ok(&mut s, "insert.note", json!({"topic":a,"text":"隐藏备注"}));
+    let old = remote(&mut s, "assist.context", json!({"topic":r})).unwrap();
+    ok(&mut s, "assist.scope", json!({"topic":a,"private":true}));
+    let selected = s.agent_selection(&[a.clone(), b.clone()]);
+    assert_eq!(selected["topics"], json!([a]));
+    for (id, args) in [
+        ("doc.outline", json!({})),
+        ("doc.preview", json!({})),
+        ("topic.get", json!({"topic":a})),
+        ("assist.context", json!({"topic":b})),
+        ("assist.changes", json!({"since":old["cursor"]})),
+        ("assist.log", json!({})),
+        ("topic.setTitle", json!({"topic":a,"title":"不允许"})),
+        (
+            "assist.propose",
+            json!({"items":[{"kind":"add","title":"否","topic":b}]}),
+        ),
+    ] {
+        assert!(remote(&mut s, id, args).is_err(), "{id}");
+    }
+    let v = remote(&mut s, "assist.context", json!({"topic":a,"notes":true})).unwrap();
+    assert!(!v.to_string().contains("隐藏备注"));
+    assert!(!v.to_string().contains("机密"));
+    let diff = remote(&mut s, "assist.changes", json!({"since":v["cursor"]})).unwrap();
+    assert_eq!(diff["topics"], json!([]));
+    assert_eq!(diff["cursor"], v["cursor"]);
+    ok(
+        &mut s,
+        "topic.setTitle",
+        json!({"topic":c,"title":"新附录"}),
+    );
+    let next = remote(&mut s, "assist.changes", json!({"since":diff["cursor"]})).unwrap();
+    assert_eq!(next["topics"][0]["title"], "新附录");
+    let offer = remote(
+        &mut s,
+        "assist.propose",
+        json!({"items":[{"kind":"add","topic":c,"title":"建议"}]}),
+    )
+    .unwrap();
+    assert!(
+        remote(
+            &mut s,
+            "assist.apply",
+            json!({"preview":offer["preview"],"indices":[0]})
+        )
+        .is_err()
+    );
+    ok(&mut s, "assist.scope", json!({"topic":a}));
+    assert_eq!(ok(&mut s, "assist.pending", json!({}))["stale"], true);
+}
+#[test]
+fn upgrade_limit_context_and_delta_depth() {
+    let mut s = Session::blank_seeded(921);
+    let r = root(&mut s, 0);
+    let a = add(&mut s, &r, "甲");
+    let b = add(&mut s, &a, "乙");
+    let x = ok(&mut s, "assist.context", json!({"topic":r,"depth":1}));
+    assert_eq!(x["total"], 2);
+    assert!(!x.to_string().contains("乙"));
+    ok(&mut s, "topic.setTitle", json!({"topic":b,"title":"丙"}));
+    let d = ok(&mut s, "assist.changes", json!({"since":x["cursor"]}));
+    assert_eq!(d["topics"], json!([]));
+    assert!(!d.to_string().contains("丙"));
+}

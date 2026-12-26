@@ -55,6 +55,7 @@ pub(crate) enum HelpView {
 #[derive(Default)]
 pub(crate) struct Help {
     pub view: Option<HelpView>,
+    recent: Vec<Action>,
     /// 第一次用，在首页显示引导。
     pub welcome: bool,
     /// 刚更新，右下角提一句。
@@ -162,7 +163,23 @@ impl App {
                     .action
                     .command()
                     .is_some_and(|id| id.to_lowercase().contains(&query));
-                if query.is_empty() || named || place || id {
+                let aliases = match entry.action.command().unwrap_or_default() {
+                    "project.split" => "并排 左右 双屏 对比 split compare",
+                    "project.views" => "书签 进度 bookmark",
+                    "project.week" => "周总结 汇报 周计划 weekly",
+                    "project.today" => "今日待办 过期 日程 todo",
+                    "project.health" => "体检 故障 丢失 附件 repair",
+                    "project.repeat" => "循环 周期 定期 repeat",
+                    "assist.selection" => "智能助手 扩写 总结 润色 agent prompt",
+                    "assist.scope" => "隐私 私密 授权 privacy",
+                    "knowledge.graph" => "知识图谱 网络 graph",
+                    "knowledge.links" => "双向 互链 backlink",
+                    "knowledge.history" => "备份 找回 恢复 restore",
+                    "knowledge.collection" => "筛选 过滤 filter",
+                    "knowledge.similar" => "近似 关联 相近",
+                    _ => "",
+                };
+                if query.is_empty() || named || place || id || aliases.contains(&query) {
                     // 名字对上的排前面。
                     let rank = if entry.label.to_lowercase().starts_with(&query) {
                         0
@@ -171,8 +188,14 @@ impl App {
                     } else {
                         2
                     };
+                    let recent = self
+                        .help
+                        .recent
+                        .iter()
+                        .position(|action| action == &entry.action)
+                        .unwrap_or(10);
                     found.push((
-                        rank,
+                        (rank, recent),
                         Found {
                             path,
                             label: entry.label,
@@ -276,7 +299,12 @@ impl App {
             chosen = Some(row);
         }
         match chosen.and_then(|i| found.into_iter().nth(i)) {
-            Some(item) => self.perform(item.action),
+            Some(item) => {
+                self.help.recent.retain(|a| a != &item.action);
+                self.help.recent.insert(0, item.action.clone());
+                self.help.recent.truncate(8);
+                self.perform(item.action);
+            }
             None if response.should_close() => {}
             None => self.help.view = Some(HelpView::Finder { query, row }),
         }

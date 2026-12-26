@@ -30,6 +30,9 @@ pub(super) struct Reader {
     revision: u64,
     args: Value,
     data: Value,
+    geometry: Geometry,
+    split: bool,
+    linked: bool,
     pan: Vec2,
     scale: f32,
 }
@@ -51,11 +54,14 @@ impl App {
         let args = json!({"topic":topic});
         let revision = self.session.doc().revision();
         if matches!(mode, "project.split" | "project.window") {
-            if let Some(data) = self.run(mode, args.clone()) {
+            if let Some(mut data) = self.run(mode, args.clone()) {
                 let reader = Some(Reader {
                     epoch: self.epoch,
                     revision,
                     args,
+                    geometry: Geometry::extract(&mut data),
+                    split: mode == "project.split",
+                    linked: false,
                     data,
                     pan: Vec2::ZERO,
                     scale: 1.,
@@ -313,9 +319,10 @@ impl App {
     fn update_reader(&mut self, r: &mut Reader) -> bool {
         let rev = self.session.doc().revision();
         if r.revision != rev && r.args["path"].is_null() {
-            let Some(v) = self.run("project.split", r.args.clone()) else {
+            let Some(mut v) = self.run("project.split", r.args.clone()) else {
                 return false;
             };
+            r.geometry = Geometry::extract(&mut v);
             r.data = v;
             r.revision = rev;
         }
@@ -369,15 +376,32 @@ impl App {
                         }
                     });
                 }
-                r.draw(ui);
+                ui.checkbox(&mut r.linked, tr("同步缩放"));
+                let linked = r.linked.then_some(self.view.zoom);
+                let response = r.draw(ui, linked);
+                if r.linked && (response.zoom - self.view.zoom).abs() > 0.0001 {
+                    self.view.set_zoom(response.zoom, None);
+                    self.view.fit_requested = false;
+                    self.session.sync_zoom(self.view.zoom);
+                }
+                if r.args["path"].is_null()
+                    && let Some((id, double)) = response.selected
+                {
+                    self.commit_edit();
+                    self.jump_to(&id);
+                    if double && self.editable() {
+                        self.start_edit(&id, None);
+                    }
+                }
             });
         if !close {
             self.compare_reader = Some(r)
         }
     }
     fn replace_reader(&mut self, r: &mut Reader, args: Value) {
-        if let Some(data) = self.run("project.split", args.clone()) {
+        if let Some(mut data) = self.run("project.split", args.clone()) {
             r.args = args;
+            r.geometry = Geometry::extract(&mut data);
             r.data = data;
             r.scale = 1.;
             r.pan = Vec2::ZERO;
@@ -402,10 +426,10 @@ impl App {
                     egui::Window::new(title)
                         .default_size([480., 320.])
                         .open(&mut open)
-                        .show(ui.ctx(), |ui| r.draw(ui));
+                        .show(ui.ctx(), |ui| r.draw(ui, None));
                 } else {
                     open = !ui.input(|i| i.viewport().close_requested());
-                    egui::CentralPanel::default().show(ui, |ui| r.draw(ui));
+                    egui::CentralPanel::default().show(ui, |ui| r.draw(ui, None));
                 }
             },
         );
@@ -414,8 +438,52 @@ impl App {
         }
     }
 }
+struct ReaderHit {
+    zoom: f32,
+    selected: Option<(String, bool)>,
+}
+struct NodeBox {
+    id: String,
+    title: String,
+    center: Vec2,
+    size: Vec2,
+}
+struct Geometry {
+    nodes: Vec<NodeBox>,
+    lines: Vec<(Vec2, Vec2)>,
+}
+impl Geometry {
+    // 仅布局更新时解析一次。拖动画布时不再解析 JSON 或重建父节点索引。
+    fn extract(data: &mut Value) -> Self {
+        let rows = data["nodes"].take();
+        let nodes = list(&rows)
+            .iter()
+            .map(|n| NodeBox {
+                id: strval(&n["id"]).to_owned(),
+                title: strval(&n["title"]).to_owned(),
+                center: egui::vec2(num(&n["x"]), num(&n["y"])),
+                size: egui::vec2(num(&n["width"]), num(&n["height"])),
+            })
+            .collect::<Vec<_>>();
+        let positions = nodes
+            .iter()
+            .map(|n| (n.id.as_str(), n.center))
+            .collect::<HashMap<_, _>>();
+        let lines = list(&rows)
+            .iter()
+            .zip(&nodes)
+            .filter_map(|(n, node)| {
+                let p = positions.get(n["parent"].as_str()?)?;
+                Some((*p, node.center))
+            })
+            .collect();
+        Self { nodes, lines }
+    }
+}
 impl Reader {
-    fn draw(&mut self, ui: &mut egui::Ui) {
+    fn draw(&mut self, ui: &mut egui::Ui, linked: Option<f32>) -> ReaderHit {
+        let mut fit = false;
+        let original = self.scale;
         ui.horizontal_wrapped(|ui| {
             if ui.button("−").clicked() {
                 self.scale /= 1.25;
@@ -424,14 +492,19 @@ impl Reader {
                 self.scale *= 1.25;
             }
             if ui.button(tr("适应分支")).clicked() {
+                fit = true;
                 self.scale = 1.;
                 self.pan = Vec2::ZERO;
             }
-            ui.weak(tr("只读 · 拖动平移，滚轮缩放"));
+            ui.weak(tr(if self.args["path"].is_null() && self.split {
+                "单击定位，双击编辑标题"
+            } else {
+                "只读 · 拖动平移，滚轮缩放"
+            }));
         });
         let (area, sense) = ui.allocate_exact_size(
             ui.available_size().max(egui::vec2(80., 80.)),
-            egui::Sense::drag(),
+            egui::Sense::click_and_drag(),
         );
         self.pan += sense.drag_delta();
         if sense.hovered() {
@@ -445,32 +518,40 @@ impl Reader {
         self.scale = self.scale.clamp(0.1, 1024.);
         let painter = ui.painter_at(area);
         let map = &self.data;
-        let zoom = ((area.width() - 16.) / num(&map["width"]).max(1.))
+        let base = ((area.width() - 16.) / num(&map["width"]).max(1.))
             .min((area.height() - 16.) / num(&map["height"]).max(1.))
-            .clamp(0.00001, 1.5)
-            * self.scale;
-        let origin = area.center() + self.pan - egui::vec2(num(&map["x"]), num(&map["y"])) * zoom;
-        let rect = |v: &Value| {
-            egui::Rect::from_center_size(
-                origin + egui::vec2(num(&v["x"]), num(&v["y"])) * zoom,
-                egui::vec2(num(&v["width"]), num(&v["height"])) * zoom,
-            )
+            .clamp(0.00001, 1.5);
+        let zoom = if let Some(prev) = linked {
+            let z = if fit {
+                base
+            } else {
+                prev * (self.scale / original)
+            };
+            self.scale = 1.;
+            z.clamp(0.1, 4.)
+        } else {
+            base * self.scale
         };
-        let nodes = list(&map["nodes"]);
-        let positions = nodes
-            .iter()
-            .map(|n| (strval(&n["id"]), rect(n).center()))
-            .collect::<HashMap<_, _>>();
+        let origin = area.center() + self.pan - egui::vec2(num(&map["x"]), num(&map["y"])) * zoom;
         let stroke = ui.visuals().widgets.noninteractive.bg_stroke;
-        for n in nodes {
-            if let Some(p) = positions.get(strval(&n["parent"])) {
-                painter.line_segment([*p, rect(n).center()], stroke);
+        for &(a, b) in &self.geometry.lines {
+            let points = [origin + a * zoom, origin + b * zoom];
+            if area.intersects(egui::Rect::from_two_pos(points[0], points[1])) {
+                painter.line_segment(points, stroke);
             }
         }
-        for n in nodes {
-            let block = rect(n);
+        let mut selected = None;
+        for n in &self.geometry.nodes {
+            let block = egui::Rect::from_center_size(origin + n.center * zoom, n.size * zoom);
             if !area.intersects(block) {
                 continue;
+            }
+            if sense.clicked()
+                && sense
+                    .interact_pointer_pos()
+                    .is_some_and(|p| block.contains(p))
+            {
+                selected = Some((n.id.clone(), sense.double_clicked()));
             }
             painter.rect_filled(block, 5., ui.visuals().faint_bg_color);
             painter.rect_stroke(
@@ -480,7 +561,7 @@ impl Reader {
                 egui::StrokeKind::Inside,
             );
             if zoom > 0.22 {
-                let title = strval(&n["title"]);
+                let title = n.title.as_str();
                 let font = egui::FontId::proportional((13. * zoom).clamp(4., 64.));
                 let galley = painter.layout(
                     title.into(),
@@ -495,5 +576,6 @@ impl Reader {
                 );
             }
         }
+        ReaderHit { zoom, selected }
     }
 }

@@ -509,7 +509,17 @@ static REGISTRY: &[CommandSpec] = &[
         effect: Effect::View,
         params: &[
             req("topic", ParamKind::Topic, "分支根 ID"),
+            opt(
+                "instruction",
+                ParamKind::Text,
+                "用户指令，仅加入复制文本，不联网",
+            ),
             opt("notes", ParamKind::Bool, "含备注，默认包含"),
+            opt(
+                "depth",
+                ParamKind::Index,
+                "最多读到第几层，根为 0，省略读完整分支",
+            ),
             opt(
                 "template",
                 ParamKind::Text,
@@ -533,7 +543,14 @@ static REGISTRY: &[CommandSpec] = &[
         id: "assist.scope",
         title: "本地用户设置当前会话的 Agent 写入范围，省略主题解除限制。Agent 无权调用",
         effect: Effect::View,
-        params: &[opt("topic", ParamKind::Topic, "允许编辑的分支根")],
+        params: &[
+            opt("topic", ParamKind::Topic, "授权分支根"),
+            opt(
+                "private",
+                ParamKind::Bool,
+                "仅共享标题和层级，Agent 只可提建议，需指定分支",
+            ),
+        ],
         run: assist::scope,
     },
     CommandSpec {

@@ -483,3 +483,77 @@ fn project_workbench_to_repeat_report_and_read() {
     open(&mut h, Action::Workspace("project.window"));
     h.get_by_label("适应分支");
 }
+
+#[test]
+fn upgrade_copy_delta_requires_new_consent_after_note_toggle() {
+    use egui_kittest::kittest::NodeT;
+    let mut h = harness();
+    let r = root_id(&h);
+    let a = add(&mut h, &r, "待分享");
+    run(&mut h, "insert.note", json!({"topic":a,"text":"不外发"}));
+    h.state_mut().select(Some(&a));
+    h.run();
+    open(&mut h, Action::Workspace("assist.selection"));
+    press_button(&mut h, "复制 AI 上下文");
+    assert!(
+        !h.get_by_label("复制上次分支的变化")
+            .accesskit_node()
+            .is_disabled()
+    );
+    h.get_by_role_and_label(Role::CheckBox, "包含纯文本备注")
+        .click();
+    h.run_steps(4);
+    assert!(
+        h.get_by_label("复制上次分支的变化")
+            .accesskit_node()
+            .is_disabled()
+    );
+    press_button(&mut h, "复制 AI 上下文");
+    assert!(
+        !h.get_by_label("复制上次分支的变化")
+            .accesskit_node()
+            .is_disabled()
+    );
+    h.state_mut().select(Some(&r));
+    h.run_steps(4);
+    assert!(
+        h.get_by_label("复制上次分支的变化")
+            .accesskit_node()
+            .is_disabled()
+    );
+    open(&mut h, Action::Workspace("assist.scope"));
+    press_button(&mut h, "仅分享分支标题并审阅建议");
+    assert!(
+        h.state_mut()
+            .run_for_agent("doc.outline", &Default::default())
+            .is_err()
+    );
+}
+
+#[test]
+fn upgrade_synced_zoom_and_finder_alias() {
+    let mut h = harness();
+    let r = root_id(&h);
+    add(&mut h, &r, "一号任务");
+    h.state_mut().select(Some(&r));
+    h.run();
+    open(&mut h, Action::FindCommand);
+    type_text(&mut h, "并排");
+    h.run_steps(3);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(5);
+    h.get_by_role_and_label(Role::CheckBox, "同步缩放").click();
+    h.run_steps(4);
+    let old = h.state().view().zoom;
+    if old >= 4.0 {
+        press_button(&mut h, "−");
+    } else {
+        press_button(&mut h, "+");
+    }
+    assert_ne!(old, h.state().view().zoom);
+    press_button(&mut h, "关闭对照");
+    open(&mut h, Action::FindCommand);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(5);
+    h.get_by_label("关闭对照");
+}

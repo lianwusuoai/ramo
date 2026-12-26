@@ -1062,3 +1062,13 @@ AI 操作记录…	AI 操作記錄…	Agent activity…
 只读 · 拖动平移，滚轮缩放	唯讀 · 拖曳平移，滾輪縮放	Read only · Drag to pan, scroll to zoom
 整理层级	整理層級	Organize hierarchy
 扩写分支	擴寫分支	Expand branch
+仅复制标题和层级	僅複製標題和層級	Titles and hierarchy only
+AI 私密模式	AI 私密模式	Private AI mode
+只取选中主题和两层下级	只取選中主題和兩層下級	Include only two levels of descendants
+给助手的要求（可选）	給助手的要求（選填）	Instructions for the assistant (optional)
+私密模式仅对本窗口的 Agent 通道生效，不影响其他进程访问文件。	私密模式僅對本視窗的 Agent 通道生效，不影響其他程序存取檔案。	Private mode applies to this window’s agent connection. It does not restrict other processes.
+仅共享授权分支的标题、层级和 ID。隐藏备注与任务，所有改动均需审阅。	僅分享授權分支的標題、層級和 ID。隱藏備註與任務，所有改動均需審閱。	Only titles, hierarchy and IDs in the branch are shared. Notes and tasks are hidden. All changes require review.
+仅分享分支标题并审阅建议	僅分享分支標題並審閱建議	Share branch titles for suggestions only
+仅限制写入时，助手可读整图，能直接修改授权分支的标题和备注、添加子主题。	僅限制寫入時，助手可讀整圖，能直接修改授權分支的標題和備註、新增子主題。	Write limits alone allow reading the whole map and editing titles, notes and adding children in the branch.
+同步缩放	同步縮放	Sync zoom
+单击定位，双击编辑标题	點一下定位，按兩下編輯標題	Click to locate, double-click to edit the title

@@ -13,6 +13,8 @@ pub(super) struct Panel {
     tab: usize,
     notes: bool,
     template: usize,
+    shallow: bool,
+    prompt: String,
     input: String,
     cursor: Option<String>,
     delta: Option<Value>,
@@ -35,7 +37,14 @@ impl App {
                 && let Some(v) = self.run(id, json!({"topic":topic}))
             {
                 self.copy_text = v["text"].as_str().map(str::to_owned);
-                self.status = Some(tr("已复制分支内容，含纯文本备注和任务").into());
+                self.status = Some(
+                    tr(if self.session.private_branch() {
+                        "仅复制标题和层级"
+                    } else {
+                        "已复制分支内容，含纯文本备注和任务"
+                    })
+                    .into(),
+                );
             }
             return;
         }
@@ -66,7 +75,14 @@ impl App {
                 if self.session.proposed() && ui.button(tr("审阅 AI 建议…")).clicked() {
                     self.perform(Action::Workspace("assist.pending"));
                 }
-                if self.session.agent_scope().is_some() && ui.button(tr("已限制 AI 写入")).clicked()
+                if self.session.agent_scope().is_some()
+                    && ui
+                        .button(tr(if self.session.private_branch() {
+                            "AI 私密模式"
+                        } else {
+                            "已限制 AI 写入"
+                        }))
+                        .clicked()
                 {
                     self.perform(Action::Workspace("assist.scope"));
                 }
@@ -89,12 +105,22 @@ impl App {
                     let ids=if self.multiple.is_empty(){current.iter().cloned().collect()}else{self.multiple_ids()};
                     ui.strong(message("已选 {} 个主题",&[&ids.len()]));
                     ui.label(tr("选择一个主题，复制该分支及折叠内容。不会自动发送。"));
-                    ui.checkbox(&mut p.notes,tr("包含纯文本备注"));
+                    let private=self.session.private_branch();
+                    if private {p.notes=false;ui.strong(tr("仅复制标题和层级"));}
+                    let changed=ui.add_enabled(!private,egui::Checkbox::new(&mut p.notes,tr("包含纯文本备注"))).changed();
+                    let depth_changed=ui.checkbox(&mut p.shallow,tr("只取选中主题和两层下级")).changed();
+                    if changed || depth_changed || p.delta.as_ref().is_some_and(|d|d["root"].as_str()!=current.as_deref()){
+                        p.cursor=None;p.delta=None;
+                    }
+                    let prompt_label=ui.label(tr("给助手的要求（可选）"));
+                    ui.text_edit_singleline(&mut p.prompt).labelled_by(prompt_label.id);
                     let modes=[("原始数据","outline"),("提炼摘要","summarize"),("制定计划","plan"),("检查遗漏","review"),("整理层级","organize"),("扩写分支","expand")];
                     ui.horizontal_wrapped(|ui|{for (i,(label,_)) in modes.iter().enumerate(){ui.selectable_value(&mut p.template,i,tr(label));}});
                     ui.horizontal_wrapped(|ui|{
+                        let mut args=json!({"topic":current,"template":modes[p.template].1,"notes":p.notes,"instruction":p.prompt});
+                        if p.shallow {args["depth"]=json!(2);}
                         if ui.add_enabled(current.is_some(),egui::Button::new(tr("复制 AI 上下文"))).clicked()
-                            && let Some(v)=self.run("assist.context",json!({"topic":current,"template":modes[p.template].1,"notes":p.notes})){
+                            && let Some(v)=self.run("assist.context",args){
                             self.copy_text=v["text"].as_str().map(str::to_owned);
                             p.cursor=v["cursor"].as_str().map(str::to_owned);
                             p.delta=Some(json!({"total":v["total"],"root":v["root"]}));
@@ -115,14 +141,21 @@ impl App {
                 }
                 1=>self.review_proposal(ui,&mut p),
                 2=>{
-                    ui.label(tr("只限制本窗口连接的 Agent 写入。仍可读取整图，不影响其他进程直接访问文件。"));
+                    ui.label(tr("私密模式仅对本窗口的 Agent 通道生效，不影响其他进程访问文件。"));
+                    if self.session.private_branch(){ui.strong(tr("AI 私密模式"));}
+                    ui.label(tr("仅共享授权分支的标题、层级和 ID。隐藏备注与任务，所有改动均需审阅。"));
+                    if ui.add_enabled(current.is_some(),egui::Button::new(tr("仅分享分支标题并审阅建议"))).clicked(){
+                        self.run("assist.scope",json!({"topic":current,"private":true}));
+                        p.cursor=None;p.delta=None;p.notes=false;
+                    }
+                    ui.separator();
                     if let Some(id)=self.session.agent_scope(){
                         let title=self.session.doc().find(id).and_then(|k|self.session.doc().topic(k)).map_or(id,|t|t.title_str());
                         ui.strong(title);
-                        if ui.button(tr("解除写入限制")).clicked(){self.run("assist.scope",json!({}));}
+                        if ui.button(tr("解除写入限制")).clicked(){self.run("assist.scope",json!({}));p.cursor=None;p.delta=None;}
                     }
-                    ui.label(tr("允许改标题、加子主题和写备注。限制期间禁止文件操作、跨分支同步及通用批处理。"));
-                    if ui.add_enabled(current.is_some(),egui::Button::new(tr("只允许修改选中分支"))).clicked(){self.run("assist.scope",json!({"topic":current}));}
+                    ui.label(tr("仅限制写入时，助手可读整图，能直接修改授权分支的标题和备注、添加子主题。"));
+                    if ui.add_enabled(current.is_some(),egui::Button::new(tr("只允许修改选中分支"))).clicked(){self.run("assist.scope",json!({"topic":current}));p.cursor=None;p.delta=None;}
                 }
                 _=>{
                     ui.weak(tr("最近 100 次文档修改，客户端名称由对方提供。关闭文档后清空。"));
