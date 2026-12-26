@@ -359,3 +359,38 @@ fn focus_branch_keeps_ancestors_and_restores_the_view() {
     h.run();
     assert!(h.query_by_label("退出聚焦").is_none());
 }
+
+#[test]
+fn title_affixes_preview_cancel_apply_undo_and_copy_path() {
+    let mut h = harness();
+    let r = root_id(&h);
+    let a = add(&mut h, &r, "甲");
+    add(&mut h, &r, "乙");
+    h.run();
+    h.state_mut().select(Some(&a));
+    h.state_mut().perform(Action::CopyTopicPath);
+    h.step();
+    assert!(
+        h.output()
+            .platform_output
+            .commands
+            .iter()
+            .any(|c| matches!(c,egui::OutputCommand::CopyText(t) if t.ends_with("中心主题 › 甲")))
+    );
+    run(&mut h, "select.siblings", json!({"topic":a}));
+    assert_eq!(h.state().selection_count(), 2);
+    open(&mut h, Action::TitleAffixes);
+    type_text(&mut h, "[任务] ");
+    h.get_by_label("甲 → [任务] 甲");
+    assert_eq!(children_of(&h, "中心主题"), ["甲", "乙"]);
+    press_button(&mut h, "取消");
+    assert_eq!(children_of(&h, "中心主题"), ["甲", "乙"]);
+    open(&mut h, Action::TitleAffixes);
+    type_text(&mut h, "执行 ");
+    h.get_by_label("乙 → 执行 乙");
+    press_button(&mut h, "应用修改");
+    assert_eq!(children_of(&h, "中心主题"), ["执行 甲", "执行 乙"]);
+    h.state_mut().perform(Action::Undo);
+    h.run();
+    assert_eq!(children_of(&h, "中心主题"), ["甲", "乙"]);
+}

@@ -598,3 +598,48 @@ fn attach_mode_starts_without_a_window_and_connects_once_it_opens() {
     host.run("test.quit", &Args::new()).unwrap();
     handle.join().unwrap();
 }
+
+#[test]
+fn mcp_checks_paths_and_requires_a_current_title_preview() {
+    let mut server = Server::new(Session::blank_seeded(11));
+    for (id, effect) in [
+        ("topic.path", "query"),
+        ("topic.previewAffixes", "query"),
+        ("topic.applyAffixes", "edit"),
+    ] {
+        let (found, failed) = call(&mut server, "mindmap_commands", json!({"filter":id}));
+        assert!(!failed);
+        assert_eq!(found["commands"][0]["effect"], effect);
+    }
+    let mut execute = |id: &str, args: Value| {
+        let (result, failed) = call(
+            &mut server,
+            "mindmap_run",
+            json!({"commands":[{"id":id,"args":args}]}),
+        );
+        assert!(!failed, "{result}");
+        result["results"][0]["result"].clone()
+    };
+    let root = execute("doc.outline", json!({}))[0]["id"].clone();
+    let left = execute("topic.addChild", json!({"parent":root,"title":"研发"}))["id"].clone();
+    let a = execute("topic.addChild", json!({"parent":left,"title":"进度"}))["id"].clone();
+    let b = execute("topic.addChild", json!({"parent":root,"title":"进度"}))["id"].clone();
+    let path = execute("topic.path", json!({"topic":a}));
+    assert_eq!(path["segments"][1]["id"], left);
+    let mut args = json!({"topic":a,"prefix":"本周 "});
+    let p = execute("topic.previewAffixes", args.clone());
+    assert_eq!(p["changes"][0]["before"], "进度");
+    args["preview"] = p["preview"].clone();
+    assert_eq!(execute("topic.applyAffixes", args.clone())["changed"], 1);
+    assert_eq!(execute("topic.get", json!({"topic":b}))["title"], "进度");
+    assert_eq!(
+        execute("topic.get", json!({"topic":a}))["title"],
+        "本周 进度"
+    );
+    let (_, failed) = call(
+        &mut server,
+        "mindmap_run",
+        json!({"commands":[{"id":"topic.applyAffixes","args":args}]}),
+    );
+    assert!(failed);
+}

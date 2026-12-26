@@ -203,6 +203,8 @@ impl Action {
             Action::ToggleAddTopicButton => "pref.addTopicButton",
             Action::ToggleAlwaysGuideline => "pref.guideline",
             Action::ToggleGuideline => "topic.smartGuideline",
+            Action::CopyTopicPath => "topic.path",
+            Action::TitleAffixes => "topic.applyAffixes",
             Action::FocusBranch => "view.focusBranch",
             Action::ShowBranchOnly => "view.showBranchOnly",
             Action::ToggleOverview => "map.overview",
@@ -761,6 +763,14 @@ impl App {
                         "粘贴为同步主题",
                         "sync.clone",
                         edit_topic && self.session.can_paste_synced(),
+                    ),
+                    entry("复制主题路径", Action::CopyTopicPath, None, selected, false),
+                    entry(
+                        "批量添加标题前后缀…",
+                        Action::TitleAffixes,
+                        None,
+                        editable && self.selection_count() > 0,
+                        false,
                     ),
                     MenuItem::Submenu(
                         "排序子主题",

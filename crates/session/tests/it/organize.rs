@@ -521,3 +521,139 @@ fn fitting_one_branch_ignores_the_other_visible_siblings() {
     );
     assert!(part["zoom"].as_f64().unwrap() > all["zoom"].as_f64().unwrap());
 }
+
+#[test]
+fn topic_path_distinguishes_same_titles_without_touching_the_map() {
+    let mut s = from_content(
+        r#"[{"id":"s","title":"计划","rootTopic":{"id":"r","title":"总览","children":{"attached":[{"id":"a","title":"一组","children":{"attached":[{"id":"b","title":"进度"}]}},{"id":"c","title":"进度"}]}}}]"#,
+    );
+    let path = ok(&mut s, "topic.path", json!({"topic":"b"}));
+    assert_eq!(path["text"], "计划 › 总览 › 一组 › 进度");
+    assert_eq!(
+        path["segments"],
+        json!([{"id":"r","title":"总览"},{"id":"a","title":"一组"},{"id":"b","title":"进度"}])
+    );
+    assert_eq!(path["sheetId"], "s");
+    assert_eq!(
+        ok(&mut s, "topic.path", json!({"topic":"c"}))["text"],
+        "计划 › 总览 › 进度"
+    );
+    assert!(!s.is_dirty());
+    assert!(!s.can_undo());
+}
+
+#[test]
+fn title_affixes_are_previewed_and_applied_once_with_rich_text() {
+    let mut s = Session::blank_seeded(45);
+    let r = root(&mut s, 0);
+    let a = add(&mut s, &r, "甲");
+    let b = add(&mut s, &a, "乙");
+    let untouched = add(&mut s, &r, "丙");
+    ok(
+        &mut s,
+        "topic.richText",
+        json!({"topic":a,"runs":[{"text":"甲","fo:font-weight":"bold"}]}),
+    );
+    let before = tree(&mut s, 0);
+    let mut args = json!({"topic":[a,b],"prefix":"[待办] ","suffix":" ✓"});
+    let preview = ok(&mut s, "topic.previewAffixes", args.clone());
+    assert_eq!(preview["changes"][0]["after"], "[待办] 甲 ✓");
+    assert_eq!(tree(&mut s, 0), before);
+    assert!(run(&mut s, "topic.applyAffixes", args.clone()).is_err());
+    args["preview"] = preview["preview"].clone();
+    ok(&mut s, "topic.applyAffixes", args.clone());
+    let get = |s: &Session, id: &str| {
+        s.doc()
+            .topic(s.doc().find(id).unwrap())
+            .unwrap()
+            .title_str()
+            .to_owned()
+    };
+    assert_eq!(get(&s, &a), "[待办] 甲 ✓");
+    assert_eq!(get(&s, &b), "[待办] 乙 ✓");
+    assert_eq!(get(&s, &untouched), "丙");
+    let rich = &s.doc().topic(s.doc().find(&a).unwrap()).unwrap().extra["attributedTitle"];
+    assert_eq!(rich[1]["fo:font-weight"], "bold");
+    assert_eq!(rich[2]["text"], " ✓");
+    assert!(run(&mut s, "topic.applyAffixes", args).is_err());
+    let file = folder("title-affixes").join("saved.xmind");
+    ok(&mut s, "file.saveAs", json!({"path":file}));
+    let reopened = Session::open(&file).unwrap();
+    assert_eq!(get(&reopened, &a), "[待办] 甲 ✓");
+    ok(&mut s, "edit.undo", json!({}));
+    assert_eq!(tree(&mut s, 0), before);
+}
+
+#[test]
+fn affix_preview_cannot_target_different_topics_or_stale_titles() {
+    let mut s = Session::blank_seeded(7);
+    let r = root(&mut s, 0);
+    let a = add(&mut s, &r, "任务");
+    let b = add(&mut s, &r, "任务");
+    let preview = ok(
+        &mut s,
+        "topic.previewAffixes",
+        json!({"topic":a,"prefix":"新"}),
+    )["preview"]
+        .clone();
+    for args in [
+        json!({"topic":b,"prefix":"新","preview":preview}),
+        json!({"topic":a,"suffix":"新","preview":preview}),
+    ] {
+        assert!(run(&mut s, "topic.applyAffixes", args).is_err());
+    }
+    for args in [
+        json!({"topic":a}),
+        json!({"topic":[a,a],"suffix":"!"}),
+        json!({"topic":[a,"missing"],"prefix":"-"}),
+        json!({"topic":[],"prefix":"-"}),
+    ] {
+        assert!(run(&mut s, "topic.previewAffixes", args).is_err());
+    }
+    ok(
+        &mut s,
+        "topic.setTitle",
+        json!({"topic":a,"title":"刚改过"}),
+    );
+    let before = tree(&mut s, 0);
+    assert!(
+        run(
+            &mut s,
+            "topic.applyAffixes",
+            json!({"topic":a,"prefix":"新","preview":preview})
+        )
+        .is_err()
+    );
+    assert_eq!(tree(&mut s, 0), before);
+}
+
+#[test]
+fn affix_lists_synced_copies_and_never_wraps_twice() {
+    let mut s = Session::blank_seeded(4);
+    let r = root(&mut s, 0);
+    let a = add(&mut s, &r, "同步项");
+    let parent = add(&mut s, &r, "其他分支");
+    let b = ok(&mut s, "sync.clone", json!({"topic":a,"parent":parent}))["id"].clone();
+    let before = tree(&mut s, 0);
+    let plan = ok(
+        &mut s,
+        "topic.previewAffixes",
+        json!({"topic":a,"suffix":"!"}),
+    );
+    assert_eq!(plan["total"], 2);
+    assert_eq!(plan["changes"][1]["topic"], b);
+    assert_eq!(plan["changes"][1]["synced"], true);
+    ok(
+        &mut s,
+        "topic.applyAffixes",
+        json!({"topic":a,"suffix":"!","preview":plan["preview"]}),
+    );
+    for id in [json!(a), b] {
+        assert_eq!(
+            ok(&mut s, "topic.get", json!({"topic":id}))["title"],
+            "同步项!"
+        );
+    }
+    ok(&mut s, "edit.undo", json!({}));
+    assert_eq!(tree(&mut s, 0), before);
+}

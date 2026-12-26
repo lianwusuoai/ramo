@@ -375,6 +375,7 @@ pub fn instructions(mm: &Path) -> String {
   - `{mm} commands --json` 列出全部命令和参数，`{mm} commands --json | grep topic.` 可以缩小范围。
   - `{mm} run <文件> -c '<命令 ID> <JSON 参数>' … --save` 按顺序执行并保存；不加 `--save` 只预览结果。`--out <新文件>` 另存为副本。
   - 典型顺序：`doc.outline` 取主题 ID → `topic.addChild` / `topic.setTitle` 等修改 → 保存。
+  - 同名主题用 `topic.path` 核对逐级 ID。给选中的标题加前后缀用 `topic.previewAffixes` 预览，核对同步副本，确认后保留原参数和 `preview` 调用 `topic.applyAffixes`。
   - 多条修改要一起成功时用一条 `edit.batch {{\"commands\":[…]}}`，失败整组回滚；后面的命令可用 `{{\"$ref\":\"0.id\"}}` 引用第 0 条返回的 id。
   - `doc.preview` 返回画面 PNG（base64），可以用来检查排版。
 - 命令拒绝执行时会说明原因（只读、会破坏还不能维护的数据等），不要绕过。带 `tier` 的命令还不是正式功能，用之前把 `tierNote` 里的限制告诉用户。

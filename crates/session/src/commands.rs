@@ -49,6 +49,7 @@ mod sort;
 mod spelling;
 pub(crate) mod sync;
 mod table;
+mod titles;
 mod variants;
 mod web_page;
 pub use review::Review;
@@ -278,6 +279,13 @@ const fn opt(name: &'static str, kind: ParamKind, doc: &'static str) -> ParamSpe
 }
 
 const TOPIC: ParamSpec = req("topic", ParamKind::Topic, "主题 ID");
+const AFFIX_TOPICS: ParamSpec = req(
+    "topic",
+    ParamKind::TopicSelection,
+    "一个主题 ID 或同一画布的不重复 ID 数组。只改指定标题和它们的同步副本",
+);
+const PREFIX: ParamSpec = opt("prefix", ParamKind::Text, "加在标题开头的文字，保留空格");
+const SUFFIX: ParamSpec = opt("suffix", ParamKind::Text, "加在标题末尾的文字，保留空格");
 const SEARCH_TEXT: ParamSpec = req(
     "text",
     ParamKind::Text,
@@ -2905,6 +2913,36 @@ static REGISTRY: &[CommandSpec] = &[
             req("title", ParamKind::Text, "新标题"),
         ],
         run: edit_relationship_title,
+    },
+    CommandSpec {
+        id: "topic.path",
+        title: "返回从画布到主题的完整路径 text、画布 sheetId 和逐级 segments（id、title）。同名时用 ID 定位，不写剪贴板。",
+        effect: Effect::Query,
+        params: &[TOPIC],
+        run: titles::path,
+    },
+    CommandSpec {
+        id: "topic.previewAffixes",
+        title: "预览标题前后缀，至少填一项。返回 changes 中各主题的原文、结果和同步副本，以及应用时必传的 preview。不改导图。",
+        effect: Effect::Query,
+        params: &[AFFIX_TOPICS, PREFIX, SUFFIX],
+        run: titles::preview,
+    },
+    CommandSpec {
+        id: "topic.applyAffixes",
+        title: "核对预览后一次应用标题前后缀。沿用 topic.previewAffixes 的原参数与 preview，文档变化须重新预览。整批可一次撤销。",
+        effect: Effect::Edit,
+        params: &[
+            AFFIX_TOPICS,
+            PREFIX,
+            SUFFIX,
+            req(
+                "preview",
+                ParamKind::Text,
+                "topic.previewAffixes 返回的 preview",
+            ),
+        ],
+        run: titles::apply,
     },
     CommandSpec {
         id: "topic.setTitle",

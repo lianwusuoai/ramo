@@ -65,6 +65,7 @@ mod system_clipboard;
 mod system_setup;
 mod temp_files;
 mod theme;
+mod title_window;
 mod todo_window;
 mod toolbar;
 mod topic_text;
@@ -198,6 +199,8 @@ pub enum Action {
     ToggleBeginner,
     ToggleAddTopicButton,
     FocusBranch,
+    CopyTopicPath,
+    TitleAffixes,
     ShowBranchOnly,
     ToggleOverview,
     ToggleGuideline,
@@ -700,6 +703,7 @@ pub struct App {
     decide: Option<decide_window::DecideForm>,
     variants: Option<variant_window::VariantForm>,
     organize: Option<organize_window::Organize>,
+    title_form: Option<title_window::Form>,
     link_check: Option<link_check::Window>,
     compare: Option<compare_window::CompareForm>,
     todos: Option<todo_window::TodoView>,
@@ -832,6 +836,7 @@ impl App {
             decide: None,
             variants: None,
             organize: None,
+            title_form: None,
             link_check: None,
             compare: None,
             todos: None,
@@ -2160,6 +2165,8 @@ impl App {
             Action::ToggleGuideline => {
                 self.run("topic.smartGuideline", json!({}));
             }
+            Action::CopyTopicPath => self.copy_topic_path(),
+            Action::TitleAffixes => self.open_title_form(),
             Action::FocusBranch => {
                 let topic = self.selected_id().filter(|id| !self.focused_on(id));
                 self.run(
@@ -2967,6 +2974,7 @@ impl App {
         self.decide_window(&ctx);
         self.variant_window(&ctx);
         self.organize_window(&ctx);
+        self.title_window(&ctx);
         self.compare_window(&ctx);
         self.check_window(&ctx);
         self.todo_window(&ctx);

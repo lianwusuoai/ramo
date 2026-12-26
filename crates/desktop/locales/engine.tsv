@@ -963,3 +963,6 @@ table 只能是 auto、levels、records 或 off	table 只能是 auto、levels、
 连接窗口时仅可指定分支主题	連接視窗時僅可指定分支主題	When connected to a window, specify only the branch topic.
 选中分支时请省略内容尺寸	選取分支時請省略內容尺寸	Omit content dimensions when fitting a branch.
 分支在当前画布不可见	分支在目前畫布不可見	This branch is not visible on the current sheet.
+标题总量过大，请分批修改	標題總量過大，請分批修改	Too much title text. Use smaller batches.
+富文本与标题不一致，请先检查该主题	富文字與標題不一致，請先檢查該主題	Rich text does not match the title. Check the topic first.
+标题或选区已变化，请重新预览	標題或選取範圍已變更，請重新預覽	The titles or selection changed. Preview again.

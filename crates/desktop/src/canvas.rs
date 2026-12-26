@@ -869,7 +869,11 @@ impl App {
                 )
                 .into_iter()
                 .collect();
-                items.extend(pick(&[&[Action::FocusBranch]]));
+                items.extend(pick(&[&[
+                    Action::FocusBranch,
+                    Action::CopyTopicPath,
+                    Action::TitleAffixes,
+                ]]));
                 items.extend(submenu(tr("标记")));
                 items.push(MenuItem::Separator);
                 items.extend(pick(&[
