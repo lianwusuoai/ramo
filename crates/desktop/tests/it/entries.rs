@@ -903,3 +903,20 @@ fn automatic_update_check_only_speaks_up_for_a_new_version() {
     answer(&mut h, new());
     assert!(h.query_by_label(notice).is_none(), "跳过的版本不再提示");
 }
+
+#[test]
+fn upgrade_mermaid_menu_and_undo() {
+    let md = temp_path("import.mmd");
+    let target = temp_path("export.mmd");
+    std::fs::write(&md, "mindmap\n  root((主题))\n    一项\n    二项").unwrap();
+    let mut h = harness_dialogs(Some(md), Some(target.clone()));
+    let count = doc(&h).sheets().len();
+    run_entry(&mut h, "import.mermaid");
+    assert_eq!(h.state().sheet(), count);
+    run_entry(&mut h, "export.mermaid");
+    let result = std::fs::read_to_string(target).unwrap();
+    assert!(result.starts_with("mindmap\n") && result.contains("一项"));
+    h.state_mut().perform(Action::Undo);
+    h.run();
+    assert_eq!(doc(&h).sheets().len(), count);
+}

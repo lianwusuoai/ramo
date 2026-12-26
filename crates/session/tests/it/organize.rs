@@ -963,3 +963,125 @@ fn upgrade_limit_context_and_delta_depth() {
     assert_eq!(d["topics"], json!([]));
     assert!(!d.to_string().contains("丙"));
 }
+
+#[test]
+fn upgrade_mermaid_clean_round_trip_and_reject_lossy_input() {
+    let mut s = Session::blank_seeded(343);
+    let dir = folder("mermaid-flow");
+    let file = dir.join("选题.mmd");
+    let r = root(&mut s, 0);
+    let a = add(&mut s, &r, "问题 \"a\" <B> ] #60; & %%");
+    add(&mut s, &a, "细节");
+    add(&mut s, &r, "尾声");
+    let src = tree(&mut s, 0);
+    let out = ok(&mut s, "export.mermaid", json!({"path":file}));
+    assert_eq!(out["topics"], 4);
+    assert!(remote(&mut s, "export.mermaid", json!({"path":file})).is_err());
+    assert!(!std::fs::read_to_string(&file).unwrap().contains("<B>"));
+    ok(&mut s, "import.mermaid", json!({"path":file}));
+    assert_eq!(tree(&mut s, 1), src);
+    ok(&mut s, "edit.undo", json!({}));
+    for text in [
+        "mindmap\n  root\n  another",
+        "mindmap\n  root\n    ::icon(foo)",
+        "flowchart LR\nA-->B",
+        "mindmap\n  root\n   A\n  B",
+        "mindmap\n  root\n      A\n    B",
+    ] {
+        assert!(
+            remote(&mut s, "import.mermaid", json!({"text":text})).is_err(),
+            "{text}"
+        );
+    }
+    assert_eq!(s.doc().sheets().len(), 1);
+    ok(
+        &mut s,
+        "import.mermaid",
+        json!({"text":"mindmap\n  root((开始))\n    甲\n      a[乙]\n    丙"}),
+    );
+    assert_eq!(
+        tree(&mut s, 1).lines().map(str::trim).collect::<Vec<_>>(),
+        ["开始", "甲", "乙", "丙"]
+    );
+}
+#[test]
+fn upgrade_index_combines_words_tasks_labels_and_backlinks() {
+    let mut s = Session::blank_seeded(344);
+    let r = root(&mut s, 0);
+    let a = add(&mut s, &r, "初稿");
+    let b = add(&mut s, &r, "合同");
+    ok(
+        &mut s,
+        "insert.note",
+        json!({"topic":a,"text":"等待法务复核"}),
+    );
+    ok(&mut s, "insert.label", json!({"topic":a,"label":"工作"}));
+    ok(&mut s, "insert.todo", json!({"topic":a}));
+    ok(&mut s, "insert.topicLink", json!({"topic":a,"target":b}));
+    let args = json!({"query":"初稿 法务","state":"todo","label":"工作","target":b});
+    let v = ok(&mut s, "knowledge.index", args.clone());
+    assert_eq!(v["items"][0]["topic"], a);
+    assert_eq!(v["labels"]["工作"], 1);
+    assert_eq!(
+        ok(&mut s, "knowledge.index", json!({"target":a}))["total"],
+        0
+    );
+    ok(&mut s, "todo.check", json!({"topic":a}));
+    assert_eq!(ok(&mut s, "knowledge.index", args)["total"], 0);
+}
+#[test]
+fn upgrade_prompts_are_local_persistent_and_exclude_map_data() {
+    let mut s = Session::blank_seeded(345);
+    let pref = folder("assist-flow").join("settings.json");
+    s.load_preferences(pref.clone()).unwrap();
+    let r = root(&mut s, 0);
+    add(&mut s, &r, "私有文字");
+    let input =
+        json!({"name":"评审","instruction":"按重要性排序","template":"review","shallow":true});
+    assert!(remote(&mut s, "assist.recipe", input.clone()).is_err());
+    ok(&mut s, "assist.recipe", input);
+    assert!(!std::fs::read_to_string(&pref).unwrap().contains("私有文字"));
+    let mut s2 = Session::blank_seeded(346);
+    s2.load_preferences(pref).unwrap();
+    let v = ok(&mut s2, "assist.recipe", json!({}));
+    assert_eq!(v["items"][0]["template"], "review");
+    assert_eq!(v["items"][0]["instruction"], "按重要性排序");
+    assert!(remote(&mut s2, "assist.recipe", json!({})).is_err());
+}
+
+#[test]
+fn upgrade_agent_answers_only_from_current_authorized_sources() {
+    let mut s = Session::blank_seeded(347);
+    let r = root(&mut s, 0);
+    let a = add(&mut s, &r, "开发");
+    let b = add(&mut s, &r, "内部");
+    let c = add(&mut s, &a, "下周交付");
+    ok(&mut s, "assist.scope", json!({"topic":a,"private":true}));
+    let question = json!({"topic":a,"instruction":"什么时候交付？"});
+    assert!(remote(&mut s, "assist.ask", question.clone()).is_err());
+    ok(&mut s, "assist.ask", question.clone());
+    let q = remote(&mut s, "assist.question", json!({})).unwrap();
+    assert_eq!(q["instruction"], "什么时候交付？");
+    let bad = json!({"request":q["request"],"text":"未授权","sources":[b]});
+    assert!(remote(&mut s, "assist.answer", bad).is_err());
+    let reply = json!({"request":q["request"],"text":"预计下周","sources":[c]});
+    remote(&mut s, "assist.answer", reply.clone()).unwrap();
+    assert!(remote(&mut s, "assist.answer", reply.clone()).is_err());
+    assert_eq!(
+        ok(&mut s, "assist.question", json!({}))["answer"]["sources"][0]["topic"],
+        c
+    );
+    ok(&mut s, "assist.ask", question);
+    assert!(remote(&mut s, "assist.answer", reply).is_err());
+    ok(
+        &mut s,
+        "topic.setTitle",
+        json!({"topic":c,"title":"下月交付"}),
+    );
+    assert_eq!(
+        remote(&mut s, "assist.question", json!({})).unwrap(),
+        json!({"stale":true})
+    );
+    ok(&mut s, "assist.scope", json!({}));
+    assert!(ok(&mut s, "assist.question", json!({}))["instruction"].is_null());
+}

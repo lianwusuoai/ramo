@@ -33,6 +33,22 @@ pub(super) fn export_markdown(session: &mut Session, args: &Args) -> Result<Valu
     )
 }
 
+pub(super) fn export_mermaid(s: &mut Session, a: &Args) -> Result<Value, CommandError> {
+    export_with(
+        s,
+        a,
+        mm_export::mermaid,
+        "仅导出普通主题标题和层级，不包含备注、附件、样式和关系线。",
+    )
+}
+pub(super) fn import_mermaid(s: &mut Session, a: &Args) -> Result<Value, CommandError> {
+    import_with(
+        s,
+        a,
+        mm_import::mermaid,
+        "只导入 mindmap 缩进层级和标题，基本形状转换为普通主题。",
+    )
+}
 pub(super) fn export_opml(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
     export_with(session, args, mm_export::opml, OPML_EXPORT_NOTE)
 }

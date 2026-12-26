@@ -323,6 +323,63 @@ const IMPORT_PARAMS: &[ParamSpec] = &[
 
 static REGISTRY: &[CommandSpec] = &[
     CommandSpec {
+        id: "assist.ask",
+        title: "本地用户把当前问题放入窗口会话，替换旧问答，等待连接的助手读取；不会主动联网",
+        effect: Effect::View,
+        params: &[
+            opt("topic", ParamKind::Topic, "提问分支根"),
+            opt("instruction", ParamKind::Text, "用户提问"),
+            opt("clear", ParamKind::Bool, "清除本次问答"),
+        ],
+        run: assist::ask,
+    },
+    CommandSpec {
+        id: "assist.question",
+        title: "查看用户最近提交的问题和依据。若有 request 且没有 answer，按 topic 读取分支后使用 assist.answer 回填",
+        effect: Effect::Query,
+        params: &[],
+        run: assist::question,
+    },
+    CommandSpec {
+        id: "assist.answer",
+        title: "用分支内的主题 ID 回答窗口用户的问题。每个问题只能回答一次，文档改变后需要重新提问",
+        effect: Effect::View,
+        params: &[
+            req("request", ParamKind::Text, "问题标识"),
+            req("text", ParamKind::Text, "纯文本回答"),
+            req(
+                "sources",
+                ParamKind::Json,
+                "作为依据的主题 ID 数组，最多 32 项",
+            ),
+        ],
+        run: assist::answer,
+    },
+    CommandSpec {
+        id: "knowledge.index",
+        title: "在各画布组合搜索标题、纯文本备注和标签，可查指向某个主题的内部链接，返回标签计数和前 500 条结果",
+        effect: Effect::Query,
+        params: &[
+            opt("query", ParamKind::Text, "空格分隔，各词都需要匹配"),
+            opt("label", ParamKind::Text, "精确标签"),
+            opt("state", ParamKind::Text, "todo 或 done"),
+            opt("target", ParamKind::Topic, "仅查指向此主题的链接"),
+        ],
+        run: knowledge::index,
+    },
+    CommandSpec {
+        id: "assist.recipe",
+        title: "用户在本机列出或保存 AI 提示模板。同名替换，不对连接的助手开放",
+        effect: Effect::View,
+        params: &[
+            opt("name", ParamKind::Text, "模板名称，省略则列出"),
+            opt("instruction", ParamKind::Text, "自定义要求"),
+            opt("template", ParamKind::Text, "内置模板，默认 outline"),
+            opt("shallow", ParamKind::Bool, "仅含两层下级"),
+        ],
+        run: assist::recipe,
+    },
+    CommandSpec {
         id: "project.today",
         title: "今日、逾期任务和最近编辑",
         effect: Effect::Query,
@@ -2809,6 +2866,13 @@ static REGISTRY: &[CommandSpec] = &[
         run: transfer::export_markdown,
     },
     CommandSpec {
+        id: "export.mermaid",
+        title: "导出 Mermaid mindmap（普通主题、仅标题与层级）",
+        effect: Effect::File,
+        params: &[req("path", ParamKind::Path, "保存位置"), SHEET, OVERWRITE],
+        run: transfer::export_mermaid,
+    },
+    CommandSpec {
         id: "export.opml",
         title: "导出 OPML",
         effect: Effect::File,
@@ -2856,6 +2920,13 @@ static REGISTRY: &[CommandSpec] = &[
         effect: Effect::Edit,
         params: IMPORT_PARAMS,
         run: transfer::import_markdown,
+    },
+    CommandSpec {
+        id: "import.mermaid",
+        title: "导入 Mermaid mindmap（普通主题、仅标题与层级）",
+        effect: Effect::Edit,
+        params: IMPORT_PARAMS,
+        run: transfer::import_mermaid,
     },
     CommandSpec {
         id: "import.opml",

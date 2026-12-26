@@ -557,3 +557,95 @@ fn upgrade_synced_zoom_and_finder_alias() {
     h.run_steps(5);
     h.get_by_label("关闭对照");
 }
+#[test]
+fn upgrade_lookup_by_notes_label_and_return_link() {
+    let mut h = harness();
+    let r = root_id(&h);
+    let a = add(&mut h, &r, "报告");
+    let b = add(&mut h, &r, "选题");
+    run(&mut h, "insert.note", json!({"topic":a,"text":"明天整理"}));
+    run(&mut h, "insert.label", json!({"topic":a,"label":"会议"}));
+    run(&mut h, "insert.topicLink", json!({"topic":a,"target":b}));
+    h.state_mut().select(Some(&b));
+    open(&mut h, Action::Workspace("knowledge.index"));
+    type_text(&mut h, "明天");
+    h.get_by_label("会议 · 1").click();
+    h.run_steps(3);
+    h.get_by_label("仅显示指向选中主题的链接").click();
+    h.run_steps(3);
+    press_button(&mut h, "报告");
+    assert_eq!(h.state().selected(), Some(a.as_str()));
+}
+
+#[test]
+fn upgrade_pasted_answer_cites_selection() {
+    let mut h = harness();
+    let r = root_id(&h);
+    let id = add(&mut h, &r, "项目排期");
+    h.state_mut().select(Some(&r));
+    h.run();
+    open(&mut h, Action::Workspace("assist.question"));
+    h.get_by_label("向已连接的助手提问").click();
+    h.run_steps(3);
+    type_text(&mut h, "何时交付");
+    press_button(&mut h, "提交分支问题");
+    h.state_mut().select(Some(&id));
+    h.run_steps(3);
+    h.get_by_label("或在此粘贴回答").click();
+    h.run_steps(3);
+    type_text(&mut h, "周五");
+    press_button(&mut h, "引用当前选中主题并提交回答");
+    let q = run(&mut h, "assist.question", json!({}));
+    assert_eq!(q["answer"]["text"], "周五");
+    assert_eq!(q["answer"]["sources"][0]["topic"], id);
+}
+
+#[test]
+fn upgrade_question_and_source_jump() {
+    let mut h = harness();
+    let r = root_id(&h);
+    let id = add(&mut h, &r, "交付计划");
+    h.state_mut().select(Some(&r));
+    h.run();
+    open(&mut h, Action::Workspace("assist.question"));
+    h.get_by_label("向已连接的助手提问").click();
+    h.run_steps(3);
+    type_text(&mut h, "项目进展");
+    press_button(&mut h, "提交分支问题");
+    let q = run(&mut h, "assist.question", json!({}));
+    assert_eq!(q["instruction"], "项目进展");
+    run(
+        &mut h,
+        "assist.answer",
+        json!({"request":q["request"],"text":"待确认","sources":[id]}),
+    );
+    h.run_steps(4);
+    press_button(&mut h, "交付计划");
+    assert_eq!(h.state().selected(), Some(id.as_str()));
+    press_button(&mut h, "清除问答");
+    assert_eq!(run(&mut h, "assist.question", json!({})), json!({}));
+}
+
+#[test]
+fn upgrade_preview_nested_children_selects_parent_only_as_needed() {
+    let mut h = harness();
+    let r = root_id(&h);
+    let a = add(&mut h, &r, "原主题");
+    run(
+        &mut h,
+        "assist.propose",
+        json!({"items":[{"kind":"add","topic":a,"title":"提案"},{"kind":"add","parentIndex":0,"title":"补充"},{"kind":"rename","topic":a,"title":"新名字"}]}),
+    );
+    open(&mut h, Action::Workspace("assist.pending"));
+    h.get_by_role_and_label(Role::CheckBox, "2  提案 ＋ 补充")
+        .click();
+    h.run_steps(4);
+    h.get_by_label("已选 2 项，涉及 1 个原主题");
+    assert!(children_of(&h, "原主题").is_empty());
+    press_button(&mut h, "采用选中建议");
+    assert_eq!(children_of(&h, "原主题"), ["提案"]);
+    assert_eq!(children_of(&h, "提案"), ["补充"]);
+    h.state_mut().perform(Action::Undo);
+    h.run();
+    assert!(children_of(&h, "原主题").is_empty());
+}

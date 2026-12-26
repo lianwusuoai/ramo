@@ -15,11 +15,17 @@ pub(super) struct Panel {
     template: usize,
     shallow: bool,
     prompt: String,
+    preset: String,
+    question: String,
+    reply: String,
+    reply_request: Option<String>,
     input: String,
     cursor: Option<String>,
     delta: Option<Value>,
     chosen: BTreeSet<usize>,
     preview: Value,
+    marks: std::collections::HashMap<mm_model::TopicKey, (usize, bool)>,
+    mark_revision: u64,
 }
 impl App {
     pub(super) fn workspace(&mut self, id: &'static str) {
@@ -52,6 +58,7 @@ impl App {
             "assist.pending" => 1,
             "assist.scope" => 2,
             "assist.log" => 3,
+            "assist.question" => 4,
             _ => 0,
         };
         let mut p = self
@@ -67,11 +74,17 @@ impl App {
         self.collab = Some(p);
     }
     pub(super) fn collab_bar(&mut self, ui: &mut egui::Ui) {
-        if !self.session.proposed() && self.session.agent_scope().is_none() {
+        if !self.session.has_question()
+            && !self.session.proposed()
+            && self.session.agent_scope().is_none()
+        {
             return;
         }
         egui::Panel::top("assist_pending").show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
+                if self.session.has_question() && ui.button(tr("分支问答…")).clicked() {
+                    self.perform(Action::Workspace("assist.question"));
+                }
                 if self.session.proposed() && ui.button(tr("审阅 AI 建议…")).clicked() {
                     self.perform(Action::Workspace("assist.pending"));
                 }
@@ -96,7 +109,7 @@ impl App {
         let mut open = true;
         egui::Window::new(tr("AI 协作")).id(egui::Id::unique("assist_workspace")).open(&mut open).default_width(510.).show(ctx,|ui|{
             ui.horizontal_wrapped(|ui|{
-                for (i,l) in ["分支上下文","修改建议","修改权限","操作记录"].iter().enumerate(){ui.selectable_value(&mut p.tab,i,tr(l));}
+                for (i,l) in ["分支上下文","修改建议","修改权限","操作记录","分支问答"].iter().enumerate(){ui.selectable_value(&mut p.tab,i,tr(l));}
             });
             ui.separator();
             let current=self.selected_id();
@@ -115,6 +128,7 @@ impl App {
                     let prompt_label=ui.label(tr("给助手的要求（可选）"));
                     ui.text_edit_singleline(&mut p.prompt).labelled_by(prompt_label.id);
                     let modes=[("原始数据","outline"),("提炼摘要","summarize"),("制定计划","plan"),("检查遗漏","review"),("整理层级","organize"),("扩写分支","expand")];
+                    ui.collapsing(tr("常用提示模板"),|ui|self.assist_presets(ui,&mut p,&modes));
                     ui.horizontal_wrapped(|ui|{for (i,(label,_)) in modes.iter().enumerate(){ui.selectable_value(&mut p.template,i,tr(label));}});
                     ui.horizontal_wrapped(|ui|{
                         let mut args=json!({"topic":current,"template":modes[p.template].1,"notes":p.notes,"instruction":p.prompt});
@@ -140,6 +154,7 @@ impl App {
                     }
                 }
                 1=>self.review_proposal(ui,&mut p),
+                4=>self.branch_question(ui,&mut p),
                 2=>{
                     ui.label(tr("私密模式仅对本窗口的 Agent 通道生效，不影响其他进程访问文件。"));
                     if self.session.private_branch(){ui.strong(tr("AI 私密模式"));}
@@ -175,7 +190,140 @@ impl App {
             self.collab = Some(p);
         }
     }
+    fn branch_question(&mut self, ui: &mut egui::Ui, p: &mut Panel) {
+        let label = ui.label(tr("向已连接的助手提问"));
+        ui.text_edit_multiline(&mut p.question)
+            .labelled_by(label.id);
+        ui.weak(tr(
+            "仅保留最近一组问答。提交后请让助手读取问题，不会自动调用模型。",
+        ));
+        let Some(data) = self
+            .session
+            .run("assist.question", &Default::default())
+            .ok()
+        else {
+            return;
+        };
+        let current = self.selected_id();
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(
+                    current.is_some() && !p.question.trim().is_empty(),
+                    egui::Button::new(tr("提交分支问题")),
+                )
+                .clicked()
+            {
+                self.run(
+                    "assist.ask",
+                    json!({"topic":current,"instruction":p.question}),
+                );
+            }
+            if self.session.has_question() && ui.button(tr("清除问答")).clicked() {
+                self.run("assist.ask", json!({"clear":true}));
+                p.question.clear();
+            }
+        });
+        let request = data["request"].as_str();
+        if request != p.reply_request.as_deref() || !data["answer"].is_null() {
+            p.reply.clear();
+            p.reply_request = request.map(str::to_owned);
+        }
+        if data["stale"] == true {
+            ui.weak(tr("导图已经修改，请重新提问。"));
+            return;
+        }
+        if let Some(asked) = data["instruction"].as_str() {
+            ui.separator();
+            egui::ScrollArea::vertical()
+                .max_height(280.)
+                .show(ui, |ui| {
+                    ui.strong(asked);
+                    if let Some(answer) = data["answer"]["text"].as_str() {
+                        ui.label(answer);
+                        for source in data["answer"]["sources"].as_array().into_iter().flatten() {
+                            if let (Some(id), Some(title)) =
+                                (source["topic"].as_str(), source["title"].as_str())
+                                && ui
+                                    .button(crate::listed_title(title))
+                                    .on_hover_text(id)
+                                    .clicked()
+                            {
+                                self.jump_to(id);
+                            }
+                        }
+                    } else {
+                        ui.weak(tr("等待助手读取并回答"));
+                        let label = ui.label(tr("或在此粘贴回答"));
+                        ui.text_edit_multiline(&mut p.reply).labelled_by(label.id);
+                        if ui
+                            .add_enabled(
+                                current.is_some() && !p.reply.trim().is_empty(),
+                                egui::Button::new(tr("引用当前选中主题并提交回答")),
+                            )
+                            .clicked()
+                        {
+                            self.run(
+                                "assist.answer",
+                                json!({"request":request,"text":p.reply,"sources":[current]}),
+                            );
+                        }
+                    }
+                });
+        }
+    }
+    fn assist_presets(&mut self, ui: &mut egui::Ui, p: &mut Panel, modes: &[(&str, &str)]) {
+        ui.weak(tr("仅在本机保存提示、模板和层数。同名更新，不含导图数据。"));
+        ui.horizontal(|ui|{
+          let label=ui.label(tr("模板名称"));
+          ui.text_edit_singleline(&mut p.preset).labelled_by(label.id);
+          if ui.add_enabled(!p.preset.trim().is_empty(),egui::Button::new(tr("保存提示模板"))).clicked(){
+              self.run("assist.recipe",json!({"name":p.preset,"instruction":p.prompt,"shallow":p.shallow,"template":modes[p.template].1}));
+          }
+        });
+        if let Some(items) = self
+            .session
+            .preference_value("assistPresets")
+            .and_then(Value::as_array)
+        {
+            egui::ScrollArea::vertical()
+                .max_height(90.)
+                .id_salt("recipes")
+                .show(ui, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        for v in items {
+                            let Some(name) = v["name"].as_str() else {
+                                continue;
+                            };
+                            if ui.button(name).clicked() {
+                                p.prompt = v["instruction"].as_str().unwrap_or_default().to_owned();
+                                p.preset = name.to_owned();
+                                p.template = modes
+                                    .iter()
+                                    .position(|(_, key)| v["template"] == *key)
+                                    .unwrap_or(0);
+                                p.shallow = v["shallow"] == true;
+                                p.notes = false;
+                                p.cursor = None;
+                                p.delta = None;
+                            }
+                        }
+                    });
+                });
+        }
+    }
+    pub(super) fn proposal_mark(&self, key: mm_model::TopicKey) -> Option<(usize, bool)> {
+        let p = self.collab.as_ref()?;
+        if p.tab != 1
+            || p.epoch != self.epoch
+            || !self.session.proposed()
+            || p.mark_revision != self.session.doc().revision()
+        {
+            return None;
+        }
+        p.marks.get(&key).copied()
+    }
     fn review_proposal(&mut self, ui: &mut egui::Ui, p: &mut Panel) {
+        p.marks.clear();
         if !self.session.proposed() {
             ui.label(tr("在此粘贴 JSON 建议数组，或让助手调用 assist.propose。"));
             ui.add(
@@ -208,7 +356,9 @@ impl App {
             ui.colored_label(ui.visuals().warn_fg_color, tr("建议已过期，请重新生成"));
         }
         ui.strong(report["client"].as_str().unwrap_or_default());
-        ui.weak(tr("只采用勾选项，其余丢弃。新增子项须同时勾选上级。"));
+        ui.weak(tr(
+            "绿色为新增，橙色为改名。勾选子项会带上上级，只采用勾选项。",
+        ));
         let items = report["items"]
             .as_array()
             .map(Vec::as_slice)
@@ -229,9 +379,27 @@ impl App {
                     ui.horizontal_wrapped(|ui| {
                         if ui.checkbox(&mut on, label).on_hover_text(target).changed() {
                             if on {
-                                p.chosen.insert(i);
+                                let mut at = i;
+                                loop {
+                                    p.chosen.insert(at);
+                                    let Some(parent) = items[at]["parentIndex"]
+                                        .as_u64()
+                                        .map(|x| x as usize)
+                                        .filter(|v| *v < at)
+                                    else {
+                                        break;
+                                    };
+                                    at = parent;
+                                }
                             } else {
                                 p.chosen.remove(&i);
+                                for (child, v) in items.iter().enumerate().skip(i + 1) {
+                                    if let Some(parent) = v["parentIndex"].as_u64()
+                                        && !p.chosen.contains(&(parent as usize))
+                                    {
+                                        p.chosen.remove(&child);
+                                    }
+                                }
                             }
                         }
                         if !target.is_empty() && ui.small_button(tr("定位")).clicked() {
@@ -240,6 +408,35 @@ impl App {
                     });
                 }
             });
+        if !stale {
+            p.mark_revision = self.session.doc().revision();
+            let mut targets = Vec::with_capacity(items.len());
+            for (i, row) in items.iter().enumerate() {
+                let key = row["topic"]
+                    .as_str()
+                    .and_then(|id| self.session.doc().find(id))
+                    .or_else(|| {
+                        row["parentIndex"]
+                            .as_u64()
+                            .and_then(|j| targets.get(j as usize).copied().flatten())
+                    });
+                targets.push(key);
+                if let Some(k) = key
+                    && p.chosen.contains(&i)
+                {
+                    let mark = p.marks.entry(k).or_default();
+                    if row["kind"] == "rename" {
+                        mark.1 = true;
+                    } else {
+                        mark.0 += 1;
+                    }
+                }
+            }
+            ui.weak(message(
+                "已选 {} 项，涉及 {} 个原主题",
+                &[&p.chosen.len(), &p.marks.len()],
+            ));
+        }
         ui.horizontal_wrapped(|ui| {
             if ui.button(tr("全选")).clicked() {
                 p.chosen = (0..items.len()).collect();

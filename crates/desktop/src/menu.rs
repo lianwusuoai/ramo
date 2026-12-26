@@ -559,6 +559,7 @@ impl App {
                         "导入",
                         vec![
                             run("Markdown…", "import.markdown", editable),
+                            run("Mermaid (.mmd)…", "import.mermaid", editable),
                             run("OPML…", "import.opml", editable),
                             run("FreeMind…", "import.freeMind", editable),
                             run("TextBundle…", "import.textBundle", editable),
@@ -574,6 +575,13 @@ impl App {
                             entry("导出 SVG…", Action::ExportSvg, None, true, true),
                             run("导出 PDF…", "export.pdf", true),
                             entry("导出 Markdown…", Action::ExportMarkdown, None, true, true),
+                            entry(
+                                "导出 Mermaid 层级…",
+                                Action::Run("export.mermaid"),
+                                None,
+                                true,
+                                true,
+                            ),
                             entry("导出 OPML…", Action::ExportOpml, None, true, true),
                             run("导出 TextBundle…", "export.textBundle", true),
                             run("导出网页（可展开折叠）…", "export.webPage", true),
@@ -769,6 +777,13 @@ impl App {
                         "AI 协作",
                         vec![
                             entry(
+                                "分支问答…",
+                                Action::Workspace("assist.question"),
+                                None,
+                                true,
+                                false,
+                            ),
+                            entry(
                                 "复制 AI 上下文",
                                 Action::Workspace("assist.context"),
                                 None,
@@ -883,6 +898,13 @@ impl App {
                     MenuItem::Submenu(
                         "知识管理",
                         vec![
+                            entry(
+                                "标签与组合搜索…",
+                                Action::Workspace("knowledge.index"),
+                                None,
+                                true,
+                                false,
+                            ),
                             entry(
                                 "导图关系图谱…",
                                 Action::Workspace("knowledge.graph"),

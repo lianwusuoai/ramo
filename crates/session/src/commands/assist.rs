@@ -14,6 +14,8 @@ pub(crate) struct State {
     client: String,
     scope: Option<String>,
     private: bool,
+    question: Option<Value>,
+    serial: u64,
     generation: u64,
     pending: Option<Value>,
     log: VecDeque<Value>,
@@ -80,6 +82,9 @@ impl State {
 }
 
 impl Session {
+    pub fn has_question(&self) -> bool {
+        self.assist.question.is_some()
+    }
     pub fn proposed(&self) -> bool {
         self.assist.pending.is_some()
     }
@@ -106,7 +111,10 @@ impl Session {
         json!({"topics":visible,"scope":self.assist.scope,"private":self.private_branch(),"revision":self.doc().revision()})
     }
     pub fn check_agent(&self, id: &str, args: &Args) -> Result<()> {
-        if matches!(id, "assist.scope" | "assist.apply" | "assist.dismiss") {
+        if matches!(
+            id,
+            "assist.ask" | "assist.recipe" | "assist.scope" | "assist.apply" | "assist.dismiss"
+        ) {
             return Err(error("请由用户在本机确认"));
         }
         if self.assist.scope.is_none() && self.tabs().any(|s| s.assist.scope.is_some()) {
@@ -117,7 +125,7 @@ impl Session {
         };
         if self.private_branch() {
             let allowed = match id {
-                "assist.selection" | "assist.propose" => true,
+                "assist.question" | "assist.answer" | "assist.selection" | "assist.propose" => true,
                 "assist.context" => args
                     .get("topic")
                     .and_then(Value::as_str)
@@ -141,6 +149,8 @@ impl Session {
         match id {
             "assist.selection"
             | "assist.pending"
+            | "assist.question"
+            | "assist.answer"
             | "assist.propose"
             | "assist.log"
             | "assist.context"
@@ -188,6 +198,7 @@ pub(super) fn scope(s: &mut Session, a: &Args) -> Result<Value> {
     }
     if s.assist.scope != id || s.assist.private != private {
         s.assist.snapshots.clear();
+        s.assist.question = None;
         s.assist.generation = s.assist.generation.wrapping_add(1);
     }
     s.assist.private = private;
@@ -470,4 +481,104 @@ pub(super) fn apply(s: &mut Session, a: &Args) -> Result<Value> {
         }
     }
     Ok(json!({"applied":chosen.len(),"added":added}))
+}
+
+pub(super) fn recipe(s: &mut Session, a: &Args) -> Result<Value> {
+    const PREF: &str = "assistPresets";
+    let mut rows = s
+        .preference(PREF)
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    if let Some(name) = text(a, "name").map(str::trim) {
+        let instruction = text(a, "instruction").unwrap_or_default().trim();
+        let mode = text(a, "template").unwrap_or("outline");
+        if name.is_empty()
+            || name.len() > 160
+            || instruction.len() > 4096
+            || !matches!(
+                mode,
+                "outline" | "organize" | "review" | "summarize" | "expand" | "plan"
+            )
+        {
+            return Err(error("请检查名称、提示长度和模板类型"));
+        }
+        rows.retain(|r| r["name"] != name);
+        if rows.len() >= 64 {
+            return Err(error("最多保留 64 个提示模板"));
+        }
+        rows.insert(0,json!({"name":name,"instruction":instruction,"template":mode,"shallow":flag(a,"shallow").unwrap_or(false)}));
+        s.set_preference(PREF, json!(rows))?;
+    }
+    Ok(json!({"items":rows}))
+}
+
+/// 问题由用户在本机显式发布。只在本次文档会话内保留最近一组问答。
+pub(super) fn ask(s: &mut Session, a: &Args) -> Result<Value> {
+    if flag(a, "clear") == Some(true) {
+        s.assist.question = None;
+        return Ok(json!({}));
+    }
+    let root = required_topic(s, a, "topic")?;
+    if s.agent_scope().is_some_and(|id| !within(s.doc(), root, id)) {
+        return Err(error("请选择授权分支内的主题"));
+    }
+    let question = text(a, "instruction")
+        .map(str::trim)
+        .filter(|v| !v.is_empty() && v.len() <= 4096)
+        .ok_or_else(|| error("请填写问题，最多 4096 字节"))?;
+    s.assist.serial = s.assist.serial.wrapping_add(1);
+    let revision = s.doc().revision();
+    let topic = super::id_of(s, root);
+    let request = digest(&json!([s.assist.serial, topic, revision, question]));
+    let value = json!({"topic":topic,"request":request,"revision":revision,"instruction":question});
+    s.assist.question = Some(value.clone());
+    Ok(value)
+}
+pub(super) fn question(s: &mut Session, _: &Args) -> Result<Value> {
+    let Some(value) = s.assist.question.as_ref() else {
+        return Ok(json!({}));
+    };
+    if value["revision"] != s.doc().revision() {
+        return Ok(json!({"stale":true}));
+    }
+    Ok(value.clone())
+}
+pub(super) fn answer(s: &mut Session, a: &Args) -> Result<Value> {
+    let mut q = question(s, a)?;
+    if q["request"].is_null()
+        || q["request"].as_str() != text(a, "request")
+        || !q["answer"].is_null()
+    {
+        return Err(error("问题已失效或已回答"));
+    }
+    let root = q["topic"]
+        .as_str()
+        .ok_or_else(|| error("问题没有目标分支"))?;
+    let reply = text(a, "text")
+        .map(str::trim)
+        .filter(|v| !v.is_empty() && v.len() <= 16000)
+        .ok_or_else(|| error("回答需要 1 到 16000 字节"))?;
+    let ids = a
+        .get("sources")
+        .and_then(Value::as_array)
+        .filter(|v| !v.is_empty() && v.len() <= 32)
+        .ok_or_else(|| error("请提供 1 至 32 个主题 ID 作为依据"))?;
+    let mut sources = Vec::new();
+    let mut seen = HashSet::new();
+    for id in ids {
+        let key = id
+            .as_str()
+            .and_then(|v| s.doc().find(v))
+            .filter(|k| within(s.doc(), *k, root))
+            .ok_or_else(|| error("引用必须来自提问分支"))?;
+        if seen.insert(key)
+            && let Some(t) = s.doc().topic(key)
+        {
+            sources.push(json!({"topic":id,"title":t.title_str()}));
+        }
+    }
+    q["answer"] = json!({"text":reply,"sources":sources,"client":s.assist.client});
+    s.assist.question = Some(q);
+    Ok(json!({"accepted":true}))
 }

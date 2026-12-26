@@ -37,6 +37,7 @@ pub(super) struct Panel {
     label: String,
     query: String,
     state: usize,
+    incoming: bool,
     focus: bool,
 }
 fn list(v: &Value) -> &[Value] {
@@ -61,6 +62,7 @@ impl App {
             label: String::new(),
             query,
             state: 0,
+            incoming: false,
             focus: true,
         };
         self.refresh_knowledge(&mut p);
@@ -101,6 +103,19 @@ impl App {
             return;
         }
         let args = match p.mode {
+            "knowledge.index" => {
+                let mut args = json!({"query":p.query});
+                if p.incoming && p.source.is_some() {
+                    args["target"] = json!(p.source);
+                }
+                if !p.label.is_empty() {
+                    args["label"] = json!(p.label);
+                }
+                if p.state > 0 {
+                    args["state"] = json!(["", "todo", "done"][p.state]);
+                }
+                args
+            }
             "knowledge.history" => json!({"topic":p.source}),
             "knowledge.links" => json!({"query":p.query}),
             "knowledge.collection" if !p.name.is_empty() => json!({"name":p.name}),
@@ -132,6 +147,7 @@ impl App {
             }
         }
         let title = match p.mode {
+            "knowledge.index" => "标签与组合搜索…",
             "knowledge.graph" => "导图关系图谱…",
             "knowledge.similar" => "相似主题…",
             "knowledge.collection" => "智能收藏…",
@@ -141,7 +157,7 @@ impl App {
         };
         egui::Window::new(tr(title)).id(egui::Id::unique("knowledge")).default_width(500.).open(&mut open).show(ctx,|ui|{
             if p.revision!=self.session.doc().revision(){
-                if p.mode=="knowledge.collection" {self.refresh_knowledge(&mut p);}
+                if matches!(p.mode,"knowledge.collection"|"knowledge.index") {self.refresh_knowledge(&mut p);}
                 else {if ui.button(tr("导图已修改，请重新检查")).clicked(){self.refresh_knowledge(&mut p);} return;}
             }
             match p.mode{
@@ -160,6 +176,7 @@ impl App {
                         draw_graph(ui,&p.result);
                     }else{ui.weak(tr("按标题相似度排列，只列出前 200 条。"));}
                 }
+                "knowledge.index"=>self.index_controls(ui,&mut p),
                 "knowledge.collection"=>self.collection_controls(ui,&mut p),
                 "knowledge.links"=>{
                     let prompt=ui.weak(tr("选择目标建立双向链接。已有链接不会被覆盖。"));
@@ -224,6 +241,50 @@ impl App {
         if open && !finish {
             self.knowledge = Some(p);
         }
+    }
+    fn index_controls(&mut self, ui: &mut egui::Ui, p: &mut Panel) {
+        let label = ui.label(tr("检索标题、备注、标签，空格分隔"));
+        let input = ui.text_edit_singleline(&mut p.query).labelled_by(label.id);
+        if std::mem::take(&mut p.focus) {
+            input.request_focus();
+        }
+        let mut update = input.changed();
+        ui.horizontal_wrapped(|ui| {
+            for (i, label) in ["全部", "未完成", "已完成"].iter().enumerate() {
+                update |= ui.selectable_value(&mut p.state, i, tr(label)).changed();
+            }
+            update |= ui
+                .add_enabled(
+                    p.source.is_some(),
+                    egui::Checkbox::new(&mut p.incoming, tr("仅显示指向选中主题的链接")),
+                )
+                .changed();
+        });
+        egui::ScrollArea::vertical()
+            .id_salt("index-tags")
+            .max_height(85.)
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    update |= ui
+                        .selectable_value(&mut p.label, String::new(), tr("所有标签"))
+                        .changed();
+                    if let Some(tags) = p.result["labels"].as_object() {
+                        for (label, count) in tags {
+                            if ui
+                                .selectable_label(&p.label == label, format!("{label} · {count}"))
+                                .clicked()
+                            {
+                                p.label = label.clone();
+                                update = true;
+                            }
+                        }
+                    }
+                });
+            });
+        if update {
+            self.refresh_knowledge(p);
+        }
+        ui.weak(message("匹配 {} 个主题", &[&p.result["total"]]));
     }
     fn collection_controls(&mut self, ui: &mut egui::Ui, p: &mut Panel) {
         let Ok(v) = self

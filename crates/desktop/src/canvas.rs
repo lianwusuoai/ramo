@@ -1815,6 +1815,30 @@ impl App {
                 );
             }
 
+            if let Some((added, rename)) = self.proposal_mark(node.topic) {
+                let mut at = rect.left_top() - egui::vec2(0., 4.);
+                for (visible, color, text) in [
+                    (rename, Color32::from_rgb(174, 76, 15), "→".to_owned()),
+                    (
+                        added > 0,
+                        Color32::from_rgb(12, 116, 81),
+                        format!("+{added}"),
+                    ),
+                ] {
+                    if visible {
+                        let galley = painter.layout_no_wrap(
+                            text,
+                            egui::FontId::proportional(12.),
+                            Color32::WHITE,
+                        );
+                        let size = galley.size() + egui::vec2(8., 4.);
+                        let badge = Rect::from_min_size(at - egui::vec2(0., size.y), size);
+                        painter.rect_filled(badge, 4., color);
+                        painter.galley(badge.min + egui::vec2(4., 2.), galley, Color32::WHITE);
+                        at.x += size.x + 2.;
+                    }
+                }
+            }
             // 折叠标记：折叠时显示藏起来的数量，展开时只在选中的主题上显示。
             let folded = node.hidden > 0;
             if folded || (selected == Some(node.topic) && self.has_children(node)) {

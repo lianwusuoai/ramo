@@ -164,10 +164,49 @@ fn collect(doc: &Document, rule: &Value, isolated: bool) -> Value {
     }
     let q = rule["query"].as_str().unwrap_or_default().to_lowercase();
     let mut rows = Vec::new();
+    let search = rule["search"] == true;
+    let mut labels = std::collections::BTreeMap::<&str, usize>::new();
+    let words = q.split_whitespace().collect::<Vec<_>>();
+    let target = rule["target"].as_str().map(|id| format!("xmind:#{id}"));
     let mut n = 0;
     for page in doc.sheets() {
         for t in doc.walk(page.root).filter_map(|k| doc.topic(k)) {
-            if !t.title_str().to_lowercase().contains(&q) {
+            if search {
+                let tags = t
+                    .extra
+                    .get("labels")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .collect::<BTreeSet<_>>();
+                for l in &tags {
+                    *labels.entry(l).or_default() += 1;
+                }
+                if let Some(href) = &target
+                    && t.extra.get("href").and_then(Value::as_str) != Some(href.as_str())
+                {
+                    continue;
+                }
+                if !words.is_empty() {
+                    let note = t
+                        .extra
+                        .get("notes")
+                        .and_then(|v| v.pointer("/plain/content"))
+                        .and_then(Value::as_str)
+                        .unwrap_or_default();
+                    let body = format!(
+                        "{} {} {}",
+                        t.title_str(),
+                        note,
+                        tags.into_iter().collect::<Vec<_>>().join(" ")
+                    )
+                    .to_lowercase();
+                    if !words.iter().all(|w| body.contains(w)) {
+                        continue;
+                    }
+                }
+            } else if !t.title_str().to_lowercase().contains(&q) {
                 continue;
             }
             if let Some(label) = rule["label"].as_str()
@@ -210,7 +249,11 @@ fn collect(doc: &Document, rule: &Value, isolated: bool) -> Value {
             }
         }
     }
-    json!({"items":rows,"total":n,"incomplete":n>500})
+    let mut out = json!({"items":rows,"total":n,"incomplete":n>500});
+    if search {
+        out["labels"] = json!(labels);
+    }
+    out
 }
 pub(super) fn orphans(s: &mut Session, _: &Args) -> Result<Value> {
     Ok(collect(s.doc(), &Value::Null, true))
@@ -293,4 +336,16 @@ pub(super) fn restore(s: &mut Session, a: &Args) -> Result<Value> {
     })?;
     branch::connect(s, sheet, root, lines)?;
     Ok(json!({"topic":id_of(s,root),"topics":s.doc().walk(root).count()}))
+}
+
+pub(super) fn index(s: &mut Session, a: &Args) -> Result<Value> {
+    if text(a, "state").is_some_and(|v| !matches!(v, "todo" | "done")) {
+        return Err(bad("无效的任务状态"));
+    }
+    if a.contains_key("target") {
+        required_topic(s, a, "target")?;
+    }
+    let mut rule = json!(a);
+    rule["search"] = json!(true);
+    Ok(collect(s.doc(), &rule, false))
 }

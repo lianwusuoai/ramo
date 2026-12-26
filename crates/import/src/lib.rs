@@ -11,6 +11,7 @@
 
 mod freemind;
 mod markdown;
+mod mermaid;
 mod mindmanager;
 mod mindnode;
 mod opml;
@@ -21,6 +22,7 @@ mod xml;
 
 pub use freemind::parse as freemind;
 pub use markdown::parse as markdown;
+pub use mermaid::parse as mermaid;
 pub use mindmanager::parse as mindmanager;
 pub use mindnode::parse as mindnode;
 pub use opml::parse as opml;

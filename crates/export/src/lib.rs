@@ -29,6 +29,7 @@ pub use raster::{
 };
 pub use video::{PitchSlide, render_pitch_mp4};
 mod markdown;
+mod mermaid;
 mod office;
 mod opml;
 mod pdf;
@@ -38,6 +39,7 @@ mod tree;
 mod web;
 
 pub use markdown::{markdown, markdown_with};
+pub use mermaid::mermaid;
 pub use office::pptx_pitch;
 pub use office::{docx, pptx, xlsx, xlsx_table};
 pub use opml::opml;

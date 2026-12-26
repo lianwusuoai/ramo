@@ -1072,3 +1072,26 @@ AI 私密模式	AI 私密模式	Private AI mode
 仅限制写入时，助手可读整图，能直接修改授权分支的标题和备注、添加子主题。	僅限制寫入時，助手可讀整圖，能直接修改授權分支的標題和備註、新增子主題。	Write limits alone allow reading the whole map and editing titles, notes and adding children in the branch.
 同步缩放	同步縮放	Sync zoom
 单击定位，双击编辑标题	點一下定位，按兩下編輯標題	Click to locate, double-click to edit the title
+Mermaid (.mmd)…	Mermaid (.mmd)…	Mermaid (.mmd)…
+导出 Mermaid 层级…	匯出 Mermaid 階層…	Export Mermaid outline…
+导图.mmd	心智圖.mmd	Map.mmd
+标签与组合搜索…	標籤與組合搜尋…	Tags and filters…
+检索标题、备注、标签，空格分隔	搜尋標題、備註、標籤，以空格分隔	Search titles, notes and tags with space-separated keywords
+仅显示指向选中主题的链接	只顯示指向選取主題的連結	Only links to the selected topic
+所有标签	所有標籤	All tags
+常用提示模板	常用提示範本	Prompt presets
+仅在本机保存提示、模板和层数。同名更新，不含导图数据。	僅在本機儲存提示、範本和層數。同名更新，不含心智圖資料。	Save instructions, template and depth locally. The same name updates a preset. No map data is added.
+模板名称	範本名稱	Preset name
+保存提示模板	儲存提示範本	Save preset
+或在此粘贴回答	或在此貼上回答	Or paste an answer here
+引用当前选中主题并提交回答	引用目前選取主題並提交回答	Cite the selected topic and submit answer
+分支问答…	分支問答…	Branch Q&A…
+分支问答	分支問答	Branch Q&A
+向已连接的助手提问	向已連線的助手提問	Ask the connected assistant
+仅保留最近一组问答。提交后请让助手读取问题，不会自动调用模型。	僅保留最近一組問答。提交後請讓助手讀取問題，不會自動呼叫模型。	Only the latest exchange is kept. Ask your assistant to read the question. No model is called automatically.
+提交分支问题	提交分支問題	Submit question
+清除问答	清除問答	Clear conversation
+导图已经修改，请重新提问。	心智圖已修改，請重新提問。	Map changed. Ask again.
+等待助手读取并回答	等待助手讀取並回答	Waiting for the assistant to read and answer
+绿色为新增，橙色为改名。勾选子项会带上上级，只采用勾选项。	綠色為新增，橙色為改名。勾選子項會帶上上級，只採用勾選項。	Green marks additions, orange marks renames. Selecting a child selects its parents. Only checked changes are applied.
+已选 {} 项，涉及 {} 个原主题	已選 {} 項，涉及 {} 個原主題	{} selected changes on {} existing topics
