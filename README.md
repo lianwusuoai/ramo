@@ -4,7 +4,7 @@
   <h3>A free mind mapping app that opens and edits your .xmind files</h3>
   <p>No account · Works offline · No watermark · Open source</p>
   <p>
-    <a href="https://github.com/wang5333/ramo/releases/download/0.17/Ramo-0.17-macos-universal.dmg"><strong>Download for Mac</strong></a> · <a href="https://github.com/wang5333/ramo/releases/download/0.17/Ramo-0.17-windows-x64-setup.exe"><strong>Download for Windows</strong></a> · <a href="https://github.com/wang5333/ramo/releases/download/0.17/Ramo-0.17-linux-amd64.deb"><strong>Download for Linux</strong></a>
+    <a href="https://github.com/wang5333/ramo/releases/download/0.18/Ramo-0.18-macos-universal.dmg"><strong>Download for Mac</strong></a> · <a href="https://github.com/wang5333/ramo/releases/download/0.18/Ramo-0.18-windows-x64-setup.exe"><strong>Download for Windows</strong></a> · <a href="https://github.com/wang5333/ramo/releases/download/0.18/Ramo-0.18-linux-amd64.deb"><strong>Download for Linux</strong></a>
   </p>
   <p><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></p>
 </div>
@@ -12,6 +12,13 @@
 <p align="center"><a href="docs/examples/stargazing-en.xmind"><img src="docs/examples/stargazing-en.svg" alt="A stargazing plan made in Ramo, with branches for the schedule, location, targets and gear"></a></p>
 
 <p align="center">Exported from Ramo. <a href="docs/examples/stargazing-en.xmind">Get the original file</a> and keep editing.</p>
+
+## New in [Ramo 0.18](docs/release-notes-0.18.md)
+
+- **Turn meeting notes into a map.** Select a topic and open **Edit → AI collaboration**. Paste text or choose a Word, Markdown or text file. Review the outline and accept the branches you want.
+- **Edit by typing.** Try `add Design, Testing`. Common additions and renames work offline. Connect an MCP assistant for more complex requests. Ramo includes no language model.
+- **Find related ideas across maps.** Search for “budget” to find topics about cost and spending. Pick a folder, inspect the matches, then choose which topics to link.
+- **Compare revisions side by side.** Focus on one branch, sync zoom and check links to other maps. You can also track recurring tasks and exchange Mermaid outlines.
 
 ## What you can do
 
@@ -26,11 +33,11 @@
 
 | Your computer | Download | First launch |
 | --- | --- | --- |
-| Mac (macOS 12 or later) | [DMG](https://github.com/wang5333/ramo/releases/download/0.17/Ramo-0.17-macos-universal.dmg) | Drag Ramo to Applications. If macOS blocks it, go to **System Settings → Privacy & Security** and choose **Open Anyway**. |
-| Windows (64-bit) | [Installer](https://github.com/wang5333/ramo/releases/download/0.17/Ramo-0.17-windows-x64-setup.exe) | Run the installer. If a blue warning appears, choose **More info → Run anyway**. [Portable EXE](https://github.com/wang5333/ramo/releases/download/0.17/Ramo-0.17-windows-x64.exe) also available. |
-| Linux (64-bit) | [DEB](https://github.com/wang5333/ramo/releases/download/0.17/Ramo-0.17-linux-amd64.deb) · [tar.gz](https://github.com/wang5333/ramo/releases/download/0.17/Ramo-0.17-linux-amd64.tar.gz) | Install the DEB on Debian or Ubuntu. On other systems, unpack the archive. |
+| Mac (macOS 12 or later) | [DMG](https://github.com/wang5333/ramo/releases/download/0.18/Ramo-0.18-macos-universal.dmg) | [ZIP](https://github.com/wang5333/ramo/releases/download/0.18/Ramo-0.18-macos-universal.zip) also available. Drag Ramo to Applications. If macOS blocks it, go to **System Settings → Privacy & Security** and choose **Open Anyway**. |
+| Windows (64-bit) | [Installer](https://github.com/wang5333/ramo/releases/download/0.18/Ramo-0.18-windows-x64-setup.exe) | Run the installer. If a blue warning appears, choose **More info → Run anyway**. [Portable EXE](https://github.com/wang5333/ramo/releases/download/0.18/Ramo-0.18-windows-x64.exe) also available. |
+| Linux (64-bit) | [DEB](https://github.com/wang5333/ramo/releases/download/0.18/Ramo-0.18-linux-amd64.deb) · [tar.gz](https://github.com/wang5333/ramo/releases/download/0.18/Ramo-0.18-linux-amd64.tar.gz) | Install the DEB on Debian or Ubuntu. On other systems, unpack the archive. |
 
-You see these warnings because Ramo doesn’t have a paid developer certificate yet. Download it only from this project’s [release page](https://github.com/wang5333/ramo/releases/tag/0.17). You can check your file against the [SHA-256 list](https://github.com/wang5333/ramo/releases/download/0.17/SHA256SUMS.txt) first. The Mac download also includes an Intel version, but we haven’t tried it on an Intel Mac.
+You see these warnings because Ramo doesn’t have a paid developer certificate yet. Download it only from this project’s [release page](https://github.com/wang5333/ramo/releases/tag/0.18). You can check your file against the [SHA-256 list](https://github.com/wang5333/ramo/releases/download/0.18/SHA256SUMS.txt) first. The Mac download also includes an Intel version, but we haven’t tried it on an Intel Mac.
 
 Ramo follows your system language. You can also choose from 15 languages on the home screen. Some templates and error messages appear in English when you use a language other than English or Chinese.
 
@@ -41,7 +48,7 @@ Starting with 0.17, Ramo checks this project’s GitHub release page for a new v
 - **Try it on a copy** and keep a backup of important files. Ramo is changing quickly.
 - **Maps won’t look identical to Xmind.** Fonts, floating topics, complex connectors and embedded tables can differ.
 - **Very old files are view-only.** This applies to maps saved by XMind 8 or earlier.
-- **Mac gets the most hands-on testing.** The Windows and Linux versions rely mainly on automated tests, and so do many features new in 0.17.
+- **Mac gets the most hands-on testing.** The Windows and Linux versions rely mainly on automated tests, and so do many features new in 0.18.
 
 We edited 15 files back and forth between Xmind 27 and Ramo, and the content carried over each time. See the [test record (Chinese)](docs/interop-desktop.md).
 
@@ -69,7 +76,7 @@ We opened seven public files once each on the same M1 Pro Mac and took the media
 
 Build the `mm` command-line tool as shown below, then add it to an assistant that supports MCP. `mm mcp --attach` controls the open Ramo window. `mm mcp` works on files without a window.
 
-Ask the assistant to list its planned changes before it makes them. It will process the contents of your map, so check its privacy terms first. [Setup guide (Chinese)](docs/agents.md)
+In the open window, restrict access to one branch and ask for suggestions you can review. These controls apply only to the attached session. It will process the contents of your map, so check its privacy terms first. [Setup guide (Chinese)](docs/agents.md)
 
 </details>
 
