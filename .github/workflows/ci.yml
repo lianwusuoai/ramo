@@ -141,7 +141,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y fonts-noto-cjk
       - run: cargo test --workspace --exclude mm-desktop --locked --no-fail-fast
       - name: 无窗口验证分支问答、分享选项、分屏、搜索和 Mermaid
-        run: cargo test -p mm-desktop --test it --locked upgrade_
+        run: cargo test -p mm-desktop --test it --locked -- upgrade_ native_ai_
       - name: 在独立空白导图上验证 MCP 客户端
         run: |
           cargo build --locked -p mm-cli

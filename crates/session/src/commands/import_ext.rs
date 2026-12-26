@@ -14,7 +14,7 @@ use serde_json::{Map, Value, json};
 use std::io::Read;
 use std::path::Path;
 
-fn read_bounded(path: &Path) -> Result<Vec<u8>, CommandError> {
+pub(super) fn read_bounded(path: &Path) -> Result<Vec<u8>, CommandError> {
     let mut bytes = Vec::new();
     std::fs::File::open(path)?
         .take(MAX_INPUT_BYTES as u64 + 1)
@@ -777,6 +777,20 @@ pub(super) fn import_word(session: &mut Session, args: &Args) -> Result<Value, C
         .unwrap_or("Word 文档")
         .to_string();
 
+    let read = word_outline(path, &stem, session.export_word("表格"))?;
+    let sheet_title = text(args, "title").map_or(stem, str::to_string);
+    let mut result = insert_outline_sheet(session, &read.outline, sheet_title)?;
+    if let Some(map) = result.as_object_mut() {
+        map.insert("tables".into(), json!(read.tables));
+        map.insert("tableCells".into(), json!(read.cells));
+    }
+    Ok(result)
+}
+pub(super) fn word_outline(
+    path: &Path,
+    stem: &str,
+    table: &str,
+) -> Result<mm_import::WordOutline, CommandError> {
     let raw = read_bounded(path)?;
     let package = mm_format_xmind::open(raw)?.package;
     let document = package
@@ -790,16 +804,10 @@ pub(super) fn import_word(session: &mut Session, args: &Args) -> Result<Value, C
             styles: styles.as_deref(),
             links: links.as_deref(),
         },
-        &stem,
-        session.export_word("表格"),
+        stem,
+        table,
     )?;
-    let sheet_title = text(args, "title").map_or(stem, str::to_string);
-    let mut result = insert_outline_sheet(session, &read.outline, sheet_title)?;
-    if let Some(map) = result.as_object_mut() {
-        map.insert("tables".into(), json!(read.tables));
-        map.insert("tableCells".into(), json!(read.cells));
-    }
-    Ok(result)
+    Ok(read)
 }
 
 /// 5. `import.customTheme`：导入 `.xtheme` 自定义风格，并可选应用到指定画布（可撤销）。

@@ -38,6 +38,8 @@ pub(super) struct Panel {
     query: String,
     state: usize,
     incoming: bool,
+    notes: bool,
+    vectors: Option<PathBuf>,
     focus: bool,
 }
 fn list(v: &Value) -> &[Value] {
@@ -63,6 +65,8 @@ impl App {
             query,
             state: 0,
             incoming: false,
+            notes: false,
+            vectors: None,
             focus: true,
         };
         self.refresh_knowledge(&mut p);
@@ -71,7 +75,14 @@ impl App {
     fn refresh_knowledge(&mut self, p: &mut Panel) {
         p.revision = self.session.doc().revision();
         p.result = Value::Null;
-        if matches!(p.mode, "knowledge.graph" | "knowledge.similar") {
+        let semantic = matches!(p.mode, "knowledge.semantic" | "knowledge.recommend");
+        if p.mode == "knowledge.semantic" && p.query.trim().is_empty() {
+            p.worker = None;
+            return;
+        }
+        if semantic || matches!(p.mode, "knowledge.graph" | "knowledge.similar") {
+            let related = p.mode == "knowledge.recommend";
+            let args = json!({"topic":p.source,"query":p.query,"folder":p.folder,"notes":p.notes,"vectors":p.vectors});
             let doc = self.session.doc().clone();
             let path = self.session.path().map(PathBuf::from);
             let root = if p.mode == "knowledge.similar" {
@@ -86,13 +97,19 @@ impl App {
             let start = std::thread::Builder::new()
                 .name("knowledge".into())
                 .spawn(move || {
-                    let output = mm_session::scan_knowledge(
-                        &doc,
-                        path.as_deref(),
-                        dir.as_deref(),
-                        root.as_deref(),
-                        &|| stop.load(Ordering::Relaxed),
-                    );
+                    let output = if semantic && let Some(args) = args.as_object() {
+                        mm_session::scan_semantic(&doc, path.as_deref(), args, related, &|| {
+                            stop.load(Ordering::Relaxed)
+                        })
+                    } else {
+                        mm_session::scan_knowledge(
+                            &doc,
+                            path.as_deref(),
+                            dir.as_deref(),
+                            root.as_deref(),
+                            &|| stop.load(Ordering::Relaxed),
+                        )
+                    };
                     let _ = tx.send(output.map_err(|e| e.to_string()));
                 });
             if let Err(e) = start {
@@ -148,6 +165,8 @@ impl App {
         }
         let title = match p.mode {
             "knowledge.index" => "标签与组合搜索…",
+            "knowledge.semantic" => "跨图语义搜索…",
+            "knowledge.recommend" => "智能知识关联…",
             "knowledge.graph" => "导图关系图谱…",
             "knowledge.similar" => "相似主题…",
             "knowledge.collection" => "智能收藏…",
@@ -161,6 +180,10 @@ impl App {
                 else {if ui.button(tr("导图已修改，请重新检查")).clicked(){self.refresh_knowledge(&mut p);} return;}
             }
             match p.mode{
+                "knowledge.semantic"|"knowledge.recommend"=>{
+                    self.semantic_controls(ui,&mut p);
+                    if p.worker.is_some(){ui.spinner();return}
+                }
                 "knowledge.similar"|"knowledge.graph"=>{
                     ui.horizontal(|ui|{
                         if ui.button(tr("另查文件夹…")).clicked() && let Some(dir)=self.dialogs.pick_folder(){
@@ -219,7 +242,9 @@ impl App {
                         let context=if !target.is_empty(){format!("{} → {}",name(path),name(target))}
                             else{format!("{}  {}  {}",name(path),string(&row["sheet"]),string(&row["under"]))};
                         ui.horizontal_wrapped(|ui|{
-                            if let Some(score)=row["score"].as_u64(){ui.strong(format!("{score}%"));}
+                            if let Some(score)=row["score"].as_u64(){
+                                if row["reason"].is_string(){ui.strong(score.to_string());}else{ui.strong(format!("{score}%"));}
+                            }
                             if p.mode=="knowledge.history"{ui.label(title);}
                             else if p.mode=="knowledge.links"{
                                 let clear=|id:&str|self.session.doc().find(id).and_then(|k|self.session.doc().topic(k)).is_some_and(|t|!t.extra.contains_key("href"));
@@ -233,6 +258,18 @@ impl App {
                                 finish=true;
                             }
                             ui.weak(context).on_hover_text(format!("{path}\n{target}"));
+                            if let Some(reason)=row["reason"].as_str(){
+                                ui.weak(reason);
+                                if p.mode=="knowledge.recommend" && let Some(source)=p.source.as_deref(){
+                                    let clear=|id:&str|self.session.doc().find(id).and_then(|k|self.session.doc().topic(k)).is_some_and(|t|!t.extra.contains_key("href"));
+                                    let other=row["current"]==false;
+                                    let enabled=self.editable()&&clear(source)&&(other||clear(id));
+                                    if ui.add_enabled(enabled,egui::Button::new(tr(if other{"跨图链接"}else{"建立双链"}))).on_disabled_hover_text(tr("已有链接不会被覆盖")).clicked(){
+                                        finish=if other{self.run("insert.mapLink",json!({"topic":source,"path":path,"target":id})).is_some()}
+                                            else{self.run("insert.topicLink",json!({"topic":source,"target":id,"backlink":true})).is_some()};
+                                    }
+                                }
+                            }
                         });
                     });
                 }
@@ -240,6 +277,100 @@ impl App {
         });
         if open && !finish {
             self.knowledge = Some(p);
+        }
+    }
+    fn semantic_controls(&mut self, ui: &mut egui::Ui, p: &mut Panel) {
+        let related = p.mode == "knowledge.recommend";
+        let mut search = false;
+        if related {
+            if let Some(t) = p
+                .source
+                .as_deref()
+                .and_then(|id| self.session.doc().find(id))
+                .and_then(|k| self.session.doc().topic(k))
+            {
+                ui.strong(message(
+                    "参考主题 · {}",
+                    &[&crate::listed_title(t.title_str())],
+                ));
+            }
+        } else {
+            let label = ui.label(tr("输入概念或短语，如“项目预算”"));
+            let field = ui.text_edit_singleline(&mut p.query).labelled_by(label.id);
+            if std::mem::take(&mut p.focus) {
+                field.request_focus();
+            }
+            if field.changed() {
+                p.result = Value::Null;
+                p.worker = None;
+            }
+            search = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        }
+        ui.horizontal_wrapped(|ui| {
+            if ui.button(tr("另查文件夹…")).clicked()
+                && let Some(dir) = self.dialogs.pick_folder()
+            {
+                p.folder = Some(dir);
+                search = true;
+            }
+            if p.folder.is_some() && ui.button(tr("仅当前导图")).clicked() {
+                p.folder = None;
+                search = true;
+            }
+            if ui.checkbox(&mut p.notes, tr("同时检索备注")).changed() {
+                search = true;
+            }
+            if ui
+                .add_enabled(
+                    related || !p.query.trim().is_empty(),
+                    egui::Button::new(tr(if related {
+                        "重新推荐"
+                    } else {
+                        "查找相关主题"
+                    })),
+                )
+                .clicked()
+            {
+                search = true;
+            }
+        });
+        if let Some(dir) = &p.folder {
+            ui.weak(dir.display().to_string());
+        }
+        ui.collapsing(tr("本地词向量（可选）"), |ui| {
+            if ui.button(tr("选择 .vec 文件…")).clicked()
+                && let Some(f) = self.dialogs.open_file("Word2Vec", &["vec"])
+            {
+                p.vectors = Some(f);
+                search = true;
+            }
+            if let Some(f) = &p.vectors {
+                ui.weak(f.display().to_string());
+            }
+            if p.vectors.is_some() && ui.button(tr("停用词向量")).clicked() {
+                p.vectors = None;
+                search = true;
+            }
+        });
+        if search {
+            self.refresh_knowledge(p);
+        }
+        if let Some(count) = p.result["files"].as_u64() {
+            ui.weak(message(
+                "已查 {} 份导图 · 按相关度排序，分数仅供参考",
+                &[&count],
+            ));
+            let failed = list(&p.result["unreadable"]);
+            if !failed.is_empty() {
+                ui.colored_label(
+                    ui.visuals().warn_fg_color,
+                    message("未能检查 {} 份文件", &[&failed.len()]),
+                )
+                .on_hover_text(failed.iter().map(string).collect::<Vec<_>>().join("\n"));
+            }
+            if p.vectors.is_some() {
+                ui.weak(message("词向量扩展 {} 个词", &[&p.result["vectorTerms"]]));
+            }
         }
     }
     fn index_controls(&mut self, ui: &mut egui::Ui, p: &mut Panel) {

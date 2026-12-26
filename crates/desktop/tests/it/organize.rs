@@ -649,3 +649,105 @@ fn upgrade_preview_nested_children_selects_parent_only_as_needed() {
     h.run();
     assert!(children_of(&h, "原主题").is_empty());
 }
+
+fn wait_native(h: &mut Harness<'_, App>, label: &str) {
+    for _ in 0..300 {
+        h.step();
+        if h.query_by_label(label).is_some() {
+            h.run_steps(3);
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("找不到 {label}");
+}
+
+#[test]
+fn native_ai_edit_then_document_from_canvas() {
+    let mut h = harness();
+    let r = root_id(&h);
+    let a = add(&mut h, &r, "产品");
+    h.state_mut().select(Some(&a));
+    h.run();
+    open(&mut h, Action::Workspace("assist.intent"));
+    h.get_by_label("希望怎样调整这条分支？").click();
+    h.run_steps(3);
+    type_text(&mut h, "新增设计、开发");
+    press_button(&mut h, "离线生成建议");
+    assert!(children_of(&h, "产品").is_empty());
+    press_button(&mut h, "全选");
+    press_button(&mut h, "采用选中建议");
+    assert_eq!(children_of(&h, "产品"), ["设计", "开发"]);
+    h.state_mut().perform(Action::Undo);
+    h.state_mut().select(Some(&a));
+    open(&mut h, Action::Workspace("assist.document"));
+    h.get_by_label("粘贴正文或 Markdown").click();
+    h.run_steps(3);
+    type_text(&mut h, "# 周会\n## 结论\n- 周五发布");
+    press_button(&mut h, "离线生成建议");
+    press_button(&mut h, "全选");
+    press_button(&mut h, "采用选中建议");
+    assert_eq!(children_of(&h, "结论"), ["周五发布"]);
+    h.state_mut().perform(Action::Undo);
+    assert!(children_of(&h, "产品").is_empty());
+}
+
+#[test]
+fn native_ai_search_jump_and_link_recommendation() {
+    let mut h = harness();
+    let r = root_id(&h);
+    let a = add(&mut h, &r, "控制成本");
+    let b = add(&mut h, &r, "经费上限");
+    h.state_mut().select(Some(&r));
+    h.run();
+    open(&mut h, Action::Workspace("knowledge.semantic"));
+    type_text(&mut h, "预算");
+    press_button(&mut h, "查找相关主题");
+    wait_native(&mut h, "控制成本");
+    press_button(&mut h, "控制成本");
+    assert_eq!(h.state().selected(), Some(a.as_str()));
+    open(&mut h, Action::Workspace("knowledge.recommend"));
+    wait_native(&mut h, "建立双链");
+    press_button(&mut h, "建立双链");
+    let doc = h.state().session().doc();
+    for (id, target) in [(&a, &b), (&b, &a)] {
+        assert_eq!(
+            doc.topic(doc.find(id).unwrap()).unwrap().extra["href"],
+            format!("xmind:#{target}")
+        );
+    }
+    h.state_mut().perform(Action::Undo);
+    let doc = h.state().session().doc();
+    assert!(
+        !doc.topic(doc.find(&a).unwrap())
+            .unwrap()
+            .extra
+            .contains_key("href")
+    );
+}
+
+#[test]
+fn native_ai_complex_request_is_not_an_edit() {
+    let mut h = harness();
+    let r = root_id(&h);
+    h.state_mut().select(Some(&r));
+    h.run();
+    open(&mut h, Action::Workspace("assist.intent"));
+    h.get_by_label("希望怎样调整这条分支？").click();
+    h.run_steps(3);
+    type_text(&mut h, "把这个主题拆成三周的交付计划");
+    press_button(&mut h, "交给助手整理");
+    let q = run(&mut h, "assist.question", json!({}));
+    assert_eq!(q["purpose"], "edit");
+    run(
+        &mut h,
+        "assist.propose",
+        json!({"request":q["request"],"items":[{"kind":"add","topic":r,"title":"第一周"}]}),
+    );
+    h.run_steps(5);
+    h.get_by_label("采用选中建议");
+    assert!(children_of(&h, "中心主题").is_empty());
+    press_button(&mut h, "全选");
+    press_button(&mut h, "采用选中建议");
+    assert_eq!(children_of(&h, "中心主题"), ["第一周"]);
+}

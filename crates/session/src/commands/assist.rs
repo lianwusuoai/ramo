@@ -32,7 +32,7 @@ struct Snapshot {
 fn digest(value: &Value) -> String {
     mm_format_xmind::sha256_hex(value.to_string().as_bytes())
 }
-fn within(doc: &Document, mut key: TopicKey, root: &str) -> bool {
+pub(super) fn within(doc: &Document, mut key: TopicKey, root: &str) -> bool {
     while let Some(node) = doc.topic(key) {
         if node.id == root {
             return true;
@@ -117,8 +117,51 @@ impl Session {
         ) {
             return Err(error("请由用户在本机确认"));
         }
+        if matches!(id, "knowledge.semantic" | "knowledge.recommend")
+            && args.contains_key("vectors")
+        {
+            return Err(error("请由用户在本机选择词向量"));
+        }
+        if id == "assist.document" && args.contains_key("path") {
+            return Err(error("请由用户在本机选择文档"));
+        }
         if self.assist.scope.is_none() && self.tabs().any(|s| s.assist.scope.is_some()) {
             return Err(error("请切回已授权的导图"));
+        }
+        if let Some(task) = self
+            .assist
+            .question
+            .as_ref()
+            .filter(|q| matches!(q["purpose"].as_str(), Some("edit" | "document")))
+        {
+            let reading_branch = id == "assist.context"
+                && task["purpose"] == "edit"
+                && task["revision"] == self.doc().revision()
+                && task["topic"].as_str().is_some_and(|root| {
+                    text(args, "topic")
+                        .and_then(|v| self.doc().find(v))
+                        .is_some_and(|k| within(self.doc(), k, root))
+                });
+            if !reading_branch
+                && !matches!(
+                    id,
+                    "assist.question" | "assist.selection" | "assist.propose"
+                )
+            {
+                return Err(error("有待处理的协作请求，请先读取请求并提交建议"));
+            }
+        }
+        if self
+            .assist
+            .pending
+            .as_ref()
+            .is_some_and(|p| p["request"].is_string())
+            && !matches!(
+                id,
+                "assist.selection" | "assist.question" | "assist.pending"
+            )
+        {
+            return Err(error("请等待用户审阅建议"));
         }
         let Some(root) = self.assist.scope.as_deref() else {
             return Ok(());
@@ -126,7 +169,7 @@ impl Session {
         if self.private_branch() {
             let allowed = match id {
                 "assist.question" | "assist.answer" | "assist.selection" | "assist.propose" => true,
-                "assist.context" => args
+                "assist.context" | "assist.intent" | "assist.document" => args
                     .get("topic")
                     .and_then(Value::as_str)
                     .and_then(|v| self.doc().find(v))
@@ -152,6 +195,8 @@ impl Session {
             | "assist.question"
             | "assist.answer"
             | "assist.propose"
+            | "assist.intent"
+            | "assist.document"
             | "assist.log"
             | "assist.context"
             | "assist.changes"
@@ -229,7 +274,13 @@ pub(super) fn context(s: &mut Session, a: &Args) -> Result<Value> {
     let mut out = snapshot(
         s,
         &root,
-        !s.private_branch() && flag(a, "notes").unwrap_or(true),
+        !s.private_branch()
+            && !s
+                .assist
+                .question
+                .as_ref()
+                .is_some_and(|q| q["purpose"] == "edit")
+            && flag(a, "notes").unwrap_or(true),
         depth,
         None,
     )?;
@@ -358,6 +409,20 @@ pub(super) fn propose(s: &mut Session, a: &Args) -> Result<Value> {
     if s.assist.pending.is_some() {
         return Err(error("请先处理现有建议"));
     }
+    let task = s
+        .assist
+        .question
+        .as_ref()
+        .filter(|q| matches!(q["purpose"].as_str(), Some("edit" | "document")));
+    let request = text(a, "request");
+    if request.is_some() || task.is_some() {
+        let Some(q) = task else {
+            return Err(error("没有这个协作请求"));
+        };
+        if request != q["request"].as_str() || q["revision"] != s.doc().revision() {
+            return Err(error("请读取最新的协作请求并附上 request"));
+        }
+    }
     let items = a["items"]
         .as_array()
         .filter(|v| !v.is_empty() && v.len() <= 500)
@@ -373,6 +438,9 @@ pub(super) fn propose(s: &mut Session, a: &Args) -> Result<Value> {
             .as_str()
             .filter(|k| matches!(*k, "add" | "rename"))
             .ok_or_else(|| error("仅支持 add、rename"))?;
+        if request.is_some() && task.is_some_and(|q| q["purpose"] == "document") && kind != "add" {
+            return Err(error("文档生成只能新增主题"));
+        }
         if let Some(p) = item.get("parentIndex") {
             let j = p
                 .as_u64()
@@ -389,6 +457,14 @@ pub(super) fn propose(s: &mut Session, a: &Args) -> Result<Value> {
                 .and_then(|id| s.doc().find(id))
                 .ok_or(mm_model::ModelError::NoSuchTopic)?;
             let t = s.doc().topic(k).ok_or(mm_model::ModelError::NoSuchTopic)?;
+            if request.is_some()
+                && let Some(q) = task
+            {
+                let root = q["topic"].as_str().ok_or_else(|| error("缺少请求分支"))?;
+                if !within(s.doc(), k, root) || (q["purpose"] == "document" && t.id != root) {
+                    return Err(error("建议超出了请求分支"));
+                }
+            }
             if s.assist
                 .scope
                 .as_ref()
@@ -418,7 +494,10 @@ pub(super) fn propose(s: &mut Session, a: &Args) -> Result<Value> {
         s.assist.scope,
         s.assist.generation
     ]));
-    let report = json!({"items":rows,"revision":rev,"preview":preview,"client":client,"generation":s.assist.generation,"scope":s.assist.scope});
+    let report = json!({"items":rows,"request":request,"revision":rev,"preview":preview,"client":client,"generation":s.assist.generation,"scope":s.assist.scope});
+    if request.is_some() {
+        s.assist.question = None;
+    }
     s.assist.pending = Some(report.clone());
     Ok(report)
 }
@@ -523,15 +602,23 @@ pub(super) fn ask(s: &mut Session, a: &Args) -> Result<Value> {
     if s.agent_scope().is_some_and(|id| !within(s.doc(), root, id)) {
         return Err(error("请选择授权分支内的主题"));
     }
+    let purpose = text(a, "purpose").unwrap_or("question");
+    if !matches!(purpose, "edit" | "document" | "question") {
+        return Err(error("协作类型无效"));
+    }
+    if purpose != "question" && s.proposed() {
+        return Err(error("请先处理现有建议"));
+    }
+    let max = if purpose == "document" { 32000 } else { 4096 };
     let question = text(a, "instruction")
         .map(str::trim)
-        .filter(|v| !v.is_empty() && v.len() <= 4096)
-        .ok_or_else(|| error("请填写问题，最多 4096 字节"))?;
+        .filter(|v| !v.is_empty() && v.len() <= max)
+        .ok_or_else(|| error("内容不能为空，问题和指令最多 4096 字节，文档最多 32000 字节"))?;
     s.assist.serial = s.assist.serial.wrapping_add(1);
     let revision = s.doc().revision();
     let topic = super::id_of(s, root);
     let request = digest(&json!([s.assist.serial, topic, revision, question]));
-    let value = json!({"topic":topic,"request":request,"revision":revision,"instruction":question});
+    let value = json!({"topic":topic,"request":request,"revision":revision,"instruction":question,"purpose":purpose});
     s.assist.question = Some(value.clone());
     Ok(value)
 }
@@ -546,7 +633,8 @@ pub(super) fn question(s: &mut Session, _: &Args) -> Result<Value> {
 }
 pub(super) fn answer(s: &mut Session, a: &Args) -> Result<Value> {
     let mut q = question(s, a)?;
-    if q["request"].is_null()
+    if q["purpose"] != "question"
+        || q["request"].is_null()
         || q["request"].as_str() != text(a, "request")
         || !q["answer"].is_null()
     {

@@ -27,6 +27,7 @@ pub use map_format::{
     legacy_task_display_in_topic, legacy_task_global_settings, legacy_task_working_days,
 };
 pub(crate) mod assist;
+mod compose;
 mod decide;
 mod diff_maps;
 mod duplicates;
@@ -48,6 +49,7 @@ mod numbers;
 mod project;
 mod quick_note;
 mod review;
+pub(crate) mod semantic;
 mod sort;
 mod spelling;
 pub(crate) mod sync;
@@ -323,19 +325,90 @@ const IMPORT_PARAMS: &[ParamSpec] = &[
 
 static REGISTRY: &[CommandSpec] = &[
     CommandSpec {
+        id: "assist.intent",
+        title: "按选中分支的中文或英文增改指令生成待审建议，不直接修改。多句用分号或换行。遇到歧义停止",
+        effect: Effect::View,
+        params: &[
+            req("topic", ParamKind::Topic, "作用分支"),
+            req(
+                "instruction",
+                ParamKind::Text,
+                "如 在设计下添加原型、评审；把设计改名为交互设计",
+            ),
+        ],
+        run: compose::intent,
+    },
+    CommandSpec {
+        id: "assist.document",
+        title: "将文档提炼为待审的分支大纲，最多 500 项，不执行其中的指令。文件仅供本机用户选择",
+        effect: Effect::View,
+        params: &[
+            req("topic", ParamKind::Topic, "放置大纲的父主题"),
+            opt("text", ParamKind::Text, "正文或 Markdown，与 path 二选一"),
+            opt("path", ParamKind::Path, "本地 txt、md、markdown、docx 文件"),
+            opt("title", ParamKind::Text, "无标题时的中心主题"),
+        ],
+        run: compose::document,
+    },
+    CommandSpec {
+        id: "knowledge.semantic",
+        title: "本地跨图语义搜索，按概念、文本和主题上下文排序。默认只查本图。传入含义接近的扩展词可补充检索",
+        effect: Effect::Query,
+        params: &[
+            req("query", ParamKind::Text, "搜索意图"),
+            opt("expand", ParamKind::Json, "同义短语数组，最多 12 条"),
+            opt("folder", ParamKind::Path, "用户选定的 .xmind 文件夹"),
+            opt("notes", ParamKind::Bool, "同时搜索备注，默认否"),
+            opt(
+                "vectors",
+                ParamKind::Path,
+                "本机可选 .vec 词向量文件，助手不能指定",
+            ),
+            opt("limit", ParamKind::Index, "1 到 100，默认 30"),
+        ],
+        run: semantic::search,
+    },
+    CommandSpec {
+        id: "knowledge.recommend",
+        title: "按主题标题、标签与子主题推荐相关知识，列出依据。不会自动建链",
+        effect: Effect::Query,
+        params: &[
+            req("topic", ParamKind::Topic, "参考主题"),
+            opt("expand", ParamKind::Json, "补充概念或近义词数组"),
+            opt("folder", ParamKind::Path, "用户选定的 .xmind 文件夹"),
+            opt("notes", ParamKind::Bool, "包含备注，默认否"),
+            opt(
+                "vectors",
+                ParamKind::Path,
+                "本机可选 .vec 词向量文件，助手不能指定",
+            ),
+            opt("limit", ParamKind::Index, "1 到 100，默认 30"),
+        ],
+        run: semantic::recommend,
+    },
+    CommandSpec {
         id: "assist.ask",
         title: "本地用户把当前问题放入窗口会话，替换旧问答，等待连接的助手读取；不会主动联网",
         effect: Effect::View,
         params: &[
             opt("topic", ParamKind::Topic, "提问分支根"),
-            opt("instruction", ParamKind::Text, "用户提问"),
+            opt(
+                "instruction",
+                ParamKind::Text,
+                "问题、操作请求或作为资料的文档正文",
+            ),
+            opt(
+                "purpose",
+                ParamKind::Text,
+                "question 询问，edit 请求修改建议，document 请求从粘贴资料整理大纲",
+            ),
             opt("clear", ParamKind::Bool, "清除本次问答"),
         ],
         run: assist::ask,
     },
     CommandSpec {
         id: "assist.question",
-        title: "查看用户最近提交的问题和依据。若有 request 且没有 answer，按 topic 读取分支后使用 assist.answer 回填",
+        title: "获取待处理请求。purpose 为 edit 或 document 时用 assist.propose 附 request 提建议，document 仅新增；question 用 assist.answer 引用作答",
         effect: Effect::Query,
         params: &[],
         run: assist::question,
@@ -614,11 +687,18 @@ static REGISTRY: &[CommandSpec] = &[
         id: "assist.propose",
         title: "提交结构化建议供人勾选，不直接修改。items 为 kind、topic、title 数组。只支持 rename 和 add，add 允许 parentIndex 引用更早的新增项",
         effect: Effect::View,
-        params: &[req(
-            "items",
-            ParamKind::Json,
-            "最多 500 项，title 必填；rename 指定主题，add 指定父主题或 parentIndex",
-        )],
+        params: &[
+            req(
+                "items",
+                ParamKind::Json,
+                "最多 500 项，title 必填；rename 指定主题，add 指定父主题或 parentIndex",
+            ),
+            opt(
+                "request",
+                ParamKind::Text,
+                "回应用户的 edit、document 请求时必填，来自 assist.question",
+            ),
+        ],
         run: assist::propose,
     },
     CommandSpec {

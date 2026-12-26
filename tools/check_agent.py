@@ -32,7 +32,20 @@ def check(mm):
             raise RamoError(f"Agent 意外获得权限 {cmd}")
         if client.branch(root)["total"] != 2:
             raise RamoError("建议不应直接生效")
-    print("MCP 分支读取、增量、建议和本地权限检查通过")
+    with connect(mm, name="ramo-concepts") as client:
+        root = client.run("doc.outline")[0]["id"]
+        cost = client.run("topic.addChild", parent=root, title="控制成本")["id"]
+        other = client.run("topic.addChild", parent=root, title="经费上限")["id"]
+        if client.semantic("预算")["total"] != 2 or client.recommend(cost)["items"][0]["topic"] != other:
+            raise RamoError("概念搜索或关联推荐错误")
+        if len(client.intent(cost, "新增人力、设备")["items"]) != 2 or client.branch(cost)["total"] != 1:
+            raise RamoError("自然语言增改应先审阅")
+    with connect(mm, name="ramo-document") as client:
+        root = client.run("doc.outline")[0]["id"]
+        plan = client.document(root, "# 项目\n## 计划\n- 任务")
+        if plan["items"][2]["parentIndex"] != 1 or client.branch(root)["total"] != 1:
+            raise RamoError("文档建议层级或待审状态有误")
+    print("MCP 分支、增量、建议、权限、自然语言、文档、语义搜索和关联检查通过")
 
 
 if __name__ == "__main__":

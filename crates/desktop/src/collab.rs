@@ -16,6 +16,8 @@ pub(super) struct Panel {
     shallow: bool,
     prompt: String,
     preset: String,
+    instruction: String,
+    document: String,
     question: String,
     reply: String,
     reply_request: Option<String>,
@@ -59,6 +61,8 @@ impl App {
             "assist.scope" => 2,
             "assist.log" => 3,
             "assist.question" => 4,
+            "assist.intent" => 5,
+            "assist.document" => 6,
             _ => 0,
         };
         let mut p = self
@@ -107,9 +111,12 @@ impl App {
             return;
         };
         let mut open = true;
+        if p.tab == 4 && self.session.proposed() && !self.session.has_question() {
+            p.tab = 1;
+        }
         egui::Window::new(tr("AI 协作")).id(egui::Id::unique("assist_workspace")).open(&mut open).default_width(510.).show(ctx,|ui|{
             ui.horizontal_wrapped(|ui|{
-                for (i,l) in ["分支上下文","修改建议","修改权限","操作记录","分支问答"].iter().enumerate(){ui.selectable_value(&mut p.tab,i,tr(l));}
+                for (i,l) in ["分支上下文","修改建议","修改权限","操作记录","分支问答","自然语言操作","文档生成导图"].iter().enumerate(){ui.selectable_value(&mut p.tab,i,tr(l));}
             });
             ui.separator();
             let current=self.selected_id();
@@ -155,6 +162,7 @@ impl App {
                 }
                 1=>self.review_proposal(ui,&mut p),
                 4=>self.branch_question(ui,&mut p),
+                5|6=>self.compose_branch(ui,&mut p),
                 2=>{
                     ui.label(tr("私密模式仅对本窗口的 Agent 通道生效，不影响其他进程访问文件。"));
                     if self.session.private_branch(){ui.strong(tr("AI 私密模式"));}
@@ -190,9 +198,97 @@ impl App {
             self.collab = Some(p);
         }
     }
+    fn compose_branch(&mut self, ui: &mut egui::Ui, p: &mut Panel) {
+        let document = p.tab == 6;
+        let Some(id) = self.selected_id() else {
+            ui.weak(tr("请先选择主题"));
+            return;
+        };
+        if let Some(t) = self
+            .session
+            .doc()
+            .find(&id)
+            .and_then(|k| self.session.doc().topic(k))
+        {
+            ui.strong(message(
+                "目标分支 · {}",
+                &[&crate::listed_title(t.title_str())],
+            ));
+        }
+        if self.session.proposed() {
+            if ui.button(tr("审阅 AI 建议…")).clicked() {
+                p.tab = 1
+            }
+            return;
+        }
+        if self.session.has_question() {
+            if ui.button(tr("查看或清除上一个请求")).clicked() {
+                p.tab = 4
+            }
+            return;
+        }
+        let input = if document {
+            &mut p.document
+        } else {
+            &mut p.instruction
+        };
+        let label = ui.label(tr(if document {
+            "粘贴正文或 Markdown"
+        } else {
+            "希望怎样调整这条分支？"
+        }));
+        ui.add(
+            egui::TextEdit::multiline(input)
+                .desired_rows(if document { 7 } else { 3 })
+                .desired_width(f32::INFINITY),
+        )
+        .labelled_by(label.id);
+        ui.weak(tr(if document {
+            "离线提取标题、列表和要点。仅生成主题，不保留原文格式。"
+        } else {
+            "例如：在设计下添加原型、验收；把设计改为交互设计"
+        }));
+        let available = !input.trim().is_empty() && self.editable();
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .add_enabled(available, egui::Button::new(tr("离线生成建议")))
+                .clicked()
+            {
+                let report = if document {
+                    self.run("assist.document", json!({"topic":id,"text":input}))
+                } else {
+                    self.run("assist.intent", json!({"topic":id,"instruction":input}))
+                };
+                if report.is_some() {
+                    p.tab = 1;
+                }
+            }
+            if document
+                && ui
+                    .add_enabled(self.editable(), egui::Button::new(tr("从文档生成…")))
+                    .clicked()
+                && let Some(path) = self
+                    .dialogs
+                    .open_file("TXT / Markdown / Word", &["txt", "md", "markdown", "docx"])
+                && self
+                    .run("assist.document", json!({"topic":id,"path":path}))
+                    .is_some()
+            {
+                p.tab = 1;
+            }
+        });
+        ui.separator();
+        ui.weak(tr(
+            "仅将输入框的文字交给已连接的助手。提交后请让助手读取请求，不会自动调用模型。",
+        ));
+        if ui.add_enabled(available,egui::Button::new(tr("交给助手整理"))).clicked()
+            && self.run("assist.ask",json!({"purpose":if document{"document"}else{"edit"},"topic":id,"instruction":input})).is_some(){
+                p.tab=4;
+        }
+    }
     fn branch_question(&mut self, ui: &mut egui::Ui, p: &mut Panel) {
         let label = ui.label(tr("向已连接的助手提问"));
-        ui.text_edit_multiline(&mut p.question)
+        ui.add(egui::TextEdit::multiline(&mut p.question).desired_rows(2))
             .labelled_by(label.id);
         ui.weak(tr(
             "仅保留最近一组问答。提交后请让助手读取问题，不会自动调用模型。",
@@ -205,10 +301,11 @@ impl App {
             return;
         };
         let current = self.selected_id();
+        let task = matches!(data["purpose"].as_str(), Some("document" | "edit"));
         ui.horizontal(|ui| {
             if ui
                 .add_enabled(
-                    current.is_some() && !p.question.trim().is_empty(),
+                    !task && current.is_some() && !p.question.trim().is_empty(),
                     egui::Button::new(tr("提交分支问题")),
                 )
                 .clicked()
@@ -238,7 +335,11 @@ impl App {
                 .max_height(280.)
                 .show(ui, |ui| {
                     ui.strong(asked);
-                    if let Some(answer) = data["answer"]["text"].as_str() {
+                    if task {
+                        ui.weak(tr(
+                            "请让已连接的助手读取请求并提交建议，随后在修改建议中审阅。",
+                        ));
+                    } else if let Some(answer) = data["answer"]["text"].as_str() {
                         ui.label(answer);
                         for source in data["answer"]["sources"].as_array().into_iter().flatten() {
                             if let (Some(id), Some(title)) =
@@ -254,7 +355,8 @@ impl App {
                     } else {
                         ui.weak(tr("等待助手读取并回答"));
                         let label = ui.label(tr("或在此粘贴回答"));
-                        ui.text_edit_multiline(&mut p.reply).labelled_by(label.id);
+                        ui.add(egui::TextEdit::multiline(&mut p.reply).desired_rows(2))
+                            .labelled_by(label.id);
                         if ui
                             .add_enabled(
                                 current.is_some() && !p.reply.trim().is_empty(),

@@ -777,6 +777,20 @@ impl App {
                         "AI 协作",
                         vec![
                             entry(
+                                "自然语言操作…",
+                                Action::Workspace("assist.intent"),
+                                None,
+                                selected && editable,
+                                false,
+                            ),
+                            entry(
+                                "文档生成导图…",
+                                Action::Workspace("assist.document"),
+                                None,
+                                selected && editable,
+                                false,
+                            ),
+                            entry(
                                 "分支问答…",
                                 Action::Workspace("assist.question"),
                                 None,
@@ -898,6 +912,20 @@ impl App {
                     MenuItem::Submenu(
                         "知识管理",
                         vec![
+                            entry(
+                                "跨图语义搜索…",
+                                Action::Workspace("knowledge.semantic"),
+                                None,
+                                true,
+                                false,
+                            ),
+                            entry(
+                                "智能知识关联…",
+                                Action::Workspace("knowledge.recommend"),
+                                None,
+                                selected,
+                                false,
+                            ),
                             entry(
                                 "标签与组合搜索…",
                                 Action::Workspace("knowledge.index"),

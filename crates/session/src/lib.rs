@@ -30,6 +30,7 @@ pub use preview::{Preview, PreviewJob};
 
 pub use commands::growth::GrowthJob;
 pub use commands::knowledge::scan as scan_knowledge;
+pub use commands::semantic::scan as scan_semantic;
 pub use commands::tasks::{day_text, parse_day};
 pub use commands::{Args, CommandSpec, Effect, ParamKind, ParamSpec};
 pub use error::CommandError;

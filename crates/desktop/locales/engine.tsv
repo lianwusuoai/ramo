@@ -1095,3 +1095,35 @@ Mermaid (.mmd)…	Mermaid (.mmd)…	Mermaid (.mmd)…
 等待助手读取并回答	等待助手讀取並回答	Waiting for the assistant to read and answer
 绿色为新增，橙色为改名。勾选子项会带上上级，只采用勾选项。	綠色為新增，橙色為改名。勾選子項會帶上上級，只採用勾選項。	Green marks additions, orange marks renames. Selecting a child selects its parents. Only checked changes are applied.
 已选 {} 项，涉及 {} 个原主题	已選 {} 項，涉及 {} 個原主題	{} selected changes on {} existing topics
+交给助手整理	交給助手整理	Request assistant suggestions
+仅将输入框的文字交给已连接的助手。提交后请让助手读取请求，不会自动调用模型。	僅將輸入框的文字交給已連接的助理。提交後請讓助理讀取請求，不會自動呼叫模型。	Share the input with connected assistants. Ask your assistant to read the request. No model is called automatically.
+仅当前导图	僅目前導圖	Current map only
+从文档生成…	從文件產生…	Choose document…
+例如：在设计下添加原型、验收；把设计改为交互设计	例如：在設計下添加原型、驗收；把設計改為互動設計	Example: add Design, Review; rename this to Product
+停用词向量	停用詞向量	Disable vectors
+参考主题 · {}	參考主題 · {}	Reference · {}
+同时检索备注	同時檢索備註	Include notes
+已有链接不会被覆盖	已有連結不會被覆寫	Existing links are preserved
+已查 {} 份导图 · 按相关度排序，分数仅供参考	已查 {} 份導圖 · 按相關度排序，分數僅供參考	{} maps searched · Scores indicate relative relevance
+希望怎样调整这条分支？	希望怎樣調整這條分支？	What should change in this branch?
+建立双链	建立雙向連結	Link both ways
+文档生成导图	文件產生導圖	Document to map
+文档生成导图…	文件產生導圖…	Document to map…
+智能知识关联…	智慧知識關聯…	Related knowledge…
+本地词向量（可选）	本機詞向量（選用）	Local word vectors (optional)
+查找相关主题	尋找相關主題	Find related topics
+查看或清除上一个请求	檢視或清除上一個請求	Review or clear previous request
+目标分支 · {}	目標分支 · {}	Target branch · {}
+离线提取标题、列表和要点。仅生成主题，不保留原文格式。	離線擷取標題、清單與要點。只產生主題，不保留原文格式。	Extract headings, lists and key points offline. Formatting is discarded.
+离线生成建议	離線產生建議	Preview offline
+粘贴正文或 Markdown	貼上正文或 Markdown	Paste text or Markdown
+自然语言操作	自然語言操作	Natural language edits
+自然语言操作…	自然語言操作…	Natural language edits…
+词向量扩展 {} 个词	詞向量擴展 {} 個詞	{} related terms from vectors
+请先选择主题	請先選擇主題	Select a topic first
+请让已连接的助手读取请求并提交建议，随后在修改建议中审阅。	請讓已連接的助理讀取請求並提交建議，隨後在修改建議中審閱。	Ask your assistant to read the request and propose changes, then review them.
+跨图语义搜索…	跨圖語意搜尋…	Semantic map search…
+跨图链接	跨圖連結	Link to map
+输入概念或短语，如“项目预算”	輸入概念或短語，例如「專案預算」	Enter a concept or phrase, such as project budget
+选择 .vec 文件…	選擇 .vec 檔案…	Choose .vec file…
+重新推荐	重新推薦	Refresh recommendations

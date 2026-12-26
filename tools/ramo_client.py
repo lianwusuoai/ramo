@@ -61,8 +61,23 @@ class Client:
     def branch(self, topic, depth=2, notes=False):
         return self.run("assist.context", topic=topic, depth=depth, notes=notes)
 
-    def propose(self, items):
-        return self.run("assist.propose", items=items)
+    def propose(self, items, request=None):
+        args = {"items": items}
+        if request is not None:
+            args["request"] = request
+        return self.run("assist.propose", **args)
+
+    def intent(self, topic, instruction):
+        return self.run("assist.intent", topic=topic, instruction=instruction)
+
+    def document(self, topic, text):
+        return self.run("assist.document", topic=topic, text=text)
+
+    def semantic(self, query, **options):
+        return self.run("knowledge.semantic", query=query, **options)
+
+    def recommend(self, topic, **options):
+        return self.run("knowledge.recommend", topic=topic, **options)
 
     def answer(self, request, text, sources):
         return self.run("assist.answer", request=request, text=text, sources=sources)
