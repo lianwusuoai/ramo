@@ -872,6 +872,7 @@ impl App {
                 items.extend(pick(&[&[
                     Action::FocusBranch,
                     Action::CopyTopicPath,
+                    Action::Workspace("assist.context"),
                     Action::TitleAffixes,
                 ]]));
                 items.extend(submenu(tr("标记")));

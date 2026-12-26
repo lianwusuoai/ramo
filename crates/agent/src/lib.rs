@@ -41,10 +41,14 @@ impl From<CommandError> for Failure {
 
 /// 能执行命令的一方：自己持有的文档，或者远处的窗口。
 pub trait Host {
+    fn set_client(&mut self, _name: &str) {}
     fn run(&mut self, id: &str, args: &Args) -> Result<Value, Failure>;
 }
 
 impl Host for Session {
+    fn set_client(&mut self, name: &str) {
+        self.agent_name(name);
+    }
     fn run(&mut self, id: &str, args: &Args) -> Result<Value, Failure> {
         Session::run_as_agent(self, id, args).map_err(Failure::from)
     }

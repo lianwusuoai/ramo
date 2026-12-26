@@ -26,6 +26,7 @@ pub use sheet_fields::notes_display_all as legacy_notes_display_all;
 pub use map_format::{
     legacy_task_display_in_topic, legacy_task_global_settings, legacy_task_working_days,
 };
+pub(crate) mod assist;
 mod decide;
 mod diff_maps;
 mod duplicates;
@@ -319,6 +320,88 @@ const IMPORT_PARAMS: &[ParamSpec] = &[
 ];
 
 static REGISTRY: &[CommandSpec] = &[
+    CommandSpec {
+        id: "assist.selection",
+        title: "查询窗口实际选区和授权根，无窗口时选区为空",
+        effect: Effect::Query,
+        params: &[],
+        run: assist::selection,
+    },
+    CommandSpec {
+        id: "assist.context",
+        title: "读取选中分支层级、纯文本笔记、任务和 ID，返回可复制文本及增量游标",
+        effect: Effect::View,
+        params: &[
+            req("topic", ParamKind::Topic, "分支根 ID"),
+            opt("notes", ParamKind::Bool, "含备注，默认包含"),
+            opt(
+                "template",
+                ParamKind::Text,
+                "outline、plan、review 或 summarize",
+            ),
+        ],
+        run: assist::context,
+    },
+    CommandSpec {
+        id: "assist.changes",
+        title: "增量读取上次上下文中的增删改，成功后换用新游标",
+        effect: Effect::View,
+        params: &[req(
+            "since",
+            ParamKind::Text,
+            "同会话上次 context 或 changes 的 cursor",
+        )],
+        run: assist::changes,
+    },
+    CommandSpec {
+        id: "assist.scope",
+        title: "本地用户设置当前会话的 Agent 写入范围，省略主题解除限制。Agent 无权调用",
+        effect: Effect::View,
+        params: &[opt("topic", ParamKind::Topic, "允许编辑的分支根")],
+        run: assist::scope,
+    },
+    CommandSpec {
+        id: "assist.propose",
+        title: "提交结构化建议供人勾选，不直接修改。items 为 kind、topic、title 数组。只支持 rename 和 add，add 允许 parentIndex 引用更早的新增项",
+        effect: Effect::View,
+        params: &[req(
+            "items",
+            ParamKind::Json,
+            "最多 500 项，title 必填；rename 指定主题，add 指定父主题或 parentIndex",
+        )],
+        run: assist::propose,
+    },
+    CommandSpec {
+        id: "assist.pending",
+        title: "读取待审建议、提交来源和是否过期",
+        effect: Effect::Query,
+        params: &[],
+        run: assist::pending,
+    },
+    CommandSpec {
+        id: "assist.apply",
+        title: "仅本地用户可按序号采用本轮建议，未勾选项丢弃。整批可撤销",
+        effect: Effect::Edit,
+        params: &[
+            req("preview", ParamKind::Text, "待审建议指纹"),
+            req("indices", ParamKind::Json, "从零开始的序号数组"),
+        ],
+        run: assist::apply,
+    },
+    CommandSpec {
+        id: "assist.dismiss",
+        title: "本地用户丢弃当前建议",
+        effect: Effect::View,
+        params: &[],
+        run: assist::dismiss,
+    },
+    CommandSpec {
+        id: "assist.log",
+        title: "查看本次会话最近 100 次 Agent 文档修改及客户端自报名称",
+        effect: Effect::Query,
+        params: &[],
+        run: assist::log,
+    },
     CommandSpec {
         id: "select.navigate",
         title: "按方向移动选区，边界停留，返回 sheetIndex、topics 和 focus",

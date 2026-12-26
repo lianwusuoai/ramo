@@ -40,6 +40,7 @@ pub fn graphics_options() -> eframe::WgpuConfiguration {
     };
     eframe::WgpuConfiguration::default().with_surface_config(surface)
 }
+mod collab;
 mod compare_window;
 mod file_guard;
 pub mod help;
@@ -201,6 +202,7 @@ pub enum Action {
     FocusBranch,
     CopyTopicPath,
     TitleAffixes,
+    Workspace(&'static str),
     ShowBranchOnly,
     ToggleOverview,
     ToggleGuideline,
@@ -704,6 +706,7 @@ pub struct App {
     variants: Option<variant_window::VariantForm>,
     organize: Option<organize_window::Organize>,
     title_form: Option<title_window::Form>,
+    collab: Option<collab::Panel>,
     link_check: Option<link_check::Window>,
     compare: Option<compare_window::CompareForm>,
     todos: Option<todo_window::TodoView>,
@@ -837,6 +840,7 @@ impl App {
             variants: None,
             organize: None,
             title_form: None,
+            collab: None,
             link_check: None,
             compare: None,
             todos: None,
@@ -2167,6 +2171,7 @@ impl App {
             }
             Action::CopyTopicPath => self.copy_topic_path(),
             Action::TitleAffixes => self.open_title_form(),
+            Action::Workspace(id) => self.workspace(id),
             Action::FocusBranch => {
                 let topic = self.selected_id().filter(|id| !self.focused_on(id));
                 self.run(
@@ -2812,6 +2817,15 @@ impl App {
                 mm_session::CommandError::BadArgs(tr("请等待用户结束编辑或重命名").into()).into(),
             );
         }
+        self.session.check_agent(id, args)?;
+        if id == "assist.selection" {
+            let ids = if self.multiple.is_empty() {
+                self.selected_id().into_iter().collect()
+            } else {
+                self.multiple_ids()
+            };
+            return Ok(self.session.agent_selection(&ids));
+        }
         self.session.set_agent_origin(true);
         let run_res = self.run_window(id, args);
         self.session.set_agent_origin(false);
@@ -2832,6 +2846,7 @@ impl App {
 
     fn serve_agent(&mut self) {
         while let Some(request) = self.agent.as_ref().and_then(|bridge| bridge.try_next()) {
+            self.session.agent_name(&request.client);
             let result = self.run_for_agent(&request.id, &request.args);
             request.respond(result);
         }
@@ -2975,6 +2990,7 @@ impl App {
         self.variant_window(&ctx);
         self.organize_window(&ctx);
         self.title_window(&ctx);
+        self.collab_window(&ctx);
         self.compare_window(&ctx);
         self.check_window(&ctx);
         self.todo_window(&ctx);
@@ -3070,6 +3086,7 @@ impl App {
             self.auxiliary_selection(ui);
             self.relationship_selection(ui);
             self.summary_handles(ui);
+            self.collab_bar(ui);
             self.branch_bar(ui);
             if self.focus_branch.is_none() {
                 self.highlight_bar(ui);

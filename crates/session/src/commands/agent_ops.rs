@@ -40,7 +40,7 @@ pub(super) fn batch(session: &mut Session, args: &Args) -> Result<Value, Command
             .and_then(Value::as_str)
             .ok_or_else(|| step(CommandError::BadArgs("缺少命令 id".into()), "?"))?;
         let spec = find(id).ok_or_else(|| step(CommandError::UnknownCommand(id.into()), id))?;
-        if spec.id == "edit.batch" {
+        if matches!(spec.id, "assist.apply" | "edit.batch") {
             return Err(step(
                 CommandError::BadArgs("不能嵌套 edit.batch".into()),
                 id,

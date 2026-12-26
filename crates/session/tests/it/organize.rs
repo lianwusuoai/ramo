@@ -657,3 +657,142 @@ fn affix_lists_synced_copies_and_never_wraps_twice() {
     ok(&mut s, "edit.undo", json!({}));
     assert_eq!(tree(&mut s, 0), before);
 }
+
+fn remote(s: &mut Session, id: &str, args: Value) -> Result<Value, CommandError> {
+    s.run_as_agent(id, args.as_object().unwrap())
+}
+#[test]
+fn branch_collaboration_context_and_delta_have_no_unrelated_notes() {
+    let mut s = Session::blank_seeded(181);
+    let r = root(&mut s, 0);
+    let a = add(&mut s, &r, "设计");
+    let b = add(&mut s, &a, "排版");
+    let c = add(&mut s, &r, "其余资料");
+    ok(&mut s, "insert.note", json!({"topic":b,"text":"重要备注"}));
+    ok(&mut s, "insert.todo", json!({"topic":b}));
+    let old = tree(&mut s, 0);
+    let q = ok(
+        &mut s,
+        "assist.context",
+        json!({"topic":a,"template":"plan"}),
+    );
+    assert_eq!(q["total"], 2);
+    assert!(q["text"].as_str().unwrap().contains("重要备注"));
+    assert!(!q["text"].as_str().unwrap().contains("其余资料"));
+    assert!(q["topics"][1]["task"].is_object());
+    let redacted = ok(&mut s, "assist.context", json!({"topic":a,"notes":false}));
+    assert!(!redacted.to_string().contains("重要备注"));
+    assert_eq!(tree(&mut s, 0), old);
+    ok(
+        &mut s,
+        "topic.setTitle",
+        json!({"topic":c,"title":"外部改动"}),
+    );
+    ok(&mut s, "topic.delete", json!({"topic":b}));
+    let d = add(&mut s, &a, "新设计");
+    let delta = ok(&mut s, "assist.changes", json!({"since":q["cursor"]}));
+    assert_eq!(delta["removed"], json!([b]));
+    assert_eq!(delta["topics"][0]["id"], d);
+    assert_eq!(delta["topics"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        ok(&mut s, "assist.changes", json!({"since":delta["cursor"]}))["topics"],
+        json!([])
+    );
+}
+#[test]
+fn branch_collaboration_authority_covers_batches_and_synced_topics() {
+    let mut s = Session::blank_seeded(182);
+    assert_eq!(
+        ok(&mut s, "assist.selection", json!({}))["topics"],
+        json!([])
+    );
+    let r = root(&mut s, 0);
+    let a = add(&mut s, &r, "授权");
+    let b = add(&mut s, &r, "另一个部门");
+    let c = add(&mut s, &a, "共享");
+    ok(&mut s, "sync.clone", json!({"topic":c,"parent":b}));
+    ok(&mut s, "assist.scope", json!({"topic":a}));
+    let before = tree(&mut s, 0);
+    for (id, args) in [
+        ("topic.setTitle", json!({"topic":b,"title":"错"})),
+        ("topic.setTitle", json!({"topic":c,"title":"同步越界"})),
+        (
+            "edit.batch",
+            json!({"commands":[{"id":"topic.delete","args":{"topic":b}}]}),
+        ),
+        ("assist.scope", json!({})),
+        ("file.new", json!({})),
+        ("edit.undo", json!({})),
+        (
+            "assist.propose",
+            json!({"items":[{"kind":"rename","topic":b,"title":"不允许"}]}),
+        ),
+    ] {
+        assert!(remote(&mut s, id, args).is_err(), "{id}");
+    }
+    assert_eq!(tree(&mut s, 0), before);
+    s.agent_name("Ramo test");
+    remote(&mut s, "topic.addChild", json!({"parent":a,"title":"允许"})).unwrap();
+    assert_eq!(
+        ok(&mut s, "assist.log", json!({}))["entries"][0]["client"],
+        "Ramo test"
+    );
+    ok(&mut s, "assist.scope", json!({}));
+    remote(
+        &mut s,
+        "topic.setTitle",
+        json!({"topic":b,"title":"解除后"}),
+    )
+    .unwrap();
+}
+#[test]
+fn branch_collaboration_review_is_local_selective_and_atomic() {
+    let mut s = Session::blank_seeded(183);
+    let r = root(&mut s, 0);
+    let items = json!([{"kind":"add","topic":r,"title":"项目"},{"kind":"add","parentIndex":0,"title":"子任务"},{"kind":"rename","topic":r,"title":"不要采用"}]);
+    let before = tree(&mut s, 0);
+    let report = remote(&mut s, "assist.propose", json!({"items":items})).unwrap();
+    let accept = json!({"preview":report["preview"],"indices":[0,1]});
+    assert!(remote(&mut s, "assist.apply", accept.clone()).is_err());
+    assert!(
+        remote(
+            &mut s,
+            "edit.batch",
+            json!({"commands":[{"id":"assist.apply","args":accept}]})
+        )
+        .is_err()
+    );
+    assert!(
+        run(
+            &mut s,
+            "assist.apply",
+            json!({"preview":report["preview"],"indices":[1]})
+        )
+        .is_err()
+    );
+    assert_eq!(tree(&mut s, 0), before);
+    let out = ok(&mut s, "assist.apply", accept);
+    assert_eq!(
+        ok(&mut s, "topic.path", json!({"topic":out["added"]["1"]}))["segments"][1]["title"],
+        "项目"
+    );
+    assert_eq!(
+        ok(&mut s, "topic.get", json!({"topic":r}))["title"],
+        "中心主题"
+    );
+    ok(&mut s, "edit.undo", json!({}));
+    assert_eq!(tree(&mut s, 0), before);
+    let p = ok(&mut s, "assist.propose", json!({"items":items}));
+    add(&mut s, &r, "人工编辑");
+    assert_eq!(ok(&mut s, "assist.pending", json!({}))["stale"], true);
+    assert!(
+        run(
+            &mut s,
+            "assist.apply",
+            json!({"preview":p["preview"],"indices":[0]})
+        )
+        .is_err()
+    );
+    ok(&mut s, "assist.dismiss", json!({}));
+    assert!(!s.proposed());
+}

@@ -966,3 +966,36 @@ table 只能是 auto、levels、records 或 off	table 只能是 auto、levels、
 标题总量过大，请分批修改	標題總量過大，請分批修改	Too much title text. Use smaller batches.
 富文本与标题不一致，请先检查该主题	富文字與標題不一致，請先檢查該主題	Rich text does not match the title. Check the topic first.
 标题或选区已变化，请重新预览	標題或選取範圍已變更，請重新預覽	The titles or selection changed. Preview again.
+AI 协作	AI 協作	AI collaboration
+AI 协作面板…	AI 協作面板…	AI collaboration…
+复制 AI 上下文	複製 AI 上下文	Copy context for AI
+限制 AI 修改范围…	限制 AI 修改範圍…	Limit agent edits…
+审阅 AI 建议…	審閱 AI 建議…	Review AI suggestions…
+AI 操作记录…	AI 操作記錄…	Agent activity…
+已复制分支内容，含纯文本备注和任务	已複製分支內容，含純文字筆記與任務	Branch copied with plain notes and tasks
+已限制 AI 写入	已限制 AI 寫入	Agent edits restricted
+分支上下文	分支內容	Branch context
+修改建议	修改建議	Suggestions
+修改权限	修改權限	Permissions
+操作记录	操作記錄	Activity
+选择一个主题，复制该分支及折叠内容。不会自动发送。	選取主題，複製該分支及摺疊內容。不會自動傳送。	Select one topic to copy its branch, including folded topics. Nothing is sent automatically.
+包含纯文本备注	包含純文字筆記	Include plain notes
+原始数据	原始資料	Data
+提炼摘要	提煉摘要	Summarize
+制定计划	制定計畫	Plan
+检查遗漏	檢查遺漏	Review
+复制上次分支的变化	複製上次分支的變更	Copy changes since last read
+已复制 · 分支共 {} 个主题	已複製 · 分支共 {} 個主題	Copied · {} topics in branch
+新增或修改 {} 项，删除 {} 项	新增或修改 {} 項，刪除 {} 項	{} added or changed, {} removed
+只限制本窗口连接的 Agent 写入。仍可读取整图，不影响其他进程直接访问文件。	只限制此視窗連接的 Agent 寫入，仍可讀取整圖，不影響其他程序直接存取檔案。	Limits writes through this window only. Agents may still read the map. Other programs retain file access.
+解除写入限制	解除寫入限制	Remove write limit
+限制期间禁止文件操作、跨分支同步及通用批处理。	限制期間禁止檔案操作、跨分支同步及通用批次處理。	File operations, cross-branch sync and general batches are disabled.
+允许改标题、加子主题和写备注。限制期间禁止文件操作、跨分支同步及通用批处理。	允許改標題、加子主題和寫筆記。限制期間禁止檔案操作、跨分支同步及通用批次處理。	Agents may retitle, add children and write notes. File operations, cross-branch sync and general batches are disabled.
+只允许修改选中分支	只允許修改所選分支	Allow edits only in selected branch
+最近 100 次文档修改，客户端名称由对方提供。关闭文档后清空。	最近 100 次文件修改，用戶端名稱由對方提供。關閉文件後清空。	Last 100 edits. Clients supply their names. Cleared when the document closes.
+在此粘贴 JSON 建议数组，或让助手调用 assist.propose。	在此貼上 JSON 建議陣列，或讓助手呼叫 assist.propose。	Paste a JSON array or ask your assistant to call assist.propose.
+导入建议	匯入建議	Import suggestions
+建议已过期，请重新生成	建議已過期，請重新產生	Suggestions expired. Generate them again.
+只采用勾选项，其余丢弃。新增子项须同时勾选上级。	只採用勾選項，其餘捨棄。新增子項須同時勾選上級。	Unchecked items will be discarded. Select the parent of each new child.
+采用选中建议	採用所選建議	Apply selected suggestions
+丢弃建议	捨棄建議	Discard suggestions

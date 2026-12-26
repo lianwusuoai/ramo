@@ -394,3 +394,40 @@ fn title_affixes_preview_cancel_apply_undo_and_copy_path() {
     h.run();
     assert_eq!(children_of(&h, "中心主题"), ["甲", "乙"]);
 }
+
+#[test]
+fn branch_collaboration_from_canvas_to_agent_and_back() {
+    let mut h = harness();
+    let r = root_id(&h);
+    let a = add(&mut h, &r, "研发");
+    h.state_mut().select(Some(&a));
+    h.run();
+    assert_eq!(
+        run(&mut h, "assist.selection", json!({}))["topics"],
+        json!([a])
+    );
+    h.state_mut().perform(Action::Workspace("assist.context"));
+    h.step();
+    assert!(
+        h.output()
+            .platform_output
+            .commands
+            .iter()
+            .any(|c| matches!(c,egui::OutputCommand::CopyText(t) if t.contains("研发")))
+    );
+    open(&mut h, Action::Workspace("assist.scope"));
+    press_button(&mut h, "只允许修改选中分支");
+    assert_eq!(h.state().session().agent_scope(), Some(a.as_str()));
+    run(
+        &mut h,
+        "assist.propose",
+        json!({"items":[{"kind":"add","topic":a,"title":"先测试"}]}),
+    );
+    open(&mut h, Action::Workspace("assist.pending"));
+    press_button(&mut h, "全选");
+    press_button(&mut h, "采用选中建议");
+    assert_eq!(children_of(&h, "研发"), ["先测试"]);
+    h.state_mut().perform(Action::Undo);
+    h.run();
+    assert!(children_of(&h, "研发").is_empty());
+}

@@ -173,6 +173,7 @@ impl Drop for EphemeralDir {
 }
 
 pub struct Session {
+    assist: commands::assist::State,
     last_comparison: Option<String>,
     // 只有活动页持有其他会话，按标签顺序存放，跳过自身位置。
     inactive: Vec<Session>,
@@ -294,6 +295,7 @@ impl Session {
             let _ = doc.push_sheet(sheet);
         }
         Self {
+            assist: Default::default(),
             last_comparison: None,
             view: ViewState::default(),
             zoom: 1.0,
@@ -402,6 +404,7 @@ impl Session {
         let hint = package.password_hint().map(str::to_string);
         Ok(Self {
             readable: document.is_some(),
+            assist: Default::default(),
             last_comparison: None,
             view: ViewState::default(),
             zoom: 1.0,
@@ -450,6 +453,7 @@ impl Session {
         } = mm_format_xmind::open(bytes)?;
         Ok(Self {
             readable: document.is_some(),
+            assist: Default::default(),
             last_comparison: None,
             view: ViewState::default(),
             zoom: 1.0,
@@ -587,7 +591,10 @@ impl Session {
     /// 以 AI 智能体身份执行一条登记过的命令：产生的文档修改会被标记为智能体事务，
     /// 供 `ai.agent.review` 按事务标识预览、确认或安全撤回。
     pub fn run_as_agent(&mut self, id: &str, args: &Args) -> Result<Value, CommandError> {
-        self.run_internal(id, args, None, TxnOrigin::Ai)
+        let previous = std::mem::replace(&mut self.agent_origin, true);
+        let result = self.run_internal(id, args, None, TxnOrigin::Ai);
+        self.agent_origin = previous;
+        result
     }
 
     /// 窗口可传入当前文档版本的布局，用实际量字结果执行对齐。校验、回滚和历史共用。
@@ -610,6 +617,10 @@ impl Session {
         let spec =
             commands::find(id).ok_or_else(|| CommandError::UnknownCommand(id.to_string()))?;
         spec.check_args(args)?;
+        let remote = caller_origin == TxnOrigin::Ai || self.agent_origin;
+        if remote {
+            self.check_agent(id, args)?;
+        }
         if self.view.zen.is_some()
             && matches!(
                 id,
@@ -658,6 +669,9 @@ impl Session {
         }
         let txn = self.txn.take().unwrap_or_default();
         let result = result.and_then(|value| {
+            if remote || id == "assist.apply" {
+                self.assist.verify(self.doc(), &txn.forward)?;
+            }
             commands::clipboard::check_removed(self, &txn.backward)?;
             Ok(value)
         });
@@ -675,6 +689,12 @@ impl Session {
                     let mut txn = txn;
                     if origin == TxnOrigin::Ai {
                         txn.describe(&self.doc);
+                    }
+                    if remote || id == "assist.apply" {
+                        if !remote {
+                            txn.describe(&self.doc);
+                        }
+                        self.assist.record(id, &txn.changes, self.doc.revision());
                     }
                     self.history.push(spec.id, spec.title, origin, txn);
                 }
