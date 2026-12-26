@@ -4,6 +4,7 @@
 //! 只改千枝画出来的样子（画布和导出），不写进主题自己的样式，所以条件不成立时自动变回来；
 //! 原版打开时看不到这些颜色。
 
+use crate::dates;
 use crate::numbers::{self, Numbers, extension};
 use crate::{Color, Shape, TopicStyle};
 use mm_model::{Document, Topic, TopicKey};
@@ -11,7 +12,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 
 pub const RULES: &str = "ramo.rules";
-const DAY_MS: u64 = 86_400_000;
+const DAY_MS: i64 = 86_400_000;
 
 /// 条件和它的值是哪一类。
 pub const CONDITIONS: &[(&str, Wants)] = &[
@@ -148,10 +149,6 @@ impl Rules {
         let sums = list
             .iter()
             .any(|r| matches!(r.when, When::CostOver(_) | When::HoursOver(_)));
-        // 任务日期按 UTC 的零点存，这里也按 UTC 的日子比，东八区早上八点前会晚一天变色。
-        let today = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs() / 86_400);
         Some(Self {
             list,
             totals: if sums {
@@ -159,7 +156,7 @@ impl Rules {
             } else {
                 HashMap::new()
             },
-            today,
+            today: dates::today(),
         })
     }
 
@@ -169,8 +166,8 @@ impl Rules {
         let due = || {
             task()
                 .and_then(|t| t.get("due"))
-                .and_then(Value::as_u64)
-                .map(|ms| ms / DAY_MS)
+                .and_then(Value::as_i64)
+                .and_then(|ms| u64::try_from(dates::civil_ms(ms) / DAY_MS).ok())
                 .filter(|_| done(task()) != Some(true))
         };
         let total = || self.totals.get(&key).copied().unwrap_or_default();

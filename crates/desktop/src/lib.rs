@@ -9,11 +9,13 @@
 use crate::i18n::{message, tr};
 mod canvas;
 mod command_ui;
+mod decide_window;
 pub mod drag_shortcut_hooks;
 mod element_panel;
 mod file_tools;
 mod fonts;
 mod gantt_window;
+mod growth_window;
 mod highlight;
 mod home;
 pub mod i18n;
@@ -21,8 +23,10 @@ mod icons;
 mod image_loader;
 mod kanban_window;
 mod library;
+mod link_check;
 mod links;
 mod measure;
+mod variant_window;
 pub use measure::EguiMeasurer;
 pub use recording::Stop;
 pub use system_clipboard::Clip;
@@ -36,17 +40,22 @@ pub fn graphics_options() -> eframe::WgpuConfiguration {
     };
     eframe::WgpuConfiguration::default().with_surface_config(surface)
 }
+mod collab;
+mod compare_window;
 mod file_guard;
 pub mod help;
+mod knowledge;
 mod menu;
 #[cfg(target_os = "macos")]
 pub mod native_menu;
+mod organize_window;
 mod outliner;
 mod overview;
 mod panel;
 mod pitch;
 mod pitch_slide;
 mod preview_worker;
+mod project;
 pub mod quick;
 mod raster;
 mod recording;
@@ -59,6 +68,8 @@ mod system_clipboard;
 mod system_setup;
 mod temp_files;
 mod theme;
+mod title_window;
+mod todo_window;
 mod toolbar;
 mod topic_text;
 mod versions;
@@ -92,7 +103,24 @@ pub enum Action {
     OpenHome,
     OpenRecent,
     SearchMaps,
+    LinkMap,
+    CheckMapLinks,
+    Mentions,
     StartReview,
+    PlayGrowth,
+    Decide,
+    Variants,
+    /// 后退、前进：在跳过的地方之间来回。
+    GoBack,
+    GoForward,
+    Bookmarks,
+    Branches,
+    SplitMap,
+    Duplicates,
+    CompareMaps,
+    Formula,
+    AllTodos,
+    TaskCalendar,
     ColorRules,
     QuickNote,
     SpellCheck,
@@ -173,6 +201,10 @@ pub enum Action {
     ToolbarStyle(bool),
     ToggleBeginner,
     ToggleAddTopicButton,
+    FocusBranch,
+    CopyTopicPath,
+    TitleAffixes,
+    Workspace(&'static str),
     ShowBranchOnly,
     ToggleOverview,
     ToggleGuideline,
@@ -538,6 +570,7 @@ struct TabUi {
     view: View,
     center_root: bool,
     search: Option<Search>,
+    focus_branch: Option<highlight::Branch>,
     highlight: Option<highlight::Highlight>,
     reveal: Option<String>,
 }
@@ -574,6 +607,8 @@ pub struct App {
     viewport_index: viewport_index::ViewportIndex,
     dimensions: Option<measure::Dimensions>,
     layout_stamp: Option<(u64, usize, u64)>,
+    /// 有条件变色时，这次排版按哪一天算的逾期。窗口开过夜要重新上色。
+    layout_day: Option<u64>,
     /// 每次换文档加一，因为不同文档的版本号可能相同。
     epoch: u64,
     frames: u64,
@@ -600,6 +635,7 @@ pub struct App {
     pending: Option<Pending>,
     rename: Option<Rename>,
     search: Option<Search>,
+    focus_branch: Option<highlight::Branch>,
     highlight: Option<highlight::Highlight>,
     /// 只在文档、画布或版本变化时重新统计隐藏分支。
     counts: Option<((u64, usize, u64), String)>,
@@ -667,7 +703,24 @@ pub struct App {
     guard: file_guard::FileGuard,
     help: help::Help,
     library: Option<library::LibraryView>,
-    open_library: bool,
+    growth: Option<growth_window::GrowthView>,
+    decide: Option<decide_window::DecideForm>,
+    variants: Option<variant_window::VariantForm>,
+    organize: Option<organize_window::Organize>,
+    title_form: Option<title_window::Form>,
+    collab: Option<collab::Panel>,
+    knowledge: Option<knowledge::Panel>,
+    project: Option<project::Panel>,
+    branch_reader: Option<project::Reader>,
+    compare_reader: Option<project::Reader>,
+    link_check: Option<link_check::Window>,
+    compare: Option<compare_window::CompareForm>,
+    todos: Option<todo_window::TodoView>,
+    /// 这一帧要打开待办窗口；真表示先看月历。
+    open_todo: Option<bool>,
+    trail: organize_window::Trail,
+    growth_export: growth_window::GrowthExport,
+    open_library: Option<library::Purpose>,
     /// 文件打开后要跳到的主题。
     after_open: Option<(PathBuf, String)>,
     updates: Option<system_setup::UpdateCheck>,
@@ -719,6 +772,7 @@ impl App {
             viewport_index: Default::default(),
             dimensions: None,
             layout_stamp: None,
+            layout_day: None,
             epoch: 0,
             frames: 0,
             reveal: None,
@@ -742,6 +796,7 @@ impl App {
             pending: None,
             rename: None,
             search: None,
+            focus_branch: None,
             highlight: None,
             counts: None,
             maximized: false,
@@ -786,7 +841,23 @@ impl App {
             guard: Default::default(),
             help: Default::default(),
             library: None,
-            open_library: false,
+            growth: None,
+            decide: None,
+            variants: None,
+            organize: None,
+            title_form: None,
+            collab: None,
+            knowledge: None,
+            project: None,
+            branch_reader: None,
+            compare_reader: None,
+            link_check: None,
+            compare: None,
+            todos: None,
+            open_todo: None,
+            trail: Default::default(),
+            growth_export: Default::default(),
+            open_library: None,
             after_open: None,
             updates: None,
             new_version: None,
@@ -1154,7 +1225,19 @@ impl App {
             }
             return Ok(result);
         }
+        if id == "view.focusBranch" {
+            if self.is_editing() || self.rename.is_some() {
+                return Err(mm_session::CommandError::BadArgs(tr("请先结束编辑").into()));
+            }
+            let result = self.session.run(id, args)?;
+            if let Some(index) = result["sheetIndex"].as_u64() {
+                self.switch_sheet(index as usize);
+            }
+            self.focus_result(&result);
+            return Ok(result);
+        }
         if id == "view.showBranchOnly" {
+            self.leave_branch();
             if self.editing.is_some() || self.rename.is_some() {
                 return Err(mm_session::CommandError::BadArgs(tr("请先结束编辑").into()));
             }
@@ -1281,12 +1364,12 @@ impl App {
                     tr("请先切回导图视图再适应画布").into(),
                 ));
             }
-            if !args.is_empty() {
+            if args.keys().any(|k| k != "topic") {
                 return Err(mm_session::CommandError::BadArgs(
-                    tr("连接窗口时适应当前画布，无须传参").into(),
+                    tr("连接窗口时仅可指定分支主题").into(),
                 ));
             }
-            let bounds = self
+            let layout = self
                 .layout
                 .as_ref()
                 .filter(|_| {
@@ -1296,8 +1379,17 @@ impl App {
                 })
                 .ok_or_else(|| {
                     mm_session::CommandError::BadArgs(tr("画布布局尚未更新，请稍后重试").into())
-                })?
-                .bounds;
+                })?;
+            let bounds = match args.get("topic") {
+                None => layout.bounds,
+                Some(topic) => topic
+                    .as_str()
+                    .and_then(|id| self.session.doc().find(id))
+                    .and_then(|key| layout.branch_bounds(self.session.doc(), key))
+                    .ok_or_else(|| {
+                        mm_session::CommandError::BadArgs(tr("分支在当前画布不可见").into())
+                    })?,
+            };
             return self.fit_map(bounds, self.canvas_area);
         }
         if matches!(
@@ -1680,6 +1772,7 @@ impl App {
     }
 
     fn document_replaced(&mut self) {
+        self.focus_branch = None;
         self.preview = None;
         self.preview_texture = None;
         self.layout_stamp = None;
@@ -2086,6 +2179,16 @@ impl App {
             Action::ToggleGuideline => {
                 self.run("topic.smartGuideline", json!({}));
             }
+            Action::CopyTopicPath => self.copy_topic_path(),
+            Action::TitleAffixes => self.open_title_form(),
+            Action::Workspace(id) => self.workspace(id),
+            Action::FocusBranch => {
+                let topic = self.selected_id().filter(|id| !self.focused_on(id));
+                self.run(
+                    "view.focusBranch",
+                    topic.map_or_else(|| json!({}), |id| json!({"topic":id})),
+                );
+            }
             Action::ShowBranchOnly => {
                 if self.session.branch_root(self.sheet).is_some() {
                     self.run("view.showBranchOnly", json!({}));
@@ -2242,8 +2345,29 @@ impl App {
             }
             Action::FetchPreview => self.fetch_preview(),
             Action::CheckUpdates => self.check_updates(),
-            Action::SearchMaps => self.open_library = true,
+            Action::SearchMaps => self.open_library = Some(library::Purpose::Search),
+            Action::CheckMapLinks => self.start_check(None),
+            Action::LinkMap | Action::Mentions => self.open_map_links(action == Action::LinkMap),
             Action::StartReview => self.start_review(),
+            Action::PlayGrowth => self.start_growth(),
+            Action::Decide => self.open_decide(),
+            Action::Variants => self.open_variants(),
+            Action::GoBack | Action::GoForward => self.travel(action == Action::GoBack),
+            Action::Bookmarks => {
+                self.open_organize(organize_window::Organize::Bookmarks { renaming: None });
+            }
+            Action::Branches => self.open_branches(),
+            Action::SplitMap => self.split_map(),
+            Action::Duplicates => self.open_organize(organize_window::Organize::Duplicates {
+                loose: false,
+                keep: Default::default(),
+                report: None,
+            }),
+            Action::CompareMaps => self.open_compare(),
+            Action::Formula => self.open_formula(),
+            Action::AllTodos | Action::TaskCalendar => {
+                self.open_todo = Some(action == Action::TaskCalendar);
+            }
             Action::Kanban => {
                 let open = self.session.view().kanban.is_none();
                 self.commit_edit();
@@ -2297,6 +2421,7 @@ impl App {
 
     fn switch_sheet(&mut self, index: usize) {
         if index < self.session.doc().sheets().len() && index != self.sheet {
+            self.leave_branch();
             self.remember_view();
             self.blank_click = None;
             self.drag = None;
@@ -2612,6 +2737,11 @@ impl App {
             self.dimensions = large.then(|| measure::Dimensions::new(ctx));
             self.layout_stamp = None;
         }
+        let day = mm_layout::rules::has_rules(doc, self.sheet).then(mm_layout::dates::today);
+        if day != self.layout_day {
+            self.layout_day = day;
+            self.layout_stamp = None;
+        }
         let warmup = if large { 0 } else { self.frames.min(8) };
         let stamp = (doc.revision(), self.sheet, self.epoch + warmup * 1_000_003);
         if self.layout_stamp == Some(stamp) && self.layout.is_some() {
@@ -2697,6 +2827,15 @@ impl App {
                 mm_session::CommandError::BadArgs(tr("请等待用户结束编辑或重命名").into()).into(),
             );
         }
+        self.session.check_agent(id, args)?;
+        if id == "assist.selection" {
+            let ids = if self.multiple.is_empty() {
+                self.selected_id().into_iter().collect()
+            } else {
+                self.multiple_ids()
+            };
+            return Ok(self.session.agent_selection(&ids));
+        }
         self.session.set_agent_origin(true);
         let run_res = self.run_window(id, args);
         self.session.set_agent_origin(false);
@@ -2717,6 +2856,7 @@ impl App {
 
     fn serve_agent(&mut self) {
         while let Some(request) = self.agent.as_ref().and_then(|bridge| bridge.try_next()) {
+            self.session.agent_name(&request.client);
             let result = self.run_for_agent(&request.id, &request.args);
             request.respond(result);
         }
@@ -2818,7 +2958,7 @@ impl App {
             && !self.tool_open()
             && !self.help_open()
             && self.library.is_none()
-            && !self.open_library
+            && self.open_library.is_none()
             && !self.show_home
             && !self.show_recent
             && !self.show_windows
@@ -2856,10 +2996,21 @@ impl App {
         self.tool_window(&ctx);
         self.gantt_window(&ctx);
         self.kanban_window(&ctx);
+        self.decide_window(&ctx);
+        self.variant_window(&ctx);
+        self.organize_window(&ctx);
+        self.title_window(&ctx);
+        self.collab_window(&ctx);
+        self.knowledge_window(&ctx);
+        self.project_window(&ctx);
+        self.compare_window(&ctx);
+        self.check_window(&ctx);
+        self.todo_window(&ctx);
         self.quick_window(&ctx);
         self.spelling_window(&ctx);
         self.receive_updates(&ctx);
         self.help_window(&ctx);
+        self.receive_growth_export();
         self.finish_jump();
         self.library_window(&ctx);
         self.guard_files(&ctx);
@@ -2947,10 +3098,17 @@ impl App {
             self.auxiliary_selection(ui);
             self.relationship_selection(ui);
             self.summary_handles(ui);
-            self.highlight_bar(ui);
+            self.collab_bar(ui);
+            self.branch_bar(ui);
+            if self.focus_branch.is_none() {
+                self.highlight_bar(ui);
+            }
             self.review_bar(ui);
         }
+        self.check_growth();
+        self.growth_bar(ui);
         self.refresh_layout(ctx);
+        self.growth_frame(ctx);
         if !zen {
             let before = self.panel_open();
             let mut expanded = before;
@@ -2994,6 +3152,9 @@ impl App {
                         }
                     });
             }
+        }
+        if !zen {
+            self.compare_panel(ui);
         }
         // 画布自己铺设导图底色，大纲要使用当前主题的不透明背景。
         let frame = if self.session.view().outliner {
@@ -3047,7 +3208,7 @@ impl App {
             }
         }
         let typing = self.typing_text(ctx);
-        if !typing && self.review_keys(ctx) {
+        if !typing && (self.review_keys(ctx) || self.growth_keys(ctx)) {
             return;
         }
         // 窗口框架把 ⌘V 读到的内容直接放在事件里；文件列表事件里没有，再问一次剪贴板。
@@ -3253,6 +3414,10 @@ impl App {
         }
         if ctx.input_mut(|i| i.consume_key(none, Key::Escape)) {
             if self.cancel_link() {
+                return;
+            }
+            if self.focus_branch.is_some() {
+                self.leave_branch();
                 return;
             }
             if self.session.view().zen.is_some() {
@@ -4509,6 +4674,7 @@ impl App {
                 view: std::mem::take(&mut self.view),
                 center_root: std::mem::take(&mut self.center_root),
                 search: std::mem::take(&mut self.search),
+                focus_branch: self.focus_branch.take(),
                 highlight: std::mem::take(&mut self.highlight),
                 reveal: std::mem::take(&mut self.reveal),
             };
@@ -4636,6 +4802,7 @@ impl App {
         self.view = page.view;
         self.center_root = page.center_root;
         self.search = page.search;
+        self.focus_branch = page.focus_branch;
         self.highlight = page.highlight;
         self.reveal = page.reveal;
         self.drag = None;

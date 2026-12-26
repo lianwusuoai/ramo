@@ -33,7 +33,7 @@ fn href_of(session: &Session, key: TopicKey) -> Option<&str> {
     field(session, Owner::Topic(key), FIELD_HREF).and_then(Value::as_str)
 }
 
-fn refuse_attachment(session: &Session, key: TopicKey) -> Result<(), CommandError> {
+pub(super) fn refuse_attachment(session: &Session, key: TopicKey) -> Result<(), CommandError> {
     if href_of(session, key).is_some_and(|h| h.starts_with("xap:")) {
         return Err(CommandError::BadArgs(
             "不能直接改动包内附件链接，移除附件请用 attachment.remove".into(),

@@ -153,6 +153,9 @@ pub(super) fn todo_check(session: &mut Session, args: &Args) -> Result<Value, Co
     let mut next = prev.clone();
     next.insert("status".into(), Value::String(STATUS_DONE.into()));
     let changed = commit_task_content(session, key, Some(&prev), Some(next.clone()))?;
+    if changed {
+        super::project::advance(session, key)?;
+    }
     Ok(json!({
         "topic": id_of(session, key),
         "provider": TASK_PROVIDER,
@@ -204,6 +207,7 @@ pub(super) fn todo_remove(session: &mut Session, args: &Args) -> Result<Value, C
     let key = required_topic(session, args, "topic")?;
     let prev = read_task_content(session, key)?;
     let changed = commit_task_content(session, key, prev.as_ref(), None)?;
+    set_extension(session, Owner::Topic(key), "ramo.repeat", None)?;
     Ok(json!({
         "topic": id_of(session, key),
         "provider": TASK_PROVIDER,
@@ -439,6 +443,9 @@ pub(super) fn task_progress(session: &mut Session, args: &Args) -> Result<Value,
     let mut next = prev.clone();
     next.insert("progress".into(), json!(ratio));
     let changed = commit_task_content(session, key, Some(&prev), Some(next.clone()))?;
+    if changed && pct == 100. {
+        super::project::advance(session, key)?;
+    }
     Ok(json!({
         "topic": id_of(session, key),
         "provider": TASK_PROVIDER,

@@ -11,11 +11,15 @@
 //! 缩略图上核对过（`cargo xtask compare`），其余尚未逐项核对。
 
 mod color;
+pub mod dates;
+pub mod decide;
 mod element;
 mod fallback;
+pub mod formula;
 pub mod numbers;
 pub mod rules;
 mod theme;
+pub mod variants;
 pub use theme::builtin as builtin_theme;
 
 pub use color::Color;
@@ -589,6 +593,7 @@ pub fn resolve_branch(
     let file_theme = entry.extra.get("theme").filter(|t| t.is_object());
 
     let rules = rules::Rules::of(doc, sheet);
+    let mut picks: HashMap<TopicKey, decide::Mark> = HashMap::new();
     let mut topics: HashMap<TopicKey, TopicStyle> = HashMap::new();
     let mut defaults = HashMap::new();
     let mut stack = vec![Pending {
@@ -632,6 +637,10 @@ pub fn resolve_branch(
         if let Some(rules) = &rules {
             rules.paint(item.key, topic, item.depth, &mut style);
         }
+        if let Some(mark) = picks.remove(&item.key) {
+            mark.paint(&mut style);
+        }
+        picks.extend(decide::marks_under(doc, item.key));
         topics.insert(item.key, style);
 
         let next = path.pop();

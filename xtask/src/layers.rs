@@ -61,7 +61,8 @@ pub const LAYERS: &[Layer] = &[
     Layer {
         package: "mm-style",
         level: 1,
-        external: &["serde_json"],
+        // time：条件变色按用户本地的日期判断逾期，mm-session 已在用。
+        external: &["serde_json", "time"],
     },
     Layer {
         package: "mm-layout",

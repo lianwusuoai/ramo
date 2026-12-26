@@ -495,8 +495,9 @@ pub(super) fn collect_gantt_tasks(session: &Session, sheet_idx: usize) -> Vec<Ga
             id: node.id.clone(),
             title: node.title_str().to_string(),
             depth,
-            start_ms,
-            due_ms,
+            // 甘特图按 UTC 的日子画格子，别的软件存的当地日期要先对齐。
+            start_ms: start_ms.map(mm_layout::dates::civil_ms),
+            due_ms: due_ms.map(mm_layout::dates::civil_ms),
             duration_ms,
             progress,
             status,
@@ -944,7 +945,7 @@ fn clone_subtree_rich(
     Ok((topics_count, resource_map.len()))
 }
 
-fn migrate_xap_resources(
+pub(super) fn migrate_xap_resources(
     session: &mut Session,
     src_session: &Session,
     value: &mut Value,
@@ -957,6 +958,20 @@ fn migrate_xap_resources(
         resource_map: &mut HashMap<String, String>,
     ) {
         match v {
+            // 收起来的平行方案是一段文字，里面的图片和附件也要一起带走。
+            Value::Object(map)
+                if map.contains_key("data")
+                    && map.contains_key("id")
+                    && map.contains_key("name") =>
+            {
+                if let Some(Value::String(text)) = map.get_mut("data")
+                    && text.contains("xap:resources/")
+                    && let Ok(mut inner) = serde_json::from_str::<Value>(text)
+                {
+                    walk_value(session, src_session, &mut inner, resource_map);
+                    *text = inner.to_string();
+                }
+            }
             Value::String(s) => {
                 if let Some(entry_name) = s.strip_prefix("xap:resources/")
                     && !entry_name.is_empty()

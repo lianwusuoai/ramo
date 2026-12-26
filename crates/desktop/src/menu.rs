@@ -9,6 +9,17 @@ use crate::{Action, App};
 use eframe::egui::{Key, KeyboardShortcut, Modifiers};
 use mm_format_xmind::Access;
 
+// 排序的几种方式。
+const BY_TITLE: &str = r#"{"topic":"$selected","by":"title"}"#;
+const BY_TITLE_DOWN: &str = r#"{"topic":"$selected","by":"title","descending":true}"#;
+const BY_PRIORITY: &str = r#"{"topic":"$selected","by":"priority"}"#;
+const BY_DUE: &str = r#"{"topic":"$selected","by":"due"}"#;
+const BY_PROGRESS: &str = r#"{"topic":"$selected","by":"progress"}"#;
+const BY_COST: &str = r#"{"topic":"$selected","by":"cost","descending":true}"#;
+const BY_HOURS: &str = r#"{"topic":"$selected","by":"hours","descending":true}"#;
+const BY_SIZE: &str = r#"{"topic":"$selected","by":"size","descending":true}"#;
+const BY_TITLE_DEEP: &str = r#"{"topic":"$selected","by":"title","deep":true}"#;
+
 /// 一个快捷键。`modifiers.command` 在 macOS 上是 ⌘，其他系统是 Ctrl。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Shortcut {
@@ -102,7 +113,20 @@ impl Action {
             Action::OpenHome => "file.openHome",
             Action::OpenRecent => "file.openRecent",
             Action::SearchMaps => "home.searchContent",
+            Action::LinkMap => "insert.mapLink",
+            Action::CheckMapLinks => "link.checkMaps",
+            Action::Mentions => "link.mentions",
             Action::StartReview => "review.start",
+            Action::PlayGrowth => "export.growth",
+            Action::Decide => "decide.report",
+            Action::Variants => "variant.compare",
+            Action::Bookmarks => "bookmark.list",
+            Action::Branches => "branch.list",
+            Action::SplitMap => "topic.splitToMap",
+            Action::Duplicates => "tools.duplicates",
+            Action::CompareMaps => "tools.compareMaps",
+            Action::Formula => "formula.set",
+            Action::AllTodos | Action::TaskCalendar => "home.tasks",
             Action::ColorRules => "rules.list",
             Action::SpellCheck => "edit.spellCheck",
             Action::QuickNote => "app.openQuickEntry",
@@ -179,6 +203,10 @@ impl Action {
             Action::ToggleAddTopicButton => "pref.addTopicButton",
             Action::ToggleAlwaysGuideline => "pref.guideline",
             Action::ToggleGuideline => "topic.smartGuideline",
+            Action::Workspace(id) => id,
+            Action::CopyTopicPath => "topic.path",
+            Action::TitleAffixes => "topic.applyAffixes",
+            Action::FocusBranch => "view.focusBranch",
             Action::ShowBranchOnly => "view.showBranchOnly",
             Action::ToggleOverview => "map.overview",
             Action::ToggleTabBar => "view.tabBar",
@@ -238,7 +266,7 @@ impl Action {
             | Action::ReportProblem
             | Action::ConnectAgents => return None,
             // W8：纯窗口交互动作，不对应引擎命令。
-            Action::ZoneTool => {
+            Action::ZoneTool | Action::GoBack | Action::GoForward => {
                 return None;
             }
         })
@@ -405,6 +433,7 @@ impl App {
         let alt_shift = mods(false, true, true);
         let floating =
             topic.is_some_and(|t| matches!(t.slot(), mm_model::Slot::Aux(k) if k == "detached"));
+        let sortable = edit_topic && topic.is_some_and(|t| t.children().len() > 1);
         let outliner = self.session.view().outliner;
         let has_image = has("image");
         let edit_zone = editable && has_zones;
@@ -475,6 +504,8 @@ impl App {
                         true,
                         true,
                     ),
+                    entry("所有导图的待办…", Action::AllTodos, None, true, false),
+                    entry("任务月历…", Action::TaskCalendar, None, true, false),
                     entry(
                         "打开主页",
                         Action::OpenHome,
@@ -528,6 +559,7 @@ impl App {
                         "导入",
                         vec![
                             run("Markdown…", "import.markdown", editable),
+                            run("Mermaid (.mmd)…", "import.mermaid", editable),
                             run("OPML…", "import.opml", editable),
                             run("FreeMind…", "import.freeMind", editable),
                             run("TextBundle…", "import.textBundle", editable),
@@ -543,6 +575,13 @@ impl App {
                             entry("导出 SVG…", Action::ExportSvg, None, true, true),
                             run("导出 PDF…", "export.pdf", true),
                             entry("导出 Markdown…", Action::ExportMarkdown, None, true, true),
+                            entry(
+                                "导出 Mermaid 层级…",
+                                Action::Run("export.mermaid"),
+                                None,
+                                true,
+                                true,
+                            ),
                             entry("导出 OPML…", Action::ExportOpml, None, true, true),
                             run("导出 TextBundle…", "export.textBundle", true),
                             run("导出网页（可展开折叠）…", "export.webPage", true),
@@ -735,6 +774,233 @@ impl App {
                         edit_topic && self.session.can_paste_synced(),
                     ),
                     MenuItem::Submenu(
+                        "AI 协作",
+                        vec![
+                            entry(
+                                "自然语言操作…",
+                                Action::Workspace("assist.intent"),
+                                None,
+                                selected && editable,
+                                false,
+                            ),
+                            entry(
+                                "文档生成导图…",
+                                Action::Workspace("assist.document"),
+                                None,
+                                selected && editable,
+                                false,
+                            ),
+                            entry(
+                                "分支问答…",
+                                Action::Workspace("assist.question"),
+                                None,
+                                true,
+                                false,
+                            ),
+                            entry(
+                                "复制 AI 上下文",
+                                Action::Workspace("assist.context"),
+                                None,
+                                selected,
+                                false,
+                            ),
+                            entry(
+                                "AI 协作面板…",
+                                Action::Workspace("assist.selection"),
+                                None,
+                                true,
+                                false,
+                            ),
+                            entry(
+                                "限制 AI 修改范围…",
+                                Action::Workspace("assist.scope"),
+                                None,
+                                true,
+                                false,
+                            ),
+                            entry(
+                                "审阅 AI 建议…",
+                                Action::Workspace("assist.pending"),
+                                None,
+                                true,
+                                false,
+                            ),
+                            entry(
+                                "AI 操作记录…",
+                                Action::Workspace("assist.log"),
+                                None,
+                                true,
+                                false,
+                            ),
+                        ],
+                    ),
+                    MenuItem::Submenu(
+                        "任务与阅读",
+                        vec![
+                            entry(
+                                "今日工作台",
+                                Action::Workspace("project.today"),
+                                None,
+                                true,
+                                false,
+                            ),
+                            entry(
+                                "甘特图风险",
+                                Action::Workspace("project.risks"),
+                                None,
+                                true,
+                                false,
+                            ),
+                            entry(
+                                "分支进度",
+                                Action::Workspace("project.progress"),
+                                None,
+                                true,
+                                false,
+                            ),
+                            entry(
+                                "重复任务",
+                                Action::Workspace("project.repeat"),
+                                None,
+                                edit_topic,
+                                false,
+                            ),
+                            entry(
+                                "任务周报",
+                                Action::Workspace("project.week"),
+                                None,
+                                true,
+                                false,
+                            ),
+                            entry(
+                                "分支分级编号",
+                                Action::Workspace("project.number"),
+                                None,
+                                edit_topic,
+                                false,
+                            ),
+                            entry(
+                                "分屏对照",
+                                Action::Workspace("project.split"),
+                                None,
+                                true,
+                                false,
+                            ),
+                            entry(
+                                "分支独立窗口",
+                                Action::Workspace("project.window"),
+                                None,
+                                true,
+                                false,
+                            ),
+                            entry(
+                                "阅读位置",
+                                Action::Workspace("project.views"),
+                                None,
+                                true,
+                                false,
+                            ),
+                            entry(
+                                "导图健康检查",
+                                Action::Workspace("project.health"),
+                                None,
+                                true,
+                                false,
+                            ),
+                        ],
+                    ),
+                    MenuItem::Submenu(
+                        "知识管理",
+                        vec![
+                            entry(
+                                "跨图语义搜索…",
+                                Action::Workspace("knowledge.semantic"),
+                                None,
+                                true,
+                                false,
+                            ),
+                            entry(
+                                "智能知识关联…",
+                                Action::Workspace("knowledge.recommend"),
+                                None,
+                                selected,
+                                false,
+                            ),
+                            entry(
+                                "标签与组合搜索…",
+                                Action::Workspace("knowledge.index"),
+                                None,
+                                true,
+                                false,
+                            ),
+                            entry(
+                                "导图关系图谱…",
+                                Action::Workspace("knowledge.graph"),
+                                None,
+                                true,
+                                false,
+                            ),
+                            entry(
+                                "双链搜索…",
+                                Action::Workspace("knowledge.links"),
+                                None,
+                                edit_topic,
+                                false,
+                            ),
+                            entry(
+                                "智能收藏…",
+                                Action::Workspace("knowledge.collection"),
+                                None,
+                                true,
+                                false,
+                            ),
+                            entry(
+                                "分支历史…",
+                                Action::Workspace("knowledge.history"),
+                                None,
+                                selected,
+                                false,
+                            ),
+                            entry(
+                                "相似主题…",
+                                Action::Workspace("knowledge.similar"),
+                                None,
+                                selected,
+                                false,
+                            ),
+                            entry(
+                                "孤立主题…",
+                                Action::Workspace("knowledge.orphans"),
+                                None,
+                                true,
+                                false,
+                            ),
+                        ],
+                    ),
+                    entry("复制主题路径", Action::CopyTopicPath, None, selected, false),
+                    entry(
+                        "批量添加标题前后缀…",
+                        Action::TitleAffixes,
+                        None,
+                        editable && self.selection_count() > 0,
+                        false,
+                    ),
+                    MenuItem::Submenu(
+                        "排序子主题",
+                        vec![
+                            with("按名称", "topic.sort", BY_TITLE, sortable),
+                            with("按名称倒着排", "topic.sort", BY_TITLE_DOWN, sortable),
+                            with("按优先级", "topic.sort", BY_PRIORITY, sortable),
+                            with("按截止日期", "topic.sort", BY_DUE, sortable),
+                            with("按进度", "topic.sort", BY_PROGRESS, sortable),
+                            with("按花费（多的在前）", "topic.sort", BY_COST, sortable),
+                            with("按工时（多的在前）", "topic.sort", BY_HOURS, sortable),
+                            with("按下级多少（多的在前）", "topic.sort", BY_SIZE, sortable),
+                            MenuItem::Separator,
+                            with("每一级都按名称排", "topic.sort", BY_TITLE_DEEP, sortable),
+                        ],
+                    ),
+                    MenuItem::Submenu(
                         "同步主题",
                         vec![
                             entry(
@@ -811,6 +1077,13 @@ impl App {
                         false,
                     ),
                     entry("打开链接或附件", Action::OpenLink, None, has("href"), false),
+                    entry(
+                        "谁提到了我…",
+                        Action::Mentions,
+                        None,
+                        self.selected_topic().is_some(),
+                        false,
+                    ),
                     entry(
                         "获取网页预览",
                         Action::FetchPreview,
@@ -1071,6 +1344,7 @@ impl App {
                         vec![
                             run_key("网页链接…", "insert.webLink", key(CMD, Key::K), edit_topic),
                             run("主题链接…", "insert.topicLink", edit_topic),
+                            entry("链接到别的导图…", Action::LinkMap, None, edit_topic, false),
                             run("本地文件链接…", "insert.fileLink", edit_topic),
                             run("本地文件夹链接…", "insert.folderLink", edit_topic),
                             MenuItem::Separator,
@@ -1112,6 +1386,8 @@ impl App {
                         ],
                     ),
                     run("花费和工时…", "numbers.set", edit_topic),
+                    entry("公式…", Action::Formula, None, edit_topic, false),
+                    entry("常用分支…", Action::Branches, None, true, false),
                     run_key(
                         "待办",
                         "insert.todo",
@@ -1444,6 +1720,13 @@ impl App {
                         false,
                     ),
                     entry(
+                        "聚焦分支",
+                        Action::FocusBranch,
+                        None,
+                        selected || self.focus_branch.is_some(),
+                        false,
+                    ),
+                    entry(
                         if self.native_menu {
                             "仅显示该分支 / 显示全部内容"
                         } else if self.session.branch_root(sheet).is_some() {
@@ -1601,6 +1884,40 @@ impl App {
                             run("此主题单独成页", "pitch.topicSlide", selected),
                         ],
                     ),
+                    MenuItem::Submenu(
+                        "书签和跳转",
+                        vec![
+                            with(
+                                "加上或去掉书签",
+                                "bookmark.set",
+                                r#"{"topic":"$selected"}"#,
+                                edit_topic,
+                            ),
+                            entry("书签列表…", Action::Bookmarks, None, true, false),
+                            MenuItem::Separator,
+                            entry(
+                                "后退",
+                                Action::GoBack,
+                                key(alt_cmd, Key::ArrowLeft),
+                                self.can_travel(true),
+                                false,
+                            ),
+                            entry(
+                                "前进",
+                                Action::GoForward,
+                                key(alt_cmd, Key::ArrowRight),
+                                self.can_travel(false),
+                                false,
+                            ),
+                        ],
+                    ),
+                    entry(
+                        "生长回放（可导出视频）",
+                        Action::PlayGrowth,
+                        None,
+                        on_map && self.session.view().zen.is_none(),
+                        false,
+                    ),
                     entry(
                         "复习模式（遮住答案）",
                         Action::StartReview,
@@ -1732,6 +2049,30 @@ impl App {
                             run("只删除专区", "zone.deleteOnly", edit_zone),
                         ],
                     ),
+                    entry(
+                        "帮我选…",
+                        Action::Decide,
+                        None,
+                        self.decision_topic().is_some(),
+                        false,
+                    ),
+                    entry(
+                        "平行方案…",
+                        Action::Variants,
+                        None,
+                        self.variant_topic().is_some(),
+                        false,
+                    ),
+                    entry(
+                        "拆成新导图…",
+                        Action::SplitMap,
+                        None,
+                        edit_topic && not_root,
+                        false,
+                    ),
+                    entry("找重复的主题…", Action::Duplicates, None, true, false),
+                    entry("检查跨图链接…", Action::CheckMapLinks, None, true, false),
+                    entry("和另一份导图对比…", Action::CompareMaps, None, true, false),
                     entry("按条件变色…", Action::ColorRules, None, editable, false),
                     entry("花费和工时汇总…", Action::Totals, None, true, false),
                     run("花费和工时的显示…", "numbers.display", editable),

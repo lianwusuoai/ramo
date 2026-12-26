@@ -132,3 +132,94 @@ fn review_covers_titles_until_space_and_keys_never_edit_the_map() {
     assert!(h.query_by_label("结束复习").is_none());
     assert_eq!(doc(&h).revision(), revision, "复习不改导图");
 }
+
+/// 从一份导图挑另一份里的主题连上，点链接跳过去，再从那边找回来。
+#[test]
+fn a_topic_is_linked_to_another_map_followed_and_found_from_the_other_side() {
+    let dir = std::env::temp_dir().join(format!("mm-desktop-links-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut h = harness();
+    let run = |h: &mut Harness<'static, App>, id: &str, args: serde_json::Value| {
+        h.state_mut()
+            .run_for_agent(id, args.as_object().unwrap())
+            .unwrap()
+    };
+    let save = |h: &mut Harness<'static, App>, name: &str| {
+        run(h, "file.saveAs", json!({"path": dir.join(name).to_str()}));
+    };
+    let root = root_id(&h);
+    let hotel = run(
+        &mut h,
+        "topic.addChild",
+        json!({"parent": root, "title": "海边酒店"}),
+    );
+    let hotel = hotel["id"].as_str().unwrap().to_owned();
+    run(
+        &mut h,
+        "topic.setFolded",
+        json!({"topic": root, "folded": true}),
+    );
+    save(&mut h, "预算.xmind");
+    h.state_mut().perform(Action::New);
+    h.run_steps(4);
+    let root = root_id(&h);
+    let stay = run(
+        &mut h,
+        "topic.addChild",
+        json!({"parent": root, "title": "住哪儿"}),
+    );
+    let stay = stay["id"].as_str().unwrap().to_owned();
+    save(&mut h, "计划.xmind");
+
+    h.state_mut().select(Some(&stay));
+    h.state_mut().perform(Action::LinkMap);
+    h.run_steps(4);
+    type_text(&mut h, "海边");
+    wait_for(&mut h, "海边酒店");
+    shot(&mut h, "link-pick");
+    press(&mut h, Key::Enter);
+    h.run_steps(4);
+    save(&mut h, "计划.xmind");
+
+    h.state_mut().perform(Action::OpenLink);
+    h.run_steps(6);
+    assert!(
+        titles(&h).contains(&"海边酒店".to_owned()),
+        "没有切到那份导图"
+    );
+    assert_eq!(h.state().selected(), Some(hotel.as_str()));
+
+    h.state_mut().perform(Action::Mentions);
+    wait_for(&mut h, "住哪儿");
+    // 结果出来后窗口变高、重新居中，等它停稳再点。
+    h.run_steps(3);
+    shot(&mut h, "mentions");
+    let row = h.get_by_label("住哪儿").rect().center();
+    click_at(&mut h, row);
+    h.run_steps(6);
+    assert_eq!(h.state().selected(), Some(stay.as_str()));
+}
+
+#[test]
+fn link_check_locates_a_missing_link_without_saving() {
+    let dir = std::env::temp_dir().join(format!("ramo-link-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("map.xmind");
+    let mut other = Session::blank_seeded(33);
+    other
+        .run("file.saveAs", &args(json!({"path":path})))
+        .unwrap();
+    let mut h = plain();
+    let root = root_id(&h);
+    h.state_mut()
+        .run_for_agent("insert.mapLink", &args(json!({"topic":root,"path":path})))
+        .unwrap();
+    std::fs::rename(&path, dir.join("moved.xmind")).unwrap();
+    h.state_mut().perform(Action::CheckMapLinks);
+    wait_for(&mut h, "文件找不到");
+    h.get_by_label("定位").click();
+    h.run();
+    assert_eq!(h.state().selected(), Some(root.as_str()));
+    assert!(h.state().session().is_dirty());
+}

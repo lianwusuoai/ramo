@@ -16,9 +16,30 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 /// 一次列出多少处。
 const SHOWN: usize = 200;
 
+/// 窗口用来做什么。
+#[derive(Clone, PartialEq)]
+pub(crate) enum Purpose {
+    /// 搜内容，选中就跳过去。
+    Search,
+    /// 给这个主题挑一个链接的目标。
+    Link {
+        topic: String,
+        epoch: u64,
+        revision: u64,
+    },
+    /// 看谁链接到了这个主题。
+    Mentions { topic: String, title: String },
+}
+
+enum Question {
+    Words(String),
+    /// 谁链接到这份导图里的这个主题。
+    Mentions(PathBuf, String),
+}
+
 struct Ask {
     turn: u64,
-    query: String,
+    question: Question,
     files: Vec<PathBuf>,
     folders: Vec<PathBuf>,
 }
@@ -35,6 +56,7 @@ struct Worker {
 }
 
 pub(crate) struct LibraryView {
+    purpose: Purpose,
     query: String,
     row: usize,
     asked: Option<String>,
@@ -43,10 +65,12 @@ pub(crate) struct LibraryView {
     worker: Option<Worker>,
     result: Option<(Found, bool)>,
     waiting: bool,
+    /// 本导图里链接到它的主题，排在别的文件前面。
+    here: Vec<Hit>,
 }
 
 impl LibraryView {
-    fn new(ctx: &egui::Context) -> Self {
+    fn new(ctx: &egui::Context, purpose: Purpose) -> Self {
         let turn = Arc::new(AtomicU64::new(0));
         let (ask, asked) = channel::<Ask>();
         let (send, answer) = channel();
@@ -61,9 +85,13 @@ impl LibraryView {
                         ask = newer;
                     }
                     let (files, cut) = collect(&ask.files, &ask.folders);
-                    let found = library.search(&files, &ask.query, SHOWN, &|| {
-                        now.load(Ordering::Relaxed) != ask.turn
-                    });
+                    let stop = || now.load(Ordering::Relaxed) != ask.turn;
+                    let found = match &ask.question {
+                        Question::Words(words) => library.search(&files, words, SHOWN, &stop),
+                        Question::Mentions(map, topic) => {
+                            library.mentions(&files, map, Some(topic), SHOWN, &stop)
+                        }
+                    };
                     let turn = ask.turn;
                     if send.send(Answer { turn, found, cut }).is_err() {
                         break;
@@ -73,6 +101,7 @@ impl LibraryView {
             })
             .is_ok();
         Self {
+            purpose,
             query: String::new(),
             row: 0,
             asked: None,
@@ -80,6 +109,14 @@ impl LibraryView {
             worker: started.then_some(Worker { ask, answer }),
             result: None,
             waiting: false,
+            here: Vec::new(),
+        }
+    }
+
+    fn add_here(&mut self) {
+        if let Some((found, _)) = &mut self.result {
+            found.total += self.here.len();
+            found.hits.splice(0..0, self.here.iter().cloned());
         }
     }
 
@@ -87,12 +124,17 @@ impl LibraryView {
         let Some(worker) = &self.worker else {
             return;
         };
+        let mut fresh = false;
         while let Ok(answer) = worker.answer.try_recv() {
             if answer.turn == self.turn.load(Ordering::Relaxed) {
                 self.result = Some((answer.found, answer.cut));
                 self.waiting = false;
                 self.row = 0;
+                fresh = true;
             }
+        }
+        if fresh {
+            self.add_here();
         }
     }
 }
@@ -114,13 +156,20 @@ fn kind_name(kind: &str) -> &'static str {
 
 impl App {
     pub(crate) fn library_window(&mut self, ctx: &egui::Context) {
-        if self.open_library {
-            self.open_library = false;
-            self.library = Some(LibraryView::new(ctx));
+        if let Some(purpose) = self.open_library.take() {
+            self.library = Some(LibraryView::new(ctx, purpose));
         }
         let Some(mut view) = self.library.take() else {
             return;
         };
+        if let Purpose::Link {
+            epoch, revision, ..
+        } = &view.purpose
+            && (*epoch != self.epoch || *revision != self.session.doc().revision())
+        {
+            self.status = Some(tr("导图已修改，请重新检查").into());
+            return;
+        }
         view.poll();
         let (down, up, enter) = ctx.input_mut(|i| {
             let mut pressed = |key| i.consume_key(egui::Modifiers::NONE, key);
@@ -135,12 +184,21 @@ impl App {
         let mut remember: Option<String> = None;
         let response = egui::Modal::new(egui::Id::unique("library")).show(ctx, |ui| {
             ui.set_width(560.0);
-            let field = ui.add(
-                egui::TextEdit::singleline(&mut view.query)
-                    .hint_text(tr("在所有导图里搜标题、笔记、标签"))
-                    .desired_width(f32::INFINITY),
-            );
-            field.request_focus();
+            let hint = match &view.purpose {
+                Purpose::Search => tr("在所有导图里搜标题、笔记、标签"),
+                Purpose::Link { .. } => tr("搜要链接到的主题，选中就连上"),
+                Purpose::Mentions { .. } => "",
+            };
+            if let Purpose::Mentions { title, .. } = &view.purpose {
+                ui.heading(message("谁提到了「{}」", &[&crate::listed_title(title)]));
+            } else {
+                let field = ui.add(
+                    egui::TextEdit::singleline(&mut view.query)
+                        .hint_text(hint)
+                        .desired_width(f32::INFINITY),
+                );
+                field.request_focus();
+            }
             ui.horizontal(|ui| {
                 match &folder {
                     Some(folder) => {
@@ -168,7 +226,9 @@ impl App {
             theme::hairline(ui);
             if view.worker.is_none() {
                 ui.label(tr("没能开始搜索，请重新打开这个窗口"));
-            } else if view.query.trim().is_empty() {
+            } else if view.query.trim().is_empty()
+                && !matches!(view.purpose, Purpose::Mentions { .. })
+            {
                 ui.label(tr("空格隔开几个词，要在同一个主题里都出现"));
             } else if view.waiting {
                 ui.horizontal(|ui| {
@@ -180,6 +240,9 @@ impl App {
                 return;
             };
             if !view.waiting {
+                if found.hits.is_empty() && matches!(view.purpose, Purpose::Mentions { .. }) {
+                    ui.label(tr("还没有主题链接到这里"));
+                }
                 ui.label(message(
                     "{} 处匹配，看了 {} 个文件",
                     &[&found.total, &found.files],
@@ -206,13 +269,30 @@ impl App {
                             last = Some(&hit.path);
                             ui.add_space(theme::GRID);
                             let name = hit.path.file_stem().unwrap_or_default().to_string_lossy();
-                            ui.strong(name.as_ref())
-                                .on_hover_text(hit.path.display().to_string());
+                            if name.is_empty() {
+                                ui.strong(tr("本导图"));
+                            } else {
+                                ui.strong(name.as_ref())
+                                    .on_hover_text(hit.path.display().to_string());
+                            }
                         }
                         let title = crate::listed_title(&hit.title);
                         let line = ui.add(
                             egui::Button::selectable(i == view.row, title.as_str()).truncate(),
                         );
+                        if matches!(view.purpose, Purpose::Link { .. }) {
+                            let context = std::iter::once(&hit.sheet)
+                                .chain(&hit.parents)
+                                .filter(|s| !s.is_empty())
+                                .map(String::as_str)
+                                .collect::<Vec<_>>()
+                                .join(" › ");
+                            ui.weak(format!(
+                                "{context} · {}",
+                                hit.topic.chars().take(8).collect::<String>()
+                            ))
+                            .on_hover_text(&hit.topic);
+                        }
                         if let Some((kind, text)) = &hit.excerpt {
                             ui.weak(format!("    {}  {text}", kind_name(kind)));
                         }
@@ -236,20 +316,34 @@ impl App {
         if view.asked.as_deref() != Some(view.query.as_str()) {
             view.asked = Some(view.query.clone());
             let turn = view.turn.fetch_add(1, Ordering::Relaxed) + 1;
-            view.waiting = !view.query.trim().is_empty();
-            if view.waiting {
+            let question = match &view.purpose {
+                // 没保存过的导图，别的文件不可能链接到它。
+                Purpose::Mentions { topic, .. } => self
+                    .session
+                    .path()
+                    .map(|p| Question::Mentions(p.to_path_buf(), topic.clone())),
+                _ => (!view.query.trim().is_empty()).then(|| Question::Words(view.query.clone())),
+            };
+            view.waiting = question.is_some();
+            if let Some(question) = question {
                 let (files, folders) = self.session.search_scope();
-                let query = view.query.clone();
                 if let Some(worker) = &view.worker {
                     let _ = worker.ask.send(Ask {
                         turn,
-                        query,
+                        question,
                         files,
                         folders,
                     });
                 }
             } else {
                 view.result = None;
+            }
+            if let Purpose::Mentions { topic, .. } = &view.purpose {
+                view.here = self.session.mentions_here(self.session.doc().find(topic));
+                if !view.waiting {
+                    view.result = Some((Found::default(), false));
+                    view.add_here();
+                }
             }
         }
         if enter && !view.waiting {
@@ -259,26 +353,95 @@ impl App {
                 .and_then(|(found, _)| found.hits.get(view.row).cloned());
         }
         if let Some(hit) = chosen {
-            self.go_to_hit(hit);
+            match &view.purpose {
+                Purpose::Link { topic, .. } => self.link_to_hit(topic, &hit),
+                _ if hit.path.as_os_str().is_empty() => {
+                    self.unfold_to(&hit.topic);
+                    self.jump_to(&hit.topic);
+                }
+                _ => self.go_to(hit.path, Some(hit.topic)),
+            }
         } else if !response.should_close() {
             self.library = Some(view);
         }
     }
 
     /// 打开命中的文件并跳到那个主题。已经在标签页里开着就切过去，不重新读。
-    fn go_to_hit(&mut self, hit: Hit) {
+    pub(crate) fn go_to(&mut self, path: PathBuf, topic: Option<String>) {
+        self.remember_place();
+        self.open_place(path, topic);
+    }
+
+    /// 同上，但不记进后退的历史。
+    pub(crate) fn open_place(&mut self, path: PathBuf, topic: Option<String>) {
         self.show_home = false;
-        let open = self
-            .session
-            .tabs()
-            .position(|t| t.path() == Some(hit.path.as_path()));
-        self.after_open = Some((hit.path.clone(), hit.topic));
+        let open = self.session.tabs().position(|t| {
+            t.path()
+                .is_some_and(|p| mm_session::map_link::same_file(p, &path))
+        });
+        // 已经开着的那一页记的路径可能写法不同，按它的来。
+        let path = open
+            .and_then(|i| self.session.tabs().nth(i))
+            .and_then(|t| t.path().map(PathBuf::from))
+            .unwrap_or(path);
+        self.after_open = topic.map(|topic| (path.clone(), topic));
         match open {
             Some(index) if index == self.session.tab_index() => {}
             Some(index) => self.perform(Action::ActivateTab(index)),
-            None => self.perform(Action::OpenPath(hit.path)),
+            // 正在看的这份留在原来的标签页里，两边来回跳不用先问保存。
+            None if self.session.path().is_some() || self.session.is_dirty() => {
+                let before = self.session.tabs().count();
+                self.perform(Action::NewTab);
+                let added = self.session.tabs().count() > before;
+                self.perform(Action::OpenPath(path.clone()));
+                if added && self.session.path() != Some(path.as_path()) {
+                    // 没打开成，不留一个空标签页；原因照样显示。
+                    let why = self.status.take();
+                    self.perform(Action::CloseWindow);
+                    self.status = why;
+                }
+            }
+            None => self.perform(Action::OpenPath(path)),
         }
         self.finish_jump();
+    }
+
+    /// 给选中的主题挑链接目标，或者看谁链接到它。
+    pub(crate) fn open_map_links(&mut self, link: bool) {
+        self.commit_edit();
+        let Some(topic) = self.selected_topic() else {
+            return;
+        };
+        let (id, title) = (topic.id.clone(), topic.title_str().to_owned());
+        self.open_library = Some(if link {
+            Purpose::Link {
+                topic: id,
+                epoch: self.epoch,
+                revision: self.session.doc().revision(),
+            }
+        } else {
+            Purpose::Mentions { topic: id, title }
+        });
+    }
+
+    /// 把主题链接到选中的那一处：同一份导图里用主题链接，别的导图用导图链接。
+    fn link_to_hit(&mut self, topic: &str, hit: &Hit) {
+        let here = self
+            .session
+            .path()
+            .is_some_and(|p| mm_session::map_link::same_file(p, &hit.path));
+        if here {
+            self.run(
+                "insert.topicLink",
+                json!({"topic": topic, "target": hit.topic}),
+            );
+        } else {
+            self.run(
+                "insert.mapLink",
+                json!({"topic": topic, "path": hit.path.display().to_string(),
+                       "target": hit.topic}),
+            );
+        }
     }
 
     /// 文件打开之后跳到要看的主题。有没保存的修改时要先问，所以可能晚几帧才打开。
@@ -288,7 +451,7 @@ impl App {
         };
         if self.session.path() == Some(path.as_path()) {
             self.unfold_to(&topic);
-            self.jump_to(&topic);
+            self.show_topic(&topic);
         } else if self.pending.is_some() {
             self.after_open = Some((path, topic));
         }

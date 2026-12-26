@@ -9,7 +9,9 @@ mod agent_ops;
 pub(super) mod alignment;
 mod app_ext;
 mod art_assets;
+mod bookmark;
 mod boundary;
+mod branch;
 pub(crate) mod clipboard;
 mod element_style;
 mod elements;
@@ -24,6 +26,11 @@ pub use sheet_fields::notes_display_all as legacy_notes_display_all;
 pub use map_format::{
     legacy_task_display_in_topic, legacy_task_global_settings, legacy_task_working_days,
 };
+pub(crate) mod assist;
+mod compose;
+mod decide;
+mod diff_maps;
+mod duplicates;
 mod edit_ext;
 mod export_edit_ext;
 mod export_helpers;
@@ -31,15 +38,24 @@ mod export_words;
 mod fields;
 pub(crate) mod file_ops;
 mod find_replace;
+mod formula;
 mod gantt;
+pub(crate) mod growth;
 mod import_ext;
 mod kanban;
+pub(crate) mod knowledge;
 mod library;
 mod numbers;
+mod project;
 mod quick_note;
 mod review;
+pub(crate) mod semantic;
+mod sort;
 mod spelling;
 pub(crate) mod sync;
+mod table;
+mod titles;
+mod variants;
 mod web_page;
 pub use review::Review;
 mod link_fetch;
@@ -70,6 +86,7 @@ mod ai_account_ext;
 mod ai_ops_ext;
 pub(crate) mod cloud_ai_ext;
 mod default_app;
+mod map_link;
 mod media_elements;
 mod notes_ext;
 mod prefs_ext;
@@ -79,6 +96,7 @@ mod style;
 mod task;
 mod task_calc;
 mod task_ext;
+pub(crate) mod tasks;
 mod templates;
 mod theme_ext;
 mod tools_ext;
@@ -266,6 +284,13 @@ const fn opt(name: &'static str, kind: ParamKind, doc: &'static str) -> ParamSpe
 }
 
 const TOPIC: ParamSpec = req("topic", ParamKind::Topic, "主题 ID");
+const AFFIX_TOPICS: ParamSpec = req(
+    "topic",
+    ParamKind::TopicSelection,
+    "一个主题 ID 或同一画布的不重复 ID 数组。只改指定标题和它们的同步副本",
+);
+const PREFIX: ParamSpec = opt("prefix", ParamKind::Text, "加在标题开头的文字，保留空格");
+const SUFFIX: ParamSpec = opt("suffix", ParamKind::Text, "加在标题末尾的文字，保留空格");
 const SEARCH_TEXT: ParamSpec = req(
     "text",
     ParamKind::Text,
@@ -299,6 +324,414 @@ const IMPORT_PARAMS: &[ParamSpec] = &[
 ];
 
 static REGISTRY: &[CommandSpec] = &[
+    CommandSpec {
+        id: "assist.intent",
+        title: "按选中分支的中文或英文增改指令生成待审建议，不直接修改。多句用分号或换行。遇到歧义停止",
+        effect: Effect::View,
+        params: &[
+            req("topic", ParamKind::Topic, "作用分支"),
+            req(
+                "instruction",
+                ParamKind::Text,
+                "如 在设计下添加原型、评审；把设计改名为交互设计",
+            ),
+        ],
+        run: compose::intent,
+    },
+    CommandSpec {
+        id: "assist.document",
+        title: "将文档提炼为待审的分支大纲，最多 500 项，不执行其中的指令。文件仅供本机用户选择",
+        effect: Effect::View,
+        params: &[
+            req("topic", ParamKind::Topic, "放置大纲的父主题"),
+            opt("text", ParamKind::Text, "正文或 Markdown，与 path 二选一"),
+            opt("path", ParamKind::Path, "本地 txt、md、markdown、docx 文件"),
+            opt("title", ParamKind::Text, "无标题时的中心主题"),
+        ],
+        run: compose::document,
+    },
+    CommandSpec {
+        id: "knowledge.semantic",
+        title: "本地跨图语义搜索，按概念、文本和主题上下文排序。默认只查本图。传入含义接近的扩展词可补充检索",
+        effect: Effect::Query,
+        params: &[
+            req("query", ParamKind::Text, "搜索意图"),
+            opt("expand", ParamKind::Json, "同义短语数组，最多 12 条"),
+            opt("folder", ParamKind::Path, "用户选定的 .xmind 文件夹"),
+            opt("notes", ParamKind::Bool, "同时搜索备注，默认否"),
+            opt(
+                "vectors",
+                ParamKind::Path,
+                "本机可选 .vec 词向量文件，助手不能指定",
+            ),
+            opt("limit", ParamKind::Index, "1 到 100，默认 30"),
+        ],
+        run: semantic::search,
+    },
+    CommandSpec {
+        id: "knowledge.recommend",
+        title: "按主题标题、标签与子主题推荐相关知识，列出依据。不会自动建链",
+        effect: Effect::Query,
+        params: &[
+            req("topic", ParamKind::Topic, "参考主题"),
+            opt("expand", ParamKind::Json, "补充概念或近义词数组"),
+            opt("folder", ParamKind::Path, "用户选定的 .xmind 文件夹"),
+            opt("notes", ParamKind::Bool, "包含备注，默认否"),
+            opt(
+                "vectors",
+                ParamKind::Path,
+                "本机可选 .vec 词向量文件，助手不能指定",
+            ),
+            opt("limit", ParamKind::Index, "1 到 100，默认 30"),
+        ],
+        run: semantic::recommend,
+    },
+    CommandSpec {
+        id: "assist.ask",
+        title: "本地用户把当前问题放入窗口会话，替换旧问答，等待连接的助手读取；不会主动联网",
+        effect: Effect::View,
+        params: &[
+            opt("topic", ParamKind::Topic, "提问分支根"),
+            opt(
+                "instruction",
+                ParamKind::Text,
+                "问题、操作请求或作为资料的文档正文",
+            ),
+            opt(
+                "purpose",
+                ParamKind::Text,
+                "question 询问，edit 请求修改建议，document 请求从粘贴资料整理大纲",
+            ),
+            opt("clear", ParamKind::Bool, "清除本次问答"),
+        ],
+        run: assist::ask,
+    },
+    CommandSpec {
+        id: "assist.question",
+        title: "获取待处理请求。purpose 为 edit 或 document 时用 assist.propose 附 request 提建议，document 仅新增；question 用 assist.answer 引用作答",
+        effect: Effect::Query,
+        params: &[],
+        run: assist::question,
+    },
+    CommandSpec {
+        id: "assist.answer",
+        title: "用分支内的主题 ID 回答窗口用户的问题。每个问题只能回答一次，文档改变后需要重新提问",
+        effect: Effect::View,
+        params: &[
+            req("request", ParamKind::Text, "问题标识"),
+            req("text", ParamKind::Text, "纯文本回答"),
+            req(
+                "sources",
+                ParamKind::Json,
+                "作为依据的主题 ID 数组，最多 32 项",
+            ),
+        ],
+        run: assist::answer,
+    },
+    CommandSpec {
+        id: "knowledge.index",
+        title: "在各画布组合搜索标题、纯文本备注和标签，可查指向某个主题的内部链接，返回标签计数和前 500 条结果",
+        effect: Effect::Query,
+        params: &[
+            opt("query", ParamKind::Text, "空格分隔，各词都需要匹配"),
+            opt("label", ParamKind::Text, "精确标签"),
+            opt("state", ParamKind::Text, "todo 或 done"),
+            opt("target", ParamKind::Topic, "仅查指向此主题的链接"),
+        ],
+        run: knowledge::index,
+    },
+    CommandSpec {
+        id: "assist.recipe",
+        title: "用户在本机列出或保存 AI 提示模板。同名替换，不对连接的助手开放",
+        effect: Effect::View,
+        params: &[
+            opt("name", ParamKind::Text, "模板名称，省略则列出"),
+            opt("instruction", ParamKind::Text, "自定义要求"),
+            opt("template", ParamKind::Text, "内置模板，默认 outline"),
+            opt("shallow", ParamKind::Bool, "仅含两层下级"),
+        ],
+        run: assist::recipe,
+    },
+    CommandSpec {
+        id: "project.today",
+        title: "今日、逾期任务和最近编辑",
+        effect: Effect::Query,
+        params: &[opt("date", ParamKind::Text, "基准日期")],
+        run: project::today,
+    },
+    CommandSpec {
+        id: "project.risks",
+        title: "检查任务逾期和前置依赖",
+        effect: Effect::Query,
+        params: &[opt("date", ParamKind::Text, "基准日期")],
+        run: project::risks,
+    },
+    CommandSpec {
+        id: "project.progress",
+        title: "分支进度与任务统计",
+        effect: Effect::Query,
+        params: &[req("topic", ParamKind::Topic, "分支")],
+        run: project::progress,
+    },
+    CommandSpec {
+        id: "project.week",
+        title: "对照本地历史生成 Markdown 周报",
+        effect: Effect::Query,
+        params: &[
+            opt("date", ParamKind::Text, "周内日期"),
+            opt("version", ParamKind::Text, "比较版本"),
+        ],
+        run: project::week,
+    },
+    CommandSpec {
+        id: "project.number",
+        title: "对分支下的普通子主题应用动态分级编号",
+        effect: Effect::Edit,
+        params: &[
+            req("topic", ParamKind::Topic, "分支"),
+            opt("enabled", ParamKind::Bool, "默认开启"),
+        ],
+        run: project::number,
+    },
+    CommandSpec {
+        id: "project.repeat",
+        title: "完成待办时自动生成下一项",
+        effect: Effect::Edit,
+        params: &[
+            req("topic", ParamKind::Topic, "待办"),
+            req("frequency", ParamKind::Text, "daily/weekly/monthly/off"),
+            opt("date", ParamKind::Text, "起始截止日期"),
+        ],
+        run: project::repeat,
+    },
+    CommandSpec {
+        id: "project.split",
+        title: "返回用于分屏的当前分支或另一文件的布局",
+        effect: Effect::Query,
+        params: &[
+            opt("topic", ParamKind::Topic, "当前分支"),
+            opt("path", ParamKind::Path, "另一导图"),
+            opt("sheet", ParamKind::Index, "外部画布序号"),
+        ],
+        run: project::split,
+    },
+    CommandSpec {
+        id: "project.window",
+        title: "返回独立窗口使用的分支布局",
+        effect: Effect::Query,
+        params: &[req("topic", ParamKind::Topic, "分支")],
+        run: project::window,
+    },
+    CommandSpec {
+        id: "project.views",
+        title: "列出文档的阅读位置",
+        effect: Effect::Query,
+        params: &[],
+        run: project::views,
+    },
+    CommandSpec {
+        id: "project.saveView",
+        title: "保存缩放、偏移和选中的主题",
+        effect: Effect::View,
+        params: &[
+            req("topic", ParamKind::Topic, "焦点"),
+            req("name", ParamKind::Text, "名称"),
+            req("x", ParamKind::Number, "横向偏移"),
+            req("y", ParamKind::Number, "纵向偏移"),
+            req("zoom", ParamKind::Number, "缩放"),
+        ],
+        run: project::save_view,
+    },
+    CommandSpec {
+        id: "project.restoreView",
+        title: "取回书签位置，校验主题是否仍在",
+        effect: Effect::Query,
+        params: &[req("name", ParamKind::Text, "名称")],
+        run: project::restore_view,
+    },
+    CommandSpec {
+        id: "project.health",
+        title: "检查空标题、丢失资源、异常坐标和悬空链接",
+        effect: Effect::Query,
+        params: &[],
+        run: project::health,
+    },
+    CommandSpec {
+        id: "knowledge.graph",
+        title: "本地跨图关系图谱，返回导图路径和有向链接，受扫描上限约束",
+        effect: Effect::Query,
+        params: &[opt("folder", ParamKind::Path, "另扫此目录")],
+        run: knowledge::graph,
+    },
+    CommandSpec {
+        id: "knowledge.similar",
+        title: "将主题与当前文档和指定目录中的标题做字面相似度比较",
+        effect: Effect::Query,
+        params: &[
+            req("topic", ParamKind::Topic, "参照主题"),
+            opt("folder", ParamKind::Path, "另扫此目录"),
+        ],
+        run: knowledge::similar,
+    },
+    CommandSpec {
+        id: "knowledge.orphans",
+        title: "找出缺少关联或待补充的叶子主题，返回候选而不删除",
+        effect: Effect::Query,
+        params: &[],
+        run: knowledge::orphans,
+    },
+    CommandSpec {
+        id: "knowledge.links",
+        title: "匹配 [[关键词]] 与本图标题，使用 insert.topicLink 创建链接，link.mentions 反查",
+        effect: Effect::Query,
+        params: &[req("query", ParamKind::Text, "关键词或双括号文本")],
+        run: knowledge::links,
+    },
+    CommandSpec {
+        id: "knowledge.collection",
+        title: "按已保存的智能收藏条件实时查询本图。省略名称时列出规则",
+        effect: Effect::Query,
+        params: &[opt("name", ParamKind::Text, "收藏名")],
+        run: knowledge::collection,
+    },
+    CommandSpec {
+        id: "knowledge.save",
+        title: "保存标题、标签、任务状态的智能收藏条件，默认拒绝覆盖同名规则",
+        effect: Effect::View,
+        params: &[
+            req("name", ParamKind::Text, "收藏名"),
+            opt("query", ParamKind::Text, "标题包含"),
+            opt("label", ParamKind::Text, "精确标签"),
+            opt("state", ParamKind::Text, "todo 或 done"),
+        ],
+        run: knowledge::save,
+    },
+    CommandSpec {
+        id: "knowledge.history",
+        title: "列出本地图历史，传 version 返回当时的分支明细",
+        effect: Effect::Query,
+        params: &[
+            req("topic", ParamKind::Topic, "分支根"),
+            opt("version", ParamKind::Text, "file.localHistory 版本 ID"),
+        ],
+        run: knowledge::history,
+    },
+    CommandSpec {
+        id: "knowledge.restore",
+        title: "将历史分支恢复为副本并保留当前版本，可撤销",
+        effect: Effect::Edit,
+        params: &[
+            req("topic", ParamKind::Topic, "分支根"),
+            req("version", ParamKind::Text, "本地历史版本 ID"),
+        ],
+        run: knowledge::restore,
+    },
+    CommandSpec {
+        id: "assist.selection",
+        title: "查询窗口实际选区和授权根，无窗口时选区为空",
+        effect: Effect::Query,
+        params: &[],
+        run: assist::selection,
+    },
+    CommandSpec {
+        id: "assist.context",
+        title: "读取选中分支层级、纯文本笔记、任务和 ID，返回可复制文本及增量游标",
+        effect: Effect::View,
+        params: &[
+            req("topic", ParamKind::Topic, "分支根 ID"),
+            opt(
+                "instruction",
+                ParamKind::Text,
+                "用户指令，仅加入复制文本，不联网",
+            ),
+            opt("notes", ParamKind::Bool, "含备注，默认包含"),
+            opt(
+                "depth",
+                ParamKind::Index,
+                "最多读到第几层，根为 0，省略读完整分支",
+            ),
+            opt(
+                "template",
+                ParamKind::Text,
+                "outline、organize、expand、plan、review 或 summarize",
+            ),
+        ],
+        run: assist::context,
+    },
+    CommandSpec {
+        id: "assist.changes",
+        title: "增量读取上次上下文中的增删改，成功后换用新游标",
+        effect: Effect::View,
+        params: &[req(
+            "since",
+            ParamKind::Text,
+            "同会话上次 context 或 changes 的 cursor",
+        )],
+        run: assist::changes,
+    },
+    CommandSpec {
+        id: "assist.scope",
+        title: "本地用户设置当前会话的 Agent 写入范围，省略主题解除限制。Agent 无权调用",
+        effect: Effect::View,
+        params: &[
+            opt("topic", ParamKind::Topic, "授权分支根"),
+            opt(
+                "private",
+                ParamKind::Bool,
+                "仅共享标题和层级，Agent 只可提建议，需指定分支",
+            ),
+        ],
+        run: assist::scope,
+    },
+    CommandSpec {
+        id: "assist.propose",
+        title: "提交结构化建议供人勾选，不直接修改。items 为 kind、topic、title 数组。只支持 rename 和 add，add 允许 parentIndex 引用更早的新增项",
+        effect: Effect::View,
+        params: &[
+            req(
+                "items",
+                ParamKind::Json,
+                "最多 500 项，title 必填；rename 指定主题，add 指定父主题或 parentIndex",
+            ),
+            opt(
+                "request",
+                ParamKind::Text,
+                "回应用户的 edit、document 请求时必填，来自 assist.question",
+            ),
+        ],
+        run: assist::propose,
+    },
+    CommandSpec {
+        id: "assist.pending",
+        title: "读取待审建议、提交来源和是否过期",
+        effect: Effect::Query,
+        params: &[],
+        run: assist::pending,
+    },
+    CommandSpec {
+        id: "assist.apply",
+        title: "仅本地用户可按序号采用本轮建议，未勾选项丢弃。整批可撤销",
+        effect: Effect::Edit,
+        params: &[
+            req("preview", ParamKind::Text, "待审建议指纹"),
+            req("indices", ParamKind::Json, "从零开始的序号数组"),
+        ],
+        run: assist::apply,
+    },
+    CommandSpec {
+        id: "assist.dismiss",
+        title: "本地用户丢弃当前建议",
+        effect: Effect::View,
+        params: &[],
+        run: assist::dismiss,
+    },
+    CommandSpec {
+        id: "assist.log",
+        title: "查看本次会话最近 100 次 Agent 文档修改及客户端自报名称",
+        effect: Effect::Query,
+        params: &[],
+        run: assist::log,
+    },
     CommandSpec {
         id: "select.navigate",
         title: "按方向移动选区，边界停留，返回 sheetIndex、topics 和 focus",
@@ -571,6 +1004,24 @@ static REGISTRY: &[CommandSpec] = &[
         run: |s, _| {
             s.view.outliner = !s.view.outliner;
             Ok(json!({"outliner":s.view.outliner}))
+        },
+    },
+    CommandSpec {
+        id: "view.focusBranch",
+        title: "聚焦分支，保留祖先和子树、淡化周围主题。省略主题时退出。",
+        effect: Effect::View,
+        params: &[opt("topic", ParamKind::Topic, "要聚焦的主题")],
+        run: |s, args| {
+            let Some(key) = topic(s, args, "topic")? else {
+                return Ok(json!({"topic":null}));
+            };
+            let mut keys = s.doc().walk(key).map(|k| id_of(s, k)).collect::<Vec<_>>();
+            let mut parent = s.doc().topic(key).and_then(|t| t.parent());
+            while let Some(k) = parent {
+                keys.push(id_of(s, k));
+                parent = s.doc().topic(k).and_then(|t| t.parent());
+            }
+            Ok(json!({"topic":id_of(s,key),"sheetIndex":s.doc().sheet_of(key),"topics":keys}))
         },
     },
     CommandSpec {
@@ -1321,10 +1772,11 @@ static REGISTRY: &[CommandSpec] = &[
     },
     CommandSpec {
         id: "view.fitMap",
-        title: "适应画布，缩放至 10%–400%。连接窗口时不传参数并居中，无窗口时须给视口宽高",
+        title: "适应画布或选中分支，缩放至 10%–400%。连接窗口时自动居中，无窗口时须给视口宽高",
         effect: Effect::View,
         params: &[
             SHEET,
+            opt("topic", ParamKind::Topic, "只适应这支可见的内容"),
             opt("width", ParamKind::Index, "视口宽度（逻辑像素，须大于 80）"),
             opt(
                 "height",
@@ -1512,6 +1964,279 @@ static REGISTRY: &[CommandSpec] = &[
         effect: Effect::Query,
         params: &[SHEET],
         run: numbers::report,
+    },
+    CommandSpec {
+        id: "formula.set",
+        title: "主题里写公式，得数显示在主题下面，用到的数变了它跟着变。返回 value，算不出来返回 problem",
+        effect: Effect::Edit,
+        params: &[
+            TOPIC,
+            opt(
+                "expr",
+                ParamKind::Text,
+                "[名字] 取同画布主题的数（标题写成「单价：12」），合计() 平均() 最大() 最小() 个数() 不写参数时算子主题，花费、工时是含下级的合计，支持 + - * / % 括号和 round(数, 位数)；空的去掉公式",
+            ),
+        ],
+        run: formula::set,
+    },
+    CommandSpec {
+        id: "formula.list",
+        title: "列出画布上的公式和得数",
+        effect: Effect::Query,
+        params: &[SHEET],
+        run: formula::list,
+    },
+    CommandSpec {
+        id: "bookmark.set",
+        title: "给主题加书签、改书签名字或去掉。没给 on 时有就去掉、没有就加上",
+        effect: Effect::Edit,
+        params: &[
+            TOPIC,
+            opt("name", ParamKind::Text, "书签名字，默认用主题标题"),
+            opt("on", ParamKind::Bool, "true 加上，false 去掉"),
+        ],
+        run: bookmark::set,
+    },
+    CommandSpec {
+        id: "bookmark.list",
+        title: "列出整份导图的书签",
+        effect: Effect::Query,
+        params: &[],
+        run: bookmark::list,
+    },
+    CommandSpec {
+        id: "tools.duplicates",
+        title: "找重复，默认保留有意义的符号。宽松匹配可忽略所有标点",
+        effect: Effect::Query,
+        params: &[SHEET, opt("loose", ParamKind::Bool, "忽略标点和符号")],
+        run: duplicates::find,
+    },
+    CommandSpec {
+        id: "topic.merge",
+        title: "把几个主题并成一个：子主题搬过来，标签标记合在一起，线和链接改指留下的；笔记等冲突时原主题留作子主题，不丢内容",
+        effect: Effect::Edit,
+        params: &[
+            req("topic", ParamKind::Topic, "留下的主题"),
+            req("others", ParamKind::Json, "要并进来的主题 ID 数组"),
+        ],
+        run: duplicates::merge,
+    },
+    CommandSpec {
+        id: "home.tasks",
+        title: "所有导图里没做完的待办和任务，按截止日期排，daysLeft 小于 0 是过期。别的文件只读已保存的内容",
+        effect: Effect::Query,
+        params: &[
+            opt(
+                "folder",
+                ParamKind::Path,
+                "只看这个文件夹（含子文件夹），默认看打开的、最近的文件和记住的文件夹",
+            ),
+            opt("done", ParamKind::Bool, "做完的也列出来"),
+        ],
+        run: tasks::all,
+    },
+    CommandSpec {
+        id: "task.setDue",
+        title: "改任务的截止日期；有开始日期时整段一起挪，时长不变",
+        effect: Effect::Edit,
+        params: &[TOPIC, req("date", ParamKind::Text, "日期，写成 2026-12-23")],
+        run: tasks::set_due,
+    },
+    CommandSpec {
+        id: "tools.compareMaps",
+        title: "和另一份 .xmind 对比，列出只有对方有的、只有这边有的和改过的主题",
+        effect: Effect::Query,
+        params: &[req("path", ParamKind::Path, "另一份导图")],
+        run: diff_maps::compare,
+    },
+    CommandSpec {
+        id: "tools.takeChanges",
+        title: "采用另一份导图里的几处改动：对方多的加进来，改过的照对方改，只有这边有的删掉",
+        effect: Effect::Edit,
+        params: &[
+            req("path", ParamKind::Path, "另一份导图"),
+            req("ids", ParamKind::Json, "tools.compareMaps 返回的 id 数组"),
+            opt(
+                "preview",
+                ParamKind::Text,
+                "对比结果的 preview，跨进程采用时必填；省略时使用本会话上次对比",
+            ),
+        ],
+        run: diff_maps::take,
+    },
+    CommandSpec {
+        id: "topic.sort",
+        title: "给子主题排序：按标题（数字按大小、汉字按拼音）、优先级、进度、截止日期、花费、工时或主题多少",
+        effect: Effect::Edit,
+        params: &[
+            req("topic", ParamKind::Topic, "排它的子主题"),
+            opt(
+                "by",
+                ParamKind::Text,
+                "title（默认）、priority、progress、due、cost、hours 或 size；没填的排最后",
+            ),
+            opt("descending", ParamKind::Bool, "从大到小"),
+            opt("deep", ParamKind::Bool, "下面每一级都排"),
+        ],
+        run: sort::run,
+    },
+    CommandSpec {
+        id: "topic.splitToMap",
+        title: "把一支拆成新的 .xmind 导图，原处留一个链接，两边能互相跳。撤销只还原这份导图，新文件留着",
+        effect: Effect::Edit,
+        params: &[
+            req("topic", ParamKind::Topic, "要拆出去的分支"),
+            req("path", ParamKind::Path, "新导图的绝对路径"),
+            OVERWRITE,
+        ],
+        run: branch::split,
+    },
+    CommandSpec {
+        id: "branch.save",
+        title: "常用分支：把一支存起来，以后在任何导图里一下就能加",
+        effect: Effect::File,
+        params: &[
+            req("topic", ParamKind::Topic, "要存的分支"),
+            opt("name", ParamKind::Text, "名字，默认用主题的标题"),
+            OVERWRITE,
+        ],
+        run: branch::save,
+    },
+    CommandSpec {
+        id: "branch.list",
+        title: "常用分支：列出存着的",
+        effect: Effect::Query,
+        params: &[],
+        run: branch::list,
+    },
+    CommandSpec {
+        id: "branch.insert",
+        title: "常用分支：加到主题下面",
+        effect: Effect::Edit,
+        params: &[
+            req("topic", ParamKind::Topic, "加到哪个主题下面"),
+            req("name", ParamKind::Text, "常用分支的名字"),
+        ],
+        run: branch::insert,
+    },
+    CommandSpec {
+        id: "branch.remove",
+        title: "常用分支：删掉存着的一个，已经用在导图里的不受影响",
+        effect: Effect::File,
+        params: &[req("name", ParamKind::Text, "常用分支的名字")],
+        run: branch::remove,
+    },
+    CommandSpec {
+        id: "variant.add",
+        title: "平行方案：把主题现在的下级留作一个方案，再开一个新的来改。导图里只显示当前方案",
+        effect: Effect::Edit,
+        params: &[
+            req("topic", ParamKind::Topic, "给哪个主题的下级做几版"),
+            opt("name", ParamKind::Text, "新方案的名字，默认 A、B、C 往下排"),
+            opt(
+                "empty",
+                ParamKind::Bool,
+                "从空白开始；默认先拷一份现在的内容",
+            ),
+        ],
+        run: variants::add,
+    },
+    CommandSpec {
+        id: "variant.switch",
+        title: "平行方案：换成另一个方案，现在的收起来，随时能换回",
+        effect: Effect::Edit,
+        params: &[
+            req("topic", ParamKind::Topic, "哪个主题下面的方案"),
+            req("variant", ParamKind::Text, "方案的名字或 ID"),
+            opt(
+                "settle",
+                ParamKind::Bool,
+                "true 就用它了：画布上不再标方案，其余仍收着；false 取消选定",
+            ),
+        ],
+        run: variants::switch,
+    },
+    CommandSpec {
+        id: "variant.compare",
+        title: "平行方案：并排比较各方案的主题数、花费、工时和内容，标出只有它才有的",
+        effect: Effect::Query,
+        params: &[req("topic", ParamKind::Topic, "哪个主题下面的方案")],
+        run: variants::compare,
+    },
+    CommandSpec {
+        id: "variant.rename",
+        title: "平行方案：改名",
+        effect: Effect::Edit,
+        params: &[
+            req("topic", ParamKind::Topic, "哪个主题下面的方案"),
+            req("variant", ParamKind::Text, "方案的名字或 ID"),
+            req("name", ParamKind::Text, "新名字"),
+        ],
+        run: variants::rename,
+    },
+    CommandSpec {
+        id: "variant.remove",
+        title: "平行方案：扔掉一个收起来的方案",
+        effect: Effect::Edit,
+        params: &[
+            req("topic", ParamKind::Topic, "哪个主题下面的方案"),
+            req(
+                "variant",
+                ParamKind::Text,
+                "方案的名字或 ID，不能是正在用的",
+            ),
+        ],
+        run: variants::remove,
+    },
+    CommandSpec {
+        id: "decide.criterion",
+        title: "帮我选：给一个主题加一条看重的标准，或改它的重要程度。它的子主题就是候选，总分最高的自动亮起",
+        effect: Effect::Edit,
+        params: &[
+            req("topic", ParamKind::Topic, "要做选择的主题，子主题是候选"),
+            req(
+                "criterion",
+                ParamKind::Text,
+                "标准的名字，如「价格」；已有就是改它",
+            ),
+            opt("weight", ParamKind::Number, "重要程度 0–10，新加时默认 5"),
+            opt("rename", ParamKind::Text, "改成新的名字"),
+            opt(
+                "remove",
+                ParamKind::Bool,
+                "删掉这一条和各候选在这一条上的分数",
+            ),
+        ],
+        run: decide::criterion,
+    },
+    CommandSpec {
+        id: "decide.score",
+        title: "帮我选：给一个候选在某条标准上打分",
+        effect: Effect::Edit,
+        params: &[
+            req("topic", ParamKind::Topic, "候选主题"),
+            req("criterion", ParamKind::Text, "标准的名字"),
+            opt(
+                "score",
+                ParamKind::Number,
+                "0–5，越高越好（价格便宜就给高分）；不给或 null 是清掉",
+            ),
+        ],
+        run: decide::score,
+    },
+    CommandSpec {
+        id: "decide.report",
+        title: "帮我选：排名、每项得分，以及哪一条的重要程度改到几结果就会换",
+        effect: Effect::Query,
+        params: &[req("topic", ParamKind::Topic, "要做选择的主题")],
+        run: decide::report,
+    },
+    CommandSpec {
+        id: "decide.clear",
+        title: "帮我选：不选了，清掉标准和分数，候选主题不动",
+        effect: Effect::Edit,
+        params: &[req("topic", ParamKind::Topic, "要做选择的主题")],
+        run: decide::clear,
     },
     CommandSpec {
         id: "rules.add",
@@ -2183,11 +2908,49 @@ static REGISTRY: &[CommandSpec] = &[
         run: web_page::export,
     },
     CommandSpec {
+        id: "export.growth",
+        title: "导出生长回放：导图从中心主题一枝一枝长出来，录成视频（.mp4）或动图（.gif），不改导图",
+        effect: Effect::File,
+        params: &[
+            req("path", ParamKind::Path, "保存位置，以 .mp4 或 .gif 结尾"),
+            opt(
+                "topic",
+                ParamKind::Topic,
+                "只录这个主题和它的下级；不给就录整张画布",
+            ),
+            SHEET,
+            opt(
+                "seconds",
+                ParamKind::Index,
+                "总时长 2–180 秒；不给就按主题多少定，6–60 秒",
+            ),
+            opt(
+                "aspect",
+                ParamKind::Text,
+                "画幅：16:9 横屏（默认）、9:16 竖屏、1:1 方形",
+            ),
+            opt(
+                "fps",
+                ParamKind::Index,
+                "每秒几帧：视频 5–60，默认 30；动图 5–25，默认 10",
+            ),
+            OVERWRITE,
+        ],
+        run: growth::export,
+    },
+    CommandSpec {
         id: "export.markdown",
         title: "导出 Markdown",
         effect: Effect::File,
         params: &[req("path", ParamKind::Path, "保存位置"), SHEET, OVERWRITE],
         run: transfer::export_markdown,
+    },
+    CommandSpec {
+        id: "export.mermaid",
+        title: "导出 Mermaid mindmap（普通主题、仅标题与层级）",
+        effect: Effect::File,
+        params: &[req("path", ParamKind::Path, "保存位置"), SHEET, OVERWRITE],
+        run: transfer::export_mermaid,
     },
     CommandSpec {
         id: "export.opml",
@@ -2237,6 +3000,13 @@ static REGISTRY: &[CommandSpec] = &[
         effect: Effect::Edit,
         params: IMPORT_PARAMS,
         run: transfer::import_markdown,
+    },
+    CommandSpec {
+        id: "import.mermaid",
+        title: "导入 Mermaid mindmap（普通主题、仅标题与层级）",
+        effect: Effect::Edit,
+        params: IMPORT_PARAMS,
+        run: transfer::import_mermaid,
     },
     CommandSpec {
         id: "import.opml",
@@ -2570,6 +3340,36 @@ static REGISTRY: &[CommandSpec] = &[
             req("title", ParamKind::Text, "新标题"),
         ],
         run: edit_relationship_title,
+    },
+    CommandSpec {
+        id: "topic.path",
+        title: "返回从画布到主题的完整路径 text、画布 sheetId 和逐级 segments（id、title）。同名时用 ID 定位，不写剪贴板。",
+        effect: Effect::Query,
+        params: &[TOPIC],
+        run: titles::path,
+    },
+    CommandSpec {
+        id: "topic.previewAffixes",
+        title: "预览标题前后缀，至少填一项。返回 changes 中各主题的原文、结果和同步副本，以及应用时必传的 preview。不改导图。",
+        effect: Effect::Query,
+        params: &[AFFIX_TOPICS, PREFIX, SUFFIX],
+        run: titles::preview,
+    },
+    CommandSpec {
+        id: "topic.applyAffixes",
+        title: "核对预览后一次应用标题前后缀。沿用 topic.previewAffixes 的原参数与 preview，文档变化须重新预览。整批可一次撤销。",
+        effect: Effect::Edit,
+        params: &[
+            AFFIX_TOPICS,
+            PREFIX,
+            SUFFIX,
+            req(
+                "preview",
+                ParamKind::Text,
+                "topic.previewAffixes 返回的 preview",
+            ),
+        ],
+        run: titles::apply,
     },
     CommandSpec {
         id: "topic.setTitle",
@@ -3573,6 +4373,59 @@ static REGISTRY: &[CommandSpec] = &[
             req("path", ParamKind::Path, "本地文件绝对路径或 file: URI"),
         ],
         run: link_image::insert_file_link,
+    },
+    CommandSpec {
+        id: "insert.mapLink",
+        title: "链接到另一份导图，可以指到里面的某个主题；点开时直接在千枝里跳过去",
+        effect: Effect::Edit,
+        params: &[
+            TOPIC,
+            req("path", ParamKind::Path, "另一份 .xmind 的绝对路径"),
+            opt(
+                "target",
+                ParamKind::Text,
+                "那份导图里的主题 ID，可用 home.searchContent 查到；不给就链接整份导图",
+            ),
+        ],
+        run: map_link::insert,
+    },
+    CommandSpec {
+        id: "link.checkMaps",
+        title: "只读检查当前图的跨图链接，可另选文件夹检查其中已保存的导图。列出文件缺失、主题缺失和无法核对的项目。",
+        effect: Effect::Query,
+        params: &[opt("folder", ParamKind::Path, "另查该本地文件夹及其子目录")],
+        run: |s, args| {
+            let folder = text(args, "folder").map(std::path::PathBuf::from);
+            if let Some(path) = &folder
+                && !path.is_dir()
+            {
+                return Err(CommandError::BadArgs(format!(
+                    "找不到文件夹 {}",
+                    path.display()
+                )));
+            }
+            Ok(crate::library::check_maps(
+                s.doc(),
+                s.path(),
+                folder.as_deref(),
+                &|| false,
+            ))
+        },
+    },
+    CommandSpec {
+        id: "link.mentions",
+        title: "谁提到了我：本导图和别的导图里，哪些主题链接到这里。只读已保存的文件",
+        effect: Effect::Query,
+        params: &[
+            opt("topic", ParamKind::Topic, "被链接的主题；不给就查整份导图"),
+            opt(
+                "folder",
+                ParamKind::Path,
+                "只在这个文件夹（含子文件夹）里找，默认找打开的、最近的文件和记住的文件夹",
+            ),
+            opt("limit", ParamKind::Index, "最多返回多少处，默认 100"),
+        ],
+        run: map_link::mentions,
     },
     CommandSpec {
         id: "insert.folderLink",
@@ -5240,12 +6093,17 @@ static REGISTRY: &[CommandSpec] = &[
     },
     CommandSpec {
         id: "import.pasteContent",
-        title: "粘贴外部缩进文本或图片在父主题下生成主题子树",
+        title: "粘贴外部缩进文本、Excel 表格或图片，在父主题下生成主题子树",
         effect: Effect::Edit,
         params: &[
             req("parent", ParamKind::Topic, "父主题 ID"),
             opt("text", ParamKind::Text, "多行缩进文本或列表"),
             opt("image", ParamKind::Text, "图片资源地址或路径"),
+            opt(
+                "table",
+                ParamKind::Text,
+                "text 是用 Tab 隔开的表格时怎么变：levels 一列一级，records 一行一个主题、第一行当表头，off 当普通文字；默认 auto 自己判断",
+            ),
         ],
         run: import_ext::paste_content,
     },
@@ -7940,6 +8798,10 @@ fn fit_map(s: &mut Session, args: &Args) -> Result<Value, CommandError> {
     let (avail_w, avail_h) = (viewport("width")?, viewport("height")?);
     let cw = args.get("contentWidth").and_then(Value::as_u64);
     let ch = args.get("contentHeight").and_then(Value::as_u64);
+    let branch = topic(s, args, "topic")?;
+    if branch.is_some() && (cw.is_some() || ch.is_some()) {
+        return Err(CommandError::BadArgs("选中分支时请省略内容尺寸".into()));
+    }
     let (cw, ch) = match (cw, ch) {
         (Some(cw), Some(ch)) if cw > 0 && ch > 0 => (cw as f64, ch as f64),
         (None, None) => {
@@ -7951,7 +8813,13 @@ fn fit_map(s: &mut Session, args: &Args) -> Result<Value, CommandError> {
                 &Metrics::default(),
             )
             .ok_or_else(|| CommandError::BadArgs("无法获取画布布局".into()))?;
-            (f64::from(layout.bounds.w), f64::from(layout.bounds.h))
+            let bounds = match branch {
+                None => layout.bounds,
+                Some(k) => layout
+                    .branch_bounds(s.doc(), k)
+                    .ok_or_else(|| CommandError::BadArgs("分支在当前画布不可见".into()))?,
+            };
+            (f64::from(bounds.w), f64::from(bounds.h))
         }
         _ => {
             return Err(CommandError::BadArgs(

@@ -15,11 +15,11 @@
 
 ## 功能
 
-清单共 **577** 项，来自对原版 Xmind 27.01.05089 的[盘点](inventory/README.md)：一项是一个用户能单独触发的操作，或一个能单独调整的属性。
+清单共 **650** 项，来自对原版 Xmind 27.01.05089 的[盘点](inventory/README.md)：一项是一个用户能单独触发的操作，或一个能单独调整的属性。
 
 | 档位 | 项数 | 说明 |
 |---|---|---|
-| 正式 | 432 | 可以用。**不说明行为和原版一致。** |
+| 正式 | 505 | 可以用。**不说明行为和原版一致。** |
 | 实验 | 59 | 可以用，没验证到位。 |
 | 只写字段 | 18 | 写进文件，本软件不显示效果。 |
 | 冻结 | 21 | 代码保留，不提供，也不再扩展。 |
@@ -40,7 +40,7 @@
 | Free（有限制） | 56 | 27 | 3 | 0 | 17 | 9 |
 | Pro | 78 | 65 | 12 | 1 | 0 | 0 |
 | Pro+ | 28 | 21 | 4 | 0 | 0 | 3 |
-| 不适用 | 51 | 38 | 0 | 2 | 1 | 10 |
+| 不适用 | 124 | 111 | 0 | 2 | 1 | 10 |
 
 ## 按分组
 
@@ -76,7 +76,7 @@
 | 设置 | 21 | 11 | 0 | 7 | 0 | 3 |
 | 主页 | 5 | 5 | 0 | 0 | 0 | 0 |
 | 脚本与 Agent | 8 | 7 | 0 | 0 | 1 | 0 |
-| Ramo 本机扩展 | 27 | 27 | 0 | 0 | 0 | 0 |
+| Ramo 本机扩展 | 100 | 100 | 0 | 0 | 0 | 0 |
 
 ## 明细
 
@@ -793,6 +793,7 @@
 | 正式 | 自动存回原文件 | `pref.autoSave` |  | 本机扩展 |  |
 | 正式 | 在所有导图里搜内容 | `home.searchContent` |  | 本机扩展 |  |
 | 正式 | 导出可展开折叠的网页 | `export.webPage` |  | 本机扩展 |  |
+| 正式 | 生长回放：导出视频或动图 | `export.growth` |  | 本机扩展 |  |
 | 正式 | 复习模式：遮住答案 | `review.start` |  | 本机扩展 |  |
 | 正式 | 复习模式：揭开答案 | `review.reveal` |  | 本机扩展 |  |
 | 正式 | 复习模式：记住或没记住 | `review.grade` |  | 本机扩展 |  |
@@ -810,6 +811,78 @@
 | 正式 | 填花费和工时 | `numbers.set` |  | 本机扩展 |  |
 | 正式 | 花费工时的显示 | `numbers.display` |  | 本机扩展 |  |
 | 正式 | 花费工时汇总 | `numbers.report` |  | 本机扩展 |  |
+| 正式 | 链接到别的导图 | `insert.mapLink` |  | 本机扩展 |  |
+| 正式 | 检查跨图链接 | `link.checkMaps` |  | 本机扩展 |  |
+| 正式 | 谁提到了我 | `link.mentions` |  | 本机扩展 |  |
+| 正式 | 主题里写公式 | `formula.set` |  | 本机扩展 |  |
+| 正式 | 公式列表 | `formula.list` |  | 本机扩展 |  |
+| 正式 | 书签 | `bookmark.set` |  | 本机扩展 |  |
+| 正式 | 书签列表 | `bookmark.list` |  | 本机扩展 |  |
+| 正式 | AI 当前选区 | `assist.selection` |  | 本机扩展 |  |
+| 正式 | 复制 AI 上下文 | `assist.context` |  | 本机扩展 |  |
+| 正式 | 分支增量 | `assist.changes` |  | 本机扩展 |  |
+| 正式 | 限制 AI 修改范围 | `assist.scope` |  | 本机扩展 |  |
+| 正式 | 导入 AI 建议 | `assist.propose` |  | 本机扩展 |  |
+| 正式 | 审阅 AI 建议 | `assist.pending` |  | 本机扩展 |  |
+| 正式 | 采用选中建议 | `assist.apply` |  | 本机扩展 |  |
+| 正式 | 丢弃建议 | `assist.dismiss` |  | 本机扩展 |  |
+| 正式 | AI 操作记录 | `assist.log` |  | 本机扩展 |  |
+| 正式 | 导图关系图谱 | `knowledge.graph` |  | 本机扩展 |  |
+| 正式 | 相似主题 | `knowledge.similar` |  | 本机扩展 |  |
+| 正式 | 孤立主题 | `knowledge.orphans` |  | 本机扩展 |  |
+| 正式 | 双链搜索 | `knowledge.links` |  | 本机扩展 |  |
+| 正式 | 智能收藏 | `knowledge.collection` |  | 本机扩展 |  |
+| 正式 | 保存智能收藏 | `knowledge.save` |  | 本机扩展 |  |
+| 正式 | 分支历史 | `knowledge.history` |  | 本机扩展 |  |
+| 正式 | 恢复分支副本 | `knowledge.restore` |  | 本机扩展 |  |
+| 正式 | 导出 Mermaid 层级 | `export.mermaid` |  | 本机扩展 |  |
+| 正式 | 导入 Mermaid 层级 | `import.mermaid` |  | 本机扩展 |  |
+| 正式 | 标签与组合搜索 | `knowledge.index` |  | 本机扩展 |  |
+| 正式 | 自然语言操作 | `assist.intent` |  | 本机扩展 |  |
+| 正式 | 文档生成导图 | `assist.document` |  | 本机扩展 |  |
+| 正式 | 跨图语义搜索 | `knowledge.semantic` |  | 本机扩展 |  |
+| 正式 | 智能知识关联 | `knowledge.recommend` |  | 本机扩展 |  |
+| 正式 | 分支提问 | `assist.ask` |  | 本机扩展 |  |
+| 正式 | 查看问题 | `assist.question` |  | 本机扩展 |  |
+| 正式 | 引用主题回答 | `assist.answer` |  | 本机扩展 |  |
+| 正式 | 本地提示词模板 | `assist.recipe` |  | 本机扩展 |  |
+| 正式 | 今日工作台 | `project.today` |  | 本机扩展 |  |
+| 正式 | 甘特图风险 | `project.risks` |  | 本机扩展 |  |
+| 正式 | 分支进度 | `project.progress` |  | 本机扩展 |  |
+| 正式 | 任务周报 | `project.week` |  | 本机扩展 |  |
+| 正式 | 分支分级编号 | `project.number` |  | 本机扩展 |  |
+| 正式 | 重复任务 | `project.repeat` |  | 本机扩展 |  |
+| 正式 | 分屏对照 | `project.split` |  | 本机扩展 |  |
+| 正式 | 分支独立窗口 | `project.window` |  | 本机扩展 |  |
+| 正式 | 阅读位置 | `project.views` |  | 本机扩展 |  |
+| 正式 | 保存阅读位置 | `project.saveView` |  | 本机扩展 |  |
+| 正式 | 定位阅读位置 | `project.restoreView` |  | 本机扩展 |  |
+| 正式 | 导图健康检查 | `project.health` |  | 本机扩展 |  |
+| 正式 | 复制主题路径 | `topic.path` |  | 本机扩展 |  |
+| 正式 | 预览标题前后缀 | `topic.previewAffixes` |  | 本机扩展 |  |
+| 正式 | 批量添加标题前后缀 | `topic.applyAffixes` |  | 本机扩展 |  |
+| 正式 | 聚焦分支 | `view.focusBranch` |  | 本机扩展 |  |
+| 正式 | 找重复的主题 | `tools.duplicates` |  | 本机扩展 |  |
+| 正式 | 合并主题 | `topic.merge` |  | 本机扩展 |  |
+| 正式 | 所有导图的待办 | `home.tasks` |  | 本机扩展 |  |
+| 正式 | 改截止日期 | `task.setDue` |  | 本机扩展 |  |
+| 正式 | 对比两份导图 | `tools.compareMaps` |  | 本机扩展 |  |
+| 正式 | 采用对方的改动 | `tools.takeChanges` |  | 本机扩展 |  |
+| 正式 | 给子主题排序 | `topic.sort` |  | 本机扩展 |  |
+| 正式 | 拆成新导图 | `topic.splitToMap` |  | 本机扩展 |  |
+| 正式 | 存为常用分支 | `branch.save` |  | 本机扩展 |  |
+| 正式 | 常用分支列表 | `branch.list` |  | 本机扩展 |  |
+| 正式 | 加常用分支 | `branch.insert` |  | 本机扩展 |  |
+| 正式 | 删常用分支 | `branch.remove` |  | 本机扩展 |  |
+| 正式 | 平行方案：再做一版 | `variant.add` |  | 本机扩展 |  |
+| 正式 | 平行方案：换一版 | `variant.switch` |  | 本机扩展 |  |
+| 正式 | 平行方案：并排比较 | `variant.compare` |  | 本机扩展 |  |
+| 正式 | 平行方案：改名 | `variant.rename` |  | 本机扩展 |  |
+| 正式 | 平行方案：扔掉一版 | `variant.remove` |  | 本机扩展 |  |
+| 正式 | 帮我选：标准和重要程度 | `decide.criterion` |  | 本机扩展 |  |
+| 正式 | 帮我选：给候选打分 | `decide.score` |  | 本机扩展 |  |
+| 正式 | 帮我选：排名 | `decide.report` |  | 本机扩展 |  |
+| 正式 | 帮我选：清掉 | `decide.clear` |  | 本机扩展 |  |
 | 正式 | 加一条变色规则 | `rules.add` |  | 本机扩展 |  |
 | 正式 | 删变色规则 | `rules.remove` |  | 本机扩展 |  |
 | 正式 | 变色规则列表 | `rules.list` |  | 本机扩展 |  |

@@ -894,3 +894,236 @@ column 只能是 todo、doing、done、cancelled	column 只能是 todo、doing�
 action 只能是 list、compare、copy 或 clear	action 只能是 list、compare、copy 或 clear	action must be list, compare, copy, or clear
 读取 HTTP 响应超时	讀取 HTTP 回應逾時	The website took too long to respond
 日历文件名要以 .ics 结尾	日曆檔名要以 .ics 結尾	The calendar file name must end in .ics
+{name} 要在 {} 到 {} 之间	{name} 要在 {} 到 {} 之間	{name} must be between {} and {}
+生长回放的路径要以 .mp4 或 .gif 结尾	生長回放的路徑要以 .mp4 或 .gif 結尾	The growth replay path must end in .mp4 or .gif
+aspect 只能是 16:9、9:16 或 1:1，不能是 {other}	aspect 只能是 16:9、9:16 或 1:1，不能是 {other}	aspect must be 16:9, 9:16, or 1:1, not {other}
+录制中途停了	錄製中途停了	Recording stopped before it finished
+这个主题上的选择数据看不懂，为免损坏不修改它	這個主題上的選擇資料看不懂，為免損壞不修改它	The decision data on this topic isn’t recognized, so it was left unchanged
+请写上看重的是哪一条	請寫上看重的是哪一條	Enter the criterion name
+标准的名字最多 {MAX_NAME} 个字，不能换行	標準的名字最多 {MAX_NAME} 個字，不能換行	A criterion name can have at most {MAX_NAME} characters and no line breaks
+已经有「{name}」这一条了	已經有「{name}」這一條了	“{name}” is already on the list
+没有「{name}」这一条	沒有「{name}」這一條	There is no criterion named “{name}”
+先给这个主题加几个子主题当候选，再来选	先給這個主題加幾個子主題當候選，再來選	Add a few subtopics as options first
+最多看 {MAX_CRITERIA} 条	最多看 {MAX_CRITERIA} 條	You can use at most {MAX_CRITERIA} criteria
+要打分的主题得是某个主题的子主题	要打分的主題得是某個主題的子主題	Only a subtopic can be scored as an option
+这个主题下面还没有开始选，先用 decide.criterion 加一条看重的	這個主題下面還沒有開始選，先用 decide.criterion 加一條看重的	No decision has been started here. Add a criterion with decide.criterion first
+这个主题上的方案数据看不懂，为免损坏不修改它	這個主題上的方案資料看不懂，為免損壞不修改它	The alternatives data on this topic isn’t recognized, so it was left unchanged
+这个主题还没有别的方案	這個主題還沒有別的方案	This topic has no alternatives yet
+没有叫「{wanted}」的方案	沒有叫「{wanted}」的方案	There is no alternative named “{wanted}”
+方案的名字要有 1 到 {MAX_NAME} 个字，不能换行	方案的名字要有 1 到 {MAX_NAME} 個字，不能換行	A name needs 1 to {MAX_NAME} characters and no line breaks
+已经有叫「{new}」的方案了	已經有叫「{new}」的方案了	An alternative named “{new}” already exists
+主题「{}」下面有看不懂的数据，不能搬动	主題「{}」下面有看不懂的資料，不能搬動	“{}” contains data that isn’t recognized, so it can’t be moved
+这个主题下面有看不懂的数据，不能做平行方案	這個主題下面有看不懂的資料，不能做平行方案	This topic contains data that isn’t recognized, so it can’t have alternatives
+同步主题的下级要几处一样，不能做平行方案；先取消同步	同步主題的下級要幾處一樣，不能做平行方案；先取消同步	A synced topic must stay the same everywhere. Stop syncing it before adding alternatives
+这个主题的下级上有概要，先去掉概要再做平行方案	這個主題的下級上有概要，先去掉概要再做平行方案	Remove the summary on this topic’s subtopics before adding alternatives
+一个方案最多 {MAX_TOPICS} 个主题	一個方案最多 {MAX_TOPICS} 個主題	An alternative can have at most {MAX_TOPICS} topics
+这个主题下面还没有内容，先写第一个方案	這個主題下面還沒有內容，先寫第一個方案	There’s nothing under this topic yet. Write the first version first
+一个主题最多 {MAX_VARIANTS} 个方案	一個主題最多 {MAX_VARIANTS} 個方案	A topic can have at most {MAX_VARIANTS} alternatives
+请写上是哪个方案	請寫上是哪個方案	Enter which alternative
+正在用的方案不能删，先换到别的方案	正在用的方案不能刪，先換到別的方案	The current alternative can’t be removed. Switch to another one first
+请给出另一份 .xmind 导图的完整路径	請給出另一份 .xmind 導圖的完整路徑	Enter the full path of another .xmind map
+这就是当前的导图，导图里的链接用 insert.topicLink	這就是目前的導圖，導圖裡的連結用 insert.topicLink	That is the current map. Use insert.topicLink for links inside it
+那份导图里没有这个主题，刚加的要先保存	那份導圖裡沒有這個主題，剛加的要先儲存	That map has no such topic. Save it first if you just added the topic
+要拆出去的得是带子主题的分支，不能是中心主题	要拆出去的得是帶子主題的分支，不能是中心主題	Choose a branch that has subtopics; the central topic can’t be split off
+请给出新导图的完整路径，以 .xmind 结尾	請給出新導圖的完整路徑，以 .xmind 結尾	Give the full path of the new map, ending in .xmind
+不能拆到当前文件里	不能拆到目前檔案裡	A branch can’t be split into the current file
+没有设置目录，存不了常用分支	沒有設定目錄，存不了常用分支	Branches can’t be saved because there is no settings folder
+已经有叫「{name}」的常用分支了	已經有叫「{name}」的常用分支了	A saved branch named “{name}” already exists
+没有叫「{name}」的常用分支	沒有叫「{name}」的常用分支	There is no saved branch named “{name}”
+打不开 {}	打不開 {}	Could not open {}
+找不到文件夹 {}	找不到資料夾 {}	Folder not found: {}
+请给出要采用哪几处	請給出要採用哪幾處	Choose which changes to take
+自由主题、概要、标注和整张画布不能单独采用，请打开那份导图拷过来	自由主題、概要、標註和整張畫布不能單獨採用，請開啟那份導圖拷貝過來	Floating topics, summaries, callouts and whole sheets can’t be taken one by one. Open that map and copy them over
+「{}」要挪到的上级这边还没有，先采用那一处	「{}」要挪到的上級這邊還沒有，先採用那一處	“{}” moves under a topic this map doesn’t have yet. Take that change first
+请给出要并进来的主题	請給出要併進來的主題	Choose the topics to merge
+中心主题、自由主题、概要和标注不能并进别的主题	中心主題、自由主題、概要和標註不能併進別的主題	Central topics, floating topics, summaries and callouts can’t be merged into another topic
+一个在另一个下面，不能合并	一個在另一個下面，不能合併	One topic is inside the other, so they can’t be merged
+「{}」带着概要、外框或标注，合并会弄丢，先去掉	「{}」帶著概要、外框或標註，合併會弄丟，先移除	“{}” has a summary, boundary or callout that merging would lose. Remove it first
+算式写得不对，例子：[单价] * [数量]、合计()、花费 * 1.06	算式寫得不對，例子：[單價] * [數量]、合計()、花費 * 1.06	The formula isn’t valid. Examples: [Price] * [Quantity], sum(), cost * 1.06
+这张画布上没有叫「{name}」的主题	這張畫布上沒有叫「{name}」的主題	No topic on this sheet is named “{name}”
+「{name}」里没有数，写成「{name}：100」这样	「{name}」裡沒有數，寫成「{name}：100」這樣	“{name}” has no number. Write it like “{name}: 100”
+几个公式互相用到对方，算不出来	幾個公式互相用到對方，算不出來	These formulas depend on each other, so they can’t be calculated
+除数是 0，或者没有数可以算	除數是 0，或者沒有數可以算	Division by zero, or there are no numbers to use
+子主题上有概要或外框，排序会框错内容，先去掉再排	子主題上有概要或外框，排序會框錯內容，先移除再排	The subtopics have a summary or boundary that sorting would misplace. Remove it first
+表格太大，一次最多 {MAX_CELLS} 格	表格太大，一次最多 {MAX_CELLS} 格	The table is too large. The limit is {MAX_CELLS} cells at a time
+日期要写成 2026-12-23 这样	日期要寫成 2026-12-23 這樣	Write the date like 2026-12-23
+汇总任务的日期由下级算出来，改下级就行	彙總任務的日期由下級算出來，改下級就行	A summary task takes its dates from its subtasks. Change those instead
+日期超出范围	日期超出範圍	The date is out of range
+table 只能是 auto、levels、records 或 off	table 只能是 auto、levels、records 或 off	table must be auto, levels, records or off
+名字要有 1 到 60 个字，不能有 / \ : * ? " < > |，也不能以点开头	名稱要有 1 到 60 個字，不能有 / \ : * ? " < > |，也不能以點開頭	Names need 1 to 60 characters, can’t contain / \ : * ? " < > | and can’t start with a dot
+无法启动检查	無法啟動檢查	Could not start the check
+当前图包含未保存的修改，其他图检查已保存版本	目前導圖包含未儲存的修改，其他導圖檢查已儲存的版本	Includes unsaved edits in this map. Other maps are checked as saved.
+导图已修改，请重新检查	導圖已修改，請重新檢查	The map changed. Check again.
+{} 份导图 · {} 个链接 · {} 处需核对	{} 份導圖 · {} 個連結 · {} 處需核對	{} maps · {} links · {} to review
+未全部列出，请缩小检查范围	未全部列出，請縮小檢查範圍	Results are incomplete. Try a smaller folder.
+附件无法核对，已暂停采用	附件無法核對，已暫停採用	Changes blocked because an attachment could not be verified.
+对比主题、顺序和附件，不含自由位置、外框和概要范围	比對主題、順序和附件，不含自由位置、外框和概要範圍	Compares topics, order and attachments. Floating positions, boundaries and summary ranges are excluded.
+导图已变化或没有对应预览，请重新对比并选择	導圖已變更或沒有對應預覽，請重新比對並選擇	The map changed or there is no matching preview. Compare again and reselect changes.
+请只选择这次对比列出的改动	請只選擇這次比對列出的改動	Select only changes listed in this comparison.
+连接窗口时仅可指定分支主题	連接視窗時僅可指定分支主題	When connected to a window, specify only the branch topic.
+选中分支时请省略内容尺寸	選取分支時請省略內容尺寸	Omit content dimensions when fitting a branch.
+分支在当前画布不可见	分支在目前畫布不可見	This branch is not visible on the current sheet.
+标题总量过大，请分批修改	標題總量過大，請分批修改	Too much title text. Use smaller batches.
+富文本与标题不一致，请先检查该主题	富文字與標題不一致，請先檢查該主題	Rich text does not match the title. Check the topic first.
+标题或选区已变化，请重新预览	標題或選取範圍已變更，請重新預覽	The titles or selection changed. Preview again.
+AI 协作	AI 協作	AI collaboration
+AI 协作面板…	AI 協作面板…	AI collaboration…
+复制 AI 上下文	複製 AI 上下文	Copy context for AI
+限制 AI 修改范围…	限制 AI 修改範圍…	Limit agent edits…
+审阅 AI 建议…	審閱 AI 建議…	Review AI suggestions…
+AI 操作记录…	AI 操作記錄…	Agent activity…
+已复制分支内容，含纯文本备注和任务	已複製分支內容，含純文字筆記與任務	Branch copied with plain notes and tasks
+已限制 AI 写入	已限制 AI 寫入	Agent edits restricted
+分支上下文	分支內容	Branch context
+修改建议	修改建議	Suggestions
+修改权限	修改權限	Permissions
+操作记录	操作記錄	Activity
+选择一个主题，复制该分支及折叠内容。不会自动发送。	選取主題，複製該分支及摺疊內容。不會自動傳送。	Select one topic to copy its branch, including folded topics. Nothing is sent automatically.
+包含纯文本备注	包含純文字筆記	Include plain notes
+原始数据	原始資料	Data
+提炼摘要	提煉摘要	Summarize
+制定计划	制定計畫	Plan
+检查遗漏	檢查遺漏	Review
+复制上次分支的变化	複製上次分支的變更	Copy changes since last read
+已复制 · 分支共 {} 个主题	已複製 · 分支共 {} 個主題	Copied · {} topics in branch
+新增或修改 {} 项，删除 {} 项	新增或修改 {} 項，刪除 {} 項	{} added or changed, {} removed
+只限制本窗口连接的 Agent 写入。仍可读取整图，不影响其他进程直接访问文件。	只限制此視窗連接的 Agent 寫入，仍可讀取整圖，不影響其他程序直接存取檔案。	Limits writes through this window only. Agents may still read the map. Other programs retain file access.
+解除写入限制	解除寫入限制	Remove write limit
+限制期间禁止文件操作、跨分支同步及通用批处理。	限制期間禁止檔案操作、跨分支同步及通用批次處理。	File operations, cross-branch sync and general batches are disabled.
+允许改标题、加子主题和写备注。限制期间禁止文件操作、跨分支同步及通用批处理。	允許改標題、加子主題和寫筆記。限制期間禁止檔案操作、跨分支同步及通用批次處理。	Agents may retitle, add children and write notes. File operations, cross-branch sync and general batches are disabled.
+只允许修改选中分支	只允許修改所選分支	Allow edits only in selected branch
+最近 100 次文档修改，客户端名称由对方提供。关闭文档后清空。	最近 100 次文件修改，用戶端名稱由對方提供。關閉文件後清空。	Last 100 edits. Clients supply their names. Cleared when the document closes.
+在此粘贴 JSON 建议数组，或让助手调用 assist.propose。	在此貼上 JSON 建議陣列，或讓助手呼叫 assist.propose。	Paste a JSON array or ask your assistant to call assist.propose.
+导入建议	匯入建議	Import suggestions
+建议已过期，请重新生成	建議已過期，請重新產生	Suggestions expired. Generate them again.
+只采用勾选项，其余丢弃。新增子项须同时勾选上级。	只採用勾選項，其餘捨棄。新增子項須同時勾選上級。	Unchecked items will be discarded. Select the parent of each new child.
+采用选中建议	採用所選建議	Apply selected suggestions
+丢弃建议	捨棄建議	Discard suggestions
+导图关系图谱…	導圖關係圖譜…	Map graph…
+双链搜索…	雙鏈搜尋…	Find and link both ways…
+智能收藏…	智慧收藏…	Smart collections…
+分支历史…	分支歷史…	Branch history…
+相似主题…	相似主題…	Similar topics…
+孤立主题…	孤立主題…	Isolated topics…
+按标题相似度排列，只列出前 200 条。	按標題相似度排列，只列出前 200 筆。	Up to 200 results by title similarity.
+选择目标建立双向链接。已有链接不会被覆盖。	選取目標建立雙向連結，不覆蓋既有連結。	Select a target to link both ways. Existing links are protected.
+选一个本地版本查看分支，恢复时保留当前内容。	選取本機版本查看分支，復原時保留目前內容。	Select a local version. Restoring a branch keeps current content.
+暂无本地版本	暫無本機版本	No local versions
+该版本没有此分支	此版本沒有該分支	This version does not contain the branch
+恢复分支副本	復原分支副本	Recover branch as a copy
+列出没有链接、关系线、笔记、任务或标签的叶子主题，供人工检查。	列出沒有連結、關係線、筆記、任務或標籤的末端主題。	Review leaves without links, relationships, notes, tasks or labels.
+没有匹配结果	沒有相符結果	No matches
+新建智能收藏	新增智慧收藏	New smart collection
+保存智能收藏	儲存智慧收藏	Save smart collection
+请选择包含跨图链接的文件夹	請選取包含跨圖連結的資料夾	Choose a folder with linked maps
+图中显示 {} 份导图，共 {} 条链接	圖中顯示 {} 份導圖，共 {} 條連結	Showing {} maps · {} links in total
+未能检查 {} 份文件	無法檢查 {} 份檔案	Could not check {} files
+标题包含	標題包含	Title contains
+请使用新的收藏名称	請使用新的收藏名稱	Use a new collection name
+至少需要一个收藏条件	至少需要一個收藏條件	Set at least one condition
+任务与阅读	任務與閱讀	Tasks & Reading
+今日工作台	今日工作台	Today
+甘特图风险	甘特圖風險	Schedule risks
+分支进度	分支進度	Branch progress
+重复任务	重複任務	Repeat task
+任务周报	任務週報	Weekly report
+分支分级编号	分支分級編號	Number descendants
+分屏对照	分割畫面對照	Split view
+分支独立窗口	分支獨立視窗	Branch window
+阅读位置	閱讀位置	Reading positions
+导图健康检查	心智圖健康檢查	Map health
+完成后生成下一期，沿用截止日、标题和优先级。无截止日从今天开始。	完成後建立下一期，沿用截止日、標題和優先級。無截止日從今天開始。	Create the next task on completion, keeping the title and priority. Dates start today if no due date is set.
+每日	每日	Daily
+每周	每週	Weekly
+每月	每月	Monthly
+停止重复	停止重複	Stop repeating
+为下级主题设置分级编号，顺序调整后自动更新。	為下級主題設定分級編號，順序調整後自動更新。	Number descendants by level. Numbers follow the topic order.
+应用分级编号	套用分級編號	Apply numbering
+移除下级编号	移除下級編號	Remove numbering
+复制周报	複製週報	Copy report
+保存阅读位置	儲存閱讀位置	Save position
+同名位置将更新为当前视图。	同名位置將更新為目前視圖。	Saving with the same name updates that position.
+完成 {} / {} · 平均进度 {}%	完成 {} / {} · 平均進度 {}%	Completed {} / {} · Average progress {}%
+打开甘特图	開啟甘特圖	Open Gantt chart
+逾期	逾期	Overdue
+空标题	空標題	Empty title
+坐标异常	座標異常	Invalid coordinates
+缺少附件	缺少附件	Missing attachment
+位置重合	位置重合	Overlapping positions
+失效链接	失效連結	Broken link
+定位主题	定位主題	Go to topic
+标记完成	標記完成	Mark done
+前置任务未完成或不存在 · {}	前置任務未完成或不存在 · {}	Pending or missing dependencies · {}
+最近编辑	最近編輯	Recent edits
+打开对照导图…	開啟對照心智圖…	Open map for comparison…
+关闭对照	關閉對照	Close comparison
+重新加载	重新載入	Reload
+适应分支	符合分支大小	Fit branch
+只读 · 拖动平移，滚轮缩放	唯讀 · 拖曳平移，滾輪縮放	Read only · Drag to pan, scroll to zoom
+整理层级	整理層級	Organize hierarchy
+扩写分支	擴寫分支	Expand branch
+仅复制标题和层级	僅複製標題和層級	Titles and hierarchy only
+AI 私密模式	AI 私密模式	Private AI mode
+只取选中主题和两层下级	只取選中主題和兩層下級	Include only two levels of descendants
+给助手的要求（可选）	給助手的要求（選填）	Instructions for the assistant (optional)
+私密模式仅对本窗口的 Agent 通道生效，不影响其他进程访问文件。	私密模式僅對本視窗的 Agent 通道生效，不影響其他程序存取檔案。	Private mode applies to this window’s agent connection. It does not restrict other processes.
+仅共享授权分支的标题、层级和 ID。隐藏备注与任务，所有改动均需审阅。	僅分享授權分支的標題、層級和 ID。隱藏備註與任務，所有改動均需審閱。	Only titles, hierarchy and IDs in the branch are shared. Notes and tasks are hidden. All changes require review.
+仅分享分支标题并审阅建议	僅分享分支標題並審閱建議	Share branch titles for suggestions only
+仅限制写入时，助手可读整图，能直接修改授权分支的标题和备注、添加子主题。	僅限制寫入時，助手可讀整圖，能直接修改授權分支的標題和備註、新增子主題。	Write limits alone allow reading the whole map and editing titles, notes and adding children in the branch.
+同步缩放	同步縮放	Sync zoom
+单击定位，双击编辑标题	點一下定位，按兩下編輯標題	Click to locate, double-click to edit the title
+Mermaid (.mmd)…	Mermaid (.mmd)…	Mermaid (.mmd)…
+导出 Mermaid 层级…	匯出 Mermaid 階層…	Export Mermaid outline…
+导图.mmd	心智圖.mmd	Map.mmd
+标签与组合搜索…	標籤與組合搜尋…	Tags and filters…
+检索标题、备注、标签，空格分隔	搜尋標題、備註、標籤，以空格分隔	Search titles, notes and tags with space-separated keywords
+仅显示指向选中主题的链接	只顯示指向選取主題的連結	Only links to the selected topic
+所有标签	所有標籤	All tags
+常用提示模板	常用提示範本	Prompt presets
+仅在本机保存提示、模板和层数。同名更新，不含导图数据。	僅在本機儲存提示、範本和層數。同名更新，不含心智圖資料。	Save instructions, template and depth locally. The same name updates a preset. No map data is added.
+模板名称	範本名稱	Preset name
+保存提示模板	儲存提示範本	Save preset
+或在此粘贴回答	或在此貼上回答	Or paste an answer here
+引用当前选中主题并提交回答	引用目前選取主題並提交回答	Cite the selected topic and submit answer
+分支问答…	分支問答…	Branch Q&A…
+分支问答	分支問答	Branch Q&A
+向已连接的助手提问	向已連線的助手提問	Ask the connected assistant
+仅保留最近一组问答。提交后请让助手读取问题，不会自动调用模型。	僅保留最近一組問答。提交後請讓助手讀取問題，不會自動呼叫模型。	Only the latest exchange is kept. Ask your assistant to read the question. No model is called automatically.
+提交分支问题	提交分支問題	Submit question
+清除问答	清除問答	Clear conversation
+导图已经修改，请重新提问。	心智圖已修改，請重新提問。	Map changed. Ask again.
+等待助手读取并回答	等待助手讀取並回答	Waiting for the assistant to read and answer
+绿色为新增，橙色为改名。勾选子项会带上上级，只采用勾选项。	綠色為新增，橙色為改名。勾選子項會帶上上級，只採用勾選項。	Green marks additions, orange marks renames. Selecting a child selects its parents. Only checked changes are applied.
+已选 {} 项，涉及 {} 个原主题	已選 {} 項，涉及 {} 個原主題	{} selected changes on {} existing topics
+交给助手整理	交給助手整理	Request assistant suggestions
+仅将输入框的文字交给已连接的助手。提交后请让助手读取请求，不会自动调用模型。	僅將輸入框的文字交給已連接的助理。提交後請讓助理讀取請求，不會自動呼叫模型。	Share the input with connected assistants. Ask your assistant to read the request. No model is called automatically.
+仅当前导图	僅目前導圖	Current map only
+从文档生成…	從文件產生…	Choose document…
+例如：在设计下添加原型、验收；把设计改为交互设计	例如：在設計下添加原型、驗收；把設計改為互動設計	Example: add Design, Review; rename this to Product
+停用词向量	停用詞向量	Disable vectors
+参考主题 · {}	參考主題 · {}	Reference · {}
+同时检索备注	同時檢索備註	Include notes
+已有链接不会被覆盖	已有連結不會被覆寫	Existing links are preserved
+已查 {} 份导图 · 按相关度排序，分数仅供参考	已查 {} 份導圖 · 按相關度排序，分數僅供參考	{} maps searched · Scores indicate relative relevance
+希望怎样调整这条分支？	希望怎樣調整這條分支？	What should change in this branch?
+建立双链	建立雙向連結	Link both ways
+文档生成导图	文件產生導圖	Document to map
+文档生成导图…	文件產生導圖…	Document to map…
+智能知识关联…	智慧知識關聯…	Related knowledge…
+本地词向量（可选）	本機詞向量（選用）	Local word vectors (optional)
+查找相关主题	尋找相關主題	Find related topics
+查看或清除上一个请求	檢視或清除上一個請求	Review or clear previous request
+目标分支 · {}	目標分支 · {}	Target branch · {}
+离线提取标题、列表和要点。仅生成主题，不保留原文格式。	離線擷取標題、清單與要點。只產生主題，不保留原文格式。	Extract headings, lists and key points offline. Formatting is discarded.
+离线生成建议	離線產生建議	Preview offline
+粘贴正文或 Markdown	貼上正文或 Markdown	Paste text or Markdown
+自然语言操作	自然語言操作	Natural language edits
+自然语言操作…	自然語言操作…	Natural language edits…
+词向量扩展 {} 个词	詞向量擴展 {} 個詞	{} related terms from vectors
+请先选择主题	請先選擇主題	Select a topic first
+请让已连接的助手读取请求并提交建议，随后在修改建议中审阅。	請讓已連接的助理讀取請求並提交建議，隨後在修改建議中審閱。	Ask your assistant to read the request and propose changes, then review them.
+跨图语义搜索…	跨圖語意搜尋…	Semantic map search…
+跨图链接	跨圖連結	Link to map
+输入概念或短语，如“项目预算”	輸入概念或短語，例如「專案預算」	Enter a concept or phrase, such as project budget
+选择 .vec 文件…	選擇 .vec 檔案…	Choose .vec file…
+重新推荐	重新推薦	Refresh recommendations

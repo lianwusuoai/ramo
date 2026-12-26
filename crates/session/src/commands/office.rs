@@ -128,9 +128,9 @@ fn task_content(t: &mm_model::Topic) -> Option<&Value> {
         .and_then(|e| e.get("content"))
 }
 
-/// 毫秒时间戳写成 UTC 的 YYYY-MM-DD。
+/// 任务的毫秒时间戳写成 YYYY-MM-DD。
 fn ms_to_date(ms: i64) -> String {
-    let days = ms.div_euclid(86_400_000);
+    let days = mm_layout::dates::civil_ms(ms).div_euclid(86_400_000);
     let z = days + 719468;
     let era = if z >= 0 { z } else { z - 146096 } / 146097;
     let doe = z - era * 146097;

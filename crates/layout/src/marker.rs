@@ -298,6 +298,15 @@ pub fn info_art(id: &str, ink: Color) -> Option<Vec<Prim>> {
             out.extend(path(&[(0.76, 0.33), (0.94, 0.5), (0.76, 0.67)]));
             out
         }
+        // 书签带子。
+        "mm-bookmark" => path(&[
+            (0.24, 0.1),
+            (0.76, 0.1),
+            (0.76, 0.9),
+            (0.5, 0.68),
+            (0.24, 0.9),
+            (0.24, 0.1),
+        ]),
         // 两个叠着的方框：同一个主题放在几处。
         "mm-sync" => {
             let mut out = path(&[

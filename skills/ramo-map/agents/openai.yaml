@@ -1,0 +1,4 @@
+interface:
+  display_name: "千枝 Ramo"
+  short_description: "在 Ramo 内按分支读取、查找依据、整理内容并交给用户审阅"
+  default_prompt: "使用 $ramo-map 整理当前选中分支，列出依据并提交可逐条审阅的建议。"

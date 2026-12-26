@@ -70,6 +70,7 @@ pub fn endpoint_file() -> Option<PathBuf> {
 
 /// Agent 发来的一条命令，等界面线程执行。
 pub struct Request {
+    pub client: String,
     pub id: String,
     pub args: Args,
     reply: Sender<Result<Value, Failure>>,
@@ -243,6 +244,12 @@ fn answer(
     let (reply, result) = mpsc::channel();
     sender
         .send(Request {
+            client: message["client"]
+                .as_str()
+                .unwrap_or_default()
+                .chars()
+                .take(64)
+                .collect(),
             id: id.to_string(),
             args,
             reply,
@@ -261,6 +268,7 @@ fn answer(
 
 /// Agent 这一端：把命令发给窗口执行。
 pub struct RemoteHost {
+    client: String,
     reader: BufReader<TcpStream>,
     writer: TcpStream,
     token: String,
@@ -273,6 +281,7 @@ impl RemoteHost {
             .map_err(|_| "连不上窗口：它可能已经关闭，请重新打开导图软件".to_string())?;
         let reader = writer.try_clone().map_err(|e| e.to_string())?;
         Ok(RemoteHost {
+            client: String::new(),
             reader: BufReader::new(reader),
             writer,
             token: endpoint.token.clone(),
@@ -287,9 +296,12 @@ impl RemoteHost {
 }
 
 impl Host for RemoteHost {
+    fn set_client(&mut self, name: &str) {
+        self.client = name.chars().take(64).collect();
+    }
     fn run(&mut self, id: &str, args: &Args) -> Result<Value, Failure> {
         let closed = || Failure::new("closed", "和窗口的连接断了");
-        let request = json!({ "token": self.token, "id": id, "args": args });
+        let request = json!({ "token": self.token, "id": id, "args": args,"client":self.client });
         let not_sent = || Failure::new("closed", NOT_SENT);
         writeln!(self.writer, "{request}").map_err(|_| not_sent())?;
         self.writer.flush().map_err(|_| not_sent())?;
@@ -322,6 +334,7 @@ impl Host for RemoteHost {
 /// Agent 客户端通常在启动时就拉起 MCP 服务，那时用户未必已经打开导图软件。
 /// 连不上时每条命令都返回 `no-window`，并提示先打开软件；窗口重开后自动接上。
 pub struct LazyRemote {
+    client: String,
     endpoint_file: Option<PathBuf>,
     current: Option<RemoteHost>,
 }
@@ -330,6 +343,7 @@ impl LazyRemote {
     pub fn new(endpoint_file: Option<PathBuf>) -> Self {
         Self {
             endpoint_file,
+            client: String::new(),
             current: None,
         }
     }
@@ -341,7 +355,9 @@ impl LazyRemote {
                 .as_ref()
                 .ok_or_else(|| Failure::new("no-window", "找不到用户目录"))?;
             let endpoint = Endpoint::read(path).map_err(|m| Failure::new("no-window", m))?;
-            let host = RemoteHost::connect(&endpoint).map_err(|m| Failure::new("no-window", m))?;
+            let mut host =
+                RemoteHost::connect(&endpoint).map_err(|m| Failure::new("no-window", m))?;
+            host.set_client(&self.client);
             self.current = Some(host);
         }
         self.current
@@ -351,6 +367,12 @@ impl LazyRemote {
 }
 
 impl Host for LazyRemote {
+    fn set_client(&mut self, name: &str) {
+        self.client = name.chars().take(64).collect();
+        if let Some(h) = &mut self.current {
+            h.set_client(name);
+        }
+    }
     fn run(&mut self, id: &str, args: &Args) -> Result<Value, Failure> {
         let result = self.connect()?.run(id, args);
         if matches!(&result, Err(f) if f.code == "closed") {

@@ -70,6 +70,26 @@ pub(crate) struct Shot {
     texture: Option<egui::TextureHandle>,
 }
 
+// 只缩小上传给显卡的预览，拷贝与导出仍然使用原图。
+fn shot_preview(image: &egui::ColorImage, limit: usize) -> egui::ColorImage {
+    let [w, h] = image.resolution();
+    let long = w.max(h);
+    if long <= limit || w == 0 || h == 0 {
+        return image.clone();
+    }
+    let width = (w * limit / long).max(1);
+    let height = (h * limit / long).max(1);
+    let mut pixels = Vec::with_capacity(width * height);
+    for y in 0..height {
+        let sy = (y * h + h / 2) / height;
+        for x in 0..width {
+            let sx = (x * w + w / 2) / width;
+            pixels.push(image.pixels()[sy * w + sx]);
+        }
+    }
+    egui::ColorImage::new([width, height], pixels)
+}
+
 /// 开关偏好的取值：命令返回的字符串，缺了就用后备值。
 fn field(value: &Value, key: &str, fallback: &str) -> String {
     value[key].as_str().unwrap_or(fallback).to_string()
@@ -657,7 +677,8 @@ impl App {
             let image = self
                 .run("tools.mapShot", args)
                 .and_then(|r| crate::command_ui::data_url_image(&r))?;
-            form.texture = Some(ctx.load_texture("map-shot", image.clone(), Default::default()));
+            let preview = shot_preview(&image, ctx.input(|i| i.max_texture_side));
+            form.texture = Some(ctx.load_texture("map-shot", preview, Default::default()));
             form.image = Some(image);
         }
         let mut save = false;
@@ -741,5 +762,16 @@ impl App {
             form.image = None;
         }
         Some(form)
+    }
+}
+
+#[test]
+fn large_map_preview_preserves_copy_size() {
+    for (size, expected) in [([70, 42], [10, 6]), ([1, 40], [1, 10]), ([7, 7], [7, 7])] {
+        let img = egui::ColorImage::filled(size, egui::Color32::BLUE);
+        let preview = shot_preview(&img, 10);
+        assert_eq!(preview.resolution(), expected);
+        assert_eq!(preview.pixels().len(), expected[0] * expected[1]);
+        assert_eq!(img.resolution(), size);
     }
 }

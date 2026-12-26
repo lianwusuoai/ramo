@@ -39,7 +39,7 @@ pub(super) fn search_content(session: &mut Session, args: &Args) -> Result<Value
     Ok(json!({
         "hits": found.hits.iter().map(|h| json!({
             "path": h.path.display().to_string(),
-            "sheet": h.sheet,
+            "sheet": h.sheet,"parents":h.parents,
             "topic": h.topic,
             "title": h.title,
             "in": h.excerpt.as_ref().map_or("title", |(kind, _)| *kind),

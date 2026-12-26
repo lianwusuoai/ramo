@@ -10,6 +10,7 @@ pub use boundaries::{Boundary, BoundaryTitle, parse_range};
 mod draw;
 mod engine;
 mod figure;
+mod growth;
 pub use engine::map_cuts;
 mod legend;
 pub use legend::{LegendDraw, LegendEntry, LegendRow, legend_entries, legend_layout};
@@ -26,11 +27,13 @@ pub use relationships::{Relationship, cubic_point};
 
 pub use draw::{Connector, Outline, Seg, outline};
 pub use figure::{Figure, figure, triangulate};
+pub use growth::{Growth, growth_seconds};
 pub use marker::{MarkerArt, Prim, info_art, marker_art};
 use mm_model::{Document, TopicKey};
 pub use mm_style::{
     Align, Color, ElementStyle, FillPattern, Glyph, Kind, LineClass, LinePattern, Shape,
-    SheetStyles, TextCase, TopicStyle, builtin_theme, numbers, resolve, rules,
+    SheetStyles, TextCase, TopicStyle, builtin_theme, dates, decide, formula, numbers, resolve,
+    rules, variants,
 };
 pub use tidy::LABEL_FONT;
 
@@ -613,7 +616,7 @@ pub struct SheetLayout {
     pub zone_hidden: usize,
     /// 表格族（矩阵/树型表格/网格）的格线几何；其他结构为空。
     pub table_cells: Vec<TableCell>,
-    /// 有主题填了花费或工时，上级显示合计：改一处会牵动别处。
+    /// 有主题填了花费或工时（上级显示合计），或者在「帮我选」：改一处会牵动别处。
     summed: bool,
     /// 上一次排位的中间结果，供只改了一支时沿用。不参与比较。
     reuse: Reusable,
@@ -815,6 +818,16 @@ enum Resize {
     Rebuild,
 }
 impl SheetLayout {
+    /// 当前布局中，该分支可见的主题、标签和笔记卡片的范围。不展开折叠节点。
+    pub fn branch_bounds(&self, doc: &Document, root: TopicKey) -> Option<Rect> {
+        let keys: std::collections::HashSet<_> = doc.walk(root).collect();
+        self.nodes
+            .iter()
+            .filter(|n| keys.contains(&n.topic))
+            .map(Placed::occupied)
+            .reduce(|a, b| a.union(&b))
+    }
+
     /// 仅适用于同一文档、画布、分支、量字环境和默认间距下的连续版本。
     /// 返回是否需要重建视口索引。复杂标题、表格或多步修改交回完整布局。
     pub fn refresh_edit(
@@ -982,7 +995,7 @@ impl SheetLayout {
                         .take_while(|n| n.depth >= depth)
                         .count()
             };
-            if numbers::any(doc, key) {
+            if numbers::any(doc, key) || decide::any(doc, key) || formula::any(doc, key) {
                 return None;
             }
             let styles = mm_style::resolve_branch(doc, sheet, Some(key))?;

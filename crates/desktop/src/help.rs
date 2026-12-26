@@ -10,23 +10,34 @@ use std::path::{Path, PathBuf};
 const ISSUES: &str = "https://github.com/wang5333/ramo/issues/new";
 
 /// 每一版用户能看到的变化，新的在前。
-const NOTES: &[(&str, &[&str])] = &[(
-    "0.17",
-    &[
-        "可以自动保存到原文件，在偏好设置里打开",
-        "文件在别处被改过时马上提醒，可以重新载入",
-        "按名字查找任何功能，支持拼音首字母",
-        "在窗口里点一下就能接入 AI 助手",
-        "异常退出后，每个窗口的草稿都能找回",
-        "自动检查新版本，可以关掉",
-        "一次搜遍所有导图，按条件自动变色，花费和工时自动合计",
-        "同一个主题可以放在多处，改一处全都变",
-        "甘特图、看板、复习模式和六种演说风格",
-        "导出成能展开折叠的网页，也可以直接打印",
-        "快速记录小窗、录语音备注、检查拼写",
-        "可以给文件设密码，Word 导入导出保留层级、备注和图片",
-    ],
-)];
+const NOTES: &[(&str, &[&str])] = &[
+    (
+        "0.18",
+        &[
+            "用一句话新增或改名，先预览再采用",
+            "从 Word、Markdown 或纯文本生成分支",
+            "跨导图查找相关主题，确认后建立链接",
+            "并排阅读两份导图，或只看选中的分支",
+        ],
+    ),
+    (
+        "0.17",
+        &[
+            "可以自动保存到原文件，在偏好设置里打开",
+            "文件在别处被改过时马上提醒，可以重新载入",
+            "按名字查找任何功能，支持拼音首字母",
+            "在窗口里点一下就能接入 AI 助手",
+            "异常退出后，每个窗口的草稿都能找回",
+            "自动检查新版本，可以关掉",
+            "一次搜遍所有导图，按条件自动变色，花费和工时自动合计",
+            "同一个主题可以放在多处，改一处全都变",
+            "甘特图、看板、复习模式和六种演说风格",
+            "导出成能展开折叠的网页，也可以直接打印",
+            "快速记录小窗、录语音备注、检查拼写",
+            "可以给文件设密码，Word 导入导出保留层级、备注和图片",
+        ],
+    ),
+];
 
 /// 从 Xmind 换过来最常问的几件事。
 const FROM_XMIND: &[&str] = &[
@@ -55,6 +66,7 @@ pub(crate) enum HelpView {
 #[derive(Default)]
 pub(crate) struct Help {
     pub view: Option<HelpView>,
+    recent: Vec<Action>,
     /// 第一次用，在首页显示引导。
     pub welcome: bool,
     /// 刚更新，右下角提一句。
@@ -162,7 +174,23 @@ impl App {
                     .action
                     .command()
                     .is_some_and(|id| id.to_lowercase().contains(&query));
-                if query.is_empty() || named || place || id {
+                let aliases = match entry.action.command().unwrap_or_default() {
+                    "project.split" => "并排 左右 双屏 对比 split compare",
+                    "project.views" => "书签 进度 bookmark",
+                    "project.week" => "周总结 汇报 周计划 weekly",
+                    "project.today" => "今日待办 过期 日程 todo",
+                    "project.health" => "体检 故障 丢失 附件 repair",
+                    "project.repeat" => "循环 周期 定期 repeat",
+                    "assist.selection" => "智能助手 扩写 总结 润色 agent prompt",
+                    "assist.scope" => "隐私 私密 授权 privacy",
+                    "knowledge.graph" => "知识图谱 网络 graph",
+                    "knowledge.links" => "双向 互链 backlink",
+                    "knowledge.history" => "备份 找回 恢复 restore",
+                    "knowledge.collection" => "筛选 过滤 filter",
+                    "knowledge.similar" => "近似 关联 相近",
+                    _ => "",
+                };
+                if query.is_empty() || named || place || id || aliases.contains(&query) {
                     // 名字对上的排前面。
                     let rank = if entry.label.to_lowercase().starts_with(&query) {
                         0
@@ -171,8 +199,14 @@ impl App {
                     } else {
                         2
                     };
+                    let recent = self
+                        .help
+                        .recent
+                        .iter()
+                        .position(|action| action == &entry.action)
+                        .unwrap_or(10);
                     found.push((
-                        rank,
+                        (rank, recent),
                         Found {
                             path,
                             label: entry.label,
@@ -276,7 +310,12 @@ impl App {
             chosen = Some(row);
         }
         match chosen.and_then(|i| found.into_iter().nth(i)) {
-            Some(item) => self.perform(item.action),
+            Some(item) => {
+                self.help.recent.retain(|a| a != &item.action);
+                self.help.recent.insert(0, item.action.clone());
+                self.help.recent.truncate(8);
+                self.perform(item.action);
+            }
             None if response.should_close() => {}
             None => self.help.view = Some(HelpView::Finder { query, row }),
         }
@@ -293,15 +332,20 @@ impl App {
             ui.set_width(440.0);
             ui.heading(title);
             ui.add_space(theme::GRID);
-            for (head, lines) in parts {
-                if let Some(head) = head {
-                    ui.strong(*head);
-                }
-                for line in *lines {
-                    ui.label(format!("• {}", tr(line)));
-                }
-                ui.add_space(theme::GRID);
-            }
+            let max_height = (ctx.content_rect().height() - 130.0).max(80.0);
+            egui::ScrollArea::vertical()
+                .max_height(max_height)
+                .show(ui, |ui| {
+                    for (head, lines) in parts {
+                        if let Some(head) = head {
+                            ui.strong(*head);
+                        }
+                        for line in *lines {
+                            ui.label(format!("• {}", tr(line)));
+                        }
+                        ui.add_space(theme::GRID);
+                    }
+                });
             ui.button(tr("知道了")).clicked()
         });
         !(response.inner || response.should_close())

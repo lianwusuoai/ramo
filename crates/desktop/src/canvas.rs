@@ -255,7 +255,13 @@ impl App {
     pub(crate) fn canvas(&mut self, ui: &mut egui::Ui) {
         let area = ui.available_rect_before_wrap();
         self.canvas_area = area;
-        let response = ui.allocate_rect(area, Sense::click_and_drag());
+        // 生长回放时画布只看不动。
+        let sense = if self.growth.is_some() {
+            Sense::hover()
+        } else {
+            Sense::click_and_drag()
+        };
+        let response = ui.allocate_rect(area, sense);
         let painter = ui.painter_at(area);
         let Some(layout) = self.layout.take() else {
             painter.rect_filled(area, 0.0, Color32::WHITE);
@@ -270,7 +276,9 @@ impl App {
         let center = area.center();
 
         self.place_view(&layout, area);
-        let overview = self.session.view().zen.is_none() && self.session.view().overview;
+        let overview = self.session.view().zen.is_none()
+            && self.session.view().overview
+            && self.growth.is_none();
         if overview
             && let Some(map) = crate::overview::Overview::new(area, layout.bounds, self.view)
         {
@@ -281,7 +289,7 @@ impl App {
             .input(|i| i.pointer.interact_pos())
             .filter(|pos| area.contains(*pos));
         // 滚动平移，捏合或按住 Command 滚动缩放。
-        if response.hovered() {
+        if response.hovered() && self.growth.is_none() {
             let (scroll, zoom) = ui.input(|i| (i.smooth_scroll_delta(), i.zoom_delta()));
             if scroll.is_finite() {
                 self.view.pan += scroll;
@@ -384,6 +392,13 @@ impl App {
                     .and_then(|w| {
                         crate::relzone_canvas::zone_hit_at(&rz_zones, w.x, w.y).map(|(id, _)| id)
                     });
+                if response.clicked()
+                    && self.focus_branch.is_some()
+                    && let Some(id) = &next
+                    && !self.focused_on(id)
+                {
+                    self.run("view.focusBranch", serde_json::json!({"topic":id}));
+                }
                 self.select_one(next);
                 self.relationships.extend(line);
                 self.boundary_selected = frame;
@@ -843,6 +858,7 @@ impl App {
                         Action::Run("insert.task"),
                         Action::Run("insert.webLink"),
                         Action::Run("insert.topicLink"),
+                        Action::LinkMap,
                         Action::Run("insert.fileLink"),
                         Action::Run("insert.localImage"),
                         Action::Run("insert.attachment"),
@@ -853,6 +869,12 @@ impl App {
                 )
                 .into_iter()
                 .collect();
+                items.extend(pick(&[&[
+                    Action::FocusBranch,
+                    Action::CopyTopicPath,
+                    Action::Workspace("assist.context"),
+                    Action::TitleAffixes,
+                ]]));
                 items.extend(submenu(tr("标记")));
                 items.push(MenuItem::Separator);
                 items.extend(pick(&[
@@ -875,9 +897,17 @@ impl App {
                 items.extend(submenu(tr("快速样式")));
                 items.extend(submenu(tr("结构")));
                 items.extend(submenu(tr("排列")));
+                items.extend(submenu(tr("排序子主题")));
                 items.push(MenuItem::Separator);
                 items.extend(pick(&[
-                    &[Action::OpenLink],
+                    &[Action::OpenLink, Action::Mentions],
+                    &[
+                        Action::RunWith("bookmark.set", r#"{"topic":"$selected"}"#),
+                        Action::Formula,
+                        Action::Branches,
+                        Action::SplitMap,
+                    ],
+                    &[Action::Variants, Action::Decide],
                     &[
                         Action::StartEdit,
                         Action::ToggleFold,
@@ -1130,6 +1160,9 @@ impl App {
 
     /// 处理「居中」「适应窗口」「把某个主题移进画面」这几种一次性的视图调整。
     fn place_view(&mut self, layout: &SheetLayout, area: Rect) {
+        if self.growth_camera(area) {
+            return;
+        }
         if self.view.fit_requested {
             self.view.fit_requested = false;
             if let Err(error) = self.fit_map(layout.bounds, area) {
@@ -1497,7 +1530,7 @@ impl App {
             crate::relzone_canvas::paint_underlay(
                 painter,
                 self.session.doc(),
-                self.sheet,
+                (!self.growth_unfinished()).then_some(self.sheet),
                 &self.viewport_index.boundaries,
                 point,
                 view.zoom,
@@ -1782,6 +1815,30 @@ impl App {
                 );
             }
 
+            if let Some((added, rename)) = self.proposal_mark(node.topic) {
+                let mut at = rect.left_top() - egui::vec2(0., 4.);
+                for (visible, color, text) in [
+                    (rename, Color32::from_rgb(174, 76, 15), "→".to_owned()),
+                    (
+                        added > 0,
+                        Color32::from_rgb(12, 116, 81),
+                        format!("+{added}"),
+                    ),
+                ] {
+                    if visible {
+                        let galley = painter.layout_no_wrap(
+                            text,
+                            egui::FontId::proportional(12.),
+                            Color32::WHITE,
+                        );
+                        let size = galley.size() + egui::vec2(8., 4.);
+                        let badge = Rect::from_min_size(at - egui::vec2(0., size.y), size);
+                        painter.rect_filled(badge, 4., color);
+                        painter.galley(badge.min + egui::vec2(4., 2.), galley, Color32::WHITE);
+                        at.x += size.x + 2.;
+                    }
+                }
+            }
             // 折叠标记：折叠时显示藏起来的数量，展开时只在选中的主题上显示。
             let folded = node.hidden > 0;
             if folded || (selected == Some(node.topic) && self.has_children(node)) {
@@ -1809,7 +1866,7 @@ impl App {
         }
 
         // 标记图例（#263）画在主题之上，几何与导出共用 mm_layout::legend_layout。
-        if zen.is_none() {
+        if zen.is_none() && !self.growth_unfinished() {
             crate::topic_text::paint_legend(painter, doc, self.sheet, layout, view.zoom, |r| {
                 view.to_screen(center, r)
             });
@@ -2012,6 +2069,22 @@ impl App {
             edit.focus = true;
         }
         let lost = response.lost_focus() && !menu_open && !edit.focus;
+        if !escape
+            && ((edit.text == "[["
+                && (response.changed()
+                    || self.selected_topic().is_some_and(|t| t.title_str() != "[[")))
+                || (enter && edit.text.starts_with("[[") && edit.text.ends_with("]]")))
+        {
+            self.select_one(Some(edit.topic));
+            self.open_knowledge(
+                "knowledge.links",
+                edit.text
+                    .trim_start_matches("[[")
+                    .trim_end_matches("]]")
+                    .to_owned(),
+            );
+            return;
+        }
         self.editing = Some(edit);
 
         if escape {

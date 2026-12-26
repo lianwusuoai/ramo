@@ -26,6 +26,7 @@ fn open_filter(id: &str) -> Option<(&'static str, &'static [&'static str])> {
         "insert.audioNote" => (tr("音频"), &["m4a", "mp3", "wav", "aac", "ogg", "webm"]),
         "insert.attachment" | "insert.fileLink" => (tr("任意文件"), &[]),
         "import.markdown" => ("Markdown", &["md", "markdown", "txt"]),
+        "import.mermaid" => ("Mermaid", &["mmd", "mermaid", "txt"]),
         "import.opml" => ("OPML", &["opml", "xml"]),
         "import.freeMind" => ("FreeMind", &["mm"]),
         "import.textBundle" => ("TextBundle", &["textbundle", "textpack"]),
@@ -55,6 +56,7 @@ fn folder_param(id: &str) -> Option<&'static str> {
 fn save_target(id: &str, format: Option<&str>) -> Option<(String, String)> {
     let ext = match id {
         "export.pdf" => "pdf".to_string(),
+        "export.mermaid" => "mmd".to_string(),
         "export.webPage" => "html".to_string(),
         "export.textBundle" => "textpack".to_string(),
         "export.word" => "docx".to_string(),

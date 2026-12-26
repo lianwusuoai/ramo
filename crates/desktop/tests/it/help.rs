@@ -27,6 +27,8 @@ fn a_feature_is_found_by_pinyin_initials_and_runs_on_enter() {
     h.key_press(egui::Key::Enter);
     h.run();
     h.get_by_label("更新说明");
+    h.get_by_label(mm_session::display_version());
+    h.get_by_label("• 用一句话新增或改名，先预览再采用");
     h.get_by_label("知道了").click();
     h.run();
     assert!(h.query_by_label("知道了").is_none());

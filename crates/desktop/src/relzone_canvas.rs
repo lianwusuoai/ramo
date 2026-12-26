@@ -711,17 +711,17 @@ fn with_alpha(c: Color32, opacity: f32) -> Color32 {
 }
 
 /// 底层绘制：专区（按层序）与外框体。必须在主题节点之前调用（P1 #194/#198/#202）。
-/// `point` 把布局坐标换算成屏幕坐标。
+/// `point` 把布局坐标换算成屏幕坐标。`sheet` 为空时不画专区。
 pub fn paint_underlay(
     painter: &egui::Painter,
     doc: &Document,
-    sheet: usize,
+    sheet: Option<usize>,
     boundaries: &[BoundaryGeo],
     point: impl Fn(f32, f32) -> Pos2,
     zoom: f32,
 ) {
     // 专区：数组顺序（层序）依次画，后画者压先画者。
-    for z in sheet_zones(doc, sheet) {
+    for z in sheet.map(|s| sheet_zones(doc, s)).unwrap_or_default() {
         paint_zone(painter, &z, &point, zoom, false);
     }
     // 外框在专区之上、节点之下，外层的先画。

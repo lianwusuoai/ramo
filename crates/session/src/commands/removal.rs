@@ -48,6 +48,39 @@ pub(super) fn remove_topic(
     Ok((gone.len(), released))
 }
 
+/// 删除一个主题的全部普通下级。引用一次清完，下级之间互相的链接不动。
+pub(super) fn remove_children(
+    session: &mut Session,
+    key: TopicKey,
+) -> Result<Released, CommandError> {
+    let roots: Vec<TopicKey> = session
+        .doc()
+        .topic(key)
+        .map_or(Vec::new(), |t| t.children().to_vec());
+    let mut gone = Vec::new();
+    let mut boundaries = Vec::new();
+    for &root in &roots {
+        gone.extend(session.doc().walk(root));
+    }
+    // 下级全没了，按范围框住它们的外框也就没了；围住整棵子树的还在。
+    let own = session
+        .doc()
+        .topic(key)
+        .and_then(|t| t.extra.get("boundaries")?.as_array());
+    boundaries.extend(
+        own.into_iter()
+            .flatten()
+            .filter(|b| b.get("range").and_then(Value::as_str) != Some("master"))
+            .filter_map(|b| b.get("id")?.as_str().map(str::to_owned)),
+    );
+    boundaries.extend(boundary_ids(session, &gone));
+    let released = release(session, &gone, boundaries, None)?;
+    for topic in roots {
+        session.apply(Op::Detach { topic })?;
+    }
+    Ok(released)
+}
+
 /// 删除一条联系。两端的主题不动。
 pub(super) fn relationship(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
     let sheet = super::sheet(session, args)?;

@@ -54,6 +54,7 @@ fn content_is_found_across_files_in_titles_notes_and_labels() {
     assert!(note["excerpt"].as_str().unwrap().contains("确认供应商报价"));
     let title = hits.iter().find(|h| h["topic"] == json!(u)).unwrap();
     assert_eq!(title["in"], "title");
+    assert_eq!(title["parents"], json!(["中心主题"]));
     // 两个词分别在标题和笔记里，也算同一个主题。
     assert_eq!(find("预算 报价")["total"], 1);
     assert_eq!(find("jdys")["hits"][0]["topic"], json!(t), "拼音首字母");
@@ -184,4 +185,282 @@ fn review_hides_answers_and_repeats_only_what_was_missed() {
         )
         .is_err()
     );
+}
+
+#[test]
+fn a_link_into_another_map_is_found_from_the_other_side_even_after_the_folder_moves() {
+    let dir = folder("互联");
+    let (plan, budget) = (dir.join("计划 #1.xmind"), dir.join("子目录/预算.xmind"));
+    let mut b = Session::blank_seeded(2);
+    let r = root(&mut b, 0);
+    let hotel = add(&mut b, &r, "酒店");
+    let other = add(&mut b, &r, "机票");
+    ok(
+        &mut b,
+        "insert.topicLink",
+        json!({"topic": other, "target": hotel}),
+    );
+    save(&mut b, &budget);
+
+    let mut a = Session::blank_seeded(1);
+    let r = root(&mut a, 0);
+    let stay = add(&mut a, &r, "住哪儿");
+    save(&mut a, &plan);
+    let link = json!({"topic": stay, "path": budget.to_str(), "target": hotel});
+    assert_eq!(ok(&mut a, "insert.mapLink", link.clone())["title"], "酒店");
+    // 没有这个主题、链接到自己，都说明原因，不改文件。
+    let mut bad = link.clone();
+    bad["target"] = json!("没有");
+    assert!(run(&mut a, "insert.mapLink", bad).is_err());
+    let own = json!({"topic": stay, "path": plan.to_str()});
+    assert!(run(&mut a, "insert.mapLink", own).is_err());
+    save(&mut a, &dir.join("另一份.xmind"));
+    std::fs::rename(dir.join("另一份.xmind"), &plan).unwrap();
+
+    let mut who = |topic: &str| {
+        let out = ok(
+            &mut b,
+            "link.mentions",
+            json!({"topic": topic, "folder": dir.to_str()}),
+        );
+        out["hits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|h| (h["title"].clone(), h["path"].is_null()))
+            .collect::<Vec<_>>()
+    };
+    // 本导图里的和别的导图里的都找得到。
+    assert_eq!(
+        who(&hotel),
+        [(json!("机票"), true), (json!("住哪儿"), false)]
+    );
+    assert_eq!(who(&other), []);
+
+    // 整个文件夹搬走，相对位置没变就还认得。
+    let moved = dir.with_extension("搬走了");
+    let _ = std::fs::remove_dir_all(&moved);
+    std::fs::rename(&dir, &moved).unwrap();
+    let mut b = Session::open(&moved.join("子目录/预算.xmind")).unwrap();
+    let args = json!({"topic": hotel, "folder": moved.to_str()});
+    let out = ok(&mut b, "link.mentions", args);
+    assert_eq!(out["total"], 2);
+
+    // 换成别的链接以后，旧的记录不再算数。
+    let mut a = Session::open(&moved.join("计划 #1.xmind")).unwrap();
+    ok(
+        &mut a,
+        "insert.webLink",
+        json!({"topic": stay, "url": "https://example.com"}),
+    );
+    let key = a.doc().find(&stay).unwrap();
+    let extra = &a.doc().topic(key).unwrap().extra;
+    assert_eq!(mm_session::map_link::of(extra, None), None);
+}
+
+#[test]
+fn link_check_distinguishes_missing_files_topics_and_unreadable_maps() {
+    let dir = folder("链接检查");
+    let file = dir.join("目标.xmind");
+    let mut peer = Session::blank_seeded(44);
+    let root_id = root(&mut peer, 0);
+    let child = add(&mut peer, &root_id, "目标");
+    save(&mut peer, &file);
+    let mut s = Session::blank_seeded(45);
+    let r = root(&mut s, 0);
+    let a = add(&mut s, &r, "来自当前图");
+    save(&mut s, &dir.join("来源.xmind"));
+    ok(
+        &mut s,
+        "insert.mapLink",
+        json!({"topic":a,"path":file,"target":child}),
+    );
+    let check = |s: &mut Session| ok(s, "link.checkMaps", json!({}));
+    assert_eq!(check(&mut s)["total"], 0);
+    ok(&mut peer, "topic.delete", json!({"topic":child}));
+    ok(&mut peer, "file.save", json!({}));
+    let before = tree(&mut s, 0);
+    let report = check(&mut s);
+    assert_eq!(report["issues"][0]["reason"], "missingTopic");
+    assert_eq!(report["issues"][0]["topic"], a);
+    assert_eq!(report["links"], 1);
+    assert_eq!(tree(&mut s, 0), before);
+    ok(
+        &mut s,
+        "insert.mapLink",
+        json!({"topic":a,"path":file,"target":root_id}),
+    );
+    assert_eq!(check(&mut s)["total"], 0);
+    ok(&mut s, "file.save", json!({}));
+    let mut reopened = Session::open(&dir.join("来源.xmind")).unwrap();
+    assert_eq!(check(&mut reopened)["total"], 0);
+    assert_eq!(check(&mut reopened)["links"], 1);
+    ok(&mut s, "edit.undo", json!({}));
+    assert_eq!(check(&mut s)["issues"][0]["reason"], "missingTopic");
+    std::fs::write(&file, b"bad").unwrap();
+    assert_eq!(check(&mut s)["issues"][0]["reason"], "unreadable");
+    std::fs::rename(&file, dir.join("elsewhere.xmind")).unwrap();
+    assert_eq!(check(&mut s)["issues"][0]["reason"], "missingFile");
+    let all = ok(&mut s, "link.checkMaps", json!({"folder":dir}));
+    assert_eq!(all["total"], 2);
+    assert_eq!(all["links"], 1);
+}
+
+#[test]
+fn knowledge_across_maps_retains_sources_and_excludes_unreadable_files() {
+    let dir = folder("kg");
+    let a = dir.join("A.xmind");
+    let b = dir.join("B.xmind");
+    let mut s = Session::blank_seeded(41);
+    let r = root(&mut s, 0);
+    let here = add(&mut s, &r, "需求评审");
+    save(&mut s, &a);
+    let mut peer = Session::blank_seeded(42);
+    let other = root(&mut peer, 0);
+    let found = add(&mut peer, &other, "需求评审会");
+    save(&mut peer, &b);
+    ok(
+        &mut s,
+        "insert.mapLink",
+        json!({"topic":here,"path":b,"target":found}),
+    );
+    ok(
+        &mut peer,
+        "insert.mapLink",
+        json!({"topic":found,"path":a,"target":here}),
+    );
+    ok(&mut peer, "file.save", json!({}));
+    std::fs::write(dir.join("broken.xmind"), b"bad").unwrap();
+    let before = tree(&mut s, 0);
+    let graph = ok(&mut s, "knowledge.graph", json!({"folder":dir}));
+    assert_eq!(graph["edges"].as_array().unwrap().len(), 2);
+    assert_eq!(graph["nodes"].as_array().unwrap().len(), 2);
+    assert_eq!(graph["unreadable"].as_array().unwrap().len(), 1);
+    let matches = ok(
+        &mut s,
+        "knowledge.similar",
+        json!({"topic":here,"folder":dir}),
+    );
+    assert_eq!(matches["items"][0]["topic"], found);
+    assert_eq!(matches["items"][0]["current"], false);
+    assert_eq!(tree(&mut s, 0), before);
+}
+#[test]
+fn knowledge_collections_track_changes_and_isolated_topics_exclude_links() {
+    let mut s = Session::blank_seeded(53);
+    let r = root(&mut s, 0);
+    let a = add(&mut s, &r, "设计确认");
+    let b = add(&mut s, &r, "研发确认");
+    let c = add(&mut s, &r, "待补充");
+    let matches = ok(&mut s, "knowledge.links", json!({"query":"[[确认]]"}));
+    assert_eq!(matches["total"], 2);
+    ok(
+        &mut s,
+        "insert.topicLink",
+        json!({"topic":a,"target":b,"backlink":true}),
+    );
+    let isolated = ok(&mut s, "knowledge.orphans", json!({}));
+    assert_eq!(isolated["total"], 1);
+    assert_eq!(isolated["items"][0]["topic"], c);
+    ok(
+        &mut s,
+        "knowledge.save",
+        json!({"name":"未完成的确认","query":"确认","state":"todo"}),
+    );
+    let query = |s: &mut Session| ok(s, "knowledge.collection", json!({"name":"未完成的确认"}));
+    assert_eq!(query(&mut s)["total"], 0);
+    ok(&mut s, "insert.todo", json!({"topic":a}));
+    assert_eq!(query(&mut s)["total"], 1);
+    ok(&mut s, "todo.check", json!({"topic":a}));
+    assert_eq!(query(&mut s)["total"], 0);
+}
+#[test]
+fn knowledge_recovers_old_branch_without_overwriting_current_content() {
+    let dir = folder("kg-history");
+    let path = dir.join("plan.xmind");
+    let mut s = Session::blank_seeded(5);
+    s.load_preferences(dir.join("prefs.json")).unwrap();
+    let r = root(&mut s, 0);
+    let a = add(&mut s, &r, "上周进度");
+    add(&mut s, &a, "旧内容");
+    save(&mut s, &path);
+    ok(
+        &mut s,
+        "topic.setTitle",
+        json!({"topic":a,"title":"本周进度"}),
+    );
+    ok(&mut s, "file.save", json!({}));
+    let old = tree(&mut s, 0);
+    let list = ok(&mut s, "knowledge.history", json!({"topic":a}));
+    let args = json!({"topic":a,"version":list["versions"][0]["id"]});
+    let preview = ok(&mut s, "knowledge.history", args.clone());
+    assert_eq!(preview["items"][0]["title"], "上周进度");
+    let copy = ok(&mut s, "knowledge.restore", args);
+    assert_ne!(copy["topic"], a);
+    assert_eq!(copy["topics"], 2);
+    assert_eq!(
+        ok(&mut s, "topic.get", json!({"topic":a}))["title"],
+        "本周进度"
+    );
+    ok(&mut s, "edit.undo", json!({}));
+    assert_eq!(tree(&mut s, 0), old);
+    assert!(!s.is_dirty());
+}
+
+#[test]
+fn project_saved_baseline_tasks_and_reading_positions_survive_reopen() {
+    let dir = folder("project-week");
+    let path = dir.join("工作.xmind");
+    let prefs = dir.join("settings.json");
+    let mut s = Session::blank_seeded(503);
+    s.load_preferences(prefs.clone()).unwrap();
+    let r = root(&mut s, 0);
+    let a = add(&mut s, &r, "整理资料");
+    let b = add(&mut s, &r, "复核");
+    ok(
+        &mut s,
+        "project.repeat",
+        json!({"topic":a,"frequency":"weekly","date":"2026-12-28"}),
+    );
+    ok(&mut s, "insert.todo", json!({"topic":b}));
+    ok(&mut s, "task.dependency", json!({"topic":b,"target":a}));
+    save(&mut s, &path);
+    ok(
+        &mut s,
+        "project.saveView",
+        json!({"topic":b,"name":"复核","x":37,"y":-81,"zoom":1.25}),
+    );
+    let mut loaded = Session::blank_seeded(508);
+    loaded.load_preferences(prefs).unwrap();
+    ok(&mut loaded, "file.open", json!({"path":path}));
+    assert_eq!(
+        ok(&mut loaded, "project.restoreView", json!({"name":"复核"}))["y"],
+        -81.0
+    );
+    let when = json!({"date":"2026-12-28"});
+    assert_eq!(
+        ok(&mut loaded, "project.risks", when.clone())["items"][0]["waiting"][0],
+        "整理资料"
+    );
+    ok(&mut loaded, "todo.check", json!({"topic":a}));
+    assert_eq!(
+        ok(&mut loaded, "project.risks", when.clone())["items"],
+        json!([])
+    );
+    assert_eq!(
+        ok(&mut loaded, "project.today", json!({"date":"2027-01-04"}))["items"][0]["due"],
+        "2027-01-04"
+    );
+    ok(&mut loaded, "file.save", json!({}));
+    let report = ok(&mut loaded, "project.week", when);
+    assert!(report["baseline"].is_string());
+    assert!(
+        report["markdown"]
+            .as_str()
+            .unwrap()
+            .contains("完成 · 整理资料")
+    );
+    let paired = ok(&mut s, "project.split", json!({"path":path}));
+    assert_eq!(paired["nodes"].as_array().unwrap().len(), 4);
+    assert_eq!(s.tasks_here(true).len(), 2);
 }

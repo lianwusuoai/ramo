@@ -82,7 +82,7 @@ fn cell_text(column: &str, row: &Value, rows: &[Value]) -> String {
     let value = &row[column];
     match column {
         "start" | "due" => value.as_i64().map_or_else(String::new, |ms| {
-            let (y, m, d) = mm_session::civil_date(ms.div_euclid(DAY));
+            let (y, m, d) = mm_session::civil_date(mm_layout::dates::civil_ms(ms).div_euclid(DAY));
             format!("{y:04}-{m:02}-{d:02}")
         }),
         "duration" => value
@@ -306,6 +306,9 @@ impl App {
                 }
                 ui.horizontal(|ui| {
                     edit = columns_menu(ui, &gantt.columns);
+                    if ui.button(tr("甘特图风险")).clicked() {
+                        self.open_project("project.risks");
+                    }
                     for (label, file, extension, id) in [
                         ("导出图片…", "甘特图.png", "png", "gantt.exportImage"),
                         ("导出 PDF…", "甘特图.pdf", "pdf", "gantt.exportPdf"),
