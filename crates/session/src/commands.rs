@@ -42,6 +42,7 @@ mod gantt;
 pub(crate) mod growth;
 mod import_ext;
 mod kanban;
+pub(crate) mod knowledge;
 mod library;
 mod numbers;
 mod quick_note;
@@ -320,6 +321,76 @@ const IMPORT_PARAMS: &[ParamSpec] = &[
 ];
 
 static REGISTRY: &[CommandSpec] = &[
+    CommandSpec {
+        id: "knowledge.graph",
+        title: "本地跨图关系图谱，返回导图路径和有向链接，受扫描上限约束",
+        effect: Effect::Query,
+        params: &[opt("folder", ParamKind::Path, "另扫此目录")],
+        run: knowledge::graph,
+    },
+    CommandSpec {
+        id: "knowledge.similar",
+        title: "将主题与当前文档和指定目录中的标题做字面相似度比较",
+        effect: Effect::Query,
+        params: &[
+            req("topic", ParamKind::Topic, "参照主题"),
+            opt("folder", ParamKind::Path, "另扫此目录"),
+        ],
+        run: knowledge::similar,
+    },
+    CommandSpec {
+        id: "knowledge.orphans",
+        title: "找出缺少关联或待补充的叶子主题，返回候选而不删除",
+        effect: Effect::Query,
+        params: &[],
+        run: knowledge::orphans,
+    },
+    CommandSpec {
+        id: "knowledge.links",
+        title: "匹配 [[关键词]] 与本图标题，使用 insert.topicLink 创建链接，link.mentions 反查",
+        effect: Effect::Query,
+        params: &[req("query", ParamKind::Text, "关键词或双括号文本")],
+        run: knowledge::links,
+    },
+    CommandSpec {
+        id: "knowledge.collection",
+        title: "按已保存的智能收藏条件实时查询本图。省略名称时列出规则",
+        effect: Effect::Query,
+        params: &[opt("name", ParamKind::Text, "收藏名")],
+        run: knowledge::collection,
+    },
+    CommandSpec {
+        id: "knowledge.save",
+        title: "保存标题、标签、任务状态的智能收藏条件，默认拒绝覆盖同名规则",
+        effect: Effect::View,
+        params: &[
+            req("name", ParamKind::Text, "收藏名"),
+            opt("query", ParamKind::Text, "标题包含"),
+            opt("label", ParamKind::Text, "精确标签"),
+            opt("state", ParamKind::Text, "todo 或 done"),
+        ],
+        run: knowledge::save,
+    },
+    CommandSpec {
+        id: "knowledge.history",
+        title: "列出本地图历史，传 version 返回当时的分支明细",
+        effect: Effect::Query,
+        params: &[
+            req("topic", ParamKind::Topic, "分支根"),
+            opt("version", ParamKind::Text, "file.localHistory 版本 ID"),
+        ],
+        run: knowledge::history,
+    },
+    CommandSpec {
+        id: "knowledge.restore",
+        title: "将历史分支恢复为副本并保留当前版本，可撤销",
+        effect: Effect::Edit,
+        params: &[
+            req("topic", ParamKind::Topic, "分支根"),
+            req("version", ParamKind::Text, "本地历史版本 ID"),
+        ],
+        run: knowledge::restore,
+    },
     CommandSpec {
         id: "assist.selection",
         title: "查询窗口实际选区和授权根，无窗口时选区为空",

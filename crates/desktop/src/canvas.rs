@@ -2045,6 +2045,22 @@ impl App {
             edit.focus = true;
         }
         let lost = response.lost_focus() && !menu_open && !edit.focus;
+        if !escape
+            && ((edit.text == "[["
+                && (response.changed()
+                    || self.selected_topic().is_some_and(|t| t.title_str() != "[[")))
+                || (enter && edit.text.starts_with("[[") && edit.text.ends_with("]]")))
+        {
+            self.select_one(Some(edit.topic));
+            self.open_knowledge(
+                "knowledge.links",
+                edit.text
+                    .trim_start_matches("[[")
+                    .trim_end_matches("]]")
+                    .to_owned(),
+            );
+            return;
+        }
         self.editing = Some(edit);
 
         if escape {

@@ -44,6 +44,7 @@ mod collab;
 mod compare_window;
 mod file_guard;
 pub mod help;
+mod knowledge;
 mod menu;
 #[cfg(target_os = "macos")]
 pub mod native_menu;
@@ -707,6 +708,7 @@ pub struct App {
     organize: Option<organize_window::Organize>,
     title_form: Option<title_window::Form>,
     collab: Option<collab::Panel>,
+    knowledge: Option<knowledge::Panel>,
     link_check: Option<link_check::Window>,
     compare: Option<compare_window::CompareForm>,
     todos: Option<todo_window::TodoView>,
@@ -841,6 +843,7 @@ impl App {
             organize: None,
             title_form: None,
             collab: None,
+            knowledge: None,
             link_check: None,
             compare: None,
             todos: None,
@@ -2991,6 +2994,7 @@ impl App {
         self.organize_window(&ctx);
         self.title_window(&ctx);
         self.collab_window(&ctx);
+        self.knowledge_window(&ctx);
         self.compare_window(&ctx);
         self.check_window(&ctx);
         self.todo_window(&ctx);

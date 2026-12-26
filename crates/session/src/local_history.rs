@@ -249,24 +249,7 @@ pub(crate) fn run(session: &mut Session, args: &Args) -> Result<Value, CommandEr
             .collect();
         return Ok(json!({"count":list.len(),"versions":list}));
     }
-    let v = versions
-        .iter()
-        .find(|v| args.get("version").and_then(Value::as_str) == Some(&v.id))
-        .ok_or_else(|| CommandError::BadArgs("版本不存在或已轮换，请重新查看历史".into()))?;
-    let mut bytes = Vec::new();
-    fs::File::open(dir.join(format!("{}.version", v.slot)))?
-        .take((HEADER + LIMIT + 1) as u64)
-        .read_to_end(&mut bytes)?;
-    if bytes.len() != HEADER + v.size as usize
-        || !bytes.starts_with(MAGIC)
-        || format!("{}-{}", v.slot, sha256_hex(&bytes[HEADER..])) != v.id
-    {
-        return Err(CommandError::VerifyFailed);
-    }
-    let mut older = Session::from_bytes(bytes.split_off(HEADER))?;
-    if !older.is_readable() || older.protected() {
-        return Err(CommandError::VerifyFailed);
-    }
+    let mut older = read_version(&dir, &versions, args)?;
     match action {
         "compare" => {
             let mut result = compare(older.doc(), session.doc());
@@ -295,4 +278,38 @@ pub(crate) fn run(session: &mut Session, args: &Args) -> Result<Value, CommandEr
             "action 只能是 list、compare、copy 或 clear".into(),
         )),
     }
+}
+
+pub(crate) fn load_version(s: &Session, args: &Args) -> Result<Session, CommandError> {
+    let (Some(prefs), Some(path)) = (s.prefs_dir(), s.path()) else {
+        return Err(CommandError::BadArgs("请先在桌面端保存文档".into()));
+    };
+    if s.protected() || !s.is_readable() {
+        return Err(CommandError::BadArgs(
+            "受保护或不可读文档无法启用本地历史".into(),
+        ));
+    }
+    let dir = directory(&prefs, path, false)?;
+    read_version(&dir, &slots(&dir)?, args)
+}
+fn read_version(dir: &Path, versions: &[Version], args: &Args) -> Result<Session, CommandError> {
+    let v = versions
+        .iter()
+        .find(|v| args.get("version").and_then(Value::as_str) == Some(&v.id))
+        .ok_or_else(|| CommandError::BadArgs("版本不存在或已轮换，请重新查看历史".into()))?;
+    let mut bytes = Vec::new();
+    fs::File::open(dir.join(format!("{}.version", v.slot)))?
+        .take((HEADER + LIMIT + 1) as u64)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() != HEADER + v.size as usize
+        || !bytes.starts_with(MAGIC)
+        || format!("{}-{}", v.slot, sha256_hex(&bytes[HEADER..])) != v.id
+    {
+        return Err(CommandError::VerifyFailed);
+    }
+    let older = Session::from_bytes(bytes.split_off(HEADER))?;
+    if !older.is_readable() || older.protected() {
+        return Err(CommandError::VerifyFailed);
+    }
+    Ok(older)
 }

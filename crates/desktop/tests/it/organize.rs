@@ -431,3 +431,28 @@ fn branch_collaboration_from_canvas_to_agent_and_back() {
     h.run();
     assert!(children_of(&h, "研发").is_empty());
 }
+
+#[test]
+fn knowledge_link_picker_connects_both_ways_without_renaming() {
+    let mut h = harness();
+    let r = root_id(&h);
+    let a = add(&mut h, &r, "甲");
+    let b = add(&mut h, &r, "乙");
+    h.run();
+    h.state_mut().select(Some(&a));
+    type_text(&mut h, "[[");
+    h.run_steps(4);
+    h.get_by_label("双链搜索…");
+    type_text(&mut h, "乙");
+    press_button(&mut h, "乙");
+    let doc = h.state().session().doc();
+    for (id, target) in [(&a, &b), (&b, &a)] {
+        assert_eq!(
+            doc.topic(doc.find(id).unwrap()).unwrap().extra["href"],
+            format!("xmind:#{target}")
+        );
+    }
+    assert_eq!(children_of(&h, "中心主题"), ["甲", "乙"]);
+    open(&mut h, Action::Workspace("knowledge.orphans"));
+    h.get_by_label("没有匹配结果");
+}

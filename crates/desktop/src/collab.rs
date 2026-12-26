@@ -22,6 +22,10 @@ pub(super) struct Panel {
 impl App {
     pub(super) fn workspace(&mut self, id: &'static str) {
         self.commit_edit();
+        if id.starts_with("knowledge.") {
+            self.open_knowledge(id, String::new());
+            return;
+        }
         if id == "assist.context" {
             if let Some(topic) = self.selected_id()
                 && let Some(v) = self.run(id, json!({"topic":topic}))

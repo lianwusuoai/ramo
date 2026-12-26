@@ -305,3 +305,104 @@ fn link_check_distinguishes_missing_files_topics_and_unreadable_maps() {
     assert_eq!(all["total"], 2);
     assert_eq!(all["links"], 1);
 }
+
+#[test]
+fn knowledge_across_maps_retains_sources_and_excludes_unreadable_files() {
+    let dir = folder("kg");
+    let a = dir.join("A.xmind");
+    let b = dir.join("B.xmind");
+    let mut s = Session::blank_seeded(41);
+    let r = root(&mut s, 0);
+    let here = add(&mut s, &r, "需求评审");
+    save(&mut s, &a);
+    let mut peer = Session::blank_seeded(42);
+    let other = root(&mut peer, 0);
+    let found = add(&mut peer, &other, "需求评审会");
+    save(&mut peer, &b);
+    ok(
+        &mut s,
+        "insert.mapLink",
+        json!({"topic":here,"path":b,"target":found}),
+    );
+    ok(
+        &mut peer,
+        "insert.mapLink",
+        json!({"topic":found,"path":a,"target":here}),
+    );
+    ok(&mut peer, "file.save", json!({}));
+    std::fs::write(dir.join("broken.xmind"), b"bad").unwrap();
+    let before = tree(&mut s, 0);
+    let graph = ok(&mut s, "knowledge.graph", json!({"folder":dir}));
+    assert_eq!(graph["edges"].as_array().unwrap().len(), 2);
+    assert_eq!(graph["nodes"].as_array().unwrap().len(), 2);
+    assert_eq!(graph["unreadable"].as_array().unwrap().len(), 1);
+    let matches = ok(
+        &mut s,
+        "knowledge.similar",
+        json!({"topic":here,"folder":dir}),
+    );
+    assert_eq!(matches["items"][0]["topic"], found);
+    assert_eq!(matches["items"][0]["current"], false);
+    assert_eq!(tree(&mut s, 0), before);
+}
+#[test]
+fn knowledge_collections_track_changes_and_isolated_topics_exclude_links() {
+    let mut s = Session::blank_seeded(53);
+    let r = root(&mut s, 0);
+    let a = add(&mut s, &r, "设计确认");
+    let b = add(&mut s, &r, "研发确认");
+    let c = add(&mut s, &r, "待补充");
+    let matches = ok(&mut s, "knowledge.links", json!({"query":"[[确认]]"}));
+    assert_eq!(matches["total"], 2);
+    ok(
+        &mut s,
+        "insert.topicLink",
+        json!({"topic":a,"target":b,"backlink":true}),
+    );
+    let isolated = ok(&mut s, "knowledge.orphans", json!({}));
+    assert_eq!(isolated["total"], 1);
+    assert_eq!(isolated["items"][0]["topic"], c);
+    ok(
+        &mut s,
+        "knowledge.save",
+        json!({"name":"未完成的确认","query":"确认","state":"todo"}),
+    );
+    let query = |s: &mut Session| ok(s, "knowledge.collection", json!({"name":"未完成的确认"}));
+    assert_eq!(query(&mut s)["total"], 0);
+    ok(&mut s, "insert.todo", json!({"topic":a}));
+    assert_eq!(query(&mut s)["total"], 1);
+    ok(&mut s, "todo.check", json!({"topic":a}));
+    assert_eq!(query(&mut s)["total"], 0);
+}
+#[test]
+fn knowledge_recovers_old_branch_without_overwriting_current_content() {
+    let dir = folder("kg-history");
+    let path = dir.join("plan.xmind");
+    let mut s = Session::blank_seeded(5);
+    s.load_preferences(dir.join("prefs.json")).unwrap();
+    let r = root(&mut s, 0);
+    let a = add(&mut s, &r, "上周进度");
+    add(&mut s, &a, "旧内容");
+    save(&mut s, &path);
+    ok(
+        &mut s,
+        "topic.setTitle",
+        json!({"topic":a,"title":"本周进度"}),
+    );
+    ok(&mut s, "file.save", json!({}));
+    let old = tree(&mut s, 0);
+    let list = ok(&mut s, "knowledge.history", json!({"topic":a}));
+    let args = json!({"topic":a,"version":list["versions"][0]["id"]});
+    let preview = ok(&mut s, "knowledge.history", args.clone());
+    assert_eq!(preview["items"][0]["title"], "上周进度");
+    let copy = ok(&mut s, "knowledge.restore", args);
+    assert_ne!(copy["topic"], a);
+    assert_eq!(copy["topics"], 2);
+    assert_eq!(
+        ok(&mut s, "topic.get", json!({"topic":a}))["title"],
+        "本周进度"
+    );
+    ok(&mut s, "edit.undo", json!({}));
+    assert_eq!(tree(&mut s, 0), old);
+    assert!(!s.is_dirty());
+}

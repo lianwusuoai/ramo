@@ -999,3 +999,25 @@ AI 操作记录…	AI 操作記錄…	Agent activity…
 只采用勾选项，其余丢弃。新增子项须同时勾选上级。	只採用勾選項，其餘捨棄。新增子項須同時勾選上級。	Unchecked items will be discarded. Select the parent of each new child.
 采用选中建议	採用所選建議	Apply selected suggestions
 丢弃建议	捨棄建議	Discard suggestions
+导图关系图谱…	導圖關係圖譜…	Map graph…
+双链搜索…	雙鏈搜尋…	Find and link both ways…
+智能收藏…	智慧收藏…	Smart collections…
+分支历史…	分支歷史…	Branch history…
+相似主题…	相似主題…	Similar topics…
+孤立主题…	孤立主題…	Isolated topics…
+按标题相似度排列，只列出前 200 条。	按標題相似度排列，只列出前 200 筆。	Up to 200 results by title similarity.
+选择目标建立双向链接。已有链接不会被覆盖。	選取目標建立雙向連結，不覆蓋既有連結。	Select a target to link both ways. Existing links are protected.
+选一个本地版本查看分支，恢复时保留当前内容。	選取本機版本查看分支，復原時保留目前內容。	Select a local version. Restoring a branch keeps current content.
+暂无本地版本	暫無本機版本	No local versions
+该版本没有此分支	此版本沒有該分支	This version does not contain the branch
+恢复分支副本	復原分支副本	Recover branch as a copy
+列出没有链接、关系线、笔记、任务或标签的叶子主题，供人工检查。	列出沒有連結、關係線、筆記、任務或標籤的末端主題。	Review leaves without links, relationships, notes, tasks or labels.
+没有匹配结果	沒有相符結果	No matches
+新建智能收藏	新增智慧收藏	New smart collection
+保存智能收藏	儲存智慧收藏	Save smart collection
+请选择包含跨图链接的文件夹	請選取包含跨圖連結的資料夾	Choose a folder with linked maps
+图中显示 {} 份导图，共 {} 条链接	圖中顯示 {} 份導圖，共 {} 條連結	Showing {} maps · {} links in total
+未能检查 {} 份文件	無法檢查 {} 份檔案	Could not check {} files
+标题包含	標題包含	Title contains
+请使用新的收藏名称	請使用新的收藏名稱	Use a new collection name
+至少需要一个收藏条件	至少需要一個收藏條件	Set at least one condition

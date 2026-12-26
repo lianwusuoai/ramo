@@ -805,6 +805,53 @@ impl App {
                             ),
                         ],
                     ),
+                    MenuItem::Submenu(
+                        "知识管理",
+                        vec![
+                            entry(
+                                "导图关系图谱…",
+                                Action::Workspace("knowledge.graph"),
+                                None,
+                                true,
+                                false,
+                            ),
+                            entry(
+                                "双链搜索…",
+                                Action::Workspace("knowledge.links"),
+                                None,
+                                edit_topic,
+                                false,
+                            ),
+                            entry(
+                                "智能收藏…",
+                                Action::Workspace("knowledge.collection"),
+                                None,
+                                true,
+                                false,
+                            ),
+                            entry(
+                                "分支历史…",
+                                Action::Workspace("knowledge.history"),
+                                None,
+                                selected,
+                                false,
+                            ),
+                            entry(
+                                "相似主题…",
+                                Action::Workspace("knowledge.similar"),
+                                None,
+                                selected,
+                                false,
+                            ),
+                            entry(
+                                "孤立主题…",
+                                Action::Workspace("knowledge.orphans"),
+                                None,
+                                true,
+                                false,
+                            ),
+                        ],
+                    ),
                     entry("复制主题路径", Action::CopyTopicPath, None, selected, false),
                     entry(
                         "批量添加标题前后缀…",
