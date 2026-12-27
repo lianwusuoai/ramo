@@ -709,6 +709,8 @@ pub struct App {
     guard: file_guard::FileGuard,
     /// 刚才没能正常打开的文件，等用户决定要不要修复。
     damaged: Option<PathBuf>,
+    /// 正按着空格；`true` 表示这次已经拖动过画布。
+    space: Option<bool>,
     help: help::Help,
     library: Option<library::LibraryView>,
     growth: Option<growth_window::GrowthView>,
@@ -848,6 +850,7 @@ impl App {
             page_fetch: None,
             guard: Default::default(),
             damaged: None,
+            space: None,
             help: Default::default(),
             library: None,
             growth: None,
@@ -1711,7 +1714,7 @@ impl App {
         Ok(result)
     }
 
-    fn multiple_ids(&self) -> Vec<String> {
+    pub(crate) fn multiple_ids(&self) -> Vec<String> {
         // 多选集合没有顺序，按文档顺序收集并把上次焦点放到末尾。
         let doc = self.session.doc();
         let mut ids = Vec::with_capacity(self.multiple.len());
@@ -3385,6 +3388,7 @@ impl App {
             }
         }
         if typing || ctx.egui_wants_keyboard_input() || self.pending.is_some() {
+            self.space = None;
             return;
         }
 
@@ -3402,8 +3406,20 @@ impl App {
             (Shortcut::new(none, Key::Delete), Action::Delete),
             (Shortcut::new(none, Key::Backspace), Action::Delete),
             (Shortcut::new(none, Key::F2), Action::StartEdit),
-            (Shortcut::new(none, Key::Space), Action::StartEdit),
         ];
+        // 空格按下先不动：按着拖鼠标是移动画布，松开时没拖过才开始编辑。
+        if ctx.input_mut(|i| i.consume_key(none, Key::Space)) {
+            self.space.get_or_insert(false);
+        }
+        if let Some(moved) = self.space
+            && !ctx.input(|i| i.key_down(Key::Space))
+        {
+            self.space = None;
+            if !moved && ctx.input(|i| i.focused) {
+                self.perform(Action::StartEdit);
+                return;
+            }
+        }
         for (shortcut, action) in plain {
             if ctx.input_mut(|i| i.consume_shortcut(&shortcut)) {
                 self.perform(action);

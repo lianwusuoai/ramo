@@ -1267,8 +1267,56 @@ pub(super) fn drag_folder(session: &mut Session, args: &Args) -> Result<Value, C
 }
 
 /// 9. `import.pasteContent`：粘贴外部缩进文本或图片生成主题子树（一步撤销）。
+/// `parent` 可以是一组主题，每个下面各放一份。
 pub(super) fn paste_content(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
-    let parent_key = required_topic(session, args, "parent")?;
+    let mut chosen = Args::new();
+    if let Some(parent) = args.get("parent") {
+        chosen.insert("topic".into(), parent.clone());
+    }
+    let parents = super::topic_edit::targets(session, &chosen)?;
+    let Some((&first, others)) = parents.split_first() else {
+        return Err(CommandError::BadArgs("缺少主题".into()));
+    };
+    let mut result = paste_content_under(session, first, args)?;
+    let mut created = result["created"].as_array().cloned().unwrap_or_default();
+    let mut count = result["count"].as_u64().unwrap_or(0);
+    // 图片只装进文件一次，后面各处引用同一份。
+    let image = created
+        .first()
+        .and_then(Value::as_str)
+        .and_then(|id| session.doc().find(id))
+        .and_then(|k| session.doc().topic(k)?.extra.get("image").cloned())
+        .filter(|_| args.contains_key("image"));
+    let mut again = args.clone();
+    if let Some(src) = image.as_ref().and_then(|i| i.get("src")) {
+        again.insert("image".into(), src.clone());
+    }
+    for &parent in others {
+        let more = paste_content_under(session, parent, &again)?;
+        let more_ids = more["created"].as_array().cloned().unwrap_or_default();
+        let top = more_ids.first().and_then(Value::as_str);
+        if let (Some(image), Some(key)) = (&image, top.and_then(|id| session.doc().find(id))) {
+            set_field(session, Owner::Topic(key), "image", Some(image.clone()))?;
+        }
+        created.extend(more_ids);
+        count += more["count"].as_u64().unwrap_or(0);
+        if created.len() > mm_import::MAX_TOPICS {
+            return Err(CommandError::BadArgs(format!(
+                "一次最多粘贴 {} 个主题，请少选几个位置",
+                mm_import::MAX_TOPICS
+            )));
+        }
+    }
+    result["created"] = json!(created);
+    result["count"] = json!(count);
+    Ok(result)
+}
+
+fn paste_content_under(
+    session: &mut Session,
+    parent_key: TopicKey,
+    args: &Args,
+) -> Result<Value, CommandError> {
     let raw_text = text(args, "text");
     let image_src = text(args, "image");
     let html = text(args, "html").filter(|h| !h.trim().is_empty());

@@ -178,3 +178,53 @@ fn importing_a_table_shows_what_each_column_becomes() {
         Some(serde_json::json!(["北京"]))
     );
 }
+
+fn drag(h: &mut Harness<'_, App>, from: egui::Pos2, by: egui::Vec2, button: egui::PointerButton) {
+    for (pos, pressed) in [
+        (from, Some(true)),
+        (from + by, None),
+        (from + by, Some(false)),
+    ] {
+        h.hover_at(pos);
+        if let Some(pressed) = pressed {
+            h.event(egui::Event::PointerButton {
+                pos,
+                button,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
+        h.run();
+    }
+}
+
+/// F缺13、D缺6：中键拖、按住空格拖都是移动画布，从主题上开始拖也不会把主题拖走。
+#[test]
+fn middle_button_and_space_drags_move_the_canvas() {
+    let mut h = harness();
+    build_small_tree(&mut h);
+    let a = id_by_title(&h, "A");
+    h.state_mut().select(Some(&a));
+    h.run();
+    let on_topic = |h: &Harness<'_, App>| h.state().topic_screen_rect(&a).unwrap().center();
+    let before = titles(&h);
+    let by = egui::vec2(-70.0, 60.0);
+    let (at, pan) = (on_topic(&h), h.state().view().pan);
+    drag(&mut h, at, by, egui::PointerButton::Middle);
+    assert_eq!(h.state().view().pan, pan + by);
+
+    let (at, pan) = (on_topic(&h), h.state().view().pan);
+    h.key_down(egui::Key::Space);
+    h.run();
+    drag(&mut h, at, by, egui::PointerButton::Primary);
+    h.key_up(egui::Key::Space);
+    h.run();
+    assert_eq!(h.state().view().pan, pan + by);
+    assert!(!h.state().is_typing(), "拖过之后松开空格不进入编辑");
+    assert_eq!(titles(&h), before);
+
+    // 只按一下空格还是编辑。
+    h.key_press(egui::Key::Space);
+    h.run();
+    assert!(h.state().is_typing());
+}

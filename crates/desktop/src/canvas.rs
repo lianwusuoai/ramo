@@ -438,8 +438,11 @@ impl App {
             } else {
                 None
             };
-            self.summary_edge_drag = summary;
-            if self.summary_edge_drag.is_some() {
+            if let Some(moved) = &mut self.space {
+                *moved = true;
+                self.drag = Some(Drag::Pan);
+            } else if summary.is_some() {
+                self.summary_edge_drag = summary;
                 self.commit_edit();
             } else if response.drag_started_by(egui::PointerButton::Primary)
                 && ui.input(|i| i.modifiers.shift)

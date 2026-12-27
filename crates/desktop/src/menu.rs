@@ -781,7 +781,7 @@ impl App {
                         "粘贴",
                         Action::Paste,
                         key(CMD, Key::V),
-                        edit_topic && self.session.has_copied_topics(),
+                        editable && self.selection_count() > 0 && self.session.has_copied_topics(),
                         false,
                     ),
                     run(

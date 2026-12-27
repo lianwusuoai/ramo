@@ -108,8 +108,12 @@ impl App {
     }
 
     pub(crate) fn paste_clip(&mut self, clip: Clip) {
-        let Some(parent) = self.selected_id() else {
-            return;
+        // 选了好几个主题时，每个下面各粘一份。
+        let chosen = self.multiple_ids();
+        let parent = match (chosen.len() > 1, self.selected_id()) {
+            (true, _) => json!(chosen),
+            (false, Some(one)) => json!(one),
+            (false, None) => return,
         };
         let inside = self.session.has_copied_topics();
         let own = match &clip {
@@ -136,7 +140,14 @@ impl App {
             ),
             Clip::Image(image) => self.paste_image(&parent, &image),
             Clip::Files(files) => {
-                self.paste_files(&parent, files);
+                match parent.as_array() {
+                    Some(all) => {
+                        for one in all.iter().filter_map(Value::as_str) {
+                            self.paste_files(one, files.clone());
+                        }
+                    }
+                    None => self.paste_files(parent.as_str().unwrap_or_default(), files),
+                }
                 None
             }
         };
@@ -163,7 +174,7 @@ impl App {
         }
     }
 
-    fn paste_image(&mut self, parent: &str, image: &ColorImage) -> Option<Value> {
+    fn paste_image(&mut self, parent: &Value, image: &ColorImage) -> Option<Value> {
         let [w, h] = image.resolution();
         let rgba: Vec<u8> = image
             .pixels()

@@ -4964,8 +4964,8 @@ static REGISTRY: &[CommandSpec] = &[
         effect: Effect::Edit,
         params: &[req(
             "topic",
-            ParamKind::Topic,
-            "接收子树的单个主题 ID，先在本窗口执行 edit.copy 或 edit.cut",
+            ParamKind::TopicSelection,
+            "接收子树的主题 ID，或同一画布上的一组 ID，每个下面各粘一份，一次撤销。先在本窗口执行 edit.copy 或 edit.cut",
         )],
         run: clipboard::paste,
     },
@@ -6169,7 +6169,11 @@ static REGISTRY: &[CommandSpec] = &[
         title: "粘贴外部缩进文本、Excel 表格或图片，在父主题下生成主题子树",
         effect: Effect::Edit,
         params: &[
-            req("parent", ParamKind::Topic, "父主题 ID"),
+            req(
+                "parent",
+                ParamKind::TopicSelection,
+                "父主题 ID，或同一画布上的一组 ID，每个下面各放一份",
+            ),
             opt("text", ParamKind::Text, "多行缩进文本或列表"),
             opt(
                 "html",

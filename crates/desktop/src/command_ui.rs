@@ -663,8 +663,11 @@ impl App {
                         args.insert("topic".into(), json!(id));
                     }
                 }
-                ("parent", ParamKind::Topic) => {
-                    if let Some(id) = self.selected_id().or_else(|| self.root_id()) {
+                ("parent", ParamKind::Topic | ParamKind::TopicSelection) => {
+                    let ids = self.multiple_ids();
+                    if param.kind == ParamKind::TopicSelection && ids.len() > 1 {
+                        args.insert("parent".into(), json!(ids));
+                    } else if let Some(id) = self.selected_id().or_else(|| self.root_id()) {
                         args.insert("parent".into(), json!(id));
                     }
                 }
