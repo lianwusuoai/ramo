@@ -4278,91 +4278,100 @@ impl App {
             return;
         }
 
+        // 内容放不下时往下滚，「完成设置」留在外面，窗口多矮都点得到。
+        let room = (ctx.content_rect().height() - 150.0).max(80.0);
         let response = egui::Modal::new(egui::Id::unique("prefs")).show(ctx, |ui| {
             ui.heading(tr("偏好设置"));
             ui.add_space(8.0);
-
-            self.language_picker(ui);
-            ui.add_space(4.);
-            ui.label(tr("外观模式"));
-            ui.horizontal_wrapped(|ui| {
-                for (mode, label) in [
-                    ("auto", tr("跟随系统")),
-                    ("default", tr("浅色")),
-                    ("dark", tr("深色")),
-                ] {
-                    if ui
-                        .selectable_label(self.session.appearance() == mode, label)
-                        .clicked()
-                    {
-                        self.run("pref.appearance", json!({"mode": mode}));
-                    }
-                }
-            });
-            ui.add_space(4.0);
-            ui.label(tr("浮动工具栏"));
-            ui.horizontal_wrapped(|ui| {
-                for (mode, label) in [
-                    ("always", tr("始终")),
-                    ("reclick", tr("再次点击")),
-                    ("never", tr("从不")),
-                ] {
-                    if ui
-                        .selectable_label(self.session.floating_toolbar_mode() == mode, label)
-                        .clicked()
-                    {
-                        self.run("pref.floatingToolbar", json!({"mode": mode}));
-                    }
-                }
-            });
-            ui.add_space(4.0);
-            ui.label(tr("默认缩放"));
-            ui.horizontal_wrapped(|ui| {
-                for z in Session::DEFAULT_ZOOMS {
-                    let pct = format!("{}%", z);
-                    if ui
-                        .selectable_label(self.session.default_zoom() == z, pct)
-                        .clicked()
-                    {
-                        self.run("pref.defaultZoom", json!({"percent": z}));
-                    }
-                }
-            });
-            ui.add_space(4.0);
-            // 设置对话框中两组复选框
-            let mut guide = self.session.always_guideline();
-            if ui.checkbox(&mut guide, tr("始终显示智能辅助线")).changed() {
-                self.run("pref.guideline", json!({"enabled": guide}));
-            }
-
-            let mut add_topic = self.session.add_topic_button();
-            if ui
-                .checkbox(&mut add_topic, tr("显示添加主题按钮"))
-                .changed()
-            {
-                self.run("pref.addTopicButton", json!({"enabled": add_topic}));
-            }
-            let mut auto_save = self.session.auto_save();
-            if ui
-                .checkbox(&mut auto_save, tr("自动保存到原文件（停手几秒后）"))
-                .changed()
-            {
-                self.run("pref.autoSave", json!({"enabled": auto_save}));
-            }
-            let mut remind = self.session.update_reminder();
-            if ui
-                .checkbox(&mut remind, tr("自动检查更新（每天最多一次）"))
-                .changed()
-            {
-                self.run("pref.updateReminder", json!({"enabled": remind}));
-            }
-            quick::preferences(self, ui);
+            egui::ScrollArea::vertical()
+                .max_height(room)
+                // 弹窗记着上一帧的大小，不写这句会一帧长高一截，点击落空。
+                .min_scrolled_height(room)
+                .show(ui, |ui| self.preferences_body(ui));
             ui.add_space(8.0);
             ui.button(tr("完成设置")).clicked()
         });
         if response.inner || response.should_close() {
             self.show_preferences = false;
         }
+    }
+
+    fn preferences_body(&mut self, ui: &mut egui::Ui) {
+        self.language_picker(ui);
+        ui.add_space(4.);
+        ui.label(tr("外观模式"));
+        ui.horizontal_wrapped(|ui| {
+            for (mode, label) in [
+                ("auto", tr("跟随系统")),
+                ("default", tr("浅色")),
+                ("dark", tr("深色")),
+            ] {
+                if ui
+                    .selectable_label(self.session.appearance() == mode, label)
+                    .clicked()
+                {
+                    self.run("pref.appearance", json!({"mode": mode}));
+                }
+            }
+        });
+        ui.add_space(4.0);
+        ui.label(tr("浮动工具栏"));
+        ui.horizontal_wrapped(|ui| {
+            for (mode, label) in [
+                ("always", tr("始终")),
+                ("reclick", tr("再次点击")),
+                ("never", tr("从不")),
+            ] {
+                if ui
+                    .selectable_label(self.session.floating_toolbar_mode() == mode, label)
+                    .clicked()
+                {
+                    self.run("pref.floatingToolbar", json!({"mode": mode}));
+                }
+            }
+        });
+        ui.add_space(4.0);
+        ui.label(tr("默认缩放"));
+        ui.horizontal_wrapped(|ui| {
+            for z in Session::DEFAULT_ZOOMS {
+                let pct = format!("{}%", z);
+                if ui
+                    .selectable_label(self.session.default_zoom() == z, pct)
+                    .clicked()
+                {
+                    self.run("pref.defaultZoom", json!({"percent": z}));
+                }
+            }
+        });
+        ui.add_space(4.0);
+        // 设置对话框中两组复选框
+        let mut guide = self.session.always_guideline();
+        if ui.checkbox(&mut guide, tr("始终显示智能辅助线")).changed() {
+            self.run("pref.guideline", json!({"enabled": guide}));
+        }
+
+        let mut add_topic = self.session.add_topic_button();
+        if ui
+            .checkbox(&mut add_topic, tr("显示添加主题按钮"))
+            .changed()
+        {
+            self.run("pref.addTopicButton", json!({"enabled": add_topic}));
+        }
+        let mut auto_save = self.session.auto_save();
+        if ui
+            .checkbox(&mut auto_save, tr("自动保存到原文件（停手几秒后）"))
+            .changed()
+        {
+            self.run("pref.autoSave", json!({"enabled": auto_save}));
+        }
+        let mut remind = self.session.update_reminder();
+        if ui
+            .checkbox(&mut remind, tr("自动检查更新（每天最多一次）"))
+            .changed()
+        {
+            self.run("pref.updateReminder", json!({"enabled": remind}));
+        }
+        quick::preferences(self, ui);
     }
     fn keys_dialog(&mut self, ctx: &egui::Context) {
         if !self.show_keys {
