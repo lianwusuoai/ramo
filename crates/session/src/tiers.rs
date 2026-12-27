@@ -146,7 +146,6 @@ const FIELD_ONLY: &[&str] = &[
     "pref.themeChangeAction",
     "pref.toolbarEffect",
     "pref.watermark",
-    "pref.weekStart",
     "theme.defaultForNew",
     "theme.themeEditor.preview",
     "view.formatPanel.skeleton",
