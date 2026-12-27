@@ -49,6 +49,7 @@ mod filter_panel;
 mod filtering;
 pub mod help;
 mod knowledge;
+mod label_window;
 mod menu;
 #[cfg(target_os = "macos")]
 pub mod native_menu;
@@ -125,6 +126,7 @@ pub enum Action {
     Duplicates,
     CompareMaps,
     Properties,
+    LabelBook,
     Formula,
     AllTodos,
     TaskCalendar,
@@ -2386,6 +2388,10 @@ impl App {
             }),
             Action::CompareMaps => self.open_compare(),
             Action::Properties => self.open_properties(),
+            Action::LabelBook => {
+                self.commit_edit();
+                self.tool = Some(file_tools::Tool::LabelBook(Box::default()));
+            }
             Action::Formula => self.open_formula(),
             Action::AllTodos | Action::TaskCalendar => {
                 self.open_todo = Some(action == Action::TaskCalendar);

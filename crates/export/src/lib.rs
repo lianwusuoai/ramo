@@ -1027,19 +1027,19 @@ fn draw_node(
     // 「块」模式笔记卡片：矩形卡片 + 折行文本（真实几何来自布局层）。
     for (label, slot) in &node.labels {
         let at = node.absolute(*slot);
+        let (background, ink) = behind.label(label, (at.x + at.w / 2., at.center_y()));
         let _ = write!(
             out,
-            r#"<rect class="topic-label" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="8" fill="none" stroke="{}"/><text x="{:.1}" y="{:.1}" text-anchor="middle" font-size="13" fill="{}">{}</text>"#,
+            r#"<rect class="topic-label" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="8" fill="{}" stroke="{}"/><text x="{:.1}" y="{:.1}" text-anchor="middle" font-size="13" fill="{}">{}</text>"#,
             at.x,
             at.y,
             at.w,
             at.h,
+            background.map_or_else(|| "none".to_owned(), |c| c.to_hex()),
             mm_layout::LABEL_LINE.to_hex(),
             at.x + at.w / 2.,
             at.center_y() + 4.5,
-            behind
-                .ink(mm_layout::LABEL_INK, (at.x + at.w / 2., at.center_y()))
-                .to_hex(),
+            ink.to_hex(),
             escape(label)
         );
     }

@@ -47,6 +47,7 @@ pub(crate) mod growth;
 mod import_ext;
 mod kanban;
 pub(crate) mod knowledge;
+mod label_book;
 mod library;
 mod numbers;
 mod project;
@@ -4017,6 +4018,35 @@ static REGISTRY: &[CommandSpec] = &[
             SHEET,
         ],
         run: elements::remove_marker_from_all,
+    },
+    CommandSpec {
+        id: "label.configure",
+        title: "设置当前画布的标签分类、颜色或排序，不改变主题上的标签文字",
+        effect: Effect::Edit,
+        params: &[
+            SHEET,
+            opt(
+                "label",
+                ParamKind::Text,
+                "要设置的标签文字，单独设置 order 时可省略",
+            ),
+            opt(
+                "group",
+                ParamKind::Text,
+                "用斜杠分层，如 项目/阶段，空串移出分类",
+            ),
+            opt("fill", ParamKind::Text, "背景色 #RRGGBB，空串重置"),
+            opt("text", ParamKind::Text, "文字颜色 #RRGGBB，空串重置"),
+            opt("order", ParamKind::Text, "name 按名称或 count 按使用次数"),
+        ],
+        run: label_book::set,
+    },
+    CommandSpec {
+        id: "label.report",
+        title: "按名称或使用次数查看当前画布的标签、颜色和各层分类计数",
+        effect: Effect::Query,
+        params: &[SHEET],
+        run: label_book::report,
     },
     CommandSpec {
         id: "insert.label",

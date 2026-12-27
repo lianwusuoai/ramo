@@ -597,6 +597,7 @@ pub struct PlacedTask {
 pub struct SheetLayout {
     /// 画布背景纹理（org.xmind.ui.background-texture），没有时为 `None`。
     pub texture: Option<Texture>,
+    label_book: std::sync::Arc<labels::Book>,
     horizontal: Vec<engine::Gap>,
     pub structure: Structure,
     /// 文件要求的结构还没实现时，这里是它的名称。
@@ -743,6 +744,7 @@ pub fn layout_only(
     }
     Some(SheetLayout {
         texture: Texture::of(doc, sheet),
+        label_book: std::sync::Arc::new(labels::Book::of(&doc.sheets()[sheet].extra)),
         horizontal: arranged.horizontal,
         structure: arranged.structure,
         unsupported_structure: arranged.unsupported,

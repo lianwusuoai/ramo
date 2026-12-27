@@ -306,6 +306,13 @@ pub(crate) fn paint_note_and_task(
     zoom: f32,
 ) {
     for (label, slot) in &node.labels {
+        let (background, ink) = behind.label(
+            label,
+            (
+                node.rect.x + slot.x + slot.w / 2.0,
+                node.rect.y + slot.center_y(),
+            ),
+        );
         let rect = Rect::from_min_size(
             box_min + Vec2::new(slot.x, slot.y) * zoom,
             Vec2::new(slot.w, slot.h) * zoom,
@@ -313,7 +320,7 @@ pub(crate) fn paint_note_and_task(
         painter.rect(
             rect,
             8. * zoom,
-            Color32::TRANSPARENT,
+            background.map_or(Color32::TRANSPARENT, c32),
             Stroke::new((1. * zoom).max(0.5), c32(mm_layout::LABEL_LINE)),
             StrokeKind::Inside,
         );
@@ -324,13 +331,7 @@ pub(crate) fn paint_note_and_task(
                 Align2::CENTER_CENTER,
                 label,
                 FontId::proportional(mm_layout::LABEL_FONT * zoom),
-                c32(behind.ink(
-                    mm_layout::LABEL_INK,
-                    (
-                        node.rect.x + slot.x + slot.w / 2.0,
-                        node.rect.y + slot.center_y(),
-                    ),
-                )),
+                c32(ink),
             );
         }
     }

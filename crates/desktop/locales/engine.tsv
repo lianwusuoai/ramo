@@ -1147,3 +1147,10 @@ days 要大于 0	days 要大於 0	days must be greater than 0
 请填写要查找的属性值	請填寫要尋找的屬性值	Enter an attribute value to find
 匹配太多，请缩小查找范围	符合項目太多，請縮小搜尋範圍	Too many matches. Narrow your search
 替换结果太长，请缩小查找范围	取代結果太長，請縮小搜尋範圍	Replacement is too long. Narrow your search
+排序请用 name 或 count	排序請用 name 或 count	Sort by name or count
+请填标签文字	請填寫標籤文字	Enter the label text
+标签最多 256 个字	標籤最多 256 個字	Use up to 256 characters for a label
+分类路径最多 128 个字、16 层，层之间用 / 分隔	分類路徑最多 128 個字、16 層，層之間用 / 分隔	Use / to separate up to 16 levels in a group path of up to 128 characters
+一张画布最多 512 个分类	一張畫布最多 512 個分類	A sheet can have up to 512 groups
+颜色请用 #RRGGBB	顏色請用 #RRGGBB	Use #RRGGBB for colors
+请选择标签分类、颜色或排序	請選擇標籤分類、顏色或排序	Choose a label group, color or sort order

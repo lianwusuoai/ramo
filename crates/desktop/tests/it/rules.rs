@@ -138,3 +138,30 @@ fn topic_attributes_can_be_hidden_traced_and_removed_from_the_window() {
         "单价 17"
     );
 }
+
+#[test]
+fn label_book_lists_groups_and_filters_by_parent() {
+    let (mut h, a, _) = blank();
+    run(&mut h, "insert.label", json!({"topic":a,"label":"设计"}));
+    run(
+        &mut h,
+        "label.configure",
+        json!({"label":"设计","group":"项目/阶段","fill":"#487ECC"}),
+    );
+    h.state_mut().perform(Action::LabelBook);
+    h.run();
+    h.run();
+    h.get_by_label("项目/阶段 · 1");
+    assert!(
+        h.get_by_label("保存").rect().bottom()
+            < h.get_by_label("分类路径，用 / 分层，留空移出分类")
+                .rect()
+                .bottom()
+    );
+    shot(&mut h, "label-book");
+    h.get_by_label("项目 · 1").click();
+    h.run();
+    h.run();
+    assert!(h.state().session().view().filter.is_some());
+    assert_eq!(h.state().layout().unwrap().nodes.len(), 2);
+}

@@ -27,6 +27,7 @@ mod growth;
 mod hostile;
 mod import_ext;
 mod kanban;
+mod label_book;
 mod legacy_copy;
 mod library;
 mod link_image;
