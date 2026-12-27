@@ -7,6 +7,10 @@ rust-version.workspace = true
 publish.workspace = true
 license.workspace = true
 
+[lib]
+name = "mm_cli"
+path = "src/lib.rs"
+
 [[bin]]
 name = "mm"
 path = "src/main.rs"

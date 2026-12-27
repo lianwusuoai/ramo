@@ -93,15 +93,16 @@ pub const LAYERS: &[Layer] = &[
         level: 5,
         external: &["serde_json", "getrandom"],
     },
-    // L6：入口（命令行、桌面端）
+    // L6：命令行入口
     Layer {
         package: "mm-cli",
         level: 6,
         external: &["serde_json"],
     },
+    // L7：桌面端。安装包里的 mm 就是它换个名字启动，所以带着命令行入口。
     Layer {
         package: "mm-desktop",
-        level: 6,
+        level: 7,
         // eframe：窗口、显卡和界面（winit + wgpu + egui）；rfd：系统文件对话框。
         // 其余三个只在测试里用。
         // muda：macOS 顶部菜单栏，Apache-2.0 OR MIT，只在 macOS 上编译；它新带进来的

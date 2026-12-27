@@ -9,6 +9,7 @@ use mm_desktop::i18n::{message, tr};
 use mm_desktop::{Action, App};
 use std::cell::OnceCell;
 use std::path::PathBuf;
+use std::process::ExitCode;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
@@ -131,7 +132,22 @@ impl eframe::App for Shell {
     }
 }
 
-fn main() -> eframe::Result {
+fn main() -> ExitCode {
+    // 安装包里的 `mm` 是指向本程序的链接：用这个名字启动就是命令行工具，不碰窗口。
+    #[cfg(not(windows))]
+    if mm_cli::called_as_mm() {
+        return mm_cli::main();
+    }
+    match window() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("Error: {e:?}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn window() -> eframe::Result {
     let args: Vec<_> = std::env::args_os().collect();
     if let Some(served) = mm_desktop::help::serve_agent_if_asked(&args) {
         if let Err(e) = served {

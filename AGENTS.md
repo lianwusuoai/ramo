@@ -34,7 +34,7 @@ cargo xtask gate
 | L4 | `session` | 引擎：命令注册表、事务、撤销重做、安全保存 |
 | L5 | `agent` | 给 AI Agent 的接口：MCP 服务（`mm mcp`），以及连到正在运行的窗口的通道 |
 | L6 | `cli` | 无界面入口 `mm` |
-| L6 | `desktop` | 桌面窗口 `mindmap`。只画布局结果、把键盘鼠标翻译成命令，不直接改文档 |
+| L7 | `desktop` | 桌面窗口 `mindmap`。只画布局结果、把键盘鼠标翻译成命令，不直接改文档。Mac 和 Linux 安装包里的 `mm` 是指向它的链接，按启动时的名字决定走 `cli` 还是开窗口 |
 | 工具 | `xtask` | 上面这些检查 |
 
 新建 crate 或新增第三方依赖，都要改 `xtask/src/layers.rs`。新增依赖前核对许可证和它带进来的原生库；禁止 Electron、Tauri、WebView、Qt 以及任何内嵌浏览器。

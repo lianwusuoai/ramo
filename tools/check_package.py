@@ -8,6 +8,7 @@
 import argparse
 from pathlib import Path
 import plistlib
+import stat
 import struct
 import subprocess
 from zipfile import BadZipFile, ZipFile
@@ -41,8 +42,8 @@ LIMITS = {
 
 CPU_TYPES = {0x01000007: "x86_64", 0x0100000C: "arm64"}
 UNIVERSAL = ["arm64", "x86_64"]
-# Mac 应用包里必须有的两个程序。
-BINARIES = ("Ramo", "mm")
+# Mac 应用包里的命令行工具：指向主程序的相对链接。换成一份真的程序，安装包会白白大四成。
+TOOL, PROGRAM = "mm", "Ramo"
 
 
 class Failed(Exception):
@@ -105,17 +106,23 @@ def output_of(command):
                           timeout=30).stdout
 
 
+def check_link(is_link, target):
+    require(is_link, f"{TOOL} 应该是指向 {PROGRAM} 的链接，实际是单独一份文件")
+    require(target == PROGRAM, f"{TOOL} 链接指向 {target!r}，应该是 {PROGRAM!r}")
+
+
 def check_app(app, arches, run=output_of):
     binaries = app / "Contents/MacOS"
-    for name in BINARIES:
-        path = binaries / name
-        require(path.is_file(), f"应用包里缺少 Contents/MacOS/{name}")
-        with path.open("rb") as file:
-            check_binary(name, file.read(4096), path.stat().st_mode, arches)
+    program, tool = binaries / PROGRAM, binaries / TOOL
+    require(program.is_file(), f"应用包里缺少 Contents/MacOS/{PROGRAM}")
+    with program.open("rb") as file:
+        check_binary(PROGRAM, file.read(4096), program.stat().st_mode, arches)
+    require(tool.is_symlink() or tool.exists(), f"应用包里缺少 Contents/MacOS/{TOOL}")
+    check_link(tool.is_symlink(), str(tool.readlink()) if tool.is_symlink() else "")
     info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
     version = info.get("CFBundleGetInfoString", "").removeprefix("Ramo ")
     try:
-        answer = run([str(binaries / "mm"), "--version"]).strip()
+        answer = run([str(tool), "--version"]).strip()
     except (OSError, subprocess.SubprocessError) as error:
         raise Failed(f"包里的 mm 不能运行：{error}") from error
     require(answer == f"mm {version}",
@@ -124,14 +131,17 @@ def check_app(app, arches, run=output_of):
 
 
 def check_zip(path, arches):
-    """不解压，直接看 Mac ZIP 里的两个程序。"""
+    """不解压，直接看 Mac ZIP 里的主程序和 mm 链接。"""
     with ZipFile(path) as z:
-        for name in BINARIES:
+        def read(name):
             member = f"Ramo.app/Contents/MacOS/{name}"
             require(member in z.namelist(), f"{path.name} 里缺少 {member}")
             with z.open(member) as file:
-                mode = z.getinfo(member).external_attr >> 16
-                check_binary(name, file.read(4096), mode, arches)
+                return file.read(4096), z.getinfo(member).external_attr >> 16
+
+        check_binary(PROGRAM, *read(PROGRAM), arches)
+        data, mode = read(TOOL)
+        check_link(stat.S_ISLNK(mode), data.decode("utf-8", "replace"))
     return f"内容合格 {path.name}：带有 mm，架构 {sorted(arches)}"
 
 

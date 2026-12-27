@@ -1,7 +1,7 @@
 //! 把桌面端打成各系统的安装包。只能在对应的系统上生成，产物放进 `target/release/` 下。
 //!
-//! - macOS：应用包 `Ramo.app`，命令行工具在里面的 `Contents/MacOS/mm`。只有临时签名，
-//!   没有公证。加 `--universal` 时两个程序都同时支持苹果芯片和 Intel。`Info.plist` 声明能打开 `.xmind`，但处理级别是 Alternate（备选）：
+//! - macOS：应用包 `Ramo.app`，命令行工具 `Contents/MacOS/mm` 是指向主程序的链接，
+//!   不占体积。只有临时签名，没有公证。加 `--universal` 时同时支持苹果芯片和 Intel。`Info.plist` 声明能打开 `.xmind`，但处理级别是 Alternate（备选）：
 //!   只出现在「打开方式」里，不会抢走系统给 `.xmind` 设的默认应用。
 //! - Windows：用 Inno Setup 按 `packaging/ramo.iss` 生成安装程序，没有签名。
 //! - Linux：`.deb` 安装包，和解压就能用的 `.tar.gz`。
@@ -25,11 +25,12 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
     }
 }
 
+/// 编译桌面程序。它自己也能当 `mm` 用，只有 Windows 要另外编译 `mm.exe`。
 fn build(root: &Path, extra: &[&str]) -> Result<()> {
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
     let status = Command::new(cargo)
         .args(["build", "--release", "--locked"])
-        .args(["--package", "mm-desktop", "--package", "mm-cli"])
+        .args(["--package", "mm-desktop"])
         .args(extra)
         .current_dir(root)
         .status()?;
@@ -63,29 +64,25 @@ fn macos(root: &Path, universal: bool) -> Result<()> {
         }
         std::fs::create_dir_all(&out)?;
         // 两种芯片的程序合成一个文件，系统自己挑能跑的那半。
-        for name in [APP_NAME, "mm"] {
-            let mut lipo = Command::new("lipo");
-            lipo.args(["-create", "-output"]).arg(out.join(name));
-            for arch in ARCHES {
-                lipo.arg(target(root).join(arch).join("release").join(name));
-            }
-            tool(&mut lipo, "合并两种芯片的程序（lipo）")?;
+        let mut lipo = Command::new("lipo");
+        lipo.args(["-create", "-output"]).arg(out.join(APP_NAME));
+        for arch in ARCHES {
+            lipo.arg(target(root).join(arch).join("release").join(APP_NAME));
         }
+        tool(&mut lipo, "合并两种芯片的程序（lipo）")?;
     } else {
         build(root, &[])?;
     }
-    assemble(&app, &out.join(APP_NAME), &out.join("mm"))?;
+    assemble(&app, &out.join(APP_NAME))?;
     let icon = app.join(format!("Contents/Resources/{APP_NAME}.icns"));
     crate::icon::icns(root, &icon)?;
 
     // 临时签名：让本机的系统愿意运行它。分发给别人需要开发者证书和公证。
-    let signed = sign_order(&app).iter().all(|path| {
-        Command::new("codesign")
-            .args(["--force", "--sign", "-"])
-            .arg(path)
-            .status()
-            .is_ok_and(|status| status.success())
-    });
+    let signed = Command::new("codesign")
+        .args(["--force", "--sign", "-"])
+        .arg(&app)
+        .status()
+        .is_ok_and(|status| status.success());
     println!("✓ 已生成 {}", app.display());
     if !signed {
         println!("  ⚠ 临时签名没有成功，首次打开可能被系统拦下");
@@ -94,7 +91,7 @@ fn macos(root: &Path, universal: bool) -> Result<()> {
 }
 
 /// 摆好应用包里的文件（图标和签名另做）。每次从空目录开始，免得旧文件混进包里。
-fn assemble(app: &Path, desktop: &Path, cli: &Path) -> Result<()> {
+fn assemble(app: &Path, desktop: &Path) -> Result<()> {
     if app.exists() {
         std::fs::remove_dir_all(app)?;
     }
@@ -102,20 +99,31 @@ fn assemble(app: &Path, desktop: &Path, cli: &Path) -> Result<()> {
     let binaries = contents.join("MacOS");
     std::fs::create_dir_all(&binaries)?;
     std::fs::create_dir_all(contents.join("Resources"))?;
-    for (from, name) in [(desktop, APP_NAME), (cli, "mm")] {
-        std::fs::copy(from, binaries.join(name)).map_err(|e| format!("{}：{e}", from.display()))?;
-    }
+    std::fs::copy(desktop, binaries.join(APP_NAME))
+        .map_err(|e| format!("{}：{e}", desktop.display()))?;
+    link(APP_NAME, &binaries.join("mm"))?;
     std::fs::write(contents.join("Info.plist"), info_plist())?;
     Ok(())
 }
 
-/// 要签名的东西，按先后：应用里的命令行工具，再是整个应用（连带主程序）。
-fn sign_order(app: &Path) -> [PathBuf; 2] {
-    [app.join("Contents/MacOS/mm"), app.to_path_buf()]
+/// 命令行工具 `mm`：指向桌面程序的相对链接，应用搬到哪里都有效。
+#[cfg(unix)]
+fn link(to: &str, at: &Path) -> Result<()> {
+    if let Some(dir) = at.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::os::unix::fs::symlink(to, at)?;
+    Ok(())
+}
+
+/// Windows 的安装包用单独的 `mm.exe`，不走这里。
+#[cfg(not(unix))]
+fn link(_to: &str, at: &Path) -> Result<()> {
+    Err(format!("{}：这个系统不用链接", at.display()).into())
 }
 
 fn windows(root: &Path) -> Result<()> {
-    build(root, &[])?;
+    build(root, &["--package", "mm-cli"])?;
     let installed = std::env::var_os("ProgramFiles(x86)")
         .map(|dir| PathBuf::from(dir).join("Inno Setup 6/ISCC.exe"))
         .filter(|path| path.exists());
@@ -149,7 +157,7 @@ fn linux(root: &Path) -> Result<()> {
         Ok(())
     };
     put(release.join(APP_NAME), "usr/bin/ramo")?;
-    put(release.join("mm"), "usr/lib/ramo/mm")?;
+    link("../../bin/ramo", &stage.join("usr/lib/ramo/mm"))?;
     put(
         root.join("packaging/ramo.desktop"),
         "usr/share/applications/ramo.desktop",
@@ -312,6 +320,7 @@ mod tests {
     }
 
     /// Mac 应用包里要带命令行工具；缓存下来的旧应用包不能把过时文件带进新包。
+    #[cfg(unix)]
     #[test]
     fn mac_app_carries_the_command_line_tool_and_drops_stale_files() -> Result<()> {
         let dir = std::env::temp_dir().join(format!("xtask-bundle-{}", std::process::id()));
@@ -319,28 +328,21 @@ mod tests {
         std::fs::create_dir_all(app.join("Contents/MacOS"))?;
         std::fs::write(app.join("Contents/MacOS/old-helper"), "旧")?;
         std::fs::write(dir.join("desktop"), "桌面程序")?;
-        std::fs::write(dir.join("cli"), "命令行")?;
 
-        assemble(&app, &dir.join("desktop"), &dir.join("cli"))?;
+        assemble(&app, &dir.join("desktop"))?;
 
         let binaries = app.join("Contents/MacOS");
         assert_eq!(std::fs::read_to_string(binaries.join("Ramo"))?, "桌面程序");
-        assert_eq!(std::fs::read_to_string(binaries.join("mm"))?, "命令行");
+        // mm 是指向主程序的相对链接：不多占体积，应用搬走也有效。
+        assert_eq!(
+            std::fs::read_link(binaries.join("mm"))?,
+            Path::new(APP_NAME)
+        );
         assert!(!binaries.join("old-helper").exists());
         assert!(app.join("Contents/Info.plist").is_file());
         // Mac 默认的文件系统不分大小写，两个程序名只差大小写就会互相覆盖。
         assert!(!"mm".eq_ignore_ascii_case(APP_NAME));
         std::fs::remove_dir_all(&dir)?;
         Ok(())
-    }
-
-    /// 先签里面的程序，再签整个应用；反过来外层签名会失效。
-    #[test]
-    fn mac_signing_goes_from_the_inside_out() {
-        let app = Path::new("Ramo.app");
-        assert_eq!(
-            sign_order(app),
-            [app.join("Contents/MacOS/mm"), app.to_path_buf()]
-        );
     }
 }
