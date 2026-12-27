@@ -104,6 +104,8 @@ In the open window, you can restrict access to one branch and ask for suggestion
 | Linux DEB | `/usr/lib/ramo/mm` |
 | Linux tar.gz | `ramo/usr/lib/ramo/mm` in the unpacked folder |
 
+On Mac and Linux, `mm` is a link to the Ramo app itself, so it takes no extra space. If you make your own link, name it `mm` too; under any other name it opens the window.
+
 **The 0.18 Mac download does not include `mm`.** Neither does the portable Windows EXE.
 
 Run it from a terminal (replace `map.xmind` with your file):

@@ -106,6 +106,8 @@
 | Linux DEB | `/usr/lib/ramo/mm` |
 | Linux tar.gz | 解压目录里的 `ramo/usr/lib/ramo/mm` |
 
+Mac 和 Linux 上的 `mm` 是指向千枝主程序的链接，不另占空间。自己再建链接时，名字也要叫 `mm`，换成别的名字会打开窗口。
+
 **0.18 的 Mac 安装包里没有 `mm`。** Windows 免安装版也不带。
 
 在终端里直接用（把 `我的导图.xmind` 换成你的文件）：
