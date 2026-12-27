@@ -70,6 +70,7 @@ pub(crate) enum Drag {
         node: usize,
         key: mm_model::TopicKey,
         origin: Vec2,
+        hover: Option<(mm_model::TopicKey, f64)>,
     },
     /// W8：拖拽创建专区（文档坐标）。
     ZoneCreate {
@@ -578,6 +579,7 @@ impl App {
                             Drag::Topic {
                                 node,
                                 key: layout.nodes[node].topic,
+                                hover: None,
                                 origin: (pos - center - view.pan) / view.zoom,
                             }
                         }
@@ -605,7 +607,15 @@ impl App {
                     .map(|p| Rect::from_two_pos(*origin, area.clamp(p)));
             }
             Some(Drag::Pan) => self.view.pan += response.drag_delta(),
-            Some(Drag::Topic { node, key, origin }) => {
+            Some(Drag::Topic {
+                node, key, origin, ..
+            }) => {
+                // 展开上方的分支可能让拖动源换下标，不能把同一位置的新主题拖走。
+                if layout.nodes.get(*node).is_none_or(|n| n.topic != *key)
+                    && let Some(i) = layout.nodes.iter().position(|n| n.topic == *key)
+                {
+                    *node = i;
+                }
                 if let Some(pos) = pointer
                     && let Some(source) = layout.nodes.get(*node).filter(|n| n.topic == *key)
                 {
@@ -655,6 +665,28 @@ impl App {
             }
             Some(Drag::BoundaryEdge { .. }) => {}
             None => {}
+        }
+        // 仅悬停在折叠主题的中间区域才展开，在同级之间调整顺序时不触发。
+        if let Some(Drag::Topic { hover, .. }) = &mut self.drag {
+            let target = match drop {
+                Some(Drop::Child(index))
+                    if editable && response.dragged_by(egui::PointerButton::Primary) =>
+                {
+                    layout
+                        .nodes
+                        .get(index)
+                        .filter(|n| n.hidden > 0)
+                        .map(|n| n.topic)
+                }
+                _ => None,
+            };
+            if let Some(key) = unfold_after_hover(ui.ctx(), hover, target)
+                && self.session.doc().topic(key).is_some_and(|t| t.folded)
+                && let Some(id) = self.id_of(key)
+            {
+                self.run("topic.setFolded", json!({"topic": id, "folded": false}));
+                ui.ctx().request_repaint();
+            }
         }
         if let Some(drag) = self.summary_edge_drag.as_mut()
             && let Some(pos) = pointer
@@ -2317,6 +2349,29 @@ fn summary_child_at(
         }
     }
     best.map(|(index, _)| index)
+}
+
+/// 指针离开后清掉计时，停够 600 毫秒才展开目标。
+fn unfold_after_hover(
+    ctx: &egui::Context,
+    hover: &mut Option<(mm_model::TopicKey, f64)>,
+    target: Option<mm_model::TopicKey>,
+) -> Option<mm_model::TopicKey> {
+    let Some(key) = target else {
+        *hover = None;
+        return None;
+    };
+    let now = ctx.input(|i| i.time);
+    if hover.is_none_or(|(previous, _)| previous != key) {
+        *hover = Some((key, now + 0.6));
+    }
+    let (_, deadline) = (*hover)?;
+    if now < deadline {
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64(deadline - now));
+        return None;
+    }
+    *hover = None;
+    Some(key)
 }
 
 /// 拖着第 `dragged` 个主题、指针在 `pos` 时会落到哪里。落在自己或自己的子树上无效。
