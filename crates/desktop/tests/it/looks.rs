@@ -50,6 +50,27 @@ fn stickers_and_illustrations_are_inserted_from_the_panel() {
     }
 }
 
+/// 换界面语言后，素材名里的分类跟着翻译，不露出简体中文。
+#[test]
+fn art_names_follow_the_interface_language() {
+    let mut h = harness();
+    let id = root_id(&h);
+    h.state_mut().select(Some(&id));
+    for (language, sticker, picture) in [
+        ("en", "Animals·cat00", "Business·meeting00"),
+        ("zh-TW", "動物·cat00", "商務·meeting00"),
+    ] {
+        call(&mut h, "pref.language", json!({"language": language}));
+        for (command, label) in [
+            ("view.stickerPanel", sticker),
+            ("view.illustrationPanel", picture),
+        ] {
+            call(&mut h, command, json!({"enabled": true}));
+            assert!(h.query_by_label(label).is_some(), "{language} {command}");
+        }
+    }
+}
+
 /// 设置成「每次询问」时先保留，点「改成新风格」才清掉。
 #[test]
 fn changing_colors_asks_what_to_do_with_own_formatting() {

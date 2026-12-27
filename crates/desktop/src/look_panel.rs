@@ -196,10 +196,11 @@ impl App {
         let mut pick = None;
         ui.horizontal_wrapped(|ui| {
             for (asset, name) in art_items(stickers, chosen) {
+                let name = tr_parts(name);
                 let size = egui::Vec2::splat(TILE);
                 let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
                 response.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), name)
+                    egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), &name)
                 });
                 if ui.is_rect_visible(rect) {
                     if response.hovered() {
