@@ -16,14 +16,19 @@
 //! - 树型表格中给后代单独指定的非表格结构仍铺进表格（按节点格处理）。
 //! - 矩阵按列变体格内同标签主题横向排开（docs §9.3 注明是推断）。
 //! - 网格头脑风暴的便签定宽（364/170）未强制，宽度仍按文字量出。
+//!
+//! 嵌在分支里的表格走 [`embed`]：只支持矩阵，在第二遍里就地求解，
+//! 整个表格作为一个分支盒交给父主题摆放。
 
 use crate::tidy::Tree;
-use crate::{Rect, Structure};
+use crate::{Color, Face, LinePattern, Placed, Rect, Shape, Structure, TextMeasurer};
 use mm_model::{Document, TopicKey};
 
 /// 一个表格单元（画布坐标），渲染层据此画格线。
 #[derive(Clone, Debug, PartialEq)]
 pub struct TableCell {
+    /// 这个格子属于哪个表格：表格主题在 `nodes` 里的下标，中心主题自己是表格时为 0。
+    pub table: usize,
     /// 格子内容对应的主题在 `nodes` 里的下标；
     /// 矩阵的引导表头、次表头格没有对应主题，为 `None`。
     pub node: Option<usize>,
@@ -33,6 +38,8 @@ pub struct TableCell {
     pub kind: CellKind,
     /// 格内没有主题时应显示的文字（矩阵的次表头、引导表头）。
     pub text: Option<String>,
+    /// `text` 的颜色和字号；`None` 时渲染层用中心主题的。
+    pub text_look: Option<(Color, f32)>,
     /// 网格格子自己的边框与填充（docs/format/05 §11.1）；`None` 时渲染层用
     /// 表格默认画法（根的线色、1 像素格线、不填充）。
     pub style: Option<CellStyle>,
@@ -45,6 +52,8 @@ pub struct CellStyle {
     pub stroke: Option<crate::Color>,
     pub stroke_width: f32,
     pub dashed: bool,
+    /// 相邻格子共用一条线：线的中心压在 `rect` 的边上，而不是画在里面。
+    pub shared: bool,
 }
 
 /// 主题扩展 org.xmind.ui.extended-style 里的一个数值键（docs/format/02 §13：主题级
@@ -332,11 +341,54 @@ fn matrix_data(doc: &Document, root: TopicKey) -> Option<&mm_model::Extra> {
     None
 }
 
-/// 矩阵登记列：matrixData.secondaryColumns。
+/// 列的另一种存法（docs/format/02 §13，公开样本里都是这种）：名为 `columns` 的条目，
+/// 里面每个 `column` 是一列，`leading-column` 是引导表头。一列有多个标签时用
+/// 中文或英文逗号隔开；没有内容的 `column` 是没有标题的列。
+/// 返回（各列的标签, 引导表头的标签）。
+fn listed_columns(doc: &Document, root: TopicKey) -> (Vec<Vec<String>>, Vec<String>) {
+    let (mut columns, mut leading) = (Vec::new(), Vec::new());
+    let entries = doc
+        .topic(root)
+        .and_then(|t| t.extra.get("extensions")?.as_array())
+        .into_iter()
+        .flatten()
+        .filter(|e| e.get("provider").and_then(|p| p.as_str()) == Some("org.xmind.ui.spreadsheet"))
+        .filter_map(|e| e.get("content")?.as_array())
+        .flatten()
+        .filter(|e| e.get("name").and_then(|n| n.as_str()) == Some("columns"))
+        .filter_map(|e| e.get("content")?.as_array())
+        .flatten();
+    for entry in entries {
+        let mut labels: Vec<String> = entry
+            .get("content")
+            .and_then(|c| c.as_str())
+            .unwrap_or_default()
+            .split([',', '，'])
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(str::to_string)
+            .collect();
+        match entry.get("name").and_then(|n| n.as_str()) {
+            Some("column") => {
+                // 和单元格的标签比较时不分先后，两边都排序。
+                labels.sort();
+                labels.dedup();
+                if !columns.contains(&labels) {
+                    columns.push(labels);
+                }
+            }
+            Some("leading-column") => leading = labels,
+            _ => {}
+        }
+    }
+    (columns, leading)
+}
+
+/// 矩阵登记列：matrixData.secondaryColumns，没有时看 `columns`。
 fn registered_columns(doc: &Document, root: TopicKey) -> Vec<Vec<String>> {
     let mut out: Vec<Vec<String>> = Vec::new();
     let Some(data) = matrix_data(doc, root) else {
-        return out;
+        return listed_columns(doc, root).0;
     };
     if let Some(cols) = data.get("secondaryColumns").and_then(|v| v.as_array()) {
         for col in cols {
@@ -356,14 +408,17 @@ fn registered_columns(doc: &Document, root: TopicKey) -> Vec<Vec<String>> {
 }
 
 fn leading_text(doc: &Document, root: TopicKey) -> String {
-    let labels: Vec<String> = matrix_data(doc, root)
-        .and_then(|d| d.get("leadingColumn"))
-        .and_then(|lc| lc.get("labels"))
-        .and_then(|v| v.as_array())
-        .into_iter()
-        .flatten()
-        .filter_map(|v| v.as_str().map(str::to_string))
-        .collect();
+    let labels: Vec<String> = match matrix_data(doc, root) {
+        Some(data) => data
+            .get("leadingColumn")
+            .and_then(|lc| lc.get("labels"))
+            .and_then(|v| v.as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect(),
+        None => listed_columns(doc, root).1,
+    };
     if labels.is_empty() {
         " ".to_string()
     } else {
@@ -520,12 +575,14 @@ pub(crate) fn plan(
             h: c.h,
         };
         out_cells.push(TableCell {
+            table: 0,
             node: c.cell.node,
             rect,
             col_span: c.cell.col_span,
             row_span: c.cell.row_span,
             kind: c.cell.kind,
             text: c.cell.text.clone(),
+            text_look: None,
             // 标题行不画格线（§11.1）。
             style: grid.as_ref().map(|g| CellStyle {
                 fill: (c.cell.kind != CellKind::Title).then_some(g.fill).flatten(),
@@ -533,6 +590,7 @@ pub(crate) fn plan(
                     .then_some(g.stroke),
                 stroke_width: g.border_width,
                 dashed: g.dashed,
+                shared: false,
             }),
         });
         // 格内主题定位：多主题内容格竖直（或横向）堆叠，其余居中。
@@ -617,12 +675,14 @@ pub(crate) fn plan(
                             part.bottom()
                         };
                         out_cells.push(TableCell {
+                            table: 0,
                             node: Some(m),
                             rect: part,
                             col_span: 1,
                             row_span: 1,
                             kind: c.cell.kind,
                             text: None,
+                            text_look: None,
                             style: None,
                         });
                     }
@@ -720,31 +780,21 @@ fn member_gap(doc: &Document, root: TopicKey, central: bool) -> f32 {
     }
 }
 
-/// 矩阵的文档上下文：避免 build_matrix 参数过多。
-struct MatrixCtx<'a> {
-    doc: &'a Document,
-    root_key: TopicKey,
-    central: bool,
-}
-
-fn build_matrix(
-    ctx: &MatrixCtx<'_>,
-    tree: &Tree,
-    by_row: bool,
-    branch: &dyn Fn(usize) -> (f32, f32),
-    cells: &mut Vec<Cell>,
-    stacked: &mut std::collections::BTreeMap<(usize, usize), Vec<usize>>,
-) {
-    let (doc, root_key, central) = (ctx.doc, ctx.root_key, ctx.central);
-    let headers: Vec<usize> = tree.children[0].clone();
-    let mut columns: Vec<Vec<String>> = registered_columns(doc, root_key);
+/// 矩阵的全部列（docs/format/05 §9.2）：登记过的在前，即使为空；其余从单元格的标签
+/// 推出。至少有一列。
+fn matrix_columns(
+    doc: &Document,
+    root: TopicKey,
+    cells: impl Iterator<Item = TopicKey>,
+) -> Vec<Vec<String>> {
+    let mut columns = registered_columns(doc, root);
+    let mut seen: std::collections::HashSet<Vec<String>> = columns.iter().cloned().collect();
     let mut rest: Vec<Vec<String>> = Vec::new();
-    for &h in &headers {
-        for &g in &tree.children[h] {
-            let labels = label_set(doc, tree.nodes[g].topic);
-            if !columns.contains(&labels) && !rest.contains(&labels) {
-                rest.push(labels);
-            }
+    for cell in cells {
+        let labels = label_set(doc, cell);
+        if !seen.contains(&labels) {
+            seen.insert(labels.clone());
+            rest.push(labels);
         }
     }
     // 次表头排序（docs §9.2）：空标签最后；标签个数少的在前；
@@ -767,6 +817,43 @@ fn build_matrix(
     if columns.is_empty() {
         columns.push(Vec::new());
     }
+    columns
+}
+
+/// 次表头的文字。没有标签的列显示为一个空格。
+fn column_title(labels: &[String]) -> String {
+    if labels.is_empty() {
+        " ".to_string()
+    } else {
+        labels.join(" ")
+    }
+}
+
+/// 矩阵的文档上下文：避免 build_matrix 参数过多。
+struct MatrixCtx<'a> {
+    doc: &'a Document,
+    root_key: TopicKey,
+    central: bool,
+}
+
+fn build_matrix(
+    ctx: &MatrixCtx<'_>,
+    tree: &Tree,
+    by_row: bool,
+    branch: &dyn Fn(usize) -> (f32, f32),
+    cells: &mut Vec<Cell>,
+    stacked: &mut std::collections::BTreeMap<(usize, usize), Vec<usize>>,
+) {
+    let (doc, root_key, central) = (ctx.doc, ctx.root_key, ctx.central);
+    let headers: Vec<usize> = tree.children[0].clone();
+    let columns = matrix_columns(
+        doc,
+        root_key,
+        headers
+            .iter()
+            .flat_map(|&h| &tree.children[h])
+            .map(|&g| tree.nodes[g].topic),
+    );
     let col_index = |labels: &[String]| {
         columns
             .iter()
@@ -788,13 +875,6 @@ fn build_matrix(
             row_span: 1,
             col_span: 1,
             content: (size.0 + hp * 2.0, size.1 + hv * 2.0),
-        }
-    };
-    let column_title = |labels: &[String]| {
-        if labels.is_empty() {
-            " ".to_string()
-        } else {
-            labels.join(" ")
         }
     };
     // 内容格尺寸：宽 = 成员分支盒宽最大值 + 左右 pad；高 = Σ成员盒高 + 上下 pad
@@ -1085,5 +1165,371 @@ fn build_grid(
             col_span: 1,
             content: (size.0 + 44.0, size.1 + 32.0),
         });
+    }
+}
+
+/// 内嵌表格的格数上限：行数 × 列数超过它就不画成表格，照分支展开并报告降级。
+/// 每个单元格的标签都不一样时格数是主题数的平方，几千个主题就能把内存用光。
+const MAX_EMBEDDED_CELLS: usize = 100_000;
+
+/// 这个矩阵嵌在分支里时画不画得下。
+pub(crate) fn embeddable(doc: &Document, tree: &Tree, title: usize) -> bool {
+    let key = tree.nodes[title].topic;
+    let rows = &tree.children[title];
+    let cells = || rows.iter().flat_map(|&r| &tree.children[r]);
+    let fits = |columns: usize| rows.len().max(1).saturating_mul(columns) <= MAX_EMBEDDED_CELLS;
+    // 列数不会超过登记的列加单元格数，绝大多数表格不用真的去数。
+    fits(registered_columns(doc, key).len() + cells().count() + 1)
+        || fits(matrix_columns(doc, key, cells().map(|&c| tree.nodes[c].topic)).len())
+}
+
+/// 一个嵌在分支里的表格排好的结果。坐标都以表格标题的中心为原点。
+pub(crate) struct Embedded {
+    pub cells: Vec<TableCell>,
+    /// 行标题和单元格主题的中心。
+    pub spots: Vec<(usize, (f32, f32))>,
+    /// 整个表格连外框线占的范围。
+    pub outer: Rect,
+}
+
+/// 主题盒子里实际有东西的范围（去掉内边距，连下方的标签、笔记卡片一起），
+/// 相对盒子左上角。
+fn content_of(node: &Placed) -> Rect {
+    let inner = Rect {
+        x: node.pad_x,
+        y: node.pad_y,
+        w: (node.rect.w - node.pad_x * 2.0).max(0.0),
+        h: (node.rect.h - node.pad_y * 2.0).max(0.0),
+    };
+    node.labels
+        .iter()
+        .map(|(_, r)| r)
+        .chain(node.note.as_ref().map(|n| &n.rect))
+        .fold(inner, |all, r| all.union(r))
+}
+
+/// 把盒子改成格子那么大，内容摆在正中（docs/format/05 §9.1、§9.5：不足部分平均加到
+/// 两侧内边距）。标题格和表头格是直角的，框线由格线代替。
+fn fill_cell(node: &mut Placed, w: f32, h: f32) {
+    let content = content_of(node);
+    let dx = (w - content.w) / 2.0 - content.x;
+    let dy = (h - content.h) / 2.0 - content.y;
+    node.rect.w = w;
+    node.rect.h = h;
+    node.pad_x += dx;
+    node.pad_y += dy;
+    let mut rects = vec![&mut node.text];
+    rects.extend(node.spans.iter_mut().flatten().map(|s| &mut s.rect));
+    rects.extend(node.labels.iter_mut().map(|(_, r)| r));
+    rects.extend(node.image.iter_mut().map(|i| &mut i.rect));
+    rects.extend(node.numbering.iter_mut().map(|n| &mut n.rect));
+    rects.extend(node.task.iter_mut().map(|t| &mut t.rect));
+    if let Some(note) = &mut node.note {
+        rects.push(&mut note.rect);
+        note.text_x += dx;
+        note.text_y += dy;
+    }
+    for rect in rects {
+        rect.x += dx;
+        rect.y += dy;
+    }
+    for marker in &mut node.markers {
+        marker.x += dx;
+        marker.y += dy;
+    }
+    node.style.shape = Shape::Rect;
+    node.style.border_width = 0.0;
+    node.style.border_sketch = false;
+}
+
+/// 表头格的底色：标题填充色的亮度加一成，上限 99%（docs/format/05 §9.5）。
+/// 按 HSB 只改亮度，等于三个分量同乘一个倍数。
+fn header_fill(title: Color) -> Color {
+    let top = f32::from(title.r.max(title.g).max(title.b)) / 255.0;
+    let part = |c: u8| {
+        let c = if top > 0.0 {
+            f32::from(c) * (top + 0.1).min(0.99) / top
+        } else {
+            25.5
+        };
+        c.round().clamp(0.0, 255.0) as u8
+    };
+    Color {
+        r: part(title.r),
+        g: part(title.g),
+        b: part(title.b),
+        ..title
+    }
+}
+
+/// 次表头的字号（docs/format/05 §9.3：表格的根不是中心主题时）。
+const HEADER_FONT: f32 = 14.0;
+/// 表头格和内容格四周的内边距。
+const CELL_PAD: f32 = 8.0;
+
+/// 内嵌矩阵的格子，以及每个「行标题 × 列」里的单元格主题。
+struct EmbeddedGrid {
+    cells: Vec<Cell>,
+    members: Vec<Vec<usize>>,
+    columns: usize,
+    /// 同一格里相邻主题的间距。
+    gap: f32,
+}
+
+impl EmbeddedGrid {
+    /// 内容格 (行, 列) 里的主题。
+    fn inside(&self, by_row: bool, row: usize, col: usize) -> &[usize] {
+        let (head, column) = if by_row {
+            (row - 2, col - 1)
+        } else {
+            (col - 1, row - 2)
+        };
+        self.members
+            .get(head * self.columns + column)
+            .map_or(&[], Vec::as_slice)
+    }
+}
+
+/// 列出内嵌矩阵的全部格子和内容尺寸（docs/format/05 §9.3）。
+fn embedded_grid(
+    doc: &Document,
+    tree: &Tree,
+    title: usize,
+    by_row: bool,
+    measurer: &dyn TextMeasurer,
+    boxes: &dyn Fn(usize) -> Rect,
+) -> EmbeddedGrid {
+    let Tree {
+        nodes, children, ..
+    } = tree;
+    // 概要、标注不是行也不是单元格。
+    let plain = |of: usize| -> Vec<usize> {
+        let kids = children[of].iter().copied();
+        kids.filter(|&k| nodes[k].aux.is_none()).collect()
+    };
+    let key = nodes[title].topic;
+    let style = &nodes[title].style;
+    let heads = plain(title);
+    let rows: Vec<Vec<usize>> = heads.iter().map(|&h| plain(h)).collect();
+    let topics = rows.iter().flatten().map(|&c| nodes[c].topic);
+    let columns = matrix_columns(doc, key, topics);
+    let column_at: std::collections::HashMap<&[String], usize> = columns
+        .iter()
+        .enumerate()
+        .map(|(i, c)| (c.as_slice(), i))
+        .collect();
+    let gap = if unmerged(doc, key) {
+        CELL_PAD * 2.0 + style.border_width.max(1.0)
+    } else {
+        heads
+            .first()
+            .map_or(0.0, |&h| crate::spacing(&nodes[h].style).1)
+    };
+
+    let cell = |node, kind, (row, col): (usize, usize), size: (f32, f32), pad: (f32, f32)| Cell {
+        node,
+        kind,
+        text: None,
+        row,
+        col,
+        row_span: 1,
+        col_span: 1,
+        content: (size.0 + pad.0 * 2.0, size.1 + pad.1 * 2.0),
+    };
+    // 先按「行标题在左、列名在上」说位置，按列的矩阵把行列对调。
+    let at = |across: usize, down: usize| {
+        if by_row {
+            (down + 1, across)
+        } else {
+            (across + 1, down)
+        }
+    };
+    let pad = (CELL_PAD, CELL_PAD);
+    let own = |node: usize| {
+        let content = content_of(&nodes[node]);
+        (content.w, content.h)
+    };
+    let title_pad = match style.kind {
+        crate::Kind::Main | crate::Kind::Floating => (24.0, 16.0),
+        _ => (16.0, 16.0),
+    };
+    let header = |text: String, at| {
+        let size = measurer.measure_face(&text, &Face::plain(HEADER_FONT));
+        Cell {
+            text: Some(text),
+            ..cell(None, CellKind::Header, at, (size.w, size.h), pad)
+        }
+    };
+    let mut cells = Vec::with_capacity(2 + columns.len() + heads.len() * (columns.len() + 1));
+    cells.push(Cell {
+        col_span: 1 + if by_row { columns.len() } else { heads.len() },
+        ..cell(Some(title), CellKind::Title, (0, 0), own(title), title_pad)
+    });
+    cells.push(header(leading_text(doc, key), at(0, 0)));
+    for (i, column) in columns.iter().enumerate() {
+        cells.push(header(column_title(column), at(i + 1, 0)));
+    }
+    let mut members: Vec<Vec<usize>> = Vec::with_capacity(heads.len() * columns.len());
+    for (i, (&head, row)) in heads.iter().zip(&rows).enumerate() {
+        cells.push(cell(
+            Some(head),
+            CellKind::Header,
+            at(0, i + 1),
+            own(head),
+            pad,
+        ));
+        let first = members.len();
+        members.resize(first + columns.len(), Vec::new());
+        for &topic in row {
+            let labels = label_set(doc, nodes[topic].topic);
+            let column = column_at.get(labels.as_slice()).copied().unwrap_or(0);
+            members[first + column].push(topic);
+        }
+        for (column, inside) in members[first..].iter().enumerate() {
+            let mut size = (0.0f32, gap * inside.len().saturating_sub(1) as f32);
+            for area in inside.iter().map(|&m| boxes(m)) {
+                size = (size.0.max(area.w), size.1 + area.h);
+            }
+            let first = inside.first().copied();
+            cells.push(cell(
+                first,
+                CellKind::Content,
+                at(column + 1, i + 1),
+                size,
+                pad,
+            ));
+        }
+    }
+    EmbeddedGrid {
+        cells,
+        members,
+        columns: columns.len(),
+        gap,
+    }
+}
+
+/// 排好嵌在分支里的矩阵（docs/format/05 §9），`title` 是表格主题。
+/// `boxes` 给出单元格主题的整个分支盒，以它的中心为原点。
+/// 标题和行标题的盒子在这里撑成格子大小。
+///
+/// 文档没有写明的几处，未经原版确认：按列的矩阵同一格里也竖直堆叠；表头的文字颜色取
+/// 标题的；行标题的文字在表头底色上看不清时改用标题的文字颜色。
+pub(crate) fn embed(
+    doc: &Document,
+    tree: &mut Tree,
+    title: usize,
+    by_row: bool,
+    measurer: &dyn TextMeasurer,
+    boxes: &dyn Fn(usize) -> Rect,
+) -> Embedded {
+    let mut grid = embedded_grid(doc, tree, title, by_row, measurer, boxes);
+    let nodes = &mut tree.nodes;
+    let split = unmerged(doc, nodes[title].topic);
+    let look = nodes[title].style.clone();
+    let lw = look.border_width.max(1.0);
+    let base = look.fill.map(header_fill);
+    let cell_look = |kind| CellStyle {
+        // 标题格由标题主题自己铺满。
+        fill: base.filter(|_| kind == CellKind::Header).map(|c| (c, 1.0)),
+        stroke: (look.border_pattern != LinePattern::None).then(|| {
+            look.border_color
+                .filter(|_| look.border_width > 0.0)
+                .unwrap_or(look.line_color)
+        }),
+        stroke_width: lw,
+        dashed: look.border_pattern != LinePattern::Solid,
+        shared: true,
+    };
+
+    let solved = solve(std::mem::take(&mut grid.cells), lw);
+    let width = solved.iter().map(|c| c.x + c.w).fold(0.0, f32::max) + lw;
+    let height = solved.iter().map(|c| c.y + c.h).fold(0.0, f32::max) + lw;
+    // 第一格就是标题格。
+    let origin = solved
+        .first()
+        .map_or((0.0, 0.0), |c| (c.x + c.w / 2.0, c.y + c.h / 2.0));
+
+    let mut spots = Vec::new();
+    let mut cells = Vec::with_capacity(solved.len());
+    for SolvedCell { cell, x, y, w, h } in solved {
+        let area = Rect {
+            x: x - origin.0,
+            y: y - origin.1,
+            w,
+            h,
+        };
+        let kind = cell.kind;
+        let mut emit = |node, text: Option<String>, r: Rect| {
+            cells.push(TableCell {
+                table: title,
+                node,
+                // 框线的中心在格子外侧半个线宽处，和相邻的格子正好重合。
+                rect: Rect {
+                    x: r.x - lw / 2.0,
+                    y: r.y - lw / 2.0,
+                    w: r.w + lw,
+                    h: r.h + lw,
+                },
+                col_span: cell.col_span,
+                row_span: cell.row_span,
+                kind,
+                text_look: text.is_some().then_some((look.text_color, HEADER_FONT)),
+                text,
+                style: Some(cell_look(kind)),
+            });
+        };
+        if kind != CellKind::Content {
+            emit(cell.node, cell.text, area);
+            let Some(node) = cell.node else { continue };
+            fill_cell(&mut nodes[node], w, h);
+            if node != title {
+                spots.push((node, (area.x + w / 2.0, area.center_y())));
+                let style = &mut nodes[node].style;
+                if let Some(under) = base.filter(|_| style.fill.is_none())
+                    && style.text_color.contrast(under) < Color::MIN_TEXT_CONTRAST
+                    && style.text_color.contrast(under) < look.text_color.contrast(under)
+                {
+                    style.text_color = look.text_color;
+                }
+            }
+            continue;
+        }
+        let inside = grid.inside(by_row, cell.row, cell.col);
+        // 「更多边框」：每个主题一个小格，多出来的高度平分到各小格的上下边距（§9.4）。
+        let sub = split && inside.len() > 1;
+        let pad = if sub {
+            let taken: f32 = inside.iter().map(|&m| boxes(m).h).sum();
+            let lines = lw * (inside.len() - 1) as f32;
+            (h - taken - lines) / inside.len() as f32 / 2.0
+        } else {
+            emit(cell.node, None, area);
+            CELL_PAD
+        };
+        let mut top = area.y;
+        for &m in inside {
+            let own = boxes(m);
+            spots.push((m, (area.x + CELL_PAD - own.x, top + pad - own.y)));
+            if sub {
+                let part = Rect {
+                    y: top,
+                    h: own.h + pad * 2.0,
+                    ..area
+                };
+                emit(Some(m), None, part);
+                top = part.bottom() + lw;
+            } else {
+                top += own.h + grid.gap;
+            }
+        }
+    }
+    Embedded {
+        cells,
+        spots,
+        outer: Rect {
+            x: -origin.0,
+            y: -origin.1,
+            w: width,
+            h: height,
+        },
     }
 }

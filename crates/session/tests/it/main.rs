@@ -17,6 +17,7 @@ mod cloud_ai_ext;
 mod decide;
 mod element_style;
 mod elements;
+mod embedded_table;
 mod export_edit_ext;
 mod file_ops;
 mod find_replace;
