@@ -57,6 +57,32 @@
 
 ## 接入
 
+### 用哪个程序
+
+千枝有两个程序能提供 MCP，给助手的工具相同：
+
+| 程序 | 能做什么 |
+|---|---|
+| 桌面程序 `Ramo` | 只能控制打开的窗口。`Ramo mcp` 带不带 `--attach` 都是连窗口，后面给文件名也会被忽略 |
+| 命令行工具 `mm` | `mm mcp --attach` 连窗口，`mm mcp [<文件>]` 不开窗口直接处理文件 |
+
+只想边看边改，最省事的是在千枝里点「帮助 → 接入 AI 助手…」，它登记的就是桌面程序自己，不需要 `mm`。要不开窗口处理文件、写脚本，或者用下面的 `mm agent` 命令，再用 `mm`。
+
+### 装好之后 `mm` 在哪
+
+不用自己编译。
+
+| 安装方式 | `mm` | 桌面程序 |
+|---|---|---|
+| Mac（从 0.19 起带 `mm`） | `/Applications/Ramo.app/Contents/MacOS/mm` | `/Applications/Ramo.app/Contents/MacOS/Ramo` |
+| Windows 安装版 | 默认 `%LOCALAPPDATA%\Programs\Ramo\mm.exe` | 同目录的 `Ramo.exe` |
+| Linux DEB | `/usr/lib/ramo/mm` | `/usr/bin/ramo` |
+| Linux tar.gz | 解压目录里的 `ramo/usr/lib/ramo/mm` | `ramo/usr/bin/ramo` |
+
+**0.18 的 Mac 安装包里没有 `mm`**，只能用桌面程序接入，或自己编译。Windows 免安装版也不带 `mm`。
+
+下文的命令直接写 `mm`。没加进 PATH 时换成上表里的完整路径，加进 PATH 的做法见 [README](../README.zh-CN.md#进阶用法) 的「命令行工具 mm」。
+
 ### 一条命令接好
 
 `mm agent` 按各家客户端的格式生成配置，路径自动用 `mm` 自己的绝对路径：
@@ -85,7 +111,9 @@ mm agent instructions >> AGENTS.md        # 给只会跑命令行的 Agent 的�
 
 ### 手动配置
 
-先构建：`cargo build --release -p mm-cli`，得到 `target/release/mm`。下面的路径换成它的绝对路径。
+下面的 `/绝对路径/mm` 换成上表里的实际路径，例如 Mac 是 `/Applications/Ramo.app/Contents/MacOS/mm`。JSON 里 Windows 路径的 `\` 要写成 `\\`，`%LOCALAPPDATA%` 要换成实际目录。
+
+自己编译是可选的：`cargo build --release -p mm-cli`，得到 `target/release/mm`。
 
 Claude Code：
 
@@ -253,7 +281,7 @@ with connect() as client:
 
 [Agent 技能](../skills/ramo-map/SKILL.md)可按需放入支持技能的客户端。项目没有自动安装或修改任何客户端配置。
 
-[Python 客户端](../tools/ramo_client.py)仅依赖标准库。以下示例从仓库根目录执行，要求已构建 `mm` 并在 PATH 上可用。默认运行独立的空白会话。要操作正在使用的窗口，需主动选择 `attach=True`。
+[Python 客户端](../tools/ramo_client.py)仅依赖标准库。以下示例从仓库根目录执行，要求 `mm` 在 PATH 上可用（安装包自带的或自己编译的都行）。默认运行独立的空白会话。要操作正在使用的窗口，需主动选择 `attach=True`。
 
 ```python
 from tools.ramo_client import connect

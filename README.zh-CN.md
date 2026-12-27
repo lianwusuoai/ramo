@@ -74,31 +74,70 @@
 <details>
 <summary><strong>接入 AI 助手</strong></summary>
 
-先按下面的步骤构建命令行工具 `mm`，再把它接到支持 MCP 的助手上。`mm mcp --attach` 控制已经打开的千枝窗口，`mm mcp` 不开窗口直接处理文件。
+想让助手改正在打开的导图，不需要命令行工具。打开千枝，点「帮助 → 接入 AI 助手…」，选你用的助手。接进去的是千枝桌面程序自己（相当于 `Ramo mcp --attach`），0.18 也能这样用。Mac 上请先把千枝拖进「应用程序」再接入。
 
-可在「编辑 → AI 协作」限定助手能改的分支，并逐条审阅新增和改名建议。参见[0.18 使用说明](docs/review-0.18.md)和[任务与阅读工具](docs/workspace.md)。
+想让助手不开窗口、直接处理文件，用下面的命令行工具 `mm`。MCP 配置里的 `command` 填 `mm` 的完整路径：
+
+```json
+{
+  "mcpServers": {
+    "mindmap": { "command": "/Applications/Ramo.app/Contents/MacOS/mm", "args": ["mcp"] }
+  }
+}
+```
+
+这是 Mac 的写法，其他系统换成下一节表里的路径（JSON 里 Windows 路径的 `\` 要写成 `\\`，`%LOCALAPPDATA%` 要换成实际目录）。`["mcp"]` 直接处理文件，`["mcp", "--attach"]` 控制打开的窗口。
+
+可在「编辑 → AI 协作」限定助手能改的分支，并逐条审阅新增和改名建议。这些限制只对连到窗口的助手有效。参见[0.18 使用说明](docs/review-0.18.md)和[任务与阅读工具](docs/workspace.md)。
 
 建议先让助手列出打算怎么改，确认后再动手。导图内容会交给你选用的助手处理，请先了解它的隐私规则。[接入指南](docs/agents.md)
 
 </details>
 
 <details>
-<summary><strong>用命令行批量处理</strong></summary>
+<summary><strong>命令行工具 mm</strong></summary>
+
+装好千枝后 `mm` 就在下面的位置，不用自己编译。
+
+| 你装的是 | `mm` 在哪 |
+| --- | --- |
+| Mac（从 0.19 起） | `/Applications/Ramo.app/Contents/MacOS/mm` |
+| Windows 安装版 | 默认是 `%LOCALAPPDATA%\Programs\Ramo\mm.exe` |
+| Linux DEB | `/usr/lib/ramo/mm` |
+| Linux tar.gz | 解压目录里的 `ramo/usr/lib/ramo/mm` |
+
+**0.18 的 Mac 安装包里没有 `mm`。** Windows 免安装版也不带。
+
+在终端里直接用（把 `我的导图.xmind` 换成你的文件）：
 
 ```bash
-cargo build --release -p mm-cli
-./target/release/mm outline docs/examples/stargazing-zh.xmind
-./target/release/mm render docs/examples/stargazing-zh.xmind plan.svg
+# Mac
+/Applications/Ramo.app/Contents/MacOS/mm outline 我的导图.xmind
+# Linux（DEB）
+/usr/lib/ramo/mm outline 我的导图.xmind
 ```
 
-`outline` 打印大纲，`render` 导出图片，`mm --help` 查看全部用法。
+```powershell
+# Windows（PowerShell）
+& "$env:LOCALAPPDATA\Programs\Ramo\mm.exe" outline 我的导图.xmind
+```
+
+嫌路径长，可以加进 PATH，以后直接敲 `mm`（可选）：
+
+- Mac：`sudo mkdir -p /usr/local/bin && sudo ln -s /Applications/Ramo.app/Contents/MacOS/mm /usr/local/bin/mm`
+- Linux：`mkdir -p ~/.local/bin && ln -s /usr/lib/ramo/mm ~/.local/bin/mm`（`~/.local/bin` 要在 PATH 里，没有的话重新登录或自己添加）
+- Windows：在「编辑账户的环境变量」里给 `Path` 添一项 `%LOCALAPPDATA%\Programs\Ramo`，再重开终端
+
+Mac 终端里运行 `mm` 被系统拦下时，执行 `xattr -dr com.apple.quarantine /Applications/Ramo.app`。
+
+`outline` 打印大纲，`render 我的导图.xmind 图.svg` 导出图片，`mm --help` 查看全部用法。
 
 </details>
 
 <details>
 <summary><strong>从源码运行</strong></summary>
 
-先安装 [Rustup](https://rustup.rs/) 和系统的编译工具，首次构建需要联网。
+安装包已经带了程序和 `mm`（0.18 的 Mac 包和 Windows 免安装版除外），想改代码或试最新版本才需要自己编译。先安装 [Rustup](https://rustup.rs/) 和系统的编译工具，首次构建需要联网。
 
 ```bash
 git clone https://github.com/wang5333/ramo.git
@@ -106,7 +145,7 @@ cd ramo
 cargo run --release -p mm-desktop -- docs/examples/stargazing-zh.xmind
 ```
 
-在 Mac 上运行 `cargo xtask bundle` 可以打包成 `Ramo.app`。
+在 Mac 上运行 `cargo xtask bundle` 可以打包成 `Ramo.app`，里面带着 `mm`。只想编译命令行工具时运行 `cargo build --release -p mm-cli`，得到 `target/release/mm`。
 
 </details>
 
