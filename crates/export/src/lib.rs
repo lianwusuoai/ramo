@@ -878,7 +878,19 @@ fn draw_node(
                         span.family.as_deref().or(style.font_family.as_deref()),
                         style.cjk_font.as_deref(),
                     ));
-                    let fill = span.color.as_deref().map_or_else(|| ink.to_hex(), escape);
+                    if let Some(mark) = span.mark {
+                        let _ = write!(
+                            out,
+                            r#"<rect class="title-mark" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="2" fill="{}"/>"#,
+                            at.x,
+                            at.y,
+                            at.w,
+                            at.h,
+                            mark.to_hex()
+                        );
+                    }
+                    let own = span.color.as_deref().map(escape);
+                    let fill = own.unwrap_or_else(|| span.ink(ink).to_hex());
                     let _ = write!(
                         out,
                         r#"<text class="title-span" x="{:.1}" y="{baseline:.1}" font-size="{:.1}" fill="{fill}"{span_attrs}>{}</text>"#,
@@ -1091,6 +1103,20 @@ fn draw_node(
                 rect.x + note.text_x,
                 baseline,
                 mm_layout::NOTE_INK.to_hex(),
+                escape(line)
+            );
+        }
+    }
+
+    if let Some(d) = &node.details {
+        for (i, line) in d.text.split('\n').enumerate() {
+            let _ = write!(
+                out,
+                r#"<text class="topic-details" x="{:.1}" y="{:.1}" font-size="{:.1}" fill="{}">{}</text>"#,
+                rect.x + d.x,
+                rect.y + d.y + d.size + i as f32 * d.line_height,
+                d.size,
+                ink.to_hex(),
                 escape(line)
             );
         }

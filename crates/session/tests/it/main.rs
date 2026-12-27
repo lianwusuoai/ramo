@@ -39,6 +39,7 @@ mod quick_spelling;
 mod relationship;
 mod resources;
 mod rich_elements;
+mod rich_title;
 mod save_safety;
 mod sheet_fields;
 mod structure;

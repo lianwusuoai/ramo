@@ -1132,3 +1132,4 @@ Mermaid (.mmd)…	Mermaid (.mmd)…	Mermaid (.mmd)…
 请给样式起个名字	請替樣式取個名字	Give the style a name
 这个主题没有自己的样式，先改好颜色、字体或形状再存	這個主題沒有自己的樣式，先改好顏色、字型或形狀再存	This topic has no style of its own. Change its color, font, or shape first
 没有叫「{name}」的样式	沒有叫「{name}」的樣式	There is no style named “{name}”
+标题有 {count} 个字，选的范围 {start} 到 {end} 不对	標題有 {count} 個字，選擇的範圍 {start} 到 {end} 不正確	The title has {count} characters. The range from {start} to {end} is invalid

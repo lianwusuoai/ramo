@@ -396,7 +396,40 @@ pub(crate) fn measure(
         let task_width = task_info
             .as_deref()
             .map_or(0., |t| measurer.measure(t, font_size * 0.72).w + 6.);
-        let body_width = content.size.w.max(task_width);
+        let details = mm_style::numbers::extension(&topic.extra, crate::DETAILS)
+            .filter(|c| c.get("collapsed").and_then(|v| v.as_bool()) != Some(true))
+            .and_then(|c| c.get("text")?.as_str())
+            .filter(|s| !s.is_empty())
+            .map(|s| {
+                let size = font_size * 0.78;
+                let text = wrap_plain(s, Face::plain(size), limit, measurer);
+                let mut width = 0_f32;
+                let mut line_height = size * 1.3;
+                let mut lines = 0;
+                for line in text.split('\n') {
+                    let m = measurer.measure(line, size);
+                    width = width.max(m.w);
+                    line_height = line_height.max(m.h);
+                    lines += 1;
+                }
+                (
+                    width,
+                    line_height * lines as f32 + 4.,
+                    Box::new(crate::PlacedDetails {
+                        text,
+                        size,
+                        line_height,
+                        x: 0.,
+                        y: 0.,
+                    }),
+                )
+            });
+        let detail_height = details.as_ref().map_or(0., |d| d.1);
+        let body_width = content
+            .size
+            .w
+            .max(task_width)
+            .max(details.as_ref().map_or(0., |d| d.0));
         // customWidth 是硬限制：内容折行后不足时也把盒子撑到 customWidth
         //（06 §1.6「设了 customWidth 的盒子恰好等于 customWidth，除非内容更宽」）。
         let width_floor = custom_width.unwrap_or(crate::min_width(styles.builtin_theme, metrics));
@@ -404,7 +437,7 @@ pub(crate) fn measure(
         let (w, h) = crate::draw::grow(
             style.shape,
             natural.max(width_floor),
-            content.size.h + pad_y * 2.0,
+            content.size.h + detail_height + pad_y * 2.0,
         );
         // 盒子被设得比内容宽时，内容按文字对齐方式靠边，不总是居中。
         let spare = custom_width.map_or(0.0, |c| (c - natural).max(0.0)) / 2.0;
@@ -415,7 +448,7 @@ pub(crate) fn measure(
         };
         let (pad_x, pad_y) = (
             (w - content.size.w) / 2.0 + lean,
-            (h - content.size.h) / 2.0,
+            (h - content.size.h - detail_height) / 2.0,
         );
         let shift = |r: Rect| Rect {
             x: r.x + pad_x,
@@ -559,6 +592,11 @@ pub(crate) fn measure(
                 h,
             },
             note: placed_note,
+            details: details.map(|(width, _, mut d)| {
+                d.x = (w - width) / 2. + lean;
+                d.y = pad_y + content.size.h + 4.;
+                d
+            }),
             task: placed_task,
             highlighted: is_highlighted,
             depth,
@@ -616,6 +654,8 @@ pub(crate) fn measure(
 /// 富文本标题的一段，还没折行。
 struct TitleSpan {
     text: String,
+    mark: Option<mm_style::Color>,
+    link: Option<String>,
     size: f32,
     weight: Option<String>,
     color: Option<String>,
@@ -626,60 +666,110 @@ struct TitleSpan {
 }
 
 fn title_spans(topic: &mm_model::Topic, style: &mm_style::TopicStyle) -> Vec<TitleSpan> {
-    let Some(list) = topic
+    let list = topic
         .extra
         .get("attributedTitle")
         .and_then(|v| v.as_array())
-    else {
-        return Vec::new();
-    };
-    list.iter()
-        .filter_map(|span| {
-            let text = style
-                .text_case
-                .apply(span.get("text")?.as_str()?)
-                .into_owned();
-            if text.is_empty() {
-                return None;
+        .map_or(&[][..], Vec::as_slice);
+    let links = crate::title_links(topic);
+    if links.is_empty() {
+        let spans = list.iter().filter_map(|s| title_span(s, style));
+        return spans.collect();
+    }
+    // 局部链接按标题里第几个字记，和样式的分段各切各的，这里合成一套。
+    let mut spans: Vec<TitleSpan> = list.iter().filter_map(|s| title_span(s, style)).collect();
+    if spans.is_empty() {
+        spans.push(TitleSpan {
+            text: topic.title_str().to_string(),
+            mark: None,
+            link: None,
+            size: style.font_size,
+            weight: None,
+            color: None,
+            family: None,
+            italic: style.italic,
+            underline: style.underline,
+            strike: style.strike,
+        });
+    }
+    let mut out: Vec<TitleSpan> = Vec::new();
+    let mut remaining = links.as_slice();
+    let mut at = 0;
+    for span in spans {
+        let mut fresh = true;
+        for c in span.text.chars() {
+            while remaining.first().is_some_and(|(r, _)| r.end <= at) {
+                remaining = &remaining[1..];
             }
-            let word = |keys: [&str; 2]| {
-                keys.iter()
-                    .find_map(|k| span.get(*k))
-                    .and_then(|v| v.as_str())
-                    .filter(|v| !v.is_empty() && *v != "inherited")
-            };
-            // 字号写成数字、"30" 和 "30pt" 的都有。
-            let size = ["fo:font-size", "fo:fontSize"]
-                .iter()
-                .find_map(|k| span.get(*k))
-                .and_then(|v| {
-                    v.as_f64().or_else(|| {
-                        v.as_str()?
-                            .trim_end_matches(|c: char| c.is_ascii_alphabetic())
-                            .trim()
-                            .parse()
-                            .ok()
-                    })
-                })
-                .filter(|v| v.is_finite() && *v > 0.0)
-                .map_or(style.font_size, |v| v as f32);
-            let decoration = word(["fo:text-decoration", "fo:textDecoration"]);
-            Some(TitleSpan {
-                text,
-                size,
-                weight: word(["fo:font-weight", "fo:fontWeight"]).map(str::to_string),
-                color: span
-                    .get("fo:color")
-                    .and_then(|v| v.as_str())
-                    .map(str::to_string),
-                family: word(["fo:font-family", "fo:fontFamily"]).map(str::to_string),
-                italic: word(["fo:font-style", "fo:fontStyle"])
-                    .map_or(style.italic, |v| v == "italic"),
-                underline: decoration.map_or(style.underline, |v| v.contains("underline")),
-                strike: decoration.map_or(style.strike, |v| v.contains("line-through")),
+            let link = remaining
+                .first()
+                .filter(|(r, _)| r.contains(&at))
+                .map(|(_, u)| *u);
+            match out.last_mut() {
+                Some(last) if !fresh && last.link.as_deref() == link => last.text.push(c),
+                _ => out.push(TitleSpan {
+                    text: c.to_string(),
+                    link: link.map(str::to_string),
+                    underline: span.underline || link.is_some(),
+                    weight: span.weight.clone(),
+                    color: span.color.clone(),
+                    family: span.family.clone(),
+                    ..span
+                }),
+            }
+            fresh = false;
+            at += 1;
+        }
+    }
+    out
+}
+
+/// 富文本的一段换成要排的样子。
+fn title_span(span: &mm_style::Json, style: &mm_style::TopicStyle) -> Option<TitleSpan> {
+    let text = style
+        .text_case
+        .apply(span.get("text")?.as_str()?)
+        .into_owned();
+    if text.is_empty() {
+        return None;
+    }
+    let word = |keys: [&str; 2]| {
+        keys.iter()
+            .find_map(|k| span.get(*k))
+            .and_then(|v| v.as_str())
+            .filter(|v| !v.is_empty() && *v != "inherited")
+    };
+    // 字号写成数字、"30" 和 "30pt" 的都有。
+    let size = ["fo:font-size", "fo:fontSize"]
+        .iter()
+        .find_map(|k| span.get(*k))
+        .and_then(|v| {
+            v.as_f64().or_else(|| {
+                v.as_str()?
+                    .trim_end_matches(|c: char| c.is_ascii_alphabetic())
+                    .trim()
+                    .parse()
+                    .ok()
             })
         })
-        .collect()
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .map_or(style.font_size, |v| v as f32);
+    let decoration = word(["fo:text-decoration", "fo:textDecoration"]);
+    Some(TitleSpan {
+        text,
+        mark: word(["fo:background-color", "fo:backgroundColor"]).and_then(mm_style::Color::parse),
+        link: None,
+        size,
+        weight: word(["fo:font-weight", "fo:fontWeight"]).map(str::to_string),
+        color: span
+            .get("fo:color")
+            .and_then(|v| v.as_str())
+            .map(str::to_string),
+        family: word(["fo:font-family", "fo:fontFamily"]).map(str::to_string),
+        italic: word(["fo:font-style", "fo:fontStyle"]).map_or(style.italic, |v| v == "italic"),
+        underline: decoration.map_or(style.underline, |v| v.contains("underline")),
+        strike: decoration.map_or(style.strike, |v| v.contains("line-through")),
+    })
 }
 
 /// 富文本标题折行并排好每一段，坐标相对文字区左上角。
@@ -743,6 +833,8 @@ fn place_spans(
                 italic: span.italic,
                 underline: span.underline,
                 strike: span.strike,
+                mark: span.mark,
+                link: span.link.clone(),
             });
             x += m.w;
         }

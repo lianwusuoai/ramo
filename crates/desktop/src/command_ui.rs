@@ -118,6 +118,7 @@ fn form_first(id: &str) -> bool {
             | "style.named.apply"
             | "style.named.forNew"
             | "rel.endTexts"
+            | "text.part"
             | "text.fontWeight"
             | "style.borderWidth"
             | "style.borderPattern"
@@ -204,6 +205,14 @@ fn choices(id: &str, param: &str) -> Option<&'static [(&'static str, &'static st
             ("bottomLeft", "左下"),
             ("bottomCenter", "底部居中"),
             ("bottomRight", "右下"),
+        ],
+        ("text.part", "format") => &[
+            ("bold", "粗体"),
+            ("italic", "斜体"),
+            ("strike", "删除线"),
+            ("highlight", "高亮"),
+            ("link", "链接"),
+            ("clear", "清除"),
         ],
         ("insert.equation", "size") => &[("small", "小"), ("medium", "中"), ("large", "大")],
         ("theme.skeleton", "skeleton") => &[
@@ -357,6 +366,8 @@ fn field_name(param: &ParamSpec) -> &'static str {
     match param.name {
         "url" => tr("网址"),
         "label" => tr("标签"),
+        "fromChar" => tr("从第几个字"),
+        "toChar" => tr("到第几个字"),
         "startText" => tr("起点文字"),
         "endText" => tr("终点文字"),
         "path" => tr("文件"),
@@ -373,6 +384,7 @@ fn field_name(param: &ParamSpec) -> &'static str {
         "content" => tr("内容"),
         "format" => tr("格式"),
         "zone" => tr("专区"),
+        "markdown" => "Markdown",
         "text" => tr("文本"),
         "title" => tr("标题"),
         "image" => tr("图片"),
@@ -757,6 +769,18 @@ impl App {
 
     /// 花费、工时已经填过的，表单里先写上。
     fn known_number(&self, id: &str, name: &str) -> Option<String> {
+        if (id, name) == ("topic.details", "text") {
+            return mm_layout::numbers::extension(
+                &self.selected_topic()?.extra,
+                mm_layout::DETAILS,
+            )?
+            .get("text")?
+            .as_str()
+            .map(str::to_owned);
+        }
+        if (id, name) == ("topic.markdown", "markdown") {
+            return Some(self.session.title_markdown(self.selected_key()?));
+        }
         if (id, name) == ("style.named.save", "name") {
             return self.session.named_style_of(self.selected_key()?);
         }
@@ -994,6 +1018,13 @@ impl App {
                         continue;
                     }
                     json!(field.on)
+                }
+                _ if matches!(
+                    (form.id, name),
+                    ("topic.details", "text") | ("topic.markdown", "markdown")
+                ) =>
+                {
+                    json!(field.text)
                 }
                 _ if text.is_empty() => continue,
                 ParamKind::Number => match text.parse::<f64>() {
@@ -1434,8 +1465,10 @@ impl App {
                                 field.touched = true;
                             }
                         } else {
-                            let multiline = matches!(field.spec.name, "text" | "latex" | "content")
-                                || matches!(field.spec.kind, ParamKind::Json);
+                            let multiline = matches!(
+                                field.spec.name,
+                                "text" | "latex" | "content" | "markdown"
+                            ) || matches!(field.spec.kind, ParamKind::Json);
                             let edit = if multiline {
                                 egui::TextEdit::multiline(&mut field.text).desired_rows(3)
                             } else {

@@ -343,8 +343,20 @@ impl App {
                 return None;
             }
             let w = world_at(center, view, pos);
-            let icon = crate::links::icon_at(node, w.x, w.y)?;
-            Some((node.topic, self.id_of(node.topic)?, icon.to_owned()))
+            let icon = match crate::links::icon_at(node, w.x, w.y) {
+                Some(icon) => icon.to_owned(),
+                None => {
+                    // 标题里带链接的字：按住 Ctrl 才打开，平时点它仍是选中主题。
+                    let url = crate::title_format::link_at(node, w.x, w.y)?;
+                    if !ui.input(|i| i.modifiers.command) {
+                        let hint = crate::title_format::link_hint(url);
+                        response.clone().on_hover_text_at_pointer(hint);
+                        return None;
+                    }
+                    format!("url:{url}")
+                }
+            };
+            Some((node.topic, self.id_of(node.topic)?, icon))
         });
         if let Some((topic, _, icon)) = &on_icon {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -2111,6 +2123,7 @@ impl App {
             response.request_focus();
             edit.focus = false;
         }
+        let previous = edit.selection.clone();
         edit.apply_caret(ui.ctx(), response.id);
         let picked = self.spelling.menu(
             &self.session,
@@ -2127,6 +2140,30 @@ impl App {
             {
                 edit.text.replace_range(range, &word);
             }
+            edit.focus = true;
+        }
+        let part = edit
+            .selection
+            .clone()
+            .filter(|r| !r.is_empty())
+            .or(previous.filter(|r| !r.is_empty()));
+        let part = part.filter(|_| !edit.markdown && !menu_open);
+        let mut on_bar = false;
+        if let Some(range) = part {
+            let (format, over) = crate::title_format::bar(ui, response.rect);
+            on_bar = over;
+            if over {
+                edit.selection = Some(range.clone());
+            }
+            if let Some(format) = format {
+                let topic = edit.topic.clone();
+                self.editing = Some(edit);
+                self.format_part(&topic, range, format);
+                return;
+            }
+        }
+        // 正在点上面的格式按钮，不算编辑结束。
+        if on_bar && response.lost_focus() {
             edit.focus = true;
         }
         let lost = response.lost_focus() && !menu_open && !edit.focus;

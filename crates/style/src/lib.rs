@@ -18,6 +18,10 @@ mod fallback;
 pub mod formula;
 pub mod numbers;
 pub mod rel;
+pub mod title_links;
+
+/// 文件里的一个 JSON 值，给不直接依赖 serde_json 的上层用。
+pub type Json = serde_json::Value;
 pub mod rules;
 mod theme;
 pub mod variants;

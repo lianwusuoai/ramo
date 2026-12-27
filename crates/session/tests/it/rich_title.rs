@@ -1,0 +1,211 @@
+//! 标题的局部格式：改字不丢格式、Markdown 往返、高亮和局部链接。
+use crate::field_render::{layout0, svg};
+use crate::*;
+
+fn markdown(s: &Session, topic: &str) -> String {
+    s.title_markdown(s.doc().find(topic).unwrap())
+}
+
+fn title(s: &Session, topic: &str) -> String {
+    let doc = s.doc();
+    doc.topic(doc.find(topic).unwrap())
+        .unwrap()
+        .title_str()
+        .to_string()
+}
+
+/// 以前改了标题，画面上还是旧的分段文字。
+#[test]
+fn editing_a_rich_title_changes_what_is_drawn_and_keeps_the_formatting() {
+    let mut s = Session::blank_seeded(1);
+    let r = root(&mut s, 0);
+    let runs = json!([{"text": "红色", "fo:color": "#FF0000"}, {"text": "黑色"}]);
+    ok(&mut s, "topic.richText", json!({"topic": r, "runs": runs}));
+    ok(
+        &mut s,
+        "topic.setTitle",
+        json!({"topic": r, "title": "红字色黑色"}),
+    );
+    let runs = field(&s, &r, "attributedTitle").unwrap();
+    assert_eq!(
+        runs,
+        json!([{"text": "红字色", "fo:color": "#FF0000"}, {"text": "黑色"}])
+    );
+    let shown: String = layout0(&s).nodes[0]
+        .spans
+        .iter()
+        .flatten()
+        .map(|p| p.text.clone())
+        .collect();
+    assert_eq!(shown, "红字色黑色");
+    // 有格式的字全删掉后，不留空的分段。
+    ok(
+        &mut s,
+        "topic.setTitle",
+        json!({"topic": r, "title": "黑色"}),
+    );
+    assert!(field(&s, &r, "attributedTitle").is_none());
+}
+
+#[test]
+fn markdown_titles_survive_a_round_trip() {
+    let mut s = Session::blank_seeded(2);
+    let r = root(&mut s, 0);
+    for (source, plain) in [
+        ("**重要**事项", "重要事项"),
+        ("先 *看* 再 ~~删~~ 改", "先 看 再 删 改"),
+        ("==高亮==和`let x = 1`", "高亮和let x = 1"),
+        ("去[官网](<https://example.com/a?b=1>)看", "去官网看"),
+        ("2 * 3 * 4 = 24", "2 * 3 * 4 = 24"),
+        ("***又粗又斜***", "又粗又斜"),
+        ("第一行\n**第二行**", "第一行\n第二行"),
+    ] {
+        let out = ok(
+            &mut s,
+            "topic.markdown",
+            json!({"topic": r, "markdown": source}),
+        );
+        assert_eq!(out["title"], plain, "{source}");
+        assert_eq!(title(&s, &r), plain);
+        let written = markdown(&s, &r);
+        let again = ok(
+            &mut s,
+            "topic.markdown",
+            json!({"topic": r, "markdown": written}),
+        );
+        assert_eq!(
+            (&again["changed"], &again["title"]),
+            (&json!(false), &json!(plain)),
+            "{written}"
+        );
+    }
+    // 本来就带星号的普通标题，编辑框里看到的写法读回来还是原样。
+    ok(
+        &mut s,
+        "topic.setTitle",
+        json!({"topic": r, "title": "**不是粗体**"}),
+    );
+    let written = markdown(&s, &r);
+    ok(
+        &mut s,
+        "topic.markdown",
+        json!({"topic": r, "markdown": written}),
+    );
+    assert_eq!(title(&s, &r), "**不是粗体**");
+    assert!(field(&s, &r, "attributedTitle").is_none());
+}
+
+#[test]
+fn part_of_a_title_can_be_highlighted_and_linked() {
+    let mut s = Session::blank_seeded(3);
+    let r = root(&mut s, 0);
+    ok(
+        &mut s,
+        "topic.setTitle",
+        json!({"topic": r, "title": "请看官网说明"}),
+    );
+    let before = s.doc().clone();
+    let part = |format: &str, value: Value| json!({"topic": r, "fromChar": 2, "toChar": 4, "format": format, "value": value});
+    ok(&mut s, "text.part", part("highlight", json!("#FFF176")));
+    ok(
+        &mut s,
+        "text.part",
+        part("link", json!("https://example.com")),
+    );
+    let runs = field(&s, &r, "attributedTitle").unwrap();
+    assert_eq!(
+        runs[1],
+        json!({"text": "官网", "fo:background-color": "#FFF176"})
+    );
+    let layout = layout0(&s);
+    let spans = layout.nodes[0].spans.clone().unwrap();
+    let linked: Vec<_> = spans.iter().filter(|p| p.link.is_some()).collect();
+    assert_eq!((linked.len(), linked[0].text.as_str()), (1, "官网"));
+    assert!(linked[0].underline && linked[0].mark.is_some());
+    let image = svg(&mut s, 0);
+    assert_eq!(image.matches("title-mark").count(), 1);
+    // 白字压在浅黄底上看不清，换成看得清的。
+    assert!(linked[0].ink(mm_layout::Color::WHITE) != mm_layout::Color::WHITE);
+    // 前面加字，链接跟着文字走。
+    ok(
+        &mut s,
+        "topic.setTitle",
+        json!({"topic": r, "title": "大家请看官网说明"}),
+    );
+    let spans = layout0(&s).nodes[0].spans.clone().unwrap();
+    let linked: String = spans
+        .iter()
+        .filter(|p| p.link.is_some())
+        .map(|p| p.text.clone())
+        .collect();
+    assert_eq!(linked, "官网");
+    ok(
+        &mut s,
+        "topic.setTitle",
+        json!({"topic": r, "title": "请看官网说明"}),
+    );
+    ok(&mut s, "text.part", json!({"topic": r, "format": "clear"}));
+    assert!(s.doc().content_eq(&before), "清掉后和没用过一样");
+    for url in ["javascript:alert(1)", "官网", "file:///etc/passwd"] {
+        assert!(
+            run(&mut s, "text.part", part("link", json!(url))).is_err(),
+            "{url}"
+        );
+    }
+    assert!(
+        run(
+            &mut s,
+            "text.part",
+            json!({"topic": r, "format": "bold", "fromChar": 4, "toChar": 9})
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn markdown_reports_plain_text_changes() {
+    let mut s = Session::blank_seeded(228);
+    let r = root(&mut s, 0);
+    let args = json!({"topic":r, "markdown":"a plain title"});
+    assert_eq!(ok(&mut s, "topic.markdown", args.clone())["changed"], true);
+    assert_eq!(ok(&mut s, "topic.markdown", args)["changed"], false);
+}
+
+#[test]
+fn details_wrap_below_title_and_can_be_hidden_independently_of_notes() {
+    let mut s = from_root(
+        r#"{"id":"r","class":"topic","title":"目录","notes":{"plain":{"content":"笔记"}}}"#,
+    );
+    let before = s.doc().clone();
+    let rect = layout0(&s).nodes[0].rect;
+    let text = format!("计划 & 说明\n{}", "先买票".repeat(30));
+    ok(&mut s, "topic.details", json!({"topic":"r","text":text}));
+    let l = layout0(&s);
+    let n = &l.nodes[0];
+    let d = n.details.as_ref().unwrap();
+    assert!(d.y >= n.text.bottom());
+    assert!(d.text.lines().count() > 2);
+    assert!(d.y + d.line_height * d.text.lines().count() as f32 <= n.rect.h);
+    assert!(svg(&mut s, 0).contains("计划 &amp; 说明"));
+    ok(&mut s, "topic.toggleDetails", json!({"topic":"r"}));
+    assert_eq!(layout0(&s).nodes[0].rect, rect);
+    assert!(!svg(&mut s, 0).contains("topic-details"));
+    assert_eq!(field(&s, "r", "notes").unwrap()["plain"]["content"], "笔记");
+    ok(&mut s, "edit.undo", json!({}));
+    assert_eq!(layout0(&s).nodes[0].details, n.details);
+    ok(&mut s, "topic.details", json!({"topic":"r","text":""}));
+    assert!(s.doc().content_eq(&before));
+    let mut newer = from_root(
+        r#"{"id":"r","class":"topic","title":"目录","extensions":[{"provider":"ramo.details","content":{"text":["复杂结构"]}}]}"#,
+    );
+    let before = newer.doc().clone();
+    assert!(
+        run(
+            &mut newer,
+            "topic.details",
+            json!({"topic":"r","text":"test"})
+        )
+        .is_err()
+    );
+    assert!(newer.doc().content_eq(&before));
+}

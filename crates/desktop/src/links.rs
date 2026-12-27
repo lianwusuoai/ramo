@@ -141,6 +141,9 @@ impl App {
             "mm-audio" => self.play_topic_audio(topic),
             "mm-sync" => self.next_place(),
             "mm-bookmark" => self.perform(crate::Action::Bookmarks),
+            url if url.starts_with("url:") => {
+                self.open_url = Some(url["url:".len()..].to_string());
+            }
             _ => self.open_link(),
         }
     }
@@ -172,6 +175,7 @@ impl App {
                 let doc = self.session.doc();
                 Some(doc.topic(doc.find(id)?)?.title_str().to_string())
             }
+            url if url.starts_with("url:") => Some(url["url:".len()..].to_string()),
             "mm-attachment" => Some(tr("打开附件").to_string()),
             "mm-bookmark" => Some(tr("书签").to_string()),
             "mm-sync" => Some(tr("同步主题：改一处，别处都变。点一下去下一处").to_string()),

@@ -72,6 +72,7 @@ mod relationship;
 mod removal;
 mod resources;
 mod rich_elements;
+mod rich_title;
 pub use resources::{attachment_entry, display_image_bytes, topic_image_entry};
 mod palette;
 pub use art_assets::{art_categories, art_items, art_svg};
@@ -3437,6 +3438,58 @@ static REGISTRY: &[CommandSpec] = &[
         run: titles::apply,
     },
     CommandSpec {
+        id: "topic.details",
+        title: "编辑标题下方的说明，支持多行。传空字符串删除，与笔记互不影响。返回 text 和 collapsed",
+        effect: Effect::Edit,
+        params: &[TOPIC, req("text", ParamKind::Text, "主题说明。清空删除")],
+        run: rich_title::details,
+    },
+    CommandSpec {
+        id: "topic.toggleDetails",
+        title: "收起或展开已有的主题说明，不删除文字。省略 collapsed 时切换",
+        effect: Effect::Edit,
+        params: &[
+            TOPIC,
+            opt("collapsed", ParamKind::Bool, "true 收起，false 展开"),
+        ],
+        run: rich_title::toggle_details,
+    },
+    CommandSpec {
+        id: "topic.markdown",
+        title: "标题用 Markdown 写：**粗体**、*斜体*、~~删除线~~、==高亮==、`代码`、[文字](网址)。整个标题换成这些内容，返回去掉记号的 title。局部链接存为千枝扩展",
+        effect: Effect::Edit,
+        params: &[
+            TOPIC,
+            req("markdown", ParamKind::Text, "Markdown 文字，可以换行"),
+        ],
+        run: rich_title::markdown,
+    },
+    CommandSpec {
+        id: "text.part",
+        title: "只改标题里一部分文字的格式。再执行一次同样的开关类格式就去掉。返回整个标题的 Markdown 写法",
+        effect: Effect::Edit,
+        params: &[
+            TOPIC,
+            req(
+                "format",
+                ParamKind::Text,
+                "bold、italic、underline、strike、code、highlight、color、link，或 clear 去掉全部",
+            ),
+            opt(
+                "fromChar",
+                ParamKind::Index,
+                "从第几个字开始，从 0 数，默认开头",
+            ),
+            opt("toChar", ParamKind::Index, "到第几个字之前结束，默认末尾"),
+            opt(
+                "value",
+                ParamKind::Text,
+                "highlight、color 的颜色（#RRGGBB），link 的网址；color 和 link 不填就去掉",
+            ),
+        ],
+        run: rich_title::part,
+    },
+    CommandSpec {
         id: "topic.setTitle",
         title: "修改标题",
         effect: Effect::Edit,
@@ -5227,6 +5280,13 @@ static REGISTRY: &[CommandSpec] = &[
         effect: Effect::View,
         params: &[ENABLED],
         run: crate::auto_save::preference,
+    },
+    CommandSpec {
+        id: "pref.markdownTitles",
+        title: "在窗口里编辑标题时用 Markdown 写，默认关闭，省略 enabled 则切换。打开后编辑框里显示 Markdown 写法，画布上显示效果",
+        effect: Effect::View,
+        params: &[ENABLED],
+        run: rich_title::preference,
     },
     CommandSpec {
         id: "pref.guideline",
@@ -8603,10 +8663,14 @@ fn topic_set_title(session: &mut Session, args: &Args) -> Result<Value, CommandE
             "省略标题字段时 title 必须为空字符串".into(),
         ));
     }
-    session.apply(Op::SetTitle {
-        topic: key,
-        title: text(args, "title").filter(|_| !omit).map(str::to_string),
-    })?;
+    match text(args, "title").filter(|_| !omit) {
+        // 有局部格式的标题只改文字时，没动到的部分保留格式。
+        Some(title) if session.has_rich_title(key) => rich_title::retitle(session, key, title)?,
+        title => {
+            let title = title.map(str::to_string);
+            session.apply(Op::SetTitle { topic: key, title })?;
+        }
+    }
     topic_edit::clear_callout_placeholder(session, key)?;
     Ok(Value::Null)
 }

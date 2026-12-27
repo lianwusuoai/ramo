@@ -72,6 +72,7 @@ mod system_clipboard;
 mod system_setup;
 mod temp_files;
 mod theme;
+mod title_format;
 mod title_window;
 mod todo_window;
 mod toolbar;
@@ -288,6 +289,8 @@ struct Editing {
     fresh: bool,
     caret: Option<usize>,
     selection: Option<std::ops::Range<usize>>,
+    /// 编辑框里是标题的 Markdown 写法。
+    markdown: bool,
 }
 
 /// 有未保存的修改时，被拦下来等用户决定的动作。
@@ -1858,12 +1861,12 @@ impl App {
             self.status = Some(message("文件只读：{reason}", &[&i18n::explain(reason)]));
             return;
         }
-        let current = self
-            .session
-            .doc()
-            .topic(key)
-            .map(|t| t.title_str().to_string())
-            .unwrap_or_default();
+        let markdown = self.session.markdown_titles();
+        let current = match self.session.doc().topic(key) {
+            Some(_) if markdown => self.session.title_markdown(key),
+            Some(topic) => topic.title_str().to_string(),
+            None => String::new(),
+        };
         self.select_one(Some(id.to_string()));
         self.editing = Some(Editing {
             topic: id.to_string(),
@@ -1872,6 +1875,7 @@ impl App {
             fresh: false,
             caret: None,
             selection: None,
+            markdown,
         });
     }
 
@@ -1880,10 +1884,16 @@ impl App {
         let Some(edit) = self.editing.take() else {
             return;
         };
-        let unchanged = self
-            .session
-            .doc()
-            .find(&edit.topic)
+        let key = self.session.doc().find(&edit.topic);
+        if edit.markdown {
+            let unchanged = key.is_none_or(|key| self.session.title_markdown(key) == edit.text);
+            if !unchanged && !(edit.fresh && edit.text.is_empty()) {
+                let args = json!({ "topic": edit.topic, "markdown": edit.text });
+                self.run("topic.markdown", args);
+            }
+            return;
+        }
+        let unchanged = key
             .and_then(|key| self.session.doc().topic(key))
             .is_none_or(|topic| topic.title_str() == edit.text);
         if !unchanged && !(edit.fresh && edit.text.is_empty()) {

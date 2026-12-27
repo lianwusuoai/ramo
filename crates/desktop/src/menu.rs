@@ -1449,6 +1449,19 @@ impl App {
                     run("删除线", "text.strikethrough", edit_topic),
                     run("字重…", "text.fontWeight", edit_topic),
                     run("分段文字样式…", "topic.richText", edit_topic),
+                    run("主题说明…", "topic.details", edit_topic),
+                    run(
+                        "收起或展开说明",
+                        "topic.toggleDetails",
+                        edit_topic
+                            && self.selected_topic().is_some_and(|t| {
+                                mm_layout::numbers::extension(&t.extra, mm_layout::DETAILS)
+                                    .is_some()
+                            }),
+                    ),
+                    run("部分文字的格式…", "text.part", edit_topic),
+                    run("标题用 Markdown 写…", "topic.markdown", edit_topic),
+                    run("编辑标题时用 Markdown（开关）", "pref.markdownTitles", true),
                     MenuItem::Submenu(
                         "快速样式",
                         vec![

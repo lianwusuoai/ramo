@@ -656,6 +656,7 @@ fn aux_placed(
         wrapped_title: None,
         image: None,
         note: None,
+        details: None,
         task: None,
         highlighted: false,
         numbering: None,

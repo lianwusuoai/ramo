@@ -5400,6 +5400,7 @@ mod looks;
 mod organize;
 mod quick;
 mod rules;
+mod title_format;
 mod variants;
 
 mod pitch;

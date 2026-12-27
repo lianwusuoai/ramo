@@ -28,7 +28,9 @@ mod rel_lines;
 mod relationships;
 mod tidy;
 mod wrap;
+pub use mm_style::font_weight;
 pub use mm_style::rel::{Jump, REL_ENDS, REL_JUMPS, end_texts, jump_of};
+pub use mm_style::title_links::{TITLE_LINKS, title_links, valid_title_url};
 pub use rel_lines::{Piece, jump_pieces};
 pub use relationships::{Relationship, cubic_point};
 
@@ -463,10 +465,24 @@ pub struct Placed {
     pub spans: Option<Vec<PlacedSpan>>,
     /// 「块」模式显示的笔记卡片（主题盒子下方），没有或不显示时为 `None`。
     pub note: Option<PlacedNote>,
+    /// 标题和任务行之间的主题说明。
+    pub details: Option<Box<PlacedDetails>>,
     /// 主题内显示的任务信息行，未开启或无任务时为 `None`。
     pub task: Option<PlacedTask>,
     /// 本主题被 task.highlight 命令列入突出集合（渲染端画高亮底色）。
     pub highlighted: bool,
+}
+
+/// 千枝扩展，未经原版确认。只在有说明时分配排版信息。
+pub const DETAILS: &str = "ramo.details";
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlacedDetails {
+    pub text: String,
+    pub x: f32,
+    pub y: f32,
+    pub size: f32,
+    pub line_height: f32,
 }
 
 /// 富文本标题的一段。
@@ -484,9 +500,24 @@ pub struct PlacedSpan {
     pub italic: bool,
     pub underline: bool,
     pub strike: bool,
+    /// 文字底色（fo:background-color）。
+    pub mark: Option<Color>,
+    /// 点这段文字打开的网址。
+    pub link: Option<String>,
 }
 
 impl PlacedSpan {
+    /// 这段文字用的颜色：自己写了就用自己的，没写用标题的 `base`；
+    /// 有底色而 `base` 在上面看不清时换成看得清的。
+    pub fn ink(&self, base: Color) -> Color {
+        let own = self.color.as_deref().and_then(Color::parse);
+        match (own, self.mark) {
+            (Some(own), _) => own,
+            (None, Some(mark)) => base.legible_on(mark),
+            (None, None) => base,
+        }
+    }
+
     pub fn face<'a>(&'a self, style: &'a TopicStyle) -> Face<'a> {
         Face {
             weight: self

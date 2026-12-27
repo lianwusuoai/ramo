@@ -246,6 +246,15 @@ pub(crate) fn paint_title(painter: &egui::Painter, node: &Placed, title: &str, p
             // 每行单独排，整行一条基线；每段从布局给的位置起笔。
             for (row, _, _) in node.span_rows() {
                 let Some(first) = row.first() else { continue };
+                let base = mm_layout::Color::rgb(text_color.r(), text_color.g(), text_color.b());
+                for span in row.iter().filter(|_| !plain_color) {
+                    if let Some(mark) = span.mark {
+                        let at = box_min + Vec2::new(span.rect.x, span.rect.y) * zoom;
+                        let size = Vec2::new(span.rect.w, span.rect.h) * zoom;
+                        let rect = Rect::from_min_size(at, size);
+                        painter.rect_filled(rect, 2.0 * zoom, c32(mark));
+                    }
+                }
                 let runs: Vec<Run> = row
                     .iter()
                     .map(|span| {
@@ -254,6 +263,7 @@ pub(crate) fn paint_title(painter: &egui::Painter, node: &Placed, title: &str, p
                             .as_deref()
                             .filter(|_| !plain_color)
                             .and_then(mm_layout::Color::parse)
+                            .or_else(|| span.mark.filter(|_| !plain_color).map(|_| span.ink(base)))
                             .map_or(text_color, |c| {
                                 Color32::from_rgba_unmultiplied(c.r, c.g, c.b, c.a)
                             });
@@ -366,6 +376,22 @@ pub(crate) fn paint_note_and_task(
         }
     }
 
+    if let Some(d) = &node.details
+        && d.size * zoom >= 3.0
+    {
+        let color = c32(behind.title(node));
+        for (i, line) in d.text.split('\n').enumerate() {
+            let at = box_min + Vec2::new(d.x, d.y + d.line_height * i as f32) * zoom;
+            canvas_text(
+                painter,
+                at,
+                Align2::LEFT_TOP,
+                line,
+                FontId::proportional(d.size * zoom),
+                color,
+            );
+        }
+    }
     if let Some(task) = &node.task {
         let size = node.font_size * 0.72 * zoom;
         if size < 3.0 {

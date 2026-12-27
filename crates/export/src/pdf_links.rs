@@ -89,12 +89,23 @@ pub fn linked_pages(doc: &Document, sheets: Vec<DrawnSheet>) -> Vec<PdfPage> {
                 .layout
                 .nodes
                 .iter()
-                .filter_map(|node| {
-                    let href = doc.topic(node.topic)?.extra.get("href")?.as_str()?;
-                    Some(PdfLink {
-                        rect: place(node.rect, sheet.offset),
-                        to: target(href)?,
-                    })
+                .flat_map(|node| {
+                    let topic = doc.topic(node.topic);
+                    let href = topic.and_then(|t| t.extra.get("href")?.as_str());
+                    // 标题里部分文字的链接排在后面，压在整个主题的链接上。
+                    let parts = node.spans.iter().flatten();
+                    let parts =
+                        parts.filter_map(|s| Some((node.absolute(s.rect), s.link.as_deref()?)));
+                    href.map(|href| (node.rect, href))
+                        .into_iter()
+                        .chain(parts)
+                        .filter_map(|(rect, href)| {
+                            Some(PdfLink {
+                                rect: place(rect, sheet.offset),
+                                to: target(href)?,
+                            })
+                        })
+                        .collect::<Vec<_>>()
                 })
                 .collect(),
         })
