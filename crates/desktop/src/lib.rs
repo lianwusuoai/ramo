@@ -2781,6 +2781,10 @@ impl App {
             .as_ref()
             .map(viewport_index::ViewportIndex::build)
             .unwrap_or_default();
+        if let Some(layout) = &self.layout {
+            self.viewport_index
+                .note_folded_table(layout, self.session.doc());
+        }
         // 状态栏先于本帧排版绘制，折叠变化后刷新它的可见数和总数。
         if self.viewport_index.hidden_topics != previous_hidden {
             ctx.request_repaint();
@@ -3680,6 +3684,11 @@ impl App {
                         }
                         ui.colored_label(ui.visuals().warn_fg_color, message)
                             .on_hover_text(i18n::message("暂不支持的结构 · {name}", &[&name]));
+                    } else if let Some(table) = self.viewport_index.folded_table
+                        && let Some(topic) = self.session.doc().topic(table)
+                        && ui.small_button(tr("定位到表格")).clicked()
+                    {
+                        locate = Some(topic.id.clone());
                     }
                     if layout.skipped_aux > 0 {
                         ui.colored_label(
