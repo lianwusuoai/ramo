@@ -1,5 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod conditions;
+
 use mm_model::{Document, Sheet, Slot, Topic, TopicKey};
 use mm_style::{Color, Kind, LineClass, Shape, resolve};
 use serde_json::{Value, json};

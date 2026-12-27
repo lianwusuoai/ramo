@@ -2073,7 +2073,7 @@ impl App {
                     entry("找重复的主题…", Action::Duplicates, None, true, false),
                     entry("检查跨图链接…", Action::CheckMapLinks, None, true, false),
                     entry("和另一份导图对比…", Action::CompareMaps, None, true, false),
-                    entry("按条件变色…", Action::ColorRules, None, editable, false),
+                    entry("按条件变样式…", Action::ColorRules, None, editable, false),
                     entry("花费和工时汇总…", Action::Totals, None, true, false),
                     run("花费和工时的显示…", "numbers.display", editable),
                     // 都是开关：再点一次就关掉。

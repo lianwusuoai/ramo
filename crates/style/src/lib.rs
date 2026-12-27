@@ -11,13 +11,17 @@
 //! 缩略图上核对过（`cargo xtask compare`），其余尚未逐项核对。
 
 mod color;
+pub mod conditions;
 pub mod dates;
 pub mod decide;
 mod element;
 mod fallback;
+pub mod fields;
 pub mod formula;
+pub mod labels;
 pub mod numbers;
 pub mod rules;
+pub mod textmatch;
 mod theme;
 pub mod variants;
 pub use theme::builtin as builtin_theme;
@@ -362,6 +366,8 @@ pub struct TopicStyle {
     /// 画布处于紧凑模式（compactLayoutModeLevel 为 "Second"，docs/format/05 §1.3），
     /// 间距和内边距查紧凑表。
     pub compact: bool,
+    /// 规则让主题多显示的标记，不在文件的标记里。
+    pub extra_markers: Vec<String>,
 }
 
 impl TopicStyle {
@@ -971,6 +977,7 @@ fn compute(
                 .or_else(|| cascade.map_value("line-tapered"))
                 .as_deref()
                 == Some("tapered"),
+        extra_markers: Vec::new(),
         compact: cascade.compact,
     }
 }

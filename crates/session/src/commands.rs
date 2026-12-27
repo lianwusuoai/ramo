@@ -28,6 +28,7 @@ pub use map_format::{
 };
 pub(crate) mod assist;
 mod compose;
+mod condition;
 mod decide;
 mod diff_maps;
 mod duplicates;
@@ -309,6 +310,24 @@ const DISCARD_FORMAT: ParamSpec = opt(
     "discardFormatting",
     ParamKind::Bool,
     "笔记带格式时，确认丢掉格式改为纯文本",
+);
+/// 条件参数，规则、过滤、一次选中和批量改共用，读法在 `condition.rs`。
+const WHEN: ParamSpec = opt(
+    "when",
+    ParamKind::Text,
+    "条件：titleContains 标题包含、titleIs 标题等于、textContains 标题标签笔记里有、notesContain 笔记里有、label 有标签、labelIn 标签属于某分类、hasLabel、marker 有标记、hasMarker、assignee 负责人是、hasAssignee、hasTask 是任务、done 已完成、notDone 未完成、cancelled 已取消、overdue 已逾期、dueWithin 几天内到期、dueBefore、dueAfter、startBefore、startAfter、progressBelow 进度低于百分之几、priorityAtMost 优先级不低于几、costOver 花费超过、hoursOver 工时超过、level 第几层、levelAtMost 前几层、field 有属性、fieldIs、fieldContains、fieldOver、fieldBelow、fieldBefore、fieldAfter、hasNotes、hasLink、hasImage、leaf 没有下级、changedWithin 几天内改过、createdWithin 几天内新建",
+);
+const CONDITION_VALUE: ParamSpec = opt(
+    "value",
+    ParamKind::Json,
+    "条件要比的文字、数字或日期；日期写 2026-12-27、today、+7、-3",
+);
+const CONDITION_NAME: ParamSpec = opt("name", ParamKind::Text, "field 开头的条件要比哪个属性");
+const CONDITION_NOT: ParamSpec = opt("not", ParamKind::Bool, "反过来，取不符合的");
+const CONDITION_IF: ParamSpec = opt(
+    "if",
+    ParamKind::Json,
+    "组合条件，代替 when：{\"all\":[…]} 都符合、{\"any\":[…]} 符合一个就行、{\"not\":…} 不符合，里面是 {\"when\":…,\"value\":…}，可以套着写",
 );
 const ENABLED: ParamSpec = opt("enabled", ParamKind::Bool, "打开还是关闭，不填则切换");
 const OVERWRITE: ParamSpec = opt("overwrite", ParamKind::Bool, "目标已存在时覆盖");
@@ -2240,16 +2259,15 @@ static REGISTRY: &[CommandSpec] = &[
     },
     CommandSpec {
         id: "rules.add",
-        title: "加一条变色规则：条件成立的主题自动变色，不成立就变回来。从上到下，先对上的生效",
+        title: "加一条变样式规则：条件成立的主题自动变颜色、加粗、换形状、换线条或带上标记，不成立就变回来。从上到下，先对上的生效",
         effect: Effect::Edit,
         params: &[
             SHEET,
-            req(
-                "when",
-                ParamKind::Text,
-                "条件：titleContains 标题包含、label 有标签、marker 有标记、done 已完成、notDone 未完成、overdue 已逾期、dueWithin 几天内到期、progressBelow 进度低于百分之几、priorityAtMost 优先级不低于几、costOver 花费超过、hoursOver 工时超过、level 第几层",
-            ),
-            opt("value", ParamKind::Text, "条件要比的文字或数字"),
+            WHEN,
+            CONDITION_NAME,
+            CONDITION_VALUE,
+            CONDITION_NOT,
+            CONDITION_IF,
             opt("fill", ParamKind::Text, "填充色 #RRGGBB"),
             opt(
                 "textColor",
@@ -2257,13 +2275,35 @@ static REGISTRY: &[CommandSpec] = &[
                 "文字颜色，默认按填充色挑看得清的",
             ),
             opt("borderColor", ParamKind::Text, "边框颜色"),
+            opt("lineColor", ParamKind::Text, "分支线颜色"),
+            opt("bold", ParamKind::Bool, "加粗"),
+            opt("italic", ParamKind::Bool, "斜体"),
+            opt("strike", ParamKind::Bool, "删除线"),
+            opt(
+                "shape",
+                ParamKind::Text,
+                "主题形状，取值和 style.set 的形状一样",
+            ),
+            opt("borderWidth", ParamKind::Number, "边框粗细，0 到 20"),
+            opt(
+                "borderPattern",
+                ParamKind::Text,
+                "边框线型：solid、dash、dot 等",
+            ),
+            opt("lineWidth", ParamKind::Number, "分支线粗细，0 到 20"),
+            opt(
+                "linePattern",
+                ParamKind::Text,
+                "分支线线型：solid、dash、dot 等",
+            ),
+            opt("marker", ParamKind::Text, "多画一个标记，填标记 ID"),
             opt("index", ParamKind::Index, "插到第几条，从 0 开始，默认最后"),
         ],
         run: numbers::add_rule,
     },
     CommandSpec {
         id: "rules.remove",
-        title: "删掉变色规则",
+        title: "删掉变样式规则",
         effect: Effect::Edit,
         params: &[
             SHEET,
@@ -2277,7 +2317,7 @@ static REGISTRY: &[CommandSpec] = &[
     },
     CommandSpec {
         id: "rules.list",
-        title: "列出变色规则，和每条现在对上了哪些主题",
+        title: "列出变样式规则，和每条现在对上了哪些主题",
         effect: Effect::Query,
         params: &[SHEET],
         run: numbers::list_rules,

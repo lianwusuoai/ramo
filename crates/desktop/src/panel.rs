@@ -58,7 +58,7 @@ fn structure_pick(topic: &str, value: &str) -> (&'static str, serde_json::Value)
     }
 }
 
-const SHAPES: &[(&str, &str)] = &[
+pub(crate) const SHAPES: &[(&str, &str)] = &[
     ("圆角矩形", "roundedRect"),
     ("矩形", "rect"),
     ("椭圆", "ellipse"),

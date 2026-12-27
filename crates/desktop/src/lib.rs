@@ -42,6 +42,7 @@ pub fn graphics_options() -> eframe::WgpuConfiguration {
 }
 mod collab;
 mod compare_window;
+mod condition_form;
 mod file_guard;
 pub mod help;
 mod knowledge;

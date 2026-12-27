@@ -150,6 +150,11 @@ pub(crate) fn measure(
     };
     // 专区折叠：folded 专区的成员 id 集合（02 §7）。命中者整棵子树不排版。
     let folded_zone_items = folded_zone_items(doc, root);
+    // 自定义属性：画布设置决定显示哪些。
+    let fields_shown = doc
+        .sheet_of(root)
+        .map(|i| mm_style::fields::Display::of(&doc.sheets()[i].extra))
+        .unwrap_or_default();
     // 花费和工时：没人填过就不合计。
     let currency = doc
         .sheet_of(root)
@@ -306,6 +311,10 @@ pub(crate) fn measure(
             (Some(task), Some(numbers)) => Some(format!("{task} · {numbers}")),
             (task, numbers) => task.or(numbers),
         };
+        let task_info = match (task_info, fields_shown.line(&topic.extra)) {
+            (Some(rest), Some(fields)) => Some(format!("{rest} · {fields}")),
+            (rest, fields) => rest.or(fields),
+        };
         let task_info = match (picks.get(&key).map(|mark| mark.line()), task_info) {
             (Some(score), Some(rest)) => Some(format!("{score} · {rest}")),
             (score, rest) => score.or(rest),
@@ -327,6 +336,11 @@ pub(crate) fn measure(
             .filter_map(|m| m.get("markerId")?.as_str())
             .map(str::to_owned)
             .collect();
+        for id in &style.extra_markers {
+            if !ids.contains(id) {
+                ids.push(id.clone());
+            }
+        }
         if tasks_in_topic && topic_task_status(topic).as_deref() == Some("cancelled") {
             ids.push("mm-task-cancelled".into());
         }

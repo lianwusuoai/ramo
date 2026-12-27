@@ -606,6 +606,7 @@ fn aux_placed(
         end_arrow: false,
         tapered: false,
         compact: false,
+        extra_markers: Vec::new(),
     });
     let font_size = if style.font_size.is_finite() && style.font_size > 0.0 {
         style.font_size

@@ -3,6 +3,7 @@
 use super::fields::{Owner, set_extension};
 use super::{Args, id_of, required_topic, sheet, text};
 use crate::{CommandError, Session};
+use mm_layout::fields::Worth;
 use mm_layout::formula::{self, FORMULA, Fault, Formula};
 use serde_json::{Value, json};
 
@@ -14,6 +15,7 @@ pub fn explain(fault: &Fault) -> String {
         Fault::NoNumber(name) => format!("「{name}」里没有数，写成「{name}：100」这样"),
         Fault::Cycle => "几个公式互相用到对方，算不出来".into(),
         Fault::DivideByZero => "除数是 0，或者没有数可以算".into(),
+        Fault::Dates => "日期只能相减，或者加减天数".into(),
     }
 }
 
@@ -45,9 +47,10 @@ pub(super) fn set(session: &mut Session, args: &Args) -> Result<Value, CommandEr
     Ok(out)
 }
 
-fn report(out: &mut Value, result: &Result<f64, Fault>) {
+fn report(out: &mut Value, result: &Result<Worth, Fault>) {
     match result {
-        Ok(value) => out["value"] = json!(value),
+        Ok(Worth::Number(value)) => out["value"] = json!(value),
+        Ok(day) => out["value"] = json!(day.text()),
         Err(fault) => out["problem"] = json!(explain(fault)),
     }
 }

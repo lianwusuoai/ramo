@@ -215,7 +215,7 @@ const TOPIC_SHAPES: &[&str] = &[
     "trapezoid.inverse",
 ];
 
-fn topic_shape(value: &str) -> Result<String, CommandError> {
+pub(super) fn topic_shape(value: &str) -> Result<String, CommandError> {
     prefixed(value, "org.xmind.topicShape.", TOPIC_SHAPES, "主题形状")
 }
 

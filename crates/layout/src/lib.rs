@@ -36,8 +36,8 @@ pub use marker::{MarkerArt, Prim, info_art, marker_art};
 use mm_model::{Document, TopicKey};
 pub use mm_style::{
     Align, Color, ElementStyle, FillPattern, Glyph, Kind, LineClass, LinePattern, Shape,
-    SheetStyles, TextCase, TopicStyle, builtin_theme, dates, decide, formula, numbers, resolve,
-    rules, variants,
+    SheetStyles, TextCase, TopicStyle, builtin_theme, conditions, dates, decide, fields, formula,
+    labels, numbers, resolve, rules, textmatch, variants,
 };
 pub use tidy::LABEL_FONT;
 
@@ -842,7 +842,7 @@ impl SheetLayout {
         measurer: &dyn TextMeasurer,
     ) -> Option<bool> {
         // 一个主题变宽，兄弟都要跟着变，交回完整布局。
-        // 合计和按条件变色同理，一处改动会影响别的主题。
+        // 合计和按条件变样式同理，一处改动会影响别的主题。
         if tidy::uniform_width(doc, sheet) || self.summed || rules::has_rules(doc, sheet) {
             return None;
         }
