@@ -1510,8 +1510,13 @@ pub(crate) fn arrange(
             doc,
             tree,
             &|i| {
-                let b = bounds[i];
-                (b.r - b.l, b.b - b.t)
+                let b = bounds[i].turned(flip[i], flop[i]);
+                Rect {
+                    x: b.l,
+                    y: b.t,
+                    w: b.r - b.l,
+                    h: b.b - b.t,
+                }
             },
             structure,
         )

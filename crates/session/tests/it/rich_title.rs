@@ -282,7 +282,15 @@ fn check_table_contents(cmd: &str, variant: &str) {
             inside(node.absolute(image.rect));
         }
         for (_, label) in &node.labels {
-            inside(node.absolute(*label));
+            let bounds = node.absolute(*label);
+            inside(bounds);
+            if cmd == "structure.grid" && node.image.is_some() {
+                assert!(
+                    area.bottom() - bounds.bottom() >= 15.9,
+                    "网格标签也要留出 16 的下边距，实际为 {}",
+                    area.bottom() - bounds.bottom()
+                );
+            }
         }
     }
 }
@@ -295,4 +303,102 @@ fn labels_fit_grid_cells() {
 fn labels_fit_tree_table_cells() {
     check_table_contents("structure.treeTable", "topTitle");
     check_table_contents("structure.treeTable", "leftTitle");
+}
+
+#[test]
+fn large_map_retains_topic_positions_after_saving_and_reopening() {
+    let dir = TempDir::new("positions-reopen");
+    let path = dir.path("map.xmind");
+    let branches:Vec<_>=(0..100).map(|i|{
+        let leaves:Vec<_>=(0..100).map(|j|{
+            json!({"id":format!("leaf-{i}-{j}"),"title":format!("记录 {i} / {j}")})
+        }).collect();
+        json!({"id":format!("branch-{i}"),"title":format!("分支 {i}"),"children":{"attached":leaves}})
+    }).collect();
+    let mut s = from_root(
+        &json!({"id":"root","title":"大图","children":{"attached":branches}}).to_string(),
+    );
+    ok(
+        &mut s,
+        "topic.setTitle",
+        json!({"topic":"leaf-93-16","title":"编辑后的多行\n标题"}),
+    );
+    assert!(s.is_dirty());
+    let before = layout0(&s);
+    assert_eq!(before.nodes.len(), 10101);
+    ok(&mut s, "file.saveAs", json!({"path":path}));
+    let reopened = Session::open(std::path::Path::new(&path)).unwrap();
+    let after = layout0(&reopened);
+    let positions: std::collections::HashMap<_, _> = after
+        .nodes
+        .iter()
+        .map(|n| (&reopened.doc().topic(n.topic).unwrap().id, n.rect))
+        .collect();
+    assert_eq!(positions.len(), before.nodes.len());
+    for n in &before.nodes {
+        let id = &s.doc().topic(n.topic).unwrap().id;
+        assert_eq!(positions[id], n.rect, "{id}");
+    }
+}
+
+#[test]
+fn imported_multiline_title_has_styled_emoji_and_markers_on_first_draw() {
+    let mut s = from_root(
+        r##"{"id":"r","title":"图","children":{"attached":[{"id":"a","title":"第一行\n✨ 重点","attributedTitle":[{"text":"第一行\n"},{"text":"✨ 重点","fo:color":"#223344"}],"markers":[{"markerId":"priority-2"},{"markerId":"flag-red"}]}]}}"##,
+    );
+    let l = layout0(&s);
+    let n = &l.nodes[1];
+    let rows = n.span_rows();
+    assert_eq!(rows.len(), 2);
+    let second = &rows[1].0[0];
+    assert_eq!(second.text, "✨ 重点");
+    assert_eq!(n.markers.len(), 2);
+    assert!(n.markers.iter().all(|m| m.x + m.size <= n.text.x));
+    let out = svg(&mut s, 0);
+    assert!(out.contains("第一行"));
+    assert!(out.contains("✨ 重点"));
+    assert!(out.to_lowercase().contains("#223344"));
+}
+
+#[test]
+fn grid_title_excludes_other_rows_and_empty_cells_hold_their_place() {
+    let mut s = Session::blank_seeded(31);
+    let r = root(&mut s, 0);
+    let zh = "地点\n城市灯光照不到的地方，先找好路再出门。".repeat(3);
+    let en = "When can we see the brightest stars tonight?\nCheck the sky.".repeat(3);
+    for title in [&zh[..], &en[..], "", "物品\n清单"] {
+        add(&mut s, &r, title);
+    }
+    for variant in ["standard", "brainstorming"] {
+        ok(
+            &mut s,
+            "structure.grid",
+            json!({"topic":r,"variant":variant}),
+        );
+        let l = layout0(&s);
+        let cells = &l.table_cells;
+        assert_eq!(cells.len(), 5);
+        let root = &l.nodes[0];
+        let first = cells.iter().find(|c| c.node == Some(0)).unwrap();
+        let occupied = root.occupied();
+        assert!(
+            (first.rect.h - occupied.h - 16.).abs() < 0.1,
+            "{variant}: {:?} {occupied:?}",
+            first.rect
+        );
+        if variant == "standard" {
+            assert!((first.rect.y - occupied.y).abs() < 0.1);
+        } else {
+            assert!(
+                (first.rect.center_y() - occupied.center_y()).abs() < 0.1,
+                "头脑风暴标题上下留白相等"
+            );
+        }
+        for cell in cells.iter().filter(|c| c.node != Some(0)) {
+            let n = &l.nodes[cell.node.unwrap()];
+            assert!(n.rect.w > 0. && n.rect.h > 0.);
+            assert!(n.rect.y >= cell.rect.y + 15.9 && n.rect.bottom() <= cell.rect.bottom() - 15.9);
+            assert!(n.rect.x >= cell.rect.x + 21.9 && n.rect.right() <= cell.rect.right() - 21.9);
+        }
+    }
 }
