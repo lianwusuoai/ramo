@@ -7,8 +7,11 @@
 //! - 折叠的分支照样导出；自由主题、概要、标注等非普通子主题不导出；
 //! - 标题里的换行换成空格；会被误认成 Markdown 语法的字符用反斜杠转义，
 //!   `mm-import` 的 Markdown 导入会把它们还原；
-//! - 标签、标记、链接、图片等不导出。
+//! - 标题里的粗体、斜体、删除线、等宽字写成行内格式，网页链接写成 `[标题](网址)`，
+//!   待办写成 `[ ]`、`[x]`；备注里成对的代码块围栏原样写出；
+//! - 标签、标记、图片等不导出。
 
+use crate::markdown_title;
 use crate::tree::{Event, TextExport, walk};
 use mm_model::{Document, Topic, TopicKey};
 
@@ -31,13 +34,11 @@ pub fn markdown_with(
         let Event::Enter(topic, depth, note) = event else {
             return;
         };
-        let lines: Vec<String> = note
-            .unwrap_or_default()
-            .lines()
-            .map(escape_block_start)
+        let lines: Vec<String> = note_lines(note.unwrap_or_default())
+            .into_iter()
             .chain(more(topic))
             .collect();
-        let title = escape_inline(&topic.title_str().replace(['\r', '\n'], " "));
+        let title = markdown_title::title(topic);
         if depth <= DEEPEST_HEADING {
             if !out.is_empty() {
                 out.push('\n');
@@ -45,6 +46,7 @@ pub fn markdown_with(
             out.push_str(&"#".repeat(depth + 1));
             if !title.is_empty() {
                 out.push(' ');
+                out.push_str(markdown_title::checkbox(topic));
                 out.push_str(&escape_heading_end(&title));
             }
             out.push('\n');
@@ -64,6 +66,7 @@ pub fn markdown_with(
             out.push('-');
             if !title.is_empty() {
                 out.push(' ');
+                out.push_str(markdown_title::checkbox(topic));
                 out.push_str(&title);
             }
             out.push('\n');
@@ -81,8 +84,32 @@ pub fn markdown_with(
     stats
 }
 
+/// 备注的各行。成对的代码块围栏连同里面的内容原样写出，其余的行逐行转义。
+fn note_lines(note: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut lines = note.lines();
+    while let Some(line) = lines.next() {
+        let fence = line.chars().take_while(|&c| c == '`').count();
+        // 收尾的围栏至少和开头一样长，后面不能再有字。
+        let closes = |l: &str| {
+            let l = l.trim();
+            l.len() >= fence && l.bytes().all(|b| b == b'`')
+        };
+        let block = (fence >= 3 && !line[fence..].contains('`'))
+            .then(|| lines.clone().position(closes))
+            .flatten();
+        let Some(end) = block else {
+            out.push(escape_block_start(line));
+            continue;
+        };
+        out.push(line.to_owned());
+        out.extend(lines.by_ref().take(end + 1).map(str::to_owned));
+    }
+    out
+}
+
 /// 反斜杠后面跟着 ASCII 标点时，反斜杠本身要转义，否则导入时会被当作转义符吃掉。
-fn escape_inline(text: &str) -> String {
+pub(crate) fn escape_inline(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {

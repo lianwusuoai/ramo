@@ -105,6 +105,10 @@ impl Span {
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct Node {
     pub title: String,
+    /// 标题带格式时的各段，文字连起来等于 `title`；没有格式时为空。
+    pub spans: Vec<Span>,
+    /// 待办：`Some(true)` 是已完成。
+    pub todo: Option<bool>,
     /// 纯文本备注。
     pub note: Option<String>,
     pub folded: bool,
@@ -188,6 +192,37 @@ impl Builder {
 
     pub fn node_mut(&mut self, index: usize) -> Option<&mut Node> {
         self.nodes.get_mut(index)
+    }
+
+    /// 用带格式的各段设置标题。第一个网址成为主题的链接，其余的照 Markdown 写进备注，不丢。
+    pub fn styled_title(&mut self, index: usize, spans: Vec<Span>) {
+        let mut more = Vec::new();
+        if let Some(node) = self.nodes.get_mut(index) {
+            node.title = spans.iter().map(|s| s.text.as_str()).collect();
+            for span in &spans {
+                let Some(url) = span.link.as_deref().filter(|u| !u.is_empty()) else {
+                    continue;
+                };
+                if node.link.is_none() && is_web_link(url) {
+                    node.link = Some(url.to_owned());
+                } else if node.link.as_deref() != Some(url) {
+                    more.push(format!("[{}]({url})", span.text.trim()));
+                }
+            }
+            if spans.iter().any(Span::is_styled) {
+                // 链接已经另外存了，只因链接断开的几段合回一段。
+                for span in spans {
+                    let span = Span { link: None, ..span };
+                    match node.spans.last_mut() {
+                        Some(last) if last.same_style(&span) => last.text.push_str(&span.text),
+                        _ => node.spans.push(span),
+                    }
+                }
+            }
+        }
+        for line in more {
+            self.note_line(index, line);
+        }
     }
 
     /// 给主题的备注追加一行。

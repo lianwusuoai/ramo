@@ -71,6 +71,7 @@ mod repair_walk;
 mod resources;
 mod rich_elements;
 pub use resources::{attachment_entry, display_image_bytes, topic_image_entry};
+mod outline_build;
 mod palette;
 pub use link_fetch::{FetchedPage, fetch_page};
 pub use palette::PALETTES;

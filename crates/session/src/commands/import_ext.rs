@@ -7,7 +7,7 @@
 use super::fields::{Owner, set_field};
 use super::{Args, flag, id_of, required_topic, sheet, text, topic, write_export};
 use crate::{CommandError, Session};
-use mm_format_xmind::{DEFAULT_STRUCTURE, root_topic_extra, sheet_extra};
+use mm_format_xmind::sheet_extra;
 use mm_import::{MAX_INPUT_BYTES, Outline};
 use mm_model::{Op, Sheet, Topic, TopicKey};
 use serde_json::{Map, Value, json};
@@ -33,27 +33,11 @@ fn insert_outline_sheet(
     outline: &Outline,
     sheet_title: String,
 ) -> Result<Value, CommandError> {
-    let mut has_children = vec![false; outline.nodes.len()];
-    for node in &outline.nodes {
-        if let Some(f) = node.parent.and_then(|p| has_children.get_mut(p)) {
-            *f = true;
-        }
-    }
+    let has_children = super::outline_build::parents(outline);
     let mut keys: Vec<TopicKey> = Vec::with_capacity(outline.nodes.len());
     for (i, node) in outline.nodes.iter().enumerate() {
-        let mut t = Topic::new(String::new(), Some(node.title.clone()));
-        if i == 0 {
-            t.structure = Some(DEFAULT_STRUCTURE.into());
-            t.extra = root_topic_extra();
-        }
-        t.folded = node.folded && has_children.get(i).copied().unwrap_or(false);
-        if let Some(content) = &node.note {
-            t.extra
-                .insert("notes".into(), json!({ "plain": { "content": content } }));
-        }
-        if let Some(link) = &node.link {
-            t.extra.insert("href".into(), Value::String(link.clone()));
-        }
+        let above = has_children.get(i).copied().unwrap_or(false);
+        let t = super::outline_build::topic_of(node, i == 0, above);
         let key = session.new_detached(t)?;
         if let Some(parent) = node.parent {
             let parent_key = keys

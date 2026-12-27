@@ -21,6 +21,15 @@ fn snapshot(s: &mut Session, sheet: usize) -> Vec<(u64, String, Option<String>)>
         .collect()
 }
 
+/// 指定画布上叫这个标题的主题。
+fn id_on(s: &mut Session, sheet: usize, title: &str) -> String {
+    let rows = ok(s, "doc.outline", json!({ "sheet": sheet }));
+    let rows = rows.as_array().unwrap();
+    let row = rows.iter().find(|r| r["title"] == title);
+    let row = row.unwrap_or_else(|| panic!("没有「{title}」：{rows:?}"));
+    row["id"].as_str().unwrap().to_owned()
+}
+
 fn sheets(s: &mut Session) -> usize {
     ok(s, "doc.stats", json!({}))["sheets"]
         .as_array()
@@ -313,4 +322,64 @@ fn broken_or_oversized_imports_are_refused_and_change_nothing() {
     )
     .unwrap_err();
     assert_eq!(err.code(), "bad-args");
+}
+
+/// K优2、K优3：标题里的格式、链接、待办、备注里的代码块，导入成真正的内容，导出再导入不走样。
+#[test]
+fn markdown_formatting_links_tasks_and_code_survive_a_round_trip() {
+    let source = "# 计划\n\n## **重要**的 `run()` 和 ~~旧的~~\n\n- [ ] 写 *初稿*\n- [x] [资料](https://e.com/a_(b))\n  ```rust\n  fn a() {\n      b();\n  }\n  ```\n- 价格 3 * 4 * 5，__init__ 和 [甲](乙)\n";
+    let mut s = Session::blank_seeded(12);
+    ok(&mut s, "import.markdown", json!({ "text": source }));
+    let head = id_on(&mut s, 1, "重要的 run() 和 旧的");
+    let runs = field(&s, &head, "attributedTitle").unwrap();
+    assert_eq!(runs[0]["fo:font-weight"], "bold");
+    assert_eq!(runs[2]["fo:font-family"], "monospace");
+    assert_eq!(runs[4]["fo:text-decoration"], "line-through");
+    let draft = id_on(&mut s, 1, "写 初稿");
+    let done = id_on(&mut s, 1, "资料");
+    let status =
+        |s: &Session, id: &str| field(s, id, "extensions").unwrap()[0]["content"]["status"].clone();
+    assert_eq!(
+        (status(&s, &draft), status(&s, &done)),
+        (json!("todo"), json!("done"))
+    );
+    assert_eq!(
+        field(&s, &done, "href").unwrap(),
+        json!("https://e.com/a_(b)")
+    );
+    let code = note(&s, &done).unwrap();
+    assert_eq!(code, "```rust\nfn a() {\n    b();\n}\n```");
+    id_on(&mut s, 1, "价格 3 * 4 * 5，init 和 甲");
+
+    // 看着像记号的普通标题也要原样回来。
+    let root = root(&mut s, 1);
+    for title in [
+        "*星* **双** a_b _下_",
+        "`码` ~~删~~ ==亮==",
+        "[ ] 不是待办",
+        "[甲](乙) <https://x.cn>",
+    ] {
+        add(&mut s, &root, title);
+    }
+    let dir = TempDir::new("md-rich");
+    let path = dir.path("计划.md");
+    ok(
+        &mut s,
+        "export.markdown",
+        json!({ "path": path, "sheet": 1 }),
+    );
+    ok(&mut s, "import.markdown", json!({ "path": path }));
+    let parts = |s: &mut Session, sheet: usize| -> Vec<Value> {
+        let rows = snapshot(s, sheet);
+        let titles: Vec<String> = rows.iter().map(|r| r.1.clone()).collect();
+        titles
+            .iter()
+            .map(|t| {
+                let id = id_on(s, sheet, t);
+                let get = |k| field(s, &id, k);
+                json!([t, note(s, &id), get("attributedTitle"), get("extensions")])
+            })
+            .collect()
+    };
+    assert_eq!(parts(&mut s, 2), parts(&mut s, 1));
 }

@@ -29,6 +29,7 @@ pub use raster::{
 };
 pub use video::{PitchSlide, render_pitch_mp4};
 mod markdown;
+mod markdown_title;
 mod mermaid;
 mod office;
 mod opml;
