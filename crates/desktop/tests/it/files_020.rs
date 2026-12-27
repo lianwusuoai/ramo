@@ -473,3 +473,108 @@ fn remember_branch_format_after_success_but_not_cancellation() {
         assert!(std::fs::read_to_string(&path).unwrap().contains("A1"));
     }
 }
+
+#[test]
+fn deleting_on_the_left_keeps_selection_on_a_sibling() {
+    let mut h = harness();
+    let root = root_id(&h);
+    let names = ["甲", "乙", "丙", "丁", "戊", "己"];
+    for title in names {
+        h.state_mut()
+            .run_for_agent(
+                "topic.addChild",
+                serde_json::json!({"parent":root,"title":title})
+                    .as_object()
+                    .unwrap(),
+            )
+            .unwrap();
+    }
+    h.run();
+    let center = center_of(&h, "中心主题");
+    let idx = names
+        .iter()
+        .position(|title| center_of(&h, title).x < center.x)
+        .expect("至少一个主题在左侧");
+    let pos = center_of(&h, names[idx]);
+    click_at(&mut h, pos);
+    assert_eq!(
+        h.state().selected(),
+        Some(id_by_title(&h, names[idx]).as_str())
+    );
+    press(&mut h, Key::Delete);
+    assert!(!titles(&h).iter().any(|t| t == names[idx]));
+    let neighbor = names
+        .get(idx + 1)
+        .copied()
+        .unwrap_or_else(|| names[idx - 1]);
+    assert_eq!(
+        h.state().selected(),
+        Some(id_by_title(&h, neighbor).as_str())
+    );
+}
+
+#[test]
+fn read_only_topic_can_be_selected_and_copied_but_not_removed() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../corpus/real/xmind-sdk-javascript-features-legacy.xmind");
+    let mut h = harness();
+    h.state_mut().perform(Action::OpenPath(path));
+    h.run();
+    assert!(matches!(
+        h.state().session().access(),
+        mm_session::Access::ReadOnly(_)
+    ));
+    let before = titles(&h);
+    let title = &before[1];
+    h.state_mut().perform(Action::FitScreen);
+    h.run();
+    let position = center_of(&h, title);
+    assert!(
+        (0.0..730.0).contains(&position.x) && (90.0..680.0).contains(&position.y),
+        "{position:?}"
+    );
+    click_at(&mut h, position);
+    assert_eq!(h.state().selected(), Some(id_by_title(&h, title).as_str()));
+    h.event(egui::Event::Copy);
+    h.step();
+    assert!(
+        h.output().platform_output.commands.iter().any(
+            |cmd| matches!(cmd,egui::OutputCommand::CopyText(text) if text.starts_with(title))
+        )
+    );
+    press(&mut h, Key::Delete);
+    assert_eq!(titles(&h), before);
+    assert!(!h.state().session().is_dirty());
+}
+
+#[test]
+fn long_text_edit_can_be_accepted_undone_and_redone() {
+    let mut h = harness();
+    build_small_tree(&mut h);
+    let long = "第 120 页，校稿时应核对中英文标点（draft）。".repeat(400);
+    press(&mut h, Key::F2);
+    h.event(egui::Event::Paste(long.clone()));
+    h.run();
+    press(&mut h, Key::Enter);
+    assert!(titles(&h).iter().any(|title| title.contains(&long)));
+    press_with(&mut h, Modifiers::COMMAND, Key::Z);
+    assert_eq!(children_of(&h, "中心主题"), ["A", "B"]);
+    press_with(&mut h, Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
+    assert!(titles(&h).iter().any(|title| title.contains(&long)));
+}
+
+#[test]
+fn idle_startup_does_not_raise_the_window() {
+    let mut h = harness();
+    for _ in 0..10 {
+        h.step();
+        for viewport in h.output().viewport_output.values() {
+            assert!(
+                !viewport
+                    .commands
+                    .iter()
+                    .any(|cmd| matches!(cmd, egui::ViewportCommand::Focus))
+            );
+        }
+    }
+}

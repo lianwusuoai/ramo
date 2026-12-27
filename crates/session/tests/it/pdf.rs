@@ -282,3 +282,50 @@ fn export_pdf_links_can_be_clicked() {
         (json!(2), json!(2))
     );
 }
+
+#[test]
+fn pdf_page_content_actually_draws_titles() {
+    let dir = TempDir::new("pdf-not-empty");
+    let mut s = launch_plan();
+    for content in ["map", "pitch", "outline"] {
+        let path = dir.path(&format!("{content}.pdf"));
+        let result = ok(&mut s, "export.pdf", json!({"path":path,"content":content}));
+        let bytes = std::fs::read(path).unwrap();
+        // 只读本测试生成的 PDF。核实每页引用的绘制指令，而非仅检查字库或页数。
+        let text = String::from_utf8_lossy(&bytes);
+        let mut pages = 0;
+        for reference in text.split("/Contents ").skip(1) {
+            let id = reference
+                .split_ascii_whitespace()
+                .next()
+                .unwrap()
+                .parse::<u32>()
+                .unwrap();
+            let object = format!("\n{id} 0 obj");
+            let start = bytes
+                .windows(object.len())
+                .position(|w| w == object.as_bytes())
+                .unwrap();
+            let data = &bytes[start..];
+            let pos = data.windows(7).position(|w| w == b"stream\n").unwrap();
+            let dict = String::from_utf8_lossy(&data[..pos]);
+            let stream = &data[pos + 7..];
+            let end = stream.windows(9).position(|w| w == b"endstream").unwrap();
+            let page = if dict.contains("/FlateDecode") {
+                crate::p1_elements::inflate(&stream[2..end])
+            } else {
+                stream[..end].to_vec()
+            };
+            let operations = String::from_utf8_lossy(&page);
+            assert!(
+                operations.contains("BT")
+                    && (operations.contains("TJ") || operations.contains("Tj")),
+                "{content} 第 {} 页未画出文字",
+                pages + 1
+            );
+            pages += 1;
+        }
+        assert_eq!(result["pages"], pages, "{content}");
+        assert!(pages > 0);
+    }
+}
