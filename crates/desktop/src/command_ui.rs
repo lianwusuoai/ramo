@@ -1091,7 +1091,7 @@ impl App {
     }
 
     /// 把查询结果展开成一行一行的文字，显示在「结果」窗口。
-    fn show_result(&mut self, id: &str, result: &Value) {
+    pub(crate) fn show_result(&mut self, id: &str, result: &Value) {
         let title = self
             .menus()
             .iter()

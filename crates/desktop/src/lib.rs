@@ -42,6 +42,7 @@ pub fn graphics_options() -> eframe::WgpuConfiguration {
 }
 mod collab;
 mod compare_window;
+mod damaged;
 mod file_guard;
 pub mod help;
 mod knowledge;
@@ -291,6 +292,8 @@ enum Pending {
     CloseTab,
     New,
     Open(Option<PathBuf>),
+    /// 从损坏的文件里找回内容。
+    Repair(PathBuf),
     Quit,
 }
 
@@ -701,6 +704,8 @@ pub struct App {
         std::sync::mpsc::Receiver<Result<mm_session::commands::FetchedPage, String>>,
     )>,
     guard: file_guard::FileGuard,
+    /// 刚才没能正常打开的文件，等用户决定要不要修复。
+    damaged: Option<PathBuf>,
     help: help::Help,
     library: Option<library::LibraryView>,
     growth: Option<growth_window::GrowthView>,
@@ -839,6 +844,7 @@ impl App {
             kanban: None,
             page_fetch: None,
             guard: Default::default(),
+            damaged: None,
             help: Default::default(),
             library: None,
             growth: None,
@@ -2590,6 +2596,7 @@ impl App {
                     "file.open",
                     json!({ "path": path.display().to_string(), "discardChanges": true }),
                 );
+                self.note_damage(path, opened.is_some());
                 if opened.is_some() {
                     self.document_replaced();
                     if let Access::ReadOnly(reason) = self.session.access() {
@@ -2598,6 +2605,7 @@ impl App {
                     }
                 }
             }
+            Pending::Repair(path) => self.repair_open(path),
             Pending::CloseTab => {
                 let old = self.session.tab_index();
                 if self.session.confirm_close_tab() {
