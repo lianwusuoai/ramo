@@ -230,3 +230,61 @@ fn a_recording_survives_switching_tabs_quitting_and_a_deleted_topic() {
     h.run_ok();
     h.get_by_label("录音另存为…");
 }
+
+#[test]
+fn note_and_recording_on_the_same_topic_open_independently() {
+    struct Recorder(Rc<RefCell<Vec<u8>>>);
+    impl Dialogs for Recorder {
+        fn open(&mut self) -> Option<PathBuf> {
+            None
+        }
+        fn save(&mut self, _: &str, _: &str) -> Option<PathBuf> {
+            None
+        }
+        fn record(&mut self, path: &std::path::Path) -> std::io::Result<mm_desktop::Stop> {
+            Fakes::default().record(path)
+        }
+        fn launch(&mut self, path: &std::path::Path) -> std::io::Result<()> {
+            *self.0.borrow_mut() = std::fs::read(path)?;
+            Ok(())
+        }
+    }
+    let mut session = Session::blank_seeded(17);
+    let id = topic_with(&mut session, "访谈");
+    let args = json!({"topic":id,"text":"访谈记录"});
+    session
+        .run("insert.note", args.as_object().unwrap())
+        .unwrap();
+    let played = Rc::new(RefCell::new(vec![]));
+    let mut h = harness_with(App::new(session, Box::new(Recorder(Rc::clone(&played)))));
+    h.state_mut().select(Some(&id));
+    h.state_mut().perform(Action::Record);
+    h.run_ok();
+    h.get_by_label("停止并插入").click();
+    h.run_ok();
+    let key = doc(&h).find(&id).unwrap();
+    let node = h
+        .state()
+        .layout()
+        .unwrap()
+        .nodes
+        .iter()
+        .find(|n| n.topic == key)
+        .unwrap();
+    let rect = h.state().topic_screen_rect(&id).unwrap();
+    let zoom = rect.width() / node.rect.w;
+    let point = |name: &str| {
+        let m = node.markers.iter().find(|m| m.id == name).unwrap();
+        rect.min + egui::vec2(m.x + m.size * 0.5, m.y + m.size * 0.5) * zoom
+    };
+    let (audio, note) = (point("mm-audio"), point("mm-note"));
+    assert!(audio.x > note.x);
+    let before = doc(&h).revision();
+    click_at(&mut h, audio);
+    assert_eq!(played.borrow().as_slice(), b"RIFF0000WAVEfmt ");
+    played.borrow_mut().clear();
+    click_at(&mut h, note);
+    h.get_by_label("保存笔记");
+    assert!(played.borrow().is_empty());
+    assert_eq!(doc(&h).revision(), before);
+}

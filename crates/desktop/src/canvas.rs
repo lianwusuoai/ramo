@@ -2105,6 +2105,7 @@ impl App {
         };
         let margin = Vec2::new(node.pad_x, node.pad_y) * view.zoom;
         let editor = egui::TextEdit::multiline(&mut edit.text)
+            .id_salt(("canvas-title", &edit.topic))
             .font(font.clone())
             .layouter(&mut layouter)
             .desired_rows(1)

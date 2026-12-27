@@ -920,3 +920,61 @@ fn upgrade_mermaid_menu_and_undo() {
     h.run();
     assert_eq!(doc(&h).sheets().len(), count);
 }
+
+#[test]
+fn mixed_level_box_selection_cannot_make_a_summary() {
+    let mut h = harness();
+    build_small_tree(&mut h);
+    let root = h.state().topic_screen_rect(&root_id(&h)).unwrap();
+    let child = h.state().topic_screen_rect(&id_by_title(&h, "A")).unwrap();
+    let area = root.union(child).expand(4.);
+    drag_canvas(&mut h, area.min, area.max, Modifiers::SHIFT);
+    assert_eq!(h.state().selection_count(), 2);
+    let before = doc(&h).revision();
+    h.state_mut().perform(Action::Run("topic.addSummary"));
+    assert_eq!(
+        doc(&h).revision(),
+        before,
+        "父子混选不能给未选中的兄弟加概要"
+    );
+    assert!(!h.state().is_editing());
+    assert_eq!(
+        h.state().status(),
+        Some("请选择同一父主题下的一个或几个主题")
+    );
+}
+
+#[test]
+fn new_floating_topic_remains_visible_when_focusing_a_branch() {
+    let mut h = harness();
+    build_small_tree(&mut h);
+    select_title(&mut h, "A");
+    h.state_mut().perform(Action::FocusBranch);
+    h.run();
+    h.get_by_label("插入").click();
+    h.run();
+    h.get_by_label_contains("自由主题").click();
+    h.run();
+    assert!(h.state().is_editing());
+    assert!(
+        h.get_by_label("主题标题").is_focused(),
+        "新主题的编辑框应自动获得焦点"
+    );
+    type_text(&mut h, "新想法");
+    press(&mut h, Key::Enter);
+    assert!(
+        titles(&h).iter().any(|s| s == "新想法"),
+        "{:?} {:?} editing={} selected={:?}",
+        titles(&h),
+        h.state().status(),
+        h.state().is_editing(),
+        h.state().selected()
+    );
+    let id = id_by_title(&h, "新想法");
+    let area = h.state().topic_screen_rect(&id).unwrap();
+    assert!(h.state().canvas_rect().contains_rect(area));
+    h.state_mut().select(None);
+    h.run();
+    click_at(&mut h, area.center());
+    assert_eq!(h.state().selected(), Some(id.as_str()));
+}

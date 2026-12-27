@@ -601,8 +601,8 @@ impl App {
         };
         let first = doc.topic(*keys.first()?)?;
         let Some(parent) = first.parent() else {
-            // 中心主题：概要覆盖它的全部子主题。
-            return Some(json!({ "topic": first.id }));
+            // 只有单选中心主题时才覆盖全部子主题。父子混选不能取决于集合遍历顺序。
+            return (keys.len() == 1).then(|| json!({ "topic": first.id }));
         };
         let siblings = doc.topic(parent)?.children();
         let mut indexes = Vec::new();
