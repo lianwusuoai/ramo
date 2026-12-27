@@ -117,6 +117,116 @@ fn every_kind_of_content_is_carried_over() {
     );
 }
 
+/// 真实旧文件里的备注常有加粗；以前只留纯文本，格式全丢。
+#[test]
+fn note_formatting_survives_and_the_rest_is_reported() {
+    let styles = r##"<xmap-styles xmlns="urn:xmind:xmap:xmlns:style:2.0" xmlns:fo="http://www.w3.org/1999/XSL/Format"><styles>
+<style id="b" type="text"><text-properties fo:font-weight="bold"/></style>
+<style id="mix" type="text"><text-properties fo:font-style="italic" fo:text-decoration="underline line-through"/></style>
+<style id="red" type="text"><text-properties fo:color="#FF0000"/></style>
+<style id="plain" type="text"><text-properties fo:font-weight="normal"/></style></styles></xmap-styles>"##;
+    let note = |id: &str, plain: &str, html: &str| {
+        format!(
+            r#"<topic id="{id}"><title>{id}</title><notes><plain>{plain}</plain><html>{html}</html></notes></topic>"#
+        )
+    };
+    let topics = [
+        note(
+            "bold",
+            "a&lt;b 尾&#10;二",
+            r#"<xhtml:p><xhtml:span style-id="b">a&lt;b</xhtml:span> 尾</xhtml:p><xhtml:p/><xhtml:p style-id="mix">二</xhtml:p>"#,
+        ),
+        note(
+            "links",
+            "安全 危险",
+            r#"<xhtml:p><xhtml:a xlink:href="https://example.com/?a=1&amp;b=2">安全</xhtml:a> <xhtml:a xlink:href="javascript:alert(1)">危险</xhtml:a></xhtml:p>"#,
+        ),
+        note(
+            "color",
+            "红",
+            r#"<xhtml:p><xhtml:span style-id="red">红</xhtml:span></xhtml:p>"#,
+        ),
+        note(
+            "plain",
+            "常规",
+            r#"<xhtml:p><xhtml:span style-id="plain">常规</xhtml:span></xhtml:p>"#,
+        ),
+        note(
+            "pics",
+            "图",
+            r#"<xhtml:p>图<xhtml:img xhtml:src="attachments/a.png"/><xhtml:img xhtml:src="attachments/b.png"/></xhtml:p>"#,
+        ),
+    ]
+    .concat();
+    let xml = content(&format!(
+        r#"<sheet id="s"><topic id="root"><children><topics type="attached">{topics}</topics></children></topic></sheet>"#
+    ));
+    let raw = package(&[
+        ("content.xml", xml.as_bytes()),
+        ("styles.xml", styles.as_bytes()),
+    ]);
+    let converted = convert_legacy(&raw).unwrap();
+    let doc = &converted.document;
+    let notes = |id: &str| &doc.topic(doc.find(id).unwrap()).unwrap().extra["notes"];
+
+    // 纯文本照旧一字不差，格式另存一份。
+    assert_eq!(notes("bold")["plain"]["content"], "a<b 尾\n二");
+    assert_eq!(
+        notes("bold")["realHTML"]["content"],
+        "<p><strong>a&lt;b</strong> 尾</p><p><br/></p><p><em><u><s>二</s></u></em></p>"
+    );
+    assert_eq!(
+        notes("links")["realHTML"]["content"],
+        r#"<p><a href="https://example.com/?a=1&amp;b=2">安全</a> 危险</p>"#
+    );
+    // 没有能带过来的格式就只写纯文本，笔记照样能直接编辑。
+    for id in ["color", "plain", "pics"] {
+        assert!(notes(id).get("realHTML").is_none(), "{id}");
+    }
+    let expected = [
+        ("笔记里的图片", 2),
+        ("笔记里的颜色、字体和对齐", 1),
+        ("笔记里不能识别的链接", 1),
+    ];
+    assert_eq!(
+        converted.skipped,
+        expected.map(|(k, n)| (k.to_owned(), n)).into()
+    );
+}
+
+/// 图例的说明文字是用户写的；带不过来的附带数据要如实计数，不能悄悄丢。
+#[test]
+fn legend_is_kept_and_silent_losses_are_counted() {
+    let xml = content(
+        r#"<sheet id="s"><topic id="root"><title>中心</title><extensions><extension provider="org.xmind.ui.audionotes"><content><format>wav</format></content><resources><resource-ref resource-id="xap:attachments/a.wav" type="FilePart"/></resources></extension></extensions></topic>
+<legend visibility="visible"><position svg:x="12" svg:y="-3.5"/><marker-descriptions><marker-description marker-id="flag-red" description="风险"/><marker-description marker-id="flag-green" description="可行"/></marker-descriptions></legend></sheet>"#,
+    );
+    let empty = r#"</sheet><extensions><extension provider="org.xmind.ui.presentation.stories"/></extensions>"#;
+    let xml = xml.replace("</sheet>", empty);
+    let comments = r#"<comments><comment object-id="s"><content>写给画布</content></comment><comment object-id="root"><content>写给主题</content></comment></comments>"#;
+    let raw = package(&[
+        ("content.xml", xml.as_bytes()),
+        ("comments.xml", comments.as_bytes()),
+        ("markers/markerSheet.xml", b"<marker-sheet/>"),
+        ("attachments/a.wav", b"WAV"),
+    ]);
+    let converted = convert_legacy(&raw).unwrap();
+    assert_eq!(
+        converted.document.sheets()[0].extra["legend"],
+        json!({"visibility": "visible", "position": {"x": 12, "y": -3.5},
+            "markers": {"flag-green": {"name": "可行"}, "flag-red": {"name": "风险"}}})
+    );
+    let expected = [
+        ("不属于任何主题的批注", 1),
+        ("扩展里的附件", 1),
+        ("自定义标记的图片", 1),
+    ];
+    assert_eq!(
+        converted.skipped,
+        expected.map(|(k, n)| (k.to_owned(), n)).into()
+    );
+}
+
 #[test]
 fn damaged_details_do_not_lose_topics() {
     // 真实文件里出现过：非法字符引用、重复的主题 ID、缺失的附件、找不到的样式。
