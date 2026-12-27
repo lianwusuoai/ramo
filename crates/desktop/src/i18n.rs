@@ -111,6 +111,12 @@ pub fn tr(key: &str) -> &str {
     ENGINE_TEXT.get(key).map_or(key, engine)
 }
 
+/// 「逻辑图·向右」这类拼起来的名字，按「·」两边分别翻译。
+pub(crate) fn tr_parts(name: &str) -> String {
+    let parts: Vec<&str> = name.split('·').map(tr).collect();
+    parts.join("·")
+}
+
 /// 从模板依次取占位符。插入的文件名或标题即使包含大括号也不会被再次解释。
 pub fn message(key: &str, values: &[&dyn Display]) -> String {
     use std::fmt::Write;

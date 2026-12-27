@@ -188,7 +188,7 @@ pub(crate) fn balance_in(
         if !current {
             apply(s, root, Some("org.xmind.ui.map.clockwise".into()))?;
         }
-        return super::palette::apply(s, page, name).map(|mut value| {
+        return super::palette::apply(s, page, name, args).map(|mut value| {
             value["enabled"] = json!(true);
             value
         });

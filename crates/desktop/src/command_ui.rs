@@ -216,6 +216,11 @@ fn choices(id: &str, param: &str) -> Option<&'static [(&'static str, &'static st
             ("grid", "网格"),
             ("treeTable", "树型表格"),
         ],
+        ("theme.clearOwnStyles", "scope") => &[
+            ("colors", "只清颜色"),
+            ("shapes", "只清形状和线形"),
+            ("all", "全部样式"),
+        ],
         ("structure.mindMap", "variant") => &[
             ("clockwise", "顺时针"),
             ("anticlockwise", "逆时针"),

@@ -8,7 +8,7 @@ use crate::{CommandError, Session};
 use mm_model::Op;
 use serde_json::{Value, json};
 
-const DEFAULT_FOR_NEW_KEY: &str = "defaultThemeForNew";
+use super::look::DEFAULT_FOR_NEW as DEFAULT_FOR_NEW_KEY;
 
 fn target_topic(
     session: &Session,
@@ -64,7 +64,7 @@ fn apply_structure(
     }))
 }
 
-/// 1. `theme.defaultForNew`：控制新建文档时是否沿用上次的骨架与配色。
+/// 1. `theme.defaultForNew`：指定新建导图用的骨架与配色。
 pub(super) fn theme_default_for_new(
     session: &mut Session,
     args: &Args,

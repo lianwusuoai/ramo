@@ -2173,6 +2173,12 @@ fn separate_floating_branches(doc: &Document, tree: &mut Tree, anchor: &mut [(f3
         .map(|(i, n)| (n.topic, i))
         .collect();
     let mut start = 0;
+    // 灵活自由主题：放在哪就是哪，不推开（字段见 docs/format/02，规则未经原版确认）。
+    let flexible = doc
+        .sheet_of(tree.nodes[0].topic)
+        .and_then(|i| doc.sheets()[i].extra.get("floatingTopicFlexible"))
+        .and_then(|v| v.as_bool())
+        == Some(true);
     let overlap = doc
         .sheet_of(tree.nodes[0].topic)
         .and_then(|i| doc.sheets()[i].extra.get("topicOverlapping"))
@@ -2212,7 +2218,8 @@ fn separate_floating_branches(doc: &Document, tree: &mut Tree, anchor: &mut [(f3
             .map(Placed::occupied)
             .reduce(|a, b| a.union(&b))
             .unwrap_or_default();
-        if let Some(area) = occupied
+        if !flexible
+            && let Some(area) = occupied
             && area.intersects(&bounds)
             && previous.iter().any(|node| {
                 node.aux.is_none()

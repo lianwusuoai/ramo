@@ -1320,6 +1320,7 @@ impl Session {
         let tabs = self.take_tabs(self.new_blank());
         self.active = tabs.len();
         self.inactive = tabs;
+        self.dress_new();
         self.apply_default_zoom();
     }
 

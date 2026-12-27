@@ -82,6 +82,19 @@ pub(crate) fn family(face: &Face, installed: bool) -> FontFamily {
     )
 }
 
+/// 系统里装了的字体名，按名字排序。
+pub(crate) fn families() -> &'static [String] {
+    static NAMES: LazyLock<Vec<String>> = LazyLock::new(|| {
+        let mut system = SYSTEM.lock().unwrap_or_else(PoisonError::into_inner);
+        let names = system.collection.family_names();
+        let mut names: Vec<String> = names.map(str::to_string).collect();
+        names.sort();
+        names.dedup();
+        names
+    });
+    &NAMES
+}
+
 /// 找到的字体不够粗，要不要错开再画一遍。字体装好之后才有结果。
 pub(crate) fn needs_faux_bold(face: &Face, installed: bool, text: &str) -> bool {
     if face.weight < 600 {

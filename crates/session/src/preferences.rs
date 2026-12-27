@@ -256,6 +256,10 @@ impl Session {
         let data = read(&path);
         self.prefs.path = Some(path);
         self.prefs.data = data?;
+        // 程序一启动就在的那张空白导图，也按设置套上风格。
+        if self.is_untouched_blank() {
+            self.dress_new();
+        }
         self.apply_default_zoom();
         Ok(())
     }

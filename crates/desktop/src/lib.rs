@@ -64,6 +64,8 @@ mod review;
 mod rules_window;
 mod search;
 mod spelling;
+mod style_prefs;
+mod style_window;
 mod system_clipboard;
 mod system_setup;
 mod temp_files;
@@ -127,6 +129,7 @@ pub enum Action {
     Record,
     Kanban,
     Totals,
+    StyleEditor,
     NextPlace,
     OpenPath(PathBuf),
     Save,
@@ -1044,6 +1047,9 @@ impl App {
         match self.run_window(id, &args) {
             Ok(value) => {
                 self.status = None;
+                if let Some(ask) = style_prefs::Ask::from_result(&value, self.sheet) {
+                    self.tool = Some(file_tools::Tool::OwnStyles(ask));
+                }
                 Some(value)
             }
             Err(error) => {
@@ -2383,6 +2389,7 @@ impl App {
             }
             Action::ColorRules => self.open_rules(),
             Action::Totals => self.tool = Some(file_tools::Tool::Totals),
+            Action::StyleEditor => self.open_style_editor(),
             Action::NextPlace => self.next_place(),
             Action::FindCommand => self.open_help(help::HelpView::Finder {
                 query: String::new(),
@@ -4345,6 +4352,7 @@ impl App {
             {
                 self.run("pref.updateReminder", json!({"enabled": remind}));
             }
+            style_prefs::preferences(self, ui);
             quick::preferences(self, ui);
             ui.add_space(8.0);
             ui.button(tr("完成设置")).clicked()

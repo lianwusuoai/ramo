@@ -3,16 +3,19 @@
 use super::{
     Args,
     fields::{Owner, set_field},
-    flag, id_of, sheet, text, topic,
+    flag, id_of, look,
+    own_style::{Scope, settle},
+    palette::Colors,
+    sheet, text, topic,
 };
 use crate::{CommandError, Session};
+use mm_layout::Color;
 use mm_model::Op;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 const CUSTOM_COLOR_THEMES_KEY: &str = "customColorThemes";
 const FAVORITE_COLORS_KEY: &str = "favoriteColorThemes";
 const CUSTOM_THEMES_KEY: &str = "customThemes";
-const THEME_EDITOR_PREVIEW_KEY: &str = "themeEditorPreview";
 
 // ---- 1. tools.quickEntry ----
 
@@ -60,66 +63,19 @@ pub(super) fn quick_entry(session: &mut Session, args: &Args) -> Result<Value, C
 
 pub(super) fn theme_skeleton(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
     let sheet_idx = sheet(session, args)?;
-    let root = session.doc().sheets()[sheet_idx].root;
-    let skeleton = text(args, "skeleton")
+    let name = text(args, "skeleton")
         .ok_or_else(|| CommandError::BadArgs("缺少骨架名称 skeleton".into()))?;
-    let (structure_id, hand_drawn) = match skeleton {
-        "mindMap-classic" | "mindMap" => ("org.xmind.ui.map.clockwise", false),
-        "mindMap-handDrawn" => ("org.xmind.ui.map.clockwise", true),
-        "logic-right" | "logic" => ("org.xmind.ui.logic.right", false),
-        "brace-right" | "brace" => ("org.xmind.ui.brace.right", false),
-        "org-down" | "org" => ("org.xmind.ui.org-chart.down", false),
-        "tree-right" | "tree" => ("org.xmind.ui.tree.right", false),
-        "timeline-horizontal" | "timeline" => ("org.xmind.ui.timeline.horizontal", false),
-        "fishbone-left" | "fishbone" => ("org.xmind.ui.fishbone.leftHeaded", false),
-        "treeTable" => ("org.xmind.ui.treetable", false),
-        "matrix" => ("org.xmind.ui.spreadsheet", false),
-        "grid" => ("org.xmind.ui.grid", false),
-        other => {
-            return Err(CommandError::BadArgs(format!("未知骨架 {other}")));
-        }
-    };
-
-    session.apply(Op::SetStructure {
-        topic: root,
-        structure: Some(structure_id.into()),
-    })?;
-
-    let mut theme = session.doc().sheets()[sheet_idx]
-        .extra
-        .get("theme")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default();
-    theme.insert("skeletonId".into(), json!(skeleton));
-    if hand_drawn {
-        let mut map_obj = theme
-            .get("map")
-            .and_then(Value::as_object)
-            .cloned()
-            .unwrap_or_default();
-        let mut props = map_obj
-            .get("properties")
-            .and_then(Value::as_object)
-            .cloned()
-            .unwrap_or_default();
-        props.insert("line-tapered".into(), json!("none"));
-        props.insert("border-line-pattern".into(), json!("handdrawn-solid"));
-        map_obj.insert("properties".into(), Value::Object(props));
-        theme.insert("map".into(), Value::Object(map_obj));
-    }
-    set_field(
-        session,
-        Owner::Sheet(sheet_idx),
-        "theme",
-        Some(Value::Object(theme)),
-    )?;
-
+    let skeleton = super::skeletons::find(name)
+        .ok_or_else(|| CommandError::BadArgs(format!("未知骨架 {name}")))?;
+    look::put_on(session, sheet_idx, skeleton)?;
+    let own = settle(session, sheet_idx, Scope::Shapes, args)?;
+    look::remember(session, "skeleton", skeleton.id);
     Ok(json!({
         "sheetIndex": sheet_idx,
-        "skeleton": skeleton,
-        "structure": structure_id,
-        "handDrawn": hand_drawn,
+        "skeleton": skeleton.id,
+        "structure": skeleton.structure_id(),
+        "handDrawn": skeleton.hand_drawn,
+        "ownStyles": own,
     }))
 }
 
@@ -130,37 +86,56 @@ pub(super) fn theme_color_theme(session: &mut Session, args: &Args) -> Result<Va
     let theme_id =
         text(args, "id").ok_or_else(|| CommandError::BadArgs("缺少配色方案 id".into()))?;
 
-    let resolved = if let Some(p) = super::PALETTES.iter().find(|p| p.id == theme_id) {
-        Some((p.paper.to_string(), p.lines.to_string(), p.ink.to_string()))
-    } else {
-        session
-            .preference(CUSTOM_COLOR_THEMES_KEY)
-            .and_then(Value::as_array)
-            .and_then(|arr| {
-                arr.iter()
-                    .find(|item| item.get("id").and_then(Value::as_str) == Some(theme_id))
-            })
-            .and_then(|item| {
-                let colors = item.get("colors")?.as_array()?;
-                let bg = colors.first()?.as_str()?.to_string();
-                let ink = colors.get(1)?.as_str()?.to_string();
-                let branches: Vec<&str> = colors.iter().skip(2).filter_map(Value::as_str).collect();
-                Some((bg, branches.join(" "), ink))
-            })
-    };
-
-    let (paper, lines, ink) =
-        resolved.ok_or_else(|| CommandError::BadArgs(format!("找不到配色方案 {theme_id}")))?;
-
-    apply_color_palette_to_sheet(session, sheet_idx, theme_id, &paper, &lines, &ink)?;
+    let colors = colors_of(session, theme_id)
+        .ok_or_else(|| CommandError::BadArgs(format!("找不到配色方案 {theme_id}")))?;
+    super::palette::recolor(session, sheet_idx, Some(theme_id), &colors)?;
+    let own = settle(session, sheet_idx, Scope::Colors, args)?;
+    look::remember(session, "colorTheme", theme_id);
 
     Ok(json!({
         "sheetIndex": sheet_idx,
         "id": theme_id,
-        "background": paper,
-        "lines": lines,
-        "ink": ink,
+        "background": colors.paper,
+        "lines": colors.lines,
+        "ink": colors.ink,
+        "ownStyles": own,
     }))
+}
+
+/// 内置或自定义配色。自定义配色的六个颜色依次是底色、墨色和四条分支线色。
+pub(super) fn colors_of(session: &Session, id: &str) -> Option<Colors> {
+    if let Some(p) = super::PALETTES.iter().find(|p| p.id == id) {
+        return Some(p.colors());
+    }
+    let item = saved(session, CUSTOM_COLOR_THEMES_KEY, id)?;
+    let list = item.get("colors")?.as_array()?;
+    let colors: Vec<&str> = list.iter().filter_map(Value::as_str).collect();
+    let [paper, ink, lines @ ..] = colors.as_slice() else {
+        return None;
+    };
+    Some(Colors {
+        paper: (*paper).into(),
+        ink: (*ink).into(),
+        main: tint(lines.first()?, paper)?,
+        lines: lines.join(" "),
+    })
+}
+
+/// 分支主题的浅底：两成线色铺在底色上。
+fn tint(line: &str, paper: &str) -> Option<String> {
+    let (line, paper) = (Color::parse(line)?, Color::parse(paper)?);
+    Some(line.with_alpha(0.2).over(paper).to_hex())
+}
+
+fn saved<'a>(session: &'a Session, key: &str, id: &str) -> Option<&'a Value> {
+    let list = session.preference(key)?.as_array()?;
+    list.iter()
+        .find(|item| item.get("id").and_then(Value::as_str) == Some(id))
+}
+
+/// 存下来的自定义风格。
+pub(super) fn saved_theme(session: &Session, id: &str) -> Option<Value> {
+    saved(session, CUSTOM_THEMES_KEY, id).cloned()
 }
 
 // ---- 4. theme.smartColorTheme ----
@@ -187,13 +162,21 @@ pub(super) fn theme_smart_color_theme(
     let lines = format!("{c1} {c2} {c3} {c4}");
     let ink = "#111827";
 
-    apply_color_palette_to_sheet(session, sheet_idx, "smart", &paper, &lines, ink)?;
+    let colors = Colors {
+        main: tint(&c1, &paper).unwrap_or_else(|| paper.clone()),
+        paper: paper.clone(),
+        ink: ink.into(),
+        lines,
+    };
+    super::palette::recolor(session, sheet_idx, Some("smart"), &colors)?;
+    let own = settle(session, sheet_idx, Scope::Colors, args)?;
 
     Ok(json!({
         "sheetIndex": sheet_idx,
         "seed": seed,
         "background": paper,
         "colors": [c1, c2, c3, c4],
+        "ownStyles": own,
     }))
 }
 
@@ -311,7 +294,7 @@ pub(super) fn theme_custom_theme(
         .map(str::to_string)
         .unwrap_or_else(|| format!("theme-{}", session.fresh_id()));
 
-    let theme_obj = json!({
+    let mut theme_obj = json!({
         "id": id,
         "title": name,
         "map": {
@@ -327,6 +310,10 @@ pub(super) fn theme_custom_theme(
             }
         },
     });
+
+    if let Some(changes) = args.get("properties").and_then(Value::as_object) {
+        super::theme_sample::merge(&mut theme_obj, changes)?;
+    }
 
     let mut saved = session
         .preference(CUSTOM_THEMES_KEY)
@@ -381,6 +368,7 @@ pub(super) fn theme_create_from_current(
         .get("theme")
         .and_then(Value::as_object)
         .cloned()
+        .or_else(|| mm_layout::builtin_theme().as_object().cloned())
         .unwrap_or_default();
     snapshot.insert("id".into(), json!(id));
     snapshot.insert("title".into(), json!(name));
@@ -413,19 +401,14 @@ pub(super) fn theme_custom_list(session: &mut Session, args: &Args) -> Result<Va
         .unwrap_or_default();
 
     if let Some(apply_id) = text(args, "applyId") {
-        let found = saved
-            .iter()
-            .find(|t| t.get("id").and_then(Value::as_str) == Some(apply_id))
-            .cloned()
+        let found = saved_theme(session, apply_id)
             .ok_or_else(|| CommandError::BadArgs(format!("找不到自定义风格 {apply_id}")))?;
-        set_field(
-            session,
-            Owner::Sheet(sheet_idx),
-            "theme",
-            Some(found.clone()),
-        )?;
+        set_field(session, Owner::Sheet(sheet_idx), "theme", Some(found))?;
+        let own = settle(session, sheet_idx, Scope::All, args)?;
+        look::remember(session, "customTheme", apply_id);
         return Ok(json!({
             "applied": apply_id,
+            "ownStyles": own,
             "sheetIndex": sheet_idx,
             "themes": saved,
         }));
@@ -435,77 +418,6 @@ pub(super) fn theme_custom_list(session: &mut Session, args: &Args) -> Result<Va
         "count": saved.len(),
         "themes": saved,
     }))
-}
-
-// ---- 10. theme.themeEditor.preview ----
-
-pub(super) fn theme_editor_preview(
-    session: &mut Session,
-    args: &Args,
-) -> Result<Value, CommandError> {
-    let category = text(args, "category").unwrap_or("topic");
-    if !matches!(
-        category,
-        "topic" | "boundary" | "relationship" | "summary" | "map"
-    ) {
-        return Err(CommandError::BadArgs(format!(
-            "category 应为 topic/boundary/relationship/summary/map，收到 {category}"
-        )));
-    }
-    let enabled = flag(args, "enabled").unwrap_or(true);
-    let overrides = args.get("properties").cloned().unwrap_or_else(|| json!({}));
-
-    let state = json!({
-        "enabled": enabled,
-        "category": category,
-        "properties": overrides,
-    });
-    session.set_preference(THEME_EDITOR_PREVIEW_KEY, state.clone())?;
-    Ok(state)
-}
-
-fn apply_color_palette_to_sheet(
-    session: &mut Session,
-    sheet_idx: usize,
-    id: &str,
-    paper: &str,
-    lines: &str,
-    ink: &str,
-) -> Result<(), CommandError> {
-    let mut theme = session.doc().sheets()[sheet_idx]
-        .extra
-        .get("theme")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default();
-    theme.insert("colorThemeId".into(), json!(id));
-
-    let mut map_obj = theme
-        .get("map")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default();
-    let mut props = map_obj
-        .get("properties")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default();
-    props.insert("svg:fill".into(), json!(paper));
-    props.insert("multi-line-colors".into(), json!(lines));
-    map_obj.insert("properties".into(), Value::Object(props));
-    theme.insert("map".into(), Value::Object(map_obj));
-
-    let mut central = Map::new();
-    central.insert("properties".into(), json!({ "fo:color": ink }));
-    theme.insert("centralTopic".into(), Value::Object(central));
-
-    set_field(
-        session,
-        Owner::Sheet(sheet_idx),
-        "theme",
-        Some(Value::Object(theme)),
-    )?;
-    Ok(())
 }
 
 fn parse_hex_rgb(s: &str) -> Option<(u8, u8, u8)> {

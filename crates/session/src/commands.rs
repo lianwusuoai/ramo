@@ -60,8 +60,10 @@ mod web_page;
 pub use review::Review;
 mod link_fetch;
 mod link_image;
+mod look;
 mod map_format;
 mod office;
+mod own_style;
 mod raster;
 pub(crate) use raster::{render_thumbnail, thumbnail_supported};
 mod relationship;
@@ -72,12 +74,14 @@ pub use resources::{attachment_entry, display_image_bytes, topic_image_entry};
 mod palette;
 pub use link_fetch::{FetchedPage, fetch_page};
 pub use palette::PALETTES;
+pub use skeletons::{SKELETONS, Skeleton};
 pub use updates::latest_release;
 mod pdf;
 mod pitch;
 pub use pitch::{Pitch, PitchOptions, Slide};
 mod selection;
 mod sheet_fields;
+mod skeletons;
 pub(super) mod structure;
 pub use structure::auto_balance;
 // zone.autoFit 持续重算尾钩（P1 #208，供 Session::run_internal 事务收尾调用）。
@@ -99,6 +103,7 @@ mod task_ext;
 pub(crate) mod tasks;
 mod templates;
 mod theme_ext;
+mod theme_sample;
 mod tools_ext;
 mod topic_edit;
 mod transfer;
@@ -309,6 +314,11 @@ const DISCARD_FORMAT: ParamSpec = opt(
     "discardFormatting",
     ParamKind::Bool,
     "笔记带格式时，确认丢掉格式改为纯文本",
+);
+const OWN_STYLES: ParamSpec = opt(
+    "ownStyles",
+    ParamKind::Text,
+    "主题自己改过的样式怎么办：keep 保留、overwrite 改成新风格；不填按设置 pref.themeChangeAction",
 );
 const ENABLED: ParamSpec = opt("enabled", ParamKind::Bool, "打开还是关闭，不填则切换");
 const OVERWRITE: ParamSpec = opt("overwrite", ParamKind::Bool, "目标已存在时覆盖");
@@ -5202,6 +5212,7 @@ static REGISTRY: &[CommandSpec] = &[
                 ParamKind::Text,
                 "应用原创方案 bay 海湾、mist 松雾或 clay 陶土。保留手动背景及主题样式，与 value 互斥",
             ),
+            OWN_STYLES,
         ],
         run: sheet_fields::background,
     },
@@ -6590,6 +6601,7 @@ static REGISTRY: &[CommandSpec] = &[
                 "骨架名，如 mindMap-classic/mindMap-handDrawn/logic-right/org-down 等",
             ),
             SHEET,
+            OWN_STYLES,
         ],
         run: theme_ext::theme_skeleton,
     },
@@ -6604,6 +6616,7 @@ static REGISTRY: &[CommandSpec] = &[
                 "配色方案 ID（bay/mist/clay 或自定义 ID）",
             ),
             SHEET,
+            OWN_STYLES,
         ],
         run: theme_ext::theme_color_theme,
     },
@@ -6614,6 +6627,7 @@ static REGISTRY: &[CommandSpec] = &[
         params: &[
             opt("seed", ParamKind::Text, "#RRGGBB 主色，默认 #2563EB"),
             SHEET,
+            OWN_STYLES,
         ],
         run: theme_ext::theme_smart_color_theme,
     },
@@ -6645,6 +6659,11 @@ static REGISTRY: &[CommandSpec] = &[
             opt("background", ParamKind::Text, "画布背景色，默认 #FFFFFF"),
             opt("primaryColor", ParamKind::Text, "主色，默认 #2563EB"),
             opt(
+                "properties",
+                ParamKind::Json,
+                "各类对象的样式 {类: {键: 值}}，类如 centralTopic/mainTopic/subTopic/boundary/relationship/map，可先用 theme.themeEditor.preview 试",
+            ),
+            opt(
                 "apply",
                 ParamKind::Bool,
                 "是否立即应用到当前画布，默认 true",
@@ -6667,27 +6686,52 @@ static REGISTRY: &[CommandSpec] = &[
         params: &[
             opt("applyId", ParamKind::Text, "可选要应用的自定义风格 ID"),
             SHEET,
+            OWN_STYLES,
         ],
         run: theme_ext::theme_custom_list,
     },
     CommandSpec {
+        id: "theme.clearOwnStyles",
+        title: "让主题跟回画布风格：清掉主题自己改过的颜色或全部样式（可撤销）",
+        effect: Effect::Edit,
+        params: &[
+            SHEET,
+            opt(
+                "scope",
+                ParamKind::Text,
+                "colors（默认）只清颜色；shapes 只清形状和线形；all 清掉全部自己改的样式",
+            ),
+        ],
+        run: own_style::clear_all,
+    },
+    CommandSpec {
         id: "theme.themeEditor.preview",
-        title: "设置风格编辑器预览类别（topic/boundary/relationship/summary/map）与预览属性",
-        effect: Effect::View,
+        title: "预览风格：把改动并进当前风格，画在小样图上返回图片，不改导图",
+        effect: Effect::Query,
         params: &[
             opt(
                 "category",
                 ParamKind::Text,
-                "topic（默认）/boundary/relationship/summary/map",
+                "properties 只写一类时是哪一类：topic（默认，即分支主题）/central/main/sub/floating/callout/summaryTopic/boundary/relationship/summary/map",
             ),
             ENABLED,
-            opt("properties", ParamKind::Json, "预览样式属性对象"),
+            opt(
+                "properties",
+                ParamKind::Json,
+                "要试的样式：{键: 值}，或 {类: {键: 值}}，如 {\"mainTopic\": {\"svg:fill\": \"#FFEEDD\"}}",
+            ),
+            opt(
+                "id",
+                ParamKind::Text,
+                "从哪个自定义风格开始，默认当前画布的风格",
+            ),
+            SHEET,
         ],
-        run: theme_ext::theme_editor_preview,
+        run: theme_sample::preview,
     },
     CommandSpec {
         id: "theme.defaultForNew",
-        title: "设置或切换新建文档时使用上次的骨架与配色",
+        title: "指定新建导图用的骨架与配色，或打开、关闭它。沿用上次的风格用 pref.lastTheme",
         effect: Effect::View,
         params: &[
             ENABLED,
@@ -7945,6 +7989,7 @@ fn file_new(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
         return Err(CommandError::Unsaved);
     }
     session.replace_with(session.new_blank());
+    session.dress_new();
     doc_stats(session, &Args::new())
 }
 

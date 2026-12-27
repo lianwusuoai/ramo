@@ -17,6 +17,8 @@ pub(crate) enum Tool {
     Rules(crate::rules_window::RulesForm),
     /// 花费和工时汇总。
     Totals,
+    Style(crate::style_window::StyleForm),
+    OwnStyles(crate::style_prefs::Ask),
 }
 
 /// 打开加密文件时输入密码。
@@ -252,6 +254,8 @@ impl App {
             Tool::Shot(form) => self.shot_window(ctx, form).map(Tool::Shot),
             Tool::Rules(form) => self.rules_window(ctx, form).map(Tool::Rules),
             Tool::Totals => self.totals_window(ctx).then_some(Tool::Totals),
+            Tool::Style(form) => self.style_window(ctx, form).map(Tool::Style),
+            Tool::OwnStyles(ask) => self.own_style_window(ctx, ask).map(Tool::OwnStyles),
         };
         // 窗口里的动作可能已经打开了另一个窗口。
         if self.tool.is_none() {

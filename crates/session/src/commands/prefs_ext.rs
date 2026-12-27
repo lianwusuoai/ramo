@@ -40,7 +40,7 @@ pub(super) fn pref_quick_hotkey(session: &mut Session, args: &Args) -> Result<Va
 
 /// 4. `pref.lastTheme`：新建空白导图使用上次的骨架和配色。
 pub(super) fn pref_last_theme(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
-    toggle_bool_pref(session, args, "lastTheme", false)
+    toggle_bool_pref(session, args, super::look::LAST_THEME, false)
 }
 
 /// 5. `pref.cjkFont`：默认中日韩字体（空串或省略恢复系统默认）。

@@ -143,25 +143,64 @@ pub const PALETTES: &[Palette] = &[
     },
 ];
 
+/// 一套配色的四样东西，内置和自定义的配色都换成它再上色。
+pub(super) struct Colors {
+    pub paper: String,
+    pub ink: String,
+    pub main: String,
+    pub lines: String,
+}
+
+impl Palette {
+    pub(super) fn colors(&self) -> Colors {
+        Colors {
+            paper: self.paper.into(),
+            ink: self.ink.into(),
+            main: self.main.into(),
+            lines: self.lines.into(),
+        }
+    }
+}
+
+/// 给画布风格换颜色，形状、线形和字体不动。
+pub(super) fn recolor(
+    s: &mut Session,
+    index: usize,
+    id: Option<&str>,
+    colors: &Colors,
+) -> Result<bool, CommandError> {
+    let owner = Owner::Sheet(index);
+    let mut theme = load_theme(s, owner)?;
+    paint(&mut theme, colors)?;
+    if let (Some(id), Some(map)) = (id, theme.as_object_mut()) {
+        map.insert("colorThemeId".into(), json!(id));
+    }
+    set_field(s, owner, "theme", Some(theme))
+}
+
 pub(super) fn apply(
     s: &mut Session,
     index: usize,
     palette_id: &str,
+    args: &super::Args,
 ) -> Result<Value, CommandError> {
     let palette = PALETTES
         .iter()
         .find(|p| p.id == palette_id)
         .ok_or_else(|| CommandError::BadArgs(format!("未知配色方案 {palette_id}")))?;
 
-    let owner = Owner::Sheet(index);
-    let mut theme = load_theme(s, owner)?;
-
-    paint(&mut theme, palette)?;
-    let changed = set_field(s, owner, "theme", Some(theme))?;
-    Ok(json!({"sheetIndex":index,"palette":palette.id,"changed":changed}))
+    let changed = recolor(s, index, None, &palette.colors())?;
+    let own = super::own_style::settle(s, index, super::own_style::Scope::Colors, args)?;
+    super::look::remember(s, "colorTheme", palette.id);
+    Ok(json!({"sheetIndex":index,"palette":palette.id,"changed":changed,"ownStyles":own}))
 }
 
-fn put(theme: &mut Value, class: &str, key: &str, value: &str) -> Result<(), CommandError> {
+pub(super) fn put(
+    theme: &mut Value,
+    class: &str,
+    key: &str,
+    value: &str,
+) -> Result<(), CommandError> {
     let props = theme
         .as_object_mut()
         .ok_or_else(|| unknown_shape("theme"))?
@@ -182,18 +221,22 @@ fn put(theme: &mut Value, class: &str, key: &str, value: &str) -> Result<(), Com
     Ok(())
 }
 
-fn paint(theme: &mut Value, p: &Palette) -> Result<(), CommandError> {
-    put(theme, "map", "svg:fill", p.paper)?;
-    put(theme, "map", "multi-line-colors", p.lines)?;
-    put(theme, "centralTopic", "svg:fill", p.ink)?;
+fn paint(theme: &mut Value, p: &Colors) -> Result<(), CommandError> {
+    put(theme, "map", "svg:fill", &p.paper)?;
+    put(theme, "map", "multi-line-colors", &p.lines)?;
+    put(theme, "centralTopic", "svg:fill", &p.ink)?;
     // 深色配色的墨色是浅的，中心主题的字反过来用底色。
-    let light_ink = mm_layout::Color::parse(p.ink).is_some_and(|c| !c.is_dark());
-    let on_ink = if light_ink { p.paper } else { "#FFFFFF" };
+    let light_ink = mm_layout::Color::parse(&p.ink).is_some_and(|c| !c.is_dark());
+    let on_ink = if light_ink {
+        p.paper.as_str()
+    } else {
+        "#FFFFFF"
+    };
     put(theme, "centralTopic", "fo:color", on_ink)?;
-    put(theme, "centralTopic", "line-color", p.ink)?;
-    put(theme, "mainTopic", "svg:fill", p.main)?;
-    put(theme, "mainTopic", "fo:color", p.ink)?;
-    put(theme, "subTopic", "fo:color", p.ink)?;
+    put(theme, "centralTopic", "line-color", &p.ink)?;
+    put(theme, "mainTopic", "svg:fill", &p.main)?;
+    put(theme, "mainTopic", "fo:color", &p.ink)?;
+    put(theme, "subTopic", "fo:color", &p.ink)?;
     Ok(())
 }
 

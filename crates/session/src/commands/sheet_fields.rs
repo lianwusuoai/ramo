@@ -42,7 +42,7 @@ pub(super) fn background(session: &mut Session, args: &Args) -> Result<Value, Co
         if args.contains_key("value") {
             return Err(CommandError::BadArgs("请单独指定背景色或配色方案".into()));
         }
-        return super::palette::apply(session, index, id);
+        return super::palette::apply(session, index, id, args);
     }
     let value = text(args, "value").map(color).transpose()?;
     set_style(session, Owner::Sheet(index), "svg:fill", value)?;
