@@ -115,6 +115,7 @@ glyphs! {
     Shield: "shield",
     ArrowLeft: "fatLeftArrow",
     ArrowRight: "fatRightArrow",
+    Chevron: "ramo.chevron",
     Label: "label",
     Bookmark: "bookmark",
     Cloud: "simpleCloud" | "cloud" | "newcloud",
@@ -367,6 +368,12 @@ pub struct TopicStyle {
     /// 本主题发出的分支线画成渐细（docs/format/05 §1.7：只有中心主题，且画布
     /// line-tapered 为 tapered）。
     pub tapered: bool,
+    /// 自定义父子间距，单位为画布坐标。
+    pub parent_gap: Option<u16>,
+    /// 自定义同级间距，单位为画布坐标。
+    pub sibling_gap: Option<u16>,
+    /// 自定义内边距，单位为画布坐标。
+    pub padding: Option<u16>,
     /// 画布处于紧凑模式（compactLayoutModeLevel 为 "Second"，docs/format/05 §1.3），
     /// 间距和内边距查紧凑表。
     pub compact: bool,
@@ -885,6 +892,13 @@ fn compute(
         Some(value) => Color::parse(value),
         None => Some(Color::BLACK),
     };
+    let gap = |key: &str| {
+        own?.get(key)?
+            .as_str()?
+            .parse::<u16>()
+            .ok()
+            .filter(|&n| n <= 512)
+    };
     let border_width_raw = get("border-line-width");
     let border_width = match border_width_raw.as_deref() {
         Some("inherited") => line_width,
@@ -986,6 +1000,9 @@ fn compute(
                 .as_deref()
                 == Some("tapered"),
         extra_markers: Vec::new(),
+        parent_gap: gap("ramo.parentGap"),
+        sibling_gap: gap("ramo.siblingGap"),
+        padding: gap("ramo.padding"),
         compact: cascade.compact,
     }
 }

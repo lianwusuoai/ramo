@@ -209,9 +209,15 @@ fn class_controls(ui: &mut egui::Ui, class: &str, theme: Option<&Value>) -> Chan
             row(ui, tr("填充颜色"), "svg:fill");
             row(ui, tr("文字颜色"), "fo:color");
             row(ui, tr("边框颜色"), "border-line-color");
-            let shape = now("shape-class").map(|s| s.rsplit('.').next().unwrap_or(s));
+            let shape = now("shape-class").map(|s| s.trim_start_matches("org.xmind.topicShape."));
             if let Some(value) = choice(ui, tr("形状"), shape, SHAPES, "默认") {
-                let value = value.map(|v| format!("org.xmind.topicShape.{v}"));
+                let value = value.map(|v| {
+                    if v == "ramo.chevron" {
+                        v
+                    } else {
+                        format!("org.xmind.topicShape.{v}")
+                    }
+                });
                 change = Some(("shape-class", value));
             }
         }

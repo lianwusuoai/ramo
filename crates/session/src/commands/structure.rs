@@ -18,6 +18,7 @@ const PREFIX: &str = "org.xmind.ui.";
 /// 含义不明的 ice-cream-pancake 也不提供。
 const STRUCTURES: &[&str] = &[
     "map",
+    "ramo.radial",
     "map.clockwise",
     "map.anticlockwise",
     "map.unbalanced",
@@ -74,7 +75,11 @@ pub(super) fn set(session: &mut Session, args: &Args) -> Result<Value, CommandEr
             STRUCTURES.join("、")
         )));
     }
-    let structure = format!("{PREFIX}{short}");
+    let structure = if short == "ramo.radial" {
+        short.to_string()
+    } else {
+        format!("{PREFIX}{short}")
+    };
     apply(session, key, Some(structure.clone()))?;
     Ok(json!({ "structure": structure }))
 }

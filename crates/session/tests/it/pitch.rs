@@ -633,3 +633,27 @@ fn print_outline_only_shows_rows_visible_in_the_outliner() {
         "大纲的首行是中心主题，必须出现在打印里"
     );
 }
+
+#[test]
+fn replaying_large_pitch_does_not_change_file_bytes() {
+    let dir = TempDir::new("pitch-size");
+    let path = dir.path("start.xmind");
+    let copy = dir.path("copy.xmind");
+    let mut s = Session::blank_seeded(7);
+    let root = root(&mut s, 0);
+    let notes = "关键里程碑".repeat(100);
+    for i in 0..256 {
+        add(&mut s, &root, &format!("任务 {i} {notes}"));
+    }
+    ok(&mut s, "file.saveAs", json!({"path":path}));
+    let mut s = Session::open(std::path::Path::new(&path)).unwrap();
+    for _ in 0..10 {
+        assert_eq!(ok(&mut s, "pitch.present", json!({}))["total"], 257);
+        ok(&mut s, "pitch.next", json!({}));
+        ok(&mut s, "pitch.exit", json!({}));
+        assert!(s.view().pitch.is_none());
+        assert!(!s.is_dirty());
+    }
+    ok(&mut s, "file.saveAs", json!({"path":copy}));
+    assert_eq!(std::fs::read(path).unwrap(), std::fs::read(copy).unwrap());
+}

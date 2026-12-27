@@ -5848,3 +5848,163 @@ fn mac_visibility_routes_commands_to_window_without_touching_the_users_desktop()
     );
     assert!(app.session().doc().content_eq(&before));
 }
+
+#[test]
+fn control_wheel_also_zooms_at_the_pointer_without_panning() {
+    for modifiers in [egui::Modifiers::CTRL, egui::Modifiers::COMMAND] {
+        let mut h = harness();
+        let pos = center_of(&h, "中心主题");
+        let before = h.state().view().zoom;
+        h.hover_at(pos);
+        h.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0., 48.),
+            modifiers,
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+        });
+        h.run_steps(20);
+        assert!(h.state().view().zoom > before, "{modifiers:?}");
+        assert!(pos.distance(center_of(&h, "中心主题")) < 1.0);
+    }
+}
+
+#[test]
+fn equal_width_uses_the_selected_visible_nodes_and_one_undo() {
+    let mut h = harness();
+    for (title, x) in [("1", 80.), ("较宽的自由主题", 320.)] {
+        h.state_mut()
+            .run_for_agent(
+                "topic.addFloating",
+                serde_json::json!({"title":title,"x":x,"y":120.})
+                    .as_object()
+                    .unwrap(),
+            )
+            .unwrap();
+    }
+    h.run();
+    h.state_mut().perform(Action::SelectFloating);
+    h.run();
+    let before = doc(&h).clone();
+    let widths = |h: &Harness<'_, App>| {
+        h.state()
+            .layout()
+            .unwrap()
+            .nodes
+            .iter()
+            .skip(1)
+            .map(|n| n.rect.w)
+            .collect::<Vec<_>>()
+    };
+    let old = widths(&h);
+    assert_ne!(old[0], old[1]);
+    assert!(
+        h.state()
+            .menus()
+            .iter()
+            .flat_map(|m| m.entries())
+            .any(|e| e.action == Action::EqualWidth && e.enabled)
+    );
+    h.state_mut().perform(Action::EqualWidth);
+    h.run();
+    assert_eq!(widths(&h), vec![old[0].max(old[1]); 2]);
+    h.state_mut().perform(Action::Undo);
+    h.run();
+    assert!(doc(&h).content_eq(&before));
+}
+
+#[test]
+fn display_switch_keeps_logical_size_and_new_topics_on_screen() {
+    let mut h = harness();
+    let root = root_id(&h);
+    let first = h.state().topic_screen_rect(&root).unwrap();
+    for (scale, x, y) in [(2.0, 1000., 700.), (1.25, 850., 500.), (1.0, 1000., 700.)] {
+        h.set_size(egui::vec2(x, y));
+        h.set_pixels_per_point(scale);
+        h.run();
+        let rect = h.state().topic_screen_rect(&root).unwrap();
+        assert!(
+            (rect.size() - first.size()).length() < 1.,
+            "{scale} {rect:?} {first:?}"
+        );
+        click_at(&mut h, rect.center());
+        assert_eq!(h.state().selected(), Some(root.as_str()));
+        shot(&mut h, &format!("screen-{scale}"));
+    }
+    h.set_size(egui::vec2(850., 500.));
+    h.run();
+    for i in 0..8 {
+        press(&mut h, Key::Tab);
+        assert!(h.state().is_editing());
+        let rect = h
+            .state()
+            .topic_screen_rect(h.state().selected().unwrap())
+            .unwrap();
+        assert!(
+            egui::Rect::from_min_max(egui::pos2(0., 45.), egui::pos2(850., 460.))
+                .contains_rect(rect),
+            "{i}: {rect:?}"
+        );
+        type_text(&mut h, &format!("新建第 {i} 层"));
+        press(&mut h, Key::Enter);
+    }
+}
+
+#[test]
+fn display_fold_badges_open_the_right_branch_after_layout_changes() {
+    let mut h = harness();
+    build_small_tree(&mut h);
+    let root = root_id(&h);
+    let a = id_by_title(&h, "A");
+    let child = id_by_title(&h, "A1");
+    for structure in [
+        "logic.left",
+        "logic.right",
+        "org-chart.down",
+        "org-chart.up",
+        "tree.left",
+        "tree.right",
+        "map.clockwise",
+        "map.anticlockwise",
+        "timeline.horizontal",
+        "timeline.vertical",
+        "fishbone.rightHeaded",
+        "fishbone.leftHeaded",
+    ] {
+        for (cmd, args) in [
+            (
+                "structure.set",
+                serde_json::json!({"topic":root,"structure":structure}),
+            ),
+            (
+                "topic.setFolded",
+                serde_json::json!({"topic":a,"folded":true}),
+            ),
+        ] {
+            h.state_mut()
+                .run_for_agent(cmd, args.as_object().unwrap())
+                .unwrap();
+        }
+        h.run();
+        assert!(h.state().topic_screen_rect(&child).is_none(), "{structure}");
+        let topic = doc(&h).find(&a).unwrap();
+        let n = h
+            .state()
+            .layout()
+            .unwrap()
+            .nodes
+            .iter()
+            .find(|n| n.topic == topic)
+            .unwrap();
+        let (x, y) = n.badge_center(11.);
+        let screen = h.state().topic_screen_rect(&a).unwrap();
+        let badge = screen.min + egui::vec2(x - n.rect.x, y - n.rect.y) * h.state().view().zoom;
+        assert!(!screen.contains(badge), "{structure}");
+        shot(&mut h, &format!("fold-{structure}"));
+        click_at(&mut h, badge);
+        assert!(
+            h.state().topic_screen_rect(&child).is_some(),
+            "{structure} {badge:?}"
+        );
+    }
+}

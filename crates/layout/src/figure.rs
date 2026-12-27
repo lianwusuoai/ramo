@@ -293,6 +293,14 @@ fn glyph(kind: Glyph, r: Rect) -> Figure {
                 (neck, b),
             ])
         }
+        Glyph::Chevron => face(vec![
+            (l, t),
+            (right - slant, t),
+            (right, cy),
+            (right - slant, b),
+            (l, b),
+            (l + slant, cy),
+        ]),
         Glyph::Label => face(vec![
             (l, t),
             (right - slant, t),

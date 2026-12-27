@@ -98,6 +98,7 @@ pub struct ViewState {
     pub rel_view: &'static str,
     /// 加粗选中主题到中心的那条路。
     pub path_highlight: bool,
+    pub bookmark_bar: bool,
     pub sheet_bar: bool,
     pub gantt_open: bool,
     /// 打开着的看板按什么分列。
@@ -155,6 +156,7 @@ impl Default for ViewState {
             smart_guideline: true,
             rel_view: "all",
             path_highlight: false,
+            bookmark_bar: false,
             sheet_bar: true,
             gantt_open: false,
             kanban: None,
@@ -190,6 +192,7 @@ impl Drop for EphemeralDir {
 
 pub struct Session {
     assist: commands::assist::State,
+    recorder: commands::recorded::Recorder,
     last_comparison: Option<String>,
     // 只有活动页持有其他会话，按标签顺序存放，跳过自身位置。
     inactive: Vec<Session>,
@@ -318,6 +321,7 @@ impl Session {
         }
         Self {
             assist: Default::default(),
+            recorder: Default::default(),
             last_comparison: None,
             view: ViewState::default(),
             zoom: 1.0,
@@ -431,6 +435,7 @@ impl Session {
         Ok(Self {
             readable: document.is_some(),
             assist: Default::default(),
+            recorder: Default::default(),
             last_comparison: None,
             view: ViewState::default(),
             zoom: 1.0,
@@ -484,6 +489,7 @@ impl Session {
         Ok(Self {
             readable: document.is_some(),
             assist: Default::default(),
+            recorder: Default::default(),
             last_comparison: None,
             view: ViewState::default(),
             zoom: 1.0,
@@ -680,6 +686,9 @@ impl Session {
         let password = self.password_record().cloned();
         self.txn = Some(Txn::default());
         let result = match (layout, commands::alignment::mode(id)) {
+            (Some(layout), _) if id == "topic.equalWidth" => {
+                commands::alignment::equal_width(self, args, Some(layout))
+            }
             (Some(layout), _) if id == "map.balance" => {
                 commands::structure::balance_in(self, args, Some(layout))
             }
@@ -732,6 +741,9 @@ impl Session {
                         self.assist.record(id, &txn.changes, self.doc.revision());
                     }
                     txn.touched = Touched::of(&self.doc, &txn);
+                    if origin == TxnOrigin::User {
+                        self.recorder.capture(id, args);
+                    }
                     self.history.push(spec.id, spec.title, origin, txn);
                 }
                 Ok(value)

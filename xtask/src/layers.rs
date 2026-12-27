@@ -67,7 +67,7 @@ pub const LAYERS: &[Layer] = &[
     Layer {
         package: "mm-layout",
         level: 2,
-        external: &[],
+        external: &["unicode-bidi"],
     },
     // L3：导出。resvg 和 image（MIT 或 Apache-2.0）用已有纯 Rust 功能集渲染和编解码图片。
     // zip 与 mm-format-xmind 用的是同一个（见 workspace.dependencies），写 docx/xlsx/pptx 包。

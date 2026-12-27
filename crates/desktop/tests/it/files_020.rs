@@ -473,3 +473,204 @@ fn remember_branch_format_after_success_but_not_cancellation() {
         assert!(std::fs::read_to_string(&path).unwrap().contains("A1"));
     }
 }
+
+#[test]
+fn deleting_on_the_left_keeps_selection_on_a_sibling() {
+    let mut h = harness();
+    let root = root_id(&h);
+    let names = ["甲", "乙", "丙", "丁", "戊", "己"];
+    for title in names {
+        h.state_mut()
+            .run_for_agent(
+                "topic.addChild",
+                serde_json::json!({"parent":root,"title":title})
+                    .as_object()
+                    .unwrap(),
+            )
+            .unwrap();
+    }
+    h.run();
+    let center = center_of(&h, "中心主题");
+    let idx = names
+        .iter()
+        .position(|title| center_of(&h, title).x < center.x)
+        .expect("至少一个主题在左侧");
+    let pos = center_of(&h, names[idx]);
+    click_at(&mut h, pos);
+    assert_eq!(
+        h.state().selected(),
+        Some(id_by_title(&h, names[idx]).as_str())
+    );
+    press(&mut h, Key::Delete);
+    assert!(!titles(&h).iter().any(|t| t == names[idx]));
+    let neighbor = names
+        .get(idx + 1)
+        .copied()
+        .unwrap_or_else(|| names[idx - 1]);
+    assert_eq!(
+        h.state().selected(),
+        Some(id_by_title(&h, neighbor).as_str())
+    );
+}
+
+#[test]
+fn read_only_topic_can_be_selected_and_copied_but_not_removed() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../corpus/real/xmind-sdk-javascript-features-legacy.xmind");
+    let mut h = harness();
+    h.state_mut().perform(Action::OpenPath(path));
+    h.run();
+    assert!(matches!(
+        h.state().session().access(),
+        mm_session::Access::ReadOnly(_)
+    ));
+    let before = titles(&h);
+    let title = &before[1];
+    h.state_mut().perform(Action::FitScreen);
+    h.run();
+    let position = center_of(&h, title);
+    assert!(
+        (0.0..730.0).contains(&position.x) && (90.0..680.0).contains(&position.y),
+        "{position:?}"
+    );
+    click_at(&mut h, position);
+    assert_eq!(h.state().selected(), Some(id_by_title(&h, title).as_str()));
+    h.event(egui::Event::Copy);
+    h.step();
+    assert!(
+        h.output().platform_output.commands.iter().any(
+            |cmd| matches!(cmd,egui::OutputCommand::CopyText(text) if text.starts_with(title))
+        )
+    );
+    press(&mut h, Key::Delete);
+    assert_eq!(titles(&h), before);
+    assert!(!h.state().session().is_dirty());
+}
+
+#[test]
+fn long_text_edit_can_be_accepted_undone_and_redone() {
+    let mut h = harness();
+    build_small_tree(&mut h);
+    let long = "第 120 页，校稿时应核对中英文标点（draft）。".repeat(400);
+    press(&mut h, Key::F2);
+    h.event(egui::Event::Paste(long.clone()));
+    h.run();
+    press(&mut h, Key::Enter);
+    assert!(titles(&h).iter().any(|title| title.contains(&long)));
+    press_with(&mut h, Modifiers::COMMAND, Key::Z);
+    assert_eq!(children_of(&h, "中心主题"), ["A", "B"]);
+    press_with(&mut h, Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
+    assert!(titles(&h).iter().any(|title| title.contains(&long)));
+}
+
+#[test]
+fn idle_startup_does_not_raise_the_window() {
+    let mut h = harness();
+    for _ in 0..10 {
+        h.step();
+        for viewport in h.output().viewport_output.values() {
+            assert!(
+                !viewport
+                    .commands
+                    .iter()
+                    .any(|cmd| matches!(cmd, egui::ViewportCommand::Focus))
+            );
+        }
+    }
+}
+
+#[test]
+fn markdown_preview_refreshes_and_leaves_unsaved_work_alone() {
+    fn wait_for(h: &mut Harness<'_, App>, label: &str) {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(25);
+        loop {
+            h.step();
+            if h.query_by_label(label).is_some() {
+                return;
+            }
+            assert!(std::time::Instant::now() < until, "未等到 {label}");
+            std::thread::sleep(std::time::Duration::from_millis(40));
+        }
+    }
+    let path = temp_path("watch.md");
+    std::fs::write(&path, "# 计划\n- 设计").unwrap();
+    let mut h = crate::entries::harness_dialogs(Some(path.clone()), None);
+    build_small_tree(&mut h);
+    let before = titles(&h);
+    let revision = doc(&h).revision();
+    h.state_mut().perform(Action::Run("file.previewMarkdown"));
+    wait_for(&mut h, "主题数 2");
+    std::fs::write(&path, "# 计划\n- 设计\n- 开发\n- 验收").unwrap();
+    wait_for(&mut h, "主题数 4");
+    h.step();
+    shot(&mut h, "markdown-watch");
+    h.get_by_label("关闭预览").click();
+    h.run();
+    assert!(h.query_by_label("Markdown 实时预览").is_none());
+    assert_eq!(doc(&h).revision(), revision);
+    assert_eq!(titles(&h), before);
+    assert!(h.state().session().is_dirty());
+    assert_eq!(doc(&h).sheets().len(), 1);
+}
+
+#[test]
+fn idle_window_stops_requesting_immediate_repaints() {
+    let mut h = harness();
+    build_small_tree(&mut h);
+    h.run();
+    for _ in 0..5 {
+        h.step();
+        let root = h
+            .output()
+            .viewport_output
+            .get(&egui::ViewportId::ROOT)
+            .unwrap();
+        assert!(!root.repaint_delay.is_zero(), "静止后不应每帧重画");
+    }
+}
+
+#[test]
+fn opening_a_link_forwards_the_exact_path_and_reports_a_launch_error() {
+    struct Launcher(Arc<std::sync::Mutex<Vec<PathBuf>>>);
+    impl Dialogs for Launcher {
+        fn open(&mut self) -> Option<PathBuf> {
+            None
+        }
+        fn save(&mut self, _: &str, _: &str) -> Option<PathBuf> {
+            None
+        }
+        fn launch(&mut self, path: &std::path::Path) -> std::io::Result<()> {
+            self.0.lock().unwrap().push(path.to_path_buf());
+            Err(std::io::Error::other("测试打开失败"))
+        }
+    }
+    let path = temp_path("文档 A & B.txt");
+    std::fs::write(&path, "文档正文").unwrap();
+    let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let mut h = harness_with(App::new(
+        Session::blank_seeded(7),
+        Box::new(Launcher(calls.clone())),
+    ));
+    let r = root_id(&h);
+    h.state_mut()
+        .run_for_agent(
+            "insert.fileLink",
+            serde_json::json!({"topic":r,"path":path})
+                .as_object()
+                .unwrap(),
+        )
+        .unwrap();
+    h.state_mut().select(Some(&r));
+    h.state_mut().perform(Action::OpenLink);
+    h.run();
+    assert_eq!(
+        calls.lock().unwrap().as_slice(),
+        std::slice::from_ref(&path)
+    );
+    assert!(
+        h.state()
+            .status()
+            .is_some_and(|s| s.contains("测试打开失败"))
+    );
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "文档正文");
+}

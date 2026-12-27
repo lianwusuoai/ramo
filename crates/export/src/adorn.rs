@@ -623,6 +623,9 @@ fn aux_placed(
         text_case: mm_layout::TextCase::Manual,
         end_arrow: false,
         tapered: false,
+        parent_gap: None,
+        sibling_gap: None,
+        padding: None,
         compact: false,
         extra_markers: Vec::new(),
     });

@@ -41,6 +41,7 @@ pub fn graphics_options() -> eframe::WgpuConfiguration {
     };
     eframe::WgpuConfiguration::default().with_surface_config(surface)
 }
+mod alarms;
 mod collab;
 mod compare_window;
 mod condition_form;
@@ -53,9 +54,11 @@ pub mod help;
 mod knowledge;
 mod label_window;
 mod look_panel;
+mod markdown_window;
 mod menu;
 #[cfg(target_os = "macos")]
 pub mod native_menu;
+mod note_code;
 mod organize_window;
 mod outliner;
 mod overview;
@@ -64,6 +67,7 @@ mod pitch;
 mod pitch_slide;
 mod preview_worker;
 mod project;
+mod project_dashboard;
 mod properties_window;
 pub mod quick;
 mod raster;
@@ -123,6 +127,7 @@ pub enum Action {
     CheckMapLinks,
     Mentions,
     StartReview,
+    SpacedReview,
     PlayGrowth,
     Decide,
     Variants,
@@ -136,9 +141,12 @@ pub enum Action {
     CompareMaps,
     Properties,
     LabelBook,
+    RollupMarkers,
     Formula,
     AllTodos,
     TaskCalendar,
+    Reminders,
+    Overview,
     ColorRules,
     QuickNote,
     SpellCheck,
@@ -163,6 +171,11 @@ pub enum Action {
     ExportOpml,
     Undo,
     Redo,
+    RecordSteps,
+    CancelSteps,
+    RunSteps,
+    RepeatStep,
+    EqualWidth,
     AlignLeft,
     AlignCenter,
     AlignRight,
@@ -645,6 +658,7 @@ pub struct App {
     layout_day: Option<u64>,
     /// 每次换文档加一，因为不同文档的版本号可能相同。
     epoch: u64,
+    bookmark_cache: organize_window::BookmarkCache,
     frames: u64,
     /// 下一帧把这个主题移到画面中间。
     reveal: Option<String>,
@@ -740,6 +754,7 @@ pub struct App {
         std::sync::mpsc::Receiver<Result<mm_session::commands::FetchedPage, String>>,
     )>,
     guard: file_guard::FileGuard,
+    markdown: Option<markdown_window::Preview>,
     /// 刚才没能正常打开的文件，等用户决定要不要修复。
     damaged: Option<PathBuf>,
     /// 正按着空格；`true` 表示这次已经拖动过画布。
@@ -750,6 +765,8 @@ pub struct App {
     decide: Option<decide_window::DecideForm>,
     variants: Option<variant_window::VariantForm>,
     organize: Option<organize_window::Organize>,
+    overview: Option<project_dashboard::Overview>,
+    alarms: alarms::Alarms,
     title_form: Option<title_window::Form>,
     collab: Option<collab::Panel>,
     knowledge: Option<knowledge::Panel>,
@@ -817,6 +834,7 @@ impl App {
             layout_stamp: None,
             layout_day: None,
             epoch: 0,
+            bookmark_cache: Default::default(),
             frames: 0,
             reveal: None,
             center_root: true,
@@ -886,6 +904,7 @@ impl App {
             kanban: None,
             page_fetch: None,
             guard: Default::default(),
+            markdown: None,
             damaged: None,
             space: None,
             help: Default::default(),
@@ -894,6 +913,8 @@ impl App {
             decide: None,
             variants: None,
             organize: None,
+            overview: None,
+            alarms: Default::default(),
             title_form: None,
             collab: None,
             knowledge: None,
@@ -1313,6 +1334,47 @@ impl App {
             let result = self.change_tab(id, args)?;
             if id == "window.list" {
                 self.show_windows = !args.contains_key("activateIndex");
+            }
+            return Ok(result);
+        }
+        if matches!(id, "bookmark.setHome" | "bookmark.goHome") {
+            if self.is_editing() || self.rename.is_some() {
+                return Err(mm_session::CommandError::BadArgs(tr("请先结束编辑").into()));
+            }
+            let mut current = args.clone();
+            current.entry("sheet").or_insert(json!(self.sheet));
+            if id == "bookmark.setHome"
+                && current.get("clear") != Some(&Value::Bool(true))
+                && ["panX", "panY", "zoom"]
+                    .iter()
+                    .all(|k| !args.contains_key(*k))
+                && (current["sheet"] == self.sheet
+                    || self
+                        .session
+                        .doc()
+                        .sheets()
+                        .get(self.sheet)
+                        .is_some_and(|s| current["sheet"] == s.id))
+            {
+                current.insert("panX".into(), json!(self.view.pan.x));
+                current.insert("panY".into(), json!(self.view.pan.y));
+                current.insert("zoom".into(), json!(self.view.zoom));
+            }
+            let result = self.session.run(id, &current)?;
+            if id == "bookmark.goHome"
+                && let Some(index) = result["sheetIndex"].as_u64()
+                && let Some((x, y, zoom)) = self.session.home_view(index as usize)
+            {
+                self.leave_branch();
+                self.switch_sheet(index as usize);
+                self.center_root = false;
+                self.reveal = None;
+                self.view = View {
+                    pan: egui::vec2(x, y),
+                    zoom,
+                    ..Default::default()
+                };
+                self.session.sync_zoom(zoom);
             }
             return Ok(result);
         }
@@ -2022,6 +2084,7 @@ impl App {
                 | Action::Cut
                 | Action::Copy
                 | Action::Paste
+                | Action::EqualWidth
                 | Action::AlignLeft
                 | Action::AlignCenter
                 | Action::AlignRight
@@ -2094,6 +2157,27 @@ impl App {
             Action::ExportSvg => self.export(tr("导图.svg"), "svg", "file.export.svg"),
             Action::ExportMarkdown => self.export(tr("导图.md"), "md", "export.markdown"),
             Action::ExportOpml => self.export(tr("导图.opml"), "opml", "export.opml"),
+            Action::RecordSteps | Action::CancelSteps => {
+                if let Some(output) = self.run(
+                    "edit.recordSteps",
+                    json!({"discard":action==Action::CancelSteps}),
+                ) {
+                    if output["recording"] == true {
+                        self.status =
+                            Some(tr("正在录制单主题样式、标记、标签和任务状态").to_owned());
+                    } else if action != Action::CancelSteps {
+                        self.status = Some(message("已保存的操作步数 {}", &[&output["count"]]));
+                    }
+                }
+            }
+            Action::RunSteps | Action::RepeatStep => {
+                if let Some(topic) = self.selected_id() {
+                    self.run(
+                        "edit.runSteps",
+                        json!({"topic":topic,"last":action==Action::RepeatStep}),
+                    );
+                }
+            }
             Action::Undo => {
                 self.run("edit.undo", json!({}));
             }
@@ -2180,6 +2264,7 @@ impl App {
                 self.paste_clip(clip);
             }
             Action::AlignCenter
+            | Action::EqualWidth
             | Action::AlignLeft
             | Action::PasteStyle
             | Action::AlignRight
@@ -2497,7 +2582,9 @@ impl App {
             Action::SearchMaps => self.open_library = Some(library::Purpose::Search),
             Action::CheckMapLinks => self.start_check(None),
             Action::LinkMap | Action::Mentions => self.open_map_links(action == Action::LinkMap),
-            Action::StartReview => self.start_review(),
+            Action::StartReview | Action::SpacedReview => {
+                self.start_review(action == Action::SpacedReview)
+            }
             Action::PlayGrowth => self.start_growth(),
             Action::Decide => self.open_decide(),
             Action::Variants => self.open_variants(),
@@ -2514,11 +2601,18 @@ impl App {
             }),
             Action::CompareMaps => self.open_compare(),
             Action::Properties => self.open_properties(),
+            Action::RollupMarkers => {
+                self.run("marker.rollup", json!({"sheet":self.sheet}));
+            }
             Action::LabelBook => {
                 self.commit_edit();
                 self.tool = Some(file_tools::Tool::LabelBook(Box::default()));
             }
             Action::Formula => self.open_formula(),
+            Action::Overview => self.open_overview(),
+            Action::Reminders => {
+                self.alarms.open = true;
+            }
             Action::AllTodos | Action::TaskCalendar => {
                 self.open_todo = Some(action == Action::TaskCalendar);
             }
@@ -3148,6 +3242,7 @@ impl App {
             }
         }
         if self.note_draft.is_none()
+            && self.markdown.is_none()
             && self.form.is_none()
             && !self.tool_open()
             && !self.help_open()
@@ -3188,6 +3283,7 @@ impl App {
         self.versions_window(&ctx);
         self.ask_password_if_locked();
         self.tool_window(&ctx);
+        self.markdown_window(&ctx);
         self.gantt_window(&ctx);
         self.kanban_window(&ctx);
         self.decide_window(&ctx);
@@ -3197,9 +3293,11 @@ impl App {
         self.collab_window(&ctx);
         self.knowledge_window(&ctx);
         self.project_window(&ctx);
+        self.overview_window(&ctx);
         self.compare_window(&ctx);
         self.check_window(&ctx);
         self.todo_window(&ctx);
+        self.show_alarms(&ctx);
         self.quick_window(&ctx);
         self.spelling_window(&ctx);
         self.receive_updates(&ctx);
@@ -3293,6 +3391,7 @@ impl App {
             self.relationship_selection(ui);
             self.summary_handles(ui);
             self.collab_bar(ui);
+            self.bookmark_bar(ui);
             self.branch_bar(ui);
             self.filter_bar(ui);
             if self.focus_branch.is_none() {
@@ -4807,8 +4906,9 @@ impl App {
                 } else {
                     &[]
                 };
-                ui.painter()
-                    .layout_job(spelling::job(buffer.as_str(), marks, &font, color, width))
+                let mut job = spelling::job(buffer.as_str(), marks, &font, color, width);
+                note_code::format(&mut job);
+                ui.painter().layout_job(job)
             };
             let shown = egui::TextEdit::multiline(&mut new_text)
                 .id(id)

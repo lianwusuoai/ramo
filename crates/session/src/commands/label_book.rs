@@ -164,3 +164,22 @@ pub(super) fn report(s: &mut Session, args: &Args) -> Result<Value, CommandError
     }
     Ok(json!({"labels":rows,"groups":groups,"order":if book.by_count{"count"}else{"name"}}))
 }
+
+pub(super) fn rollup(s: &mut Session, args: &Args) -> Result<Value, CommandError> {
+    const NAME: &str = "ramo.markerRollup";
+    let owner = Owner::Sheet(sheet(s, args)?);
+    let mut data = match extension(s, owner, NAME)? {
+        None => json!({}),
+        Some((_, v)) if v.is_object() && v.get("enabled").is_none_or(Value::is_boolean) => v,
+        _ => return Err(unknown_shape(NAME)),
+    };
+    let enabled = super::flag(args, "enabled").unwrap_or(data["enabled"] != true);
+    if enabled {
+        data["enabled"] = json!(true);
+    } else if let Some(props) = data.as_object_mut() {
+        props.remove("enabled");
+    }
+    let empty = data.as_object().is_some_and(serde_json::Map::is_empty);
+    let changed = set_extension(s, owner, NAME, (!empty).then_some(data))?;
+    Ok(json!({"enabled":enabled,"changed":changed}))
+}

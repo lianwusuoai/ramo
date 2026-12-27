@@ -34,6 +34,58 @@ pub(crate) fn mode(id: &str) -> Option<Alignment> {
     }
 }
 
+/// 单独保存外框下限。customWidth 是旧文件的折行依据，直接改它会让斜边、圆形重新折行。
+pub(crate) fn equal_width(
+    s: &mut Session,
+    args: &Args,
+    visible: Option<&SheetLayout>,
+) -> Result<Value, CommandError> {
+    let keys = topic_edit::targets(s, args)?;
+    if keys.len() < 2 {
+        return Err(CommandError::BadArgs("请选择至少两个主题".into()));
+    }
+    let page = s
+        .doc()
+        .sheet_of(keys[0])
+        .ok_or(mm_model::ModelError::NoSuchSheet)?;
+    let root = s.doc().sheets()[page].root;
+    let owned;
+    let layout = if let Some(layout) =
+        visible.filter(|l| l.nodes.first().is_some_and(|n| n.topic == root))
+    {
+        layout
+    } else {
+        owned = layout_sheet(s.doc(), page, &FontMeasurer, &Metrics::default())
+            .ok_or(mm_model::ModelError::NoSuchSheet)?;
+        &owned
+    };
+    let mut remaining: std::collections::HashSet<_> = keys.iter().copied().collect();
+    let mut width = 0.0_f32;
+    for node in &layout.nodes {
+        if remaining.remove(&node.topic) {
+            width = width.max(node.rect.w);
+        }
+        if remaining.is_empty() {
+            break;
+        }
+    }
+    if !remaining.is_empty() || !(0.0..=3000.).contains(&width) || width == 0.0 {
+        return Err(CommandError::BadArgs(
+            "请选择同一画布内宽度不超过 3000 的可见主题".into(),
+        ));
+    }
+    let mut changed = 0;
+    for key in keys {
+        changed += usize::from(super::fields::set_extension(
+            s,
+            Owner::Topic(key),
+            "ramo.equalWidth",
+            Some(json!(width)),
+        )?);
+    }
+    Ok(json!({"changed":changed,"width":width}))
+}
+
 pub(crate) fn align(
     s: &mut Session,
     args: &Args,

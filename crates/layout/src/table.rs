@@ -485,9 +485,13 @@ pub(crate) struct TablePlan {
 pub(crate) fn plan(
     doc: &Document,
     tree: &Tree,
-    branch: &dyn Fn(usize) -> (f32, f32),
+    extent: &dyn Fn(usize) -> Rect,
     structure: Structure,
 ) -> Option<TablePlan> {
+    let branch = &|i| {
+        let b = extent(i);
+        (b.w, b.h)
+    };
     let root_key = tree.nodes.first()?.topic;
     let central = matches!(tree.nodes[0].style.kind, crate::Kind::Central);
     let mut cells: Vec<Cell> = Vec::new();
@@ -546,22 +550,11 @@ pub(crate) fn plan(
     let width = solved.iter().map(|c| c.x + c.w).fold(0.0f32, f32::max) + lw.max(1.0);
     let height = solved.iter().map(|c| c.y + c.h).fold(0.0f32, f32::max) + lw.max(1.0);
 
-    // 标题格里根节点的位置：水平居中、垂直居中（网格为水平居中顶对齐，见 §11.1）。
+    // 画布原点是标题格的中心，格内标题的对齐不能改变专区的坐标系。
     let title_cell = solved.iter().find(|c| c.cell.node == Some(0))?;
-    let root_size = (tree.nodes[0].rect.w, tree.nodes[0].rect.h);
-    let root_in_table = (
-        title_cell.x + (title_cell.w - root_size.0) / 2.0,
-        title_cell.y
-            + if matches!(structure, Structure::Grid | Structure::GridBrainstorming) {
-                0.0
-            } else {
-                (title_cell.h - root_size.1) / 2.0
-            },
-    );
-    // 表格左上角在画布坐标里的位置：根锚点（节点中心）在原点。
     let origin = (
-        -(root_in_table.0 + root_size.0 / 2.0),
-        -(root_in_table.1 + root_size.1 / 2.0),
+        -(title_cell.x + title_cell.w / 2.0),
+        -(title_cell.y + title_cell.h / 2.0),
     );
 
     let mut rects = Vec::new();
@@ -720,20 +713,42 @@ pub(crate) fn plan(
                     1 => start + span - len - pad.min((span - len).max(0.0) / 2.0),
                     _ => start + (span - len) / 2.0,
                 };
-                let mut x = place(rect.x, c.w, size.0, 22.0, ax);
-                let mut y = place(rect.y, c.h, size.1, 16.0, ay);
-                // 分支盒已经预留标签和笔记，但竖直居中时只按主题本身计算。
-                // 仅在附属文字伸出格外时往格内收，保留其余格子的原位置。
-                let topic = &tree.nodes[node];
-                for child in topic
-                    .labels
-                    .iter()
-                    .map(|(_, r)| r)
-                    .chain(topic.note.as_ref().map(|n| &n.rect))
+                let (x, y) = if matches!(structure, Structure::Grid | Structure::GridBrainstorming)
                 {
-                    x = x.min(rect.right() - child.right()).max(rect.x);
-                    y = y.min(rect.bottom() - child.bottom()).max(rect.y);
-                }
+                    if node == 0 {
+                        // 普通网格标题按 §11.1 顶对齐，头脑风暴标题上下均分留白。
+                        let title = tree.nodes[0].occupied();
+                        let top = if structure == Structure::Grid {
+                            0.
+                        } else {
+                            (c.h - title.h) / 2.
+                        };
+                        (rect.x + (c.w - title.w) / 2., rect.y + top)
+                    } else {
+                        // 网格子格按整个分支对齐。分支盒以主题中心为原点，
+                        // 忽略左、上偏移会使更高的子树伸到上一行甚至盖住标题。
+                        let b = extent(node);
+                        (
+                            place(rect.x, c.w, b.w, 22., ax) - b.x - size.0 / 2.,
+                            place(rect.y, c.h, b.h, 16., ay) - b.y - size.1 / 2.,
+                        )
+                    }
+                } else {
+                    // 树型表格只在附属文字伸出格外时往格内收。
+                    let mut x = place(rect.x, c.w, size.0, 22.0, ax);
+                    let mut y = place(rect.y, c.h, size.1, 16.0, ay);
+                    let topic = &tree.nodes[node];
+                    for child in topic
+                        .labels
+                        .iter()
+                        .map(|(_, r)| r)
+                        .chain(topic.note.as_ref().map(|n| &n.rect))
+                    {
+                        x = x.min(rect.right() - child.right()).max(rect.x);
+                        y = y.min(rect.bottom() - child.bottom()).max(rect.y);
+                    }
+                    (x, y)
+                };
                 rects.push((
                     node,
                     Rect {
@@ -1149,7 +1164,8 @@ fn build_grid(
 ) {
     let kids = tree.children[0].clone();
     let n_cols = columns.max(1).min(kids.len().max(1));
-    let root_size = branch(0);
+    // 只量标题与附属文字，不能把下面各行的高度再算进标题格。
+    let root = tree.nodes[0].occupied();
     // 标题格内容 = 根节点外盒左右各扩 22、下扩 16（docs §11.1）。
     cells.push(Cell {
         node: Some(0),
@@ -1159,7 +1175,7 @@ fn build_grid(
         col: 0,
         row_span: 1,
         col_span: n_cols,
-        content: (root_size.0 + 44.0, root_size.1 + 16.0),
+        content: (root.w + 44.0, root.h + 16.0),
     });
     // 子格内容 = 子主题分支盒四周外扩 22（左右）和 16（上下）。
     for (i, &c) in kids.iter().enumerate() {

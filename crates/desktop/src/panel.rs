@@ -21,6 +21,7 @@ const SWATCHES: [&str; 16] = [
 /// 结构：显示名和 structure.set 接受的 ID（docs/format/02 §3）。
 const STRUCTURES: &[(&str, &str)] = &[
     ("思维导图", "map"),
+    ("放射图", "ramo.radial"),
     ("思维导图（顺时针）", "map.clockwise"),
     ("思维导图（逆时针）", "map.anticlockwise"),
     ("思维导图（向右）", "map.unbalanced"),
@@ -67,6 +68,11 @@ pub(crate) const SHAPES: &[(&str, &str)] = &[
     ("下划线", "underline"),
     ("菱形", "diamond"),
     ("平行四边形", "parallelogram"),
+    ("向左块箭头", "fatLeftArrow"),
+    ("向右块箭头", "fatRightArrow"),
+    ("V 形箭头", "ramo.chevron"),
+    ("梯形", "trapezoid"),
+    ("倒梯形", "trapezoid.inverse"),
     ("六边形", "hexagon"),
     ("椭圆矩形", "ellipserect"),
     ("云", "simpleCloud"),
@@ -622,6 +628,23 @@ impl App {
                 choice(ui, tr("线样式"), pattern.as_deref(), LINE_PATTERNS, DEFAULT)
             {
                 set_value(&mut pick, &id, "style.branchPattern", value);
+            }
+        });
+        theme::group(ui, |ui| {
+            let choices = [
+                "0", "4", "8", "12", "16", "24", "32", "48", "64", "96", "128", "192", "256",
+                "384", "512",
+            ]
+            .map(|v| (v, v));
+            for (label, prop, command) in [
+                (tr("父子间距"), "ramo.parentGap", "style.parentGap"),
+                (tr("同级间距"), "ramo.siblingGap", "style.siblingGap"),
+                (tr("内边距"), "ramo.padding", "style.padding"),
+            ] {
+                let now = self.own_style(key, prop);
+                if let Some(value) = choice(ui, label, now.as_deref(), &choices, DEFAULT) {
+                    set_value(&mut pick, &id, command, value);
+                }
             }
         });
         if self.selection_count() == 1 {

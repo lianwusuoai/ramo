@@ -346,3 +346,58 @@ fn test_smart_guideline_and_move_floating() {
     assert!((pos["x"].as_f64().unwrap() - 280.0).abs() < 1e-9);
     assert!((pos["y"].as_f64().unwrap() - 180.0).abs() < 1e-9);
 }
+
+#[test]
+fn equal_width_preserves_mixed_shapes_and_wrapping_on_disk() {
+    let mut s = session_with_three();
+    for (id, shape) in [
+        ("a", "ramo.chevron"),
+        ("b", "circle"),
+        ("m", "trapezoid.inverse"),
+        ("c", "fatRightArrow"),
+    ] {
+        ok(&mut s, "style.shape", json!({"topic":id,"value":shape}));
+    }
+    let sizes = |s: &Session| {
+        let l = mm_layout::layout_sheet(
+            s.doc(),
+            0,
+            &mm_export::FontMeasurer,
+            &mm_layout::Metrics::default(),
+        )
+        .unwrap();
+        ["a", "b", "m", "c"].map(|id| {
+            let n = l
+                .nodes
+                .iter()
+                .find(|n| Some(n.topic) == s.doc().find(id))
+                .unwrap();
+            assert_ne!(n.style.shape, mm_layout::Shape::Other);
+            (n.rect.w, n.rect.h, n.span_rows().len())
+        })
+    };
+    let old = sizes(&s);
+    let before = s.doc().clone();
+    assert!(run(&mut s, "topic.equalWidth", json!({"topic":["a","a"]})).is_err());
+    assert!(s.doc().content_eq(&before));
+    let args = json!({"topic":["a","b","m","c"]});
+    ok(&mut s, "topic.equalWidth", args.clone());
+    let after = sizes(&s);
+    let max = old.iter().map(|r| r.0).fold(0., f32::max);
+    for (a, b) in old.iter().zip(after) {
+        assert_eq!(b.0, max);
+        assert_eq!(a.2, b.2);
+    }
+    assert_eq!(after[1].0, after[1].1);
+    assert_eq!(ok(&mut s, "topic.equalWidth", args)["changed"], 0);
+    ok(&mut s, "edit.undo", json!({}));
+    assert!(s.doc().content_eq(&before));
+    ok(&mut s, "edit.redo", json!({}));
+    let dir = TempDir::new("equal-width");
+    let path = dir.path("equal.xmind");
+    ok(&mut s, "file.saveAs", json!({"path":path}));
+    let mut reopened = Session::open(std::path::Path::new(&path)).unwrap();
+    assert_eq!(sizes(&reopened), after);
+    ok(&mut reopened, "topic.width", json!({"topic":"a"}));
+    assert_eq!(sizes(&reopened)[0], old[0]);
+}

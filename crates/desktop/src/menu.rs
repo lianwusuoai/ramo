@@ -116,7 +116,7 @@ impl Action {
             Action::LinkMap => "insert.mapLink",
             Action::CheckMapLinks => "link.checkMaps",
             Action::Mentions => "link.mentions",
-            Action::StartReview => "review.start",
+            Action::StartReview | Action::SpacedReview => "review.start",
             Action::PlayGrowth => "export.growth",
             Action::Decide => "decide.report",
             Action::Variants => "variant.compare",
@@ -126,8 +126,11 @@ impl Action {
             Action::Duplicates => "tools.duplicates",
             Action::CompareMaps => "tools.compareMaps",
             Action::Properties => "fields.list",
+            Action::RollupMarkers => "marker.rollup",
             Action::LabelBook => "label.report",
             Action::Formula => "formula.set",
+            Action::Overview => "project.overview",
+            Action::Reminders => "task.reminders",
             Action::AllTodos | Action::TaskCalendar => "home.tasks",
             Action::ColorRules => "rules.list",
             Action::SpellCheck => "edit.spellCheck",
@@ -152,8 +155,11 @@ impl Action {
             Action::ExportSvg => "file.export.svg",
             Action::ExportMarkdown => "export.markdown",
             Action::ExportOpml => "export.opml",
+            Action::RecordSteps | Action::CancelSteps => "edit.recordSteps",
+            Action::RunSteps | Action::RepeatStep => "edit.runSteps",
             Action::Undo => "edit.undo",
             Action::Redo => "edit.redo",
+            Action::EqualWidth => "topic.equalWidth",
             Action::AlignLeft => "topic.alignLeft",
             Action::AlignCenter => "topic.alignCenter",
             Action::AlignRight => "topic.alignRight",
@@ -524,6 +530,7 @@ impl App {
                         true,
                     ),
                     entry("所有导图的待办…", Action::AllTodos, None, true, false),
+                    entry("主题提醒", Action::Reminders, None, true, false),
                     entry("任务月历…", Action::TaskCalendar, None, true, false),
                     entry(
                         "打开主页",
@@ -591,6 +598,7 @@ impl App {
                         "导入",
                         vec![
                             run("Markdown…", "import.markdown", editable),
+                            run("Markdown 实时预览", "file.previewMarkdown", true),
                             run("Mermaid (.mmd)…", "import.mermaid", editable),
                             run("OPML…", "import.opml", editable),
                             run("文件夹结构…", "import.folderTree", editable),
@@ -791,6 +799,38 @@ impl App {
                         self.session.can_redo(),
                         false,
                     ),
+                    entry(
+                        "重复上次可录操作",
+                        Action::RepeatStep,
+                        None,
+                        edit_topic && self.session.can_repeat_step(),
+                        false,
+                    ),
+                    entry(
+                        if self.session.recording_steps() {
+                            "结束并保存录制"
+                        } else {
+                            "录制操作"
+                        },
+                        Action::RecordSteps,
+                        None,
+                        editable,
+                        false,
+                    ),
+                    entry(
+                        "取消录制",
+                        Action::CancelSteps,
+                        None,
+                        self.session.recording_steps(),
+                        false,
+                    ),
+                    entry(
+                        "重放操作",
+                        Action::RunSteps,
+                        None,
+                        edit_topic && self.session.has_recorded_steps(),
+                        false,
+                    ),
                     MenuItem::Separator,
                     entry(
                         "剪切",
@@ -903,6 +943,7 @@ impl App {
                                 true,
                                 false,
                             ),
+                            entry("项目总览", Action::Overview, None, edit_topic, false),
                             entry(
                                 "分支进度",
                                 Action::Workspace("project.progress"),
@@ -1646,6 +1687,13 @@ impl App {
                         ],
                     ),
                     run("主题宽度…", "topic.width", edit_topic),
+                    entry(
+                        "统一所选主题宽度",
+                        Action::EqualWidth,
+                        None,
+                        editable && !self.session.view().outliner && self.multiple.len() >= 2,
+                        false,
+                    ),
                     MenuItem::Submenu(
                         "图片",
                         vec![
@@ -2088,6 +2136,13 @@ impl App {
                         false,
                     ),
                     entry(
+                        "间隔复习",
+                        Action::SpacedReview,
+                        None,
+                        on_map && self.session.view().zen.is_none(),
+                        false,
+                    ),
+                    entry(
                         "复习模式（遮住答案）",
                         Action::StartReview,
                         None,
@@ -2242,6 +2297,26 @@ impl App {
                     entry("找重复的主题…", Action::Duplicates, None, true, false),
                     entry("检查跨图链接…", Action::CheckMapLinks, None, true, false),
                     entry("和另一份导图对比…", Action::CompareMaps, None, true, false),
+                    entry(
+                        if self
+                            .session
+                            .doc()
+                            .sheets()
+                            .get(self.sheet)
+                            .and_then(|sheet| {
+                                mm_layout::numbers::extension(&sheet.extra, "ramo.markerRollup")
+                            })
+                            .is_some_and(|v| v["enabled"] == true)
+                        {
+                            "停止汇总下级标记"
+                        } else {
+                            "汇总下级标记"
+                        },
+                        Action::RollupMarkers,
+                        None,
+                        editable,
+                        false,
+                    ),
                     entry("标签分类和颜色…", Action::LabelBook, None, editable, false),
                     entry("按条件变样式…", Action::ColorRules, None, editable, false),
                     entry("花费和工时汇总…", Action::Totals, None, true, false),

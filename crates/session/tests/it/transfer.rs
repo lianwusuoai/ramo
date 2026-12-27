@@ -663,3 +663,37 @@ fn svg_outlines_are_optional_and_keep_text_in_place() {
         "{changed} pixels shifted"
     );
 }
+
+#[test]
+fn markdown_preview_uses_the_file_without_touching_the_map_or_source() {
+    let mut s = launch_plan();
+    let before = snapshot(&mut s, 0);
+    let revision = s.doc().revision();
+    let dir = TempDir::new("preview-md");
+    let path = dir.path("notes.MD");
+    let input = "# 小组\n## 设计\n## 测试";
+    std::fs::write(&path, input).unwrap();
+    let result = ok(&mut s, "file.previewMarkdown", json!({"path":path}));
+    assert_eq!(result["topics"], 3);
+    assert!(
+        result["dataUrl"]
+            .as_str()
+            .unwrap()
+            .starts_with("data:image/png;base64,iVBOR")
+    );
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), input);
+    std::fs::write(&path, "# 计划\n- 今天").unwrap();
+    let updated = ok(&mut s, "file.previewMarkdown", json!({"path":path}));
+    assert_eq!(updated["topics"], 2);
+    assert_ne!(result["dataUrl"], updated["dataUrl"]);
+    assert!(
+        run(
+            &mut s,
+            "file.previewMarkdown",
+            json!({"path":dir.path("missing.md")})
+        )
+        .is_err()
+    );
+    assert_eq!(s.doc().revision(), revision);
+    assert_eq!(snapshot(&mut s, 0), before);
+}

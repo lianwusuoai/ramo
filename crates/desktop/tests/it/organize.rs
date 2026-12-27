@@ -809,3 +809,180 @@ fn critical_items_navigate_to_the_critical_task() {
     press_button(&mut h, "设计评审");
     assert_eq!(h.state().selected(), Some(task.as_str()));
 }
+
+#[test]
+fn marker_rollup_includes_folded_branches_once_and_chinese_formula_titles_wrap() {
+    let mut h = harness();
+    let root = root_id(&h);
+    let a = add(&mut h, &root, &"本轮预算与实际交付情况".repeat(10));
+    let b = add(&mut h, &a, "乙");
+    let c = add(&mut h, &a, "丙");
+    for id in [&b, &c] {
+        run(
+            &mut h,
+            "insert.marker",
+            json!({"topic":id,"marker":"flag-red"}),
+        );
+    }
+    run(&mut h, "formula.set", json!({"topic":a,"expr":"1+2"}));
+    run(&mut h, "topic.setFolded", json!({"topic":a,"folded":true}));
+    h.run_steps(4);
+    let layout = h.state().layout().unwrap();
+    assert!(layout.nodes[0].markers.is_empty());
+    assert!(
+        layout.nodes[1]
+            .wrapped_title
+            .as_ref()
+            .is_some_and(|t| t.contains('\n'))
+    );
+    assert!(layout.nodes[1].task.is_some());
+    h.state_mut().perform(Action::RollupMarkers);
+    h.run_steps(4);
+    let layout = h.state().layout().unwrap();
+    for n in &layout.nodes[..2] {
+        assert_eq!(n.markers.len(), 1);
+        assert_eq!(n.markers[0].id, "flag-red");
+    }
+    shot(&mut h, "marker-rollup");
+    h.state_mut().perform(Action::Undo);
+    h.run_steps(3);
+    assert!(h.state().layout().unwrap().nodes[0].markers.is_empty());
+}
+
+#[test]
+fn home_view_buttons_and_agent_restore_the_same_view() {
+    let mut h = harness();
+    build_small_tree(&mut h);
+    h.state_mut().perform(Action::ZoomIn);
+    h.run();
+    let center = h.state().canvas_rect().center();
+    drag_canvas(
+        &mut h,
+        center + egui::vec2(-85., -145.),
+        center + egui::vec2(5., -110.),
+        Modifiers::NONE,
+    );
+    let home = h.state().view();
+    assert_ne!(home.pan, egui::Vec2::ZERO);
+    open(&mut h, Action::Bookmarks);
+    press_button(&mut h, "设为主页视图");
+    shot(&mut h, "home-view");
+    assert_eq!(
+        h.state().session().home_view(0),
+        Some((home.pan.x, home.pan.y, home.zoom))
+    );
+    h.state_mut().perform(Action::ZoomOut);
+    h.run();
+    assert_ne!(h.state().view(), home);
+    press_button(&mut h, "回到主页视图");
+    assert_eq!(h.state().view(), home);
+
+    h.state_mut().perform(Action::AddSheet);
+    h.run();
+    assert_eq!(h.state().sheet(), 1);
+    run(&mut h, "bookmark.goHome", json!({"sheet":0}));
+    h.run();
+    assert_eq!(h.state().sheet(), 0);
+    assert_eq!(h.state().view(), home);
+    press_button(&mut h, "清除主页视图");
+    assert!(h.state().session().home_view(0).is_none());
+}
+
+#[test]
+fn a_past_reminder_appears_and_can_be_dismissed() {
+    let mut h = harness();
+    let root = root_id(&h);
+    let id = add(&mut h, &root, "交报告");
+    run(&mut h, "task.reminder", json!({"topic":id,"at":1000}));
+    h.run_steps(4);
+    h.get_by_label("已到提醒时间");
+    shot(&mut h, "missed-reminder");
+    press_button(&mut h, "移除");
+    assert!(h.state().session().reminders().is_empty());
+    h.run_steps(2);
+    assert!(h.query_by_label("已到提醒时间").is_none());
+}
+
+#[test]
+fn reminders_for_the_selected_topic_label_the_delay() {
+    let mut h = harness();
+    let r = root_id(&h);
+    h.state_mut().select(Some(&r));
+    h.state_mut().perform(Action::Reminders);
+    h.run();
+    assert!(h.query_all_by_label("延迟分钟数").count() >= 1);
+}
+#[test]
+fn overview_chooses_projects_and_inserts_a_dashboard() {
+    let mut h = harness();
+    let dir = folder("overview");
+    run(&mut h, "file.saveAs", json!({"path":dir.join("甲.xmind")}));
+    run(&mut h, "file.newTab", json!({}));
+    h.run_steps(4);
+    let r = root_id(&h);
+    h.state_mut().select(Some(&r));
+    open(&mut h, Action::Overview);
+    h.get_by_role_and_label(Role::CheckBox, "甲.xmind").click();
+    h.run_steps(4);
+    shot(&mut h, "overview");
+    press_button(&mut h, "生成或更新");
+    assert_eq!(children_of(&h, "中心主题"), ["甲"]);
+    assert_eq!(
+        children_of(&h, "甲"),
+        ["进度 · 0/0", "逾期任务数 · 0", "下一步 · —"]
+    );
+    shot(&mut h, "overview-map");
+}
+
+#[test]
+fn bookmark_bar_click_drag_and_undo() {
+    let mut h = harness();
+    let r = root_id(&h);
+    let a = add(&mut h, &r, "前言");
+    let b = add(&mut h, &r, "调查结果");
+    for (id, name) in [(&a, "第一部分"), (&b, "第二部分")] {
+        run(&mut h, "bookmark.set", json!({"topic":id,"name":name}));
+    }
+    open(&mut h, Action::Bookmarks);
+    h.get_by_label("常驻书签栏").click();
+    h.run_steps(5);
+    shot(&mut h, "bar-before");
+    press_button(&mut h, "第一部分");
+    assert_eq!(h.state().selected(), Some(a.as_str()));
+    let from = h
+        .get_by_role_and_label(Role::Button, "第二部分")
+        .rect()
+        .center();
+    let to = h
+        .get_by_role_and_label(Role::Button, "第一部分")
+        .rect()
+        .center()
+        - egui::vec2(10., 0.);
+    drag_canvas(&mut h, from, to, Modifiers::NONE);
+    h.run_steps(5);
+    assert_eq!(h.state().session().bookmarks()[0]["topic"], b);
+    assert!(
+        h.get_by_role_and_label(Role::Button, "第一部分")
+            .rect()
+            .center()
+            .x
+            > from.x - 5.
+    );
+    shot(&mut h, "bookmarks-bar");
+    run(&mut h, "edit.undo", json!({}));
+    h.run_steps(5);
+    assert_eq!(h.state().session().bookmarks()[0]["topic"], a);
+    assert!(
+        h.get_by_role_and_label(Role::Button, "第一部分")
+            .rect()
+            .center()
+            .x
+            < from.x - 5.
+    );
+    run(&mut h, "bookmark.bar", json!({"enabled":false}));
+    h.run_steps(5);
+    assert!(
+        h.query_by_role_and_label(Role::Button, "第一部分")
+            .is_none()
+    );
+}

@@ -682,6 +682,13 @@ pub(super) fn width(session: &mut Session, args: &Args) -> Result<Value, Command
         Some(w) => Some(json!(w)),
         None => None,
     };
+    if session
+        .doc()
+        .topic(key)
+        .is_some_and(|t| mm_layout::numbers::extension(&t.extra, "ramo.equalWidth").is_some())
+    {
+        super::fields::set_extension(session, Owner::Topic(key), "ramo.equalWidth", None)?;
+    }
     set_field(session, Owner::Topic(key), "customWidth", value)?;
     Ok(Value::Null)
 }

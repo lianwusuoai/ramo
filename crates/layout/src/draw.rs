@@ -86,7 +86,9 @@ fn room(glyph: Glyph) -> (f32, f32, f32) {
         Glyph::Shield => (1.25, 0.0, 1.5),
         Glyph::ArrowLeft | Glyph::ArrowRight => (1.0, 1.6, 1.7),
         Glyph::Label | Glyph::Delay => (1.0, 0.5, 1.0),
-        Glyph::CutDiamond | Glyph::Trapezoid | Glyph::TrapezoidDown => (1.0, 0.6, 1.0),
+        Glyph::Chevron | Glyph::CutDiamond | Glyph::Trapezoid | Glyph::TrapezoidDown => {
+            (1.0, 0.6, 1.0)
+        }
         Glyph::Bookmark | Glyph::Document | Glyph::Flag => (1.0, 0.0, 1.35),
         Glyph::Documents | Glyph::Database | Glyph::ManualInput | Glyph::OffPage => (1.0, 0.2, 1.5),
         Glyph::Subprocess

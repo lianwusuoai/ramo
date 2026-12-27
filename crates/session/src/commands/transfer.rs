@@ -382,3 +382,36 @@ fn write_bundle_folder(
     }
     Ok(written?)
 }
+
+/// 在一次性会话生成预览。原文档、选择、撤销历史及本地文件均不改动。
+pub(super) fn preview_markdown(_: &mut Session, args: &Args) -> Result<Value, CommandError> {
+    let path = text(args, "path").ok_or_else(|| CommandError::BadArgs("缺少 path".into()))?;
+    let source = Path::new(path);
+    if !source.is_file()
+        || !source
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|ext| {
+                ext.eq_ignore_ascii_case("md") || ext.eq_ignore_ascii_case("markdown")
+            })
+    {
+        return Err(CommandError::BadArgs(
+            "请选择本地 .md 或 .markdown 文件".into(),
+        ));
+    }
+    let mut temp = Session::blank();
+    let mut input = Args::new();
+    input.insert("path".into(), json!(path));
+    let imported = temp.run("import.markdown", &input)?;
+    let mut preview = Args::new();
+    preview.insert("sheet".into(), imported["sheetIndex"].clone());
+    let result = super::agent_ops::preview(&mut temp, &preview)?;
+    let png = result["data"]
+        .as_str()
+        .ok_or_else(|| CommandError::Internal("无法生成预览".into()))?;
+    let data_url = format!("data:image/png;base64,{png}");
+    Ok(json!({
+        "dataUrl":data_url, "width":result["width"], "height":result["height"],
+        "topics":imported["topics"]
+    }))
+}

@@ -492,3 +492,124 @@ fn balance_and_palette_form_one_undoable_edit() {
     );
     assert!(s.doc().content_eq(&before));
 }
+
+#[test]
+fn radial_branches_surround_the_root_and_follow_width_edits() {
+    let mut s = Session::blank_seeded(831);
+    let r = root(&mut s, 0);
+    let ids: Vec<_> = (0..8)
+        .map(|i| add(&mut s, &r, &format!("第 {i} 组")))
+        .collect();
+    add(&mut s, &ids[3], "记录");
+    let before = s.doc().clone();
+    ok(
+        &mut s,
+        "structure.set",
+        json!({"topic":r,"structure":"ramo.radial"}),
+    );
+    let check = |s: &Session| {
+        let l = crate::field_render::layout0(s);
+        assert!(l.unsupported_structure.is_none());
+        let radius = |id: &str| {
+            let n = &l
+                .nodes
+                .iter()
+                .find(|n| Some(n.topic) == s.doc().find(id))
+                .unwrap()
+                .rect;
+            (n.x + n.w / 2.).hypot(n.y + n.h / 2.)
+        };
+        let ring = radius(&ids[0]);
+        for id in &ids {
+            assert!((ring - radius(id)).abs() < 0.1);
+        }
+        for (i, n) in l.nodes.iter().enumerate() {
+            for m in &l.nodes[..i] {
+                assert!(!n.rect.intersects(&m.rect));
+            }
+        }
+        ring
+    };
+    let old = check(&s);
+    ok(&mut s, "style.parentGap", json!({"topic":r,"value":"480"}));
+    assert!(check(&s) > old);
+    for _ in 0..2 {
+        ok(&mut s, "edit.undo", json!({}));
+    }
+    assert!(s.doc().content_eq(&before));
+}
+
+#[test]
+fn topic_spacing_changes_box_and_gaps_and_resets_cleanly() {
+    let mut s = Session::blank_seeded(832);
+    let r = root(&mut s, 0);
+    let a = add(&mut s, &r, "一");
+    add(&mut s, &r, "二");
+    ok(
+        &mut s,
+        "structure.set",
+        json!({"topic":r,"structure":"logic.right"}),
+    );
+    let before = s.doc().clone();
+    let measure = |s: &Session| {
+        let l = crate::field_render::layout0(s);
+        let (p, x, y) = (l.nodes[0].rect, l.nodes[1].rect, l.nodes[2].rect);
+        (x.x - p.right(), y.y - x.bottom(), x.h)
+    };
+    let old = measure(&s);
+    for (cmd, id) in [
+        ("style.padding", &a),
+        ("style.parentGap", &r),
+        ("style.siblingGap", &r),
+    ] {
+        assert!(run(&mut s, cmd, json!({"topic":id,"value":"513"})).is_err());
+        ok(&mut s, cmd, json!({"topic":id,"value":"150"}));
+    }
+    let new = measure(&s);
+    assert!(
+        new.0 > old.0 && new.1 > old.1 && new.2 > old.2,
+        "{old:?} {new:?}"
+    );
+    for _ in 0..3 {
+        ok(&mut s, "edit.undo", json!({}));
+    }
+    assert!(s.doc().content_eq(&before));
+}
+
+#[test]
+fn parallel_timelines_keep_separate_rows_and_detached_coordinates() {
+    let mut s = from_root(
+        r#"{"id":"r","title":"项目","structureClass":"org.xmind.ui.logic.right","children":{"attached":[{"id":"a","title":"计划","children":{"attached":[{"id":"a1","title":"设计"},{"id":"a2","title":"验收"}]}},{"id":"b","title":"实际","children":{"attached":[{"id":"b1","title":"设计"},{"id":"b2","title":"验收"}]}}],"detached":[{"id":"f","title":"注释","position":{"x":-900,"y":-700}}]}}"#,
+    );
+    let point = |s: &Session, id: &str| {
+        let l = crate::field_render::layout0(s);
+        let n = l
+            .nodes
+            .iter()
+            .find(|n| Some(n.topic) == s.doc().find(id))
+            .unwrap();
+        (n.rect.x + n.rect.w / 2., n.rect.y + n.rect.h / 2.)
+    };
+    let start = point(&s, "f");
+    for id in ["a", "b"] {
+        ok(
+            &mut s,
+            "structure.set",
+            json!({"topic":id,"structure":"timeline.horizontal"}),
+        );
+    }
+    for (first, second) in [("a1", "a2"), ("b1", "b2")] {
+        let (x, y) = point(&s, first);
+        let (u, v) = point(&s, second);
+        assert!(x < u && (y - v).abs() < 0.01);
+    }
+    assert!((point(&s, "a1").1 - point(&s, "b1").1).abs() > 10.);
+    assert_eq!(point(&s, "f"), start);
+    let dir = TempDir::new("parallel-timelines");
+    let path = dir.path("map.xmind");
+    ok(&mut s, "file.saveAs", json!({"path":path}));
+    let fresh = Session::open(std::path::Path::new(&path)).unwrap();
+    for id in ["f", "a1", "a2", "b1", "b2"] {
+        assert_eq!(point(&s, id), point(&fresh, id));
+    }
+}

@@ -56,6 +56,15 @@ fn length(value: &str) -> Result<String, CommandError> {
         .ok_or_else(|| bad("长度（如 2、1.5、14pt）", value))
 }
 
+fn gap(value: &str) -> Result<String, CommandError> {
+    value
+        .parse::<u16>()
+        .ok()
+        .filter(|&n| n <= 512)
+        .map(|n| n.to_string())
+        .ok_or_else(|| bad("0 到 512 之间的整数", value))
+}
+
 fn positive_length(value: &str) -> Result<String, CommandError> {
     match length_value(value) {
         Some(n) if n > 0.0 => Ok(value.to_string()),
@@ -216,6 +225,9 @@ const TOPIC_SHAPES: &[&str] = &[
 ];
 
 pub(super) fn topic_shape(value: &str) -> Result<String, CommandError> {
+    if value == "ramo.chevron" {
+        return Ok(value.into());
+    }
     prefixed(value, "org.xmind.topicShape.", TOPIC_SHAPES, "主题形状")
 }
 
@@ -301,6 +313,9 @@ macro_rules! setter {
 }
 
 setter! {
+    parent_gap => "ramo.parentGap", gap;
+    sibling_gap => "ramo.siblingGap", gap;
+    padding => "ramo.padding", gap;
     font_family => "fo:font-family", not_empty;
     font_size => "fo:font-size", positive_length;
     text_transform_cmd => "fo:text-transform", text_transform;
@@ -515,6 +530,9 @@ pub(super) fn reset_style(session: &mut Session, args: &Args) -> Result<Value, C
 
 /// 主题样式可拷贝属性白名单（仅字符串值）
 pub(super) const COPY_STYLE_PROPS: &[&str] = &[
+    "ramo.parentGap",
+    "ramo.siblingGap",
+    "ramo.padding",
     "fo:font-family",
     "fo:font-size",
     "fo:font-weight",

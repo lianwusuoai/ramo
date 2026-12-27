@@ -15,11 +15,11 @@
 
 ## 功能
 
-清单共 **699** 项，来自对原版 Xmind 27.01.05089 的[盘点](inventory/README.md)：一项是一个用户能单独触发的操作，或一个能单独调整的属性。
+清单共 **714** 项，来自对原版 Xmind 27.01.05089 的[盘点](inventory/README.md)：一项是一个用户能单独触发的操作，或一个能单独调整的属性。
 
 | 档位 | 项数 | 说明 |
 |---|---|---|
-| 正式 | 566 | 可以用。**不说明行为和原版一致。** |
+| 正式 | 581 | 可以用。**不说明行为和原版一致。** |
 | 实验 | 60 | 可以用，没验证到位。 |
 | 只写字段 | 5 | 写进文件，本软件不显示效果。 |
 | 冻结 | 21 | 代码保留，不提供，也不再扩展。 |
@@ -40,7 +40,7 @@
 | Free（有限制） | 56 | 27 | 3 | 0 | 17 | 9 |
 | Pro | 78 | 66 | 12 | 0 | 0 | 0 |
 | Pro+ | 28 | 21 | 4 | 0 | 0 | 3 |
-| 不适用 | 173 | 160 | 0 | 2 | 1 | 10 |
+| 不适用 | 188 | 175 | 0 | 2 | 1 | 10 |
 
 ## 按分组
 
@@ -76,7 +76,7 @@
 | 设置 | 21 | 15 | 0 | 3 | 0 | 3 |
 | 主页 | 5 | 5 | 0 | 0 | 0 | 0 |
 | 脚本与 Agent | 8 | 7 | 0 | 0 | 1 | 0 |
-| Ramo 本机扩展 | 149 | 149 | 0 | 0 | 0 | 0 |
+| Ramo 本机扩展 | 164 | 164 | 0 | 0 | 0 | 0 |
 
 ## 明细
 
@@ -815,6 +815,7 @@
 | 正式 | 取消同步 | `sync.unlink` |  | 本机扩展 |  |
 | 正式 | 同步主题放在哪几处 | `sync.places` |  | 本机扩展 |  |
 | 正式 | 标签分类和颜色 | `label.configure` |  | 本机扩展 |  |
+| 正式 | 汇总下级标记 | `marker.rollup` |  | 本机扩展 |  |
 | 正式 | 标签分类统计 | `label.report` |  | 本机扩展 |  |
 | 正式 | 填花费和工时 | `numbers.set` |  | 本机扩展 |  |
 | 正式 | 花费工时的显示 | `numbers.display` |  | 本机扩展 |  |
@@ -850,6 +851,10 @@
 | 正式 | 编辑标题时用 Markdown | `pref.markdownTitles` |  | 本机扩展 |  |
 | 正式 | 部分文字的格式 | `text.part` |  | 本机扩展 |  |
 | 正式 | 书签 | `bookmark.set` |  | 本机扩展 |  |
+| 正式 | 常驻书签栏 | `bookmark.bar` |  | 本机扩展 |  |
+| 正式 | 移动书签 | `bookmark.move` |  | 本机扩展 |  |
+| 正式 | 设为主页视图 | `bookmark.setHome` |  | 本机扩展 |  |
+| 正式 | 回到主页视图 | `bookmark.goHome` |  | 本机扩展 |  |
 | 正式 | 书签列表 | `bookmark.list` |  | 本机扩展 |  |
 | 正式 | AI 当前选区 | `assist.selection` |  | 本机扩展 |  |
 | 正式 | 复制 AI 上下文 | `assist.context` |  | 本机扩展 |  |
@@ -869,6 +874,7 @@
 | 正式 | 分支历史 | `knowledge.history` |  | 本机扩展 |  |
 | 正式 | 恢复分支副本 | `knowledge.restore` |  | 本机扩展 |  |
 | 正式 | 导出 Mermaid 层级 | `export.mermaid` |  | 本机扩展 |  |
+| 正式 | Markdown 实时预览 | `file.previewMarkdown` |  | 本机扩展 |  |
 | 正式 | 导入文件夹结构 | `import.folderTree` |  | 本机扩展 |  |
 | 正式 | 导入浏览器书签 | `import.bookmarks` |  | 本机扩展 |  |
 | 正式 | 导出 CSV | `export.csv` |  | 本机扩展 |  |
@@ -889,6 +895,7 @@
 | 正式 | 今日工作台 | `project.today` |  | 本机扩展 |  |
 | 正式 | 甘特图风险 | `project.risks` |  | 本机扩展 |  |
 | 正式 | 关键路径 | `project.criticalPath` |  | 本机扩展 |  |
+| 正式 | 项目总览 | `project.overview` |  | 本机扩展 |  |
 | 正式 | 分支进度 | `project.progress` |  | 本机扩展 |  |
 | 正式 | 任务周报 | `project.week` |  | 本机扩展 |  |
 | 正式 | 分支分级编号 | `project.number` |  | 本机扩展 |  |
@@ -906,6 +913,12 @@
 | 正式 | 找重复的主题 | `tools.duplicates` |  | 本机扩展 |  |
 | 正式 | 合并主题 | `topic.merge` |  | 本机扩展 |  |
 | 正式 | 所有导图的待办 | `home.tasks` |  | 本机扩展 |  |
+| 正式 | 设置主题提醒 | `task.reminder` |  | 本机扩展 |  |
+| 正式 | 统一所选主题宽度 | `topic.equalWidth` |  | 本机扩展 |  |
+| 正式 | 父子间距 | `style.parentGap` |  | 本机扩展 |  |
+| 正式 | 同级间距 | `style.siblingGap` |  | 本机扩展 |  |
+| 正式 | 内边距 | `style.padding` |  | 本机扩展 |  |
+| 正式 | 主题提醒 | `task.reminders` |  | 本机扩展 |  |
 | 正式 | 改截止日期 | `task.setDue` |  | 本机扩展 |  |
 | 正式 | 对比两份导图 | `tools.compareMaps` |  | 本机扩展 |  |
 | 正式 | 采用对方的改动 | `tools.takeChanges` |  | 本机扩展 |  |
@@ -935,3 +948,5 @@
 | 正式 | 批量改符合条件的主题 | `edit.applyToMatching` |  | 本机扩展 |  |
 | 正式 | 主题的创建和修改时间 | `topic.times` |  | 本机扩展 |  |
 | 正式 | 按最近改动列出主题 | `topic.recent` |  | 本机扩展 |  |
+| 正式 | 录制操作 | `edit.recordSteps` |  | 本机扩展 |  |
+| 正式 | 重放操作 | `edit.runSteps` |  | 本机扩展 |  |

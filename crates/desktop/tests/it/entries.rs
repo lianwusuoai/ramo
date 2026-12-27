@@ -981,3 +981,42 @@ fn new_floating_topic_remains_visible_when_focusing_a_branch() {
     click_at(&mut h, area.center());
     assert_eq!(h.state().selected(), Some(id.as_str()));
 }
+
+#[test]
+fn hovering_a_folded_branch_during_drag_reveals_a_drop_target() {
+    let mut h = harness();
+    build_small_tree(&mut h);
+    select_title(&mut h, "A");
+    h.state_mut().perform(Action::ToggleFold);
+    h.run();
+    let a1 = id_by_title(&h, "A1");
+    let from = center_of(&h, "B");
+    let to = center_of(&h, "A");
+    let blank = to + egui::vec2(0., 100.);
+    h.hover_at(from);
+    pointer(&mut h, from, true);
+    h.run();
+    h.hover_at(to);
+    h.run_steps(15);
+    assert!(h.state().topic_screen_rect(&a1).is_none(), "路过时不展开");
+    h.hover_at(blank);
+    h.run_steps(40);
+    assert!(h.state().topic_screen_rect(&a1).is_none(), "离开就取消");
+    h.hover_at(to);
+    h.run_steps(16);
+    assert!(h.state().topic_screen_rect(&a1).is_none(), "回来重新计时");
+    h.run_steps(26);
+    let destination = center_of(&h, "A1");
+    // A 展开后插入 A1，B 的布局下标改变，最终拖的仍应是 B。
+    h.hover_at(destination);
+    h.step();
+    pointer(&mut h, destination, false);
+    h.run();
+    assert_eq!(children_of(&h, "A1"), ["B"]);
+    h.state_mut().perform(Action::Undo);
+    h.run();
+    assert_eq!(children_of(&h, "中心主题"), ["A", "B"]);
+    h.state_mut().perform(Action::Undo);
+    h.run();
+    assert!(h.state().topic_screen_rect(&a1).is_none());
+}

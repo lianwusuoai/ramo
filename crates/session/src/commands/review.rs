@@ -18,6 +18,7 @@ pub struct Review {
     shown: HashSet<TopicKey>,
     /// 没记住的，下一轮再来。
     missed: Vec<TopicKey>,
+    spaced: bool,
 }
 
 impl Review {
@@ -52,6 +53,7 @@ fn report(session: &Session) -> Value {
     let (done, total, missed) = review.progress();
     json!({
         "active": true,
+        "spaced": review.spaced,
         "current": current.map(|k| id_of(session, k)),
         "answerShown": current.is_some_and(|k| !review.covers(k)),
         "done": done,
@@ -97,6 +99,7 @@ pub(super) fn start(session: &mut Session, args: &Args) -> Result<Value, Command
             .collect();
         Review {
             sheet: old.sheet.clone(),
+            spaced: old.spaced,
             queue,
             ..Review::default()
         }
@@ -105,9 +108,24 @@ pub(super) fn start(session: &mut Session, args: &Args) -> Result<Value, Command
         let top = topic(session, args, "topic")?;
         let index = top.and_then(|k| session.doc().sheet_of(k)).unwrap_or(index);
         let entry = &session.doc().sheets()[index];
+        let mut queue = visible_below(session, top.unwrap_or(entry.root));
+        let spaced = flag(args, "spaced") == Some(true);
+        if spaced {
+            let schedule = schedule_key(session, &entry.id);
+            if let Some(dates) = session.preference(&schedule).and_then(Value::as_object) {
+                let day = mm_layout::dates::today();
+                queue.retain(|key| {
+                    dates
+                        .get(&id_of(session, *key))
+                        .and_then(|v| v[0].as_u64())
+                        .is_none_or(|due| due <= day)
+                });
+            }
+        }
         Review {
             sheet: entry.id.clone(),
-            queue: visible_below(session, top.unwrap_or(entry.root)),
+            queue,
+            spaced,
             ..Review::default()
         }
     };
@@ -115,6 +133,8 @@ pub(super) fn start(session: &mut Session, args: &Args) -> Result<Value, Command
         return Err(CommandError::BadArgs(
             if missed_only {
                 "没有要重来的主题"
+            } else if review.spaced {
+                "今天没有到期的复习主题"
             } else {
                 "这里没有可以复习的下级主题"
             }
@@ -138,8 +158,51 @@ pub(super) fn reveal(session: &mut Session, args: &Args) -> Result<Value, Comman
     Ok(report(session))
 }
 
+/// 只存本机，文档不增加字段。按文件路径和画布区分另存的副本。
+fn schedule_key(s: &Session, sheet: &str) -> String {
+    let path = s
+        .path()
+        .and_then(std::path::Path::to_str)
+        .unwrap_or_default();
+    format!("reviewDates/{}/{path}/{sheet}", path.len())
+}
+
+fn record(s: &mut Session, remembered: bool) -> Result<Option<u64>, CommandError> {
+    let Some(review) = s.view.review.as_ref().filter(|v| v.spaced) else {
+        return Ok(None);
+    };
+    let Some(key) = review.current() else {
+        return Ok(None);
+    };
+    let name = schedule_key(s, &review.sheet);
+    let mut dates = match s.preference(&name) {
+        Some(Value::Object(table)) => table.clone(),
+        None => Default::default(),
+        _ => return Err(super::fields::unknown_shape("reviewDates")),
+    };
+    let id = id_of(s, key);
+    // 记住后逐级延长，忘记后今天可继续练，下次从一天起步。
+    let steps = [1, 3, 7, 14, 30, 60, 120];
+    let step = dates
+        .get(&id)
+        .and_then(|v| v[1].as_u64())
+        .unwrap_or(0)
+        .min((steps.len() - 1) as u64) as usize;
+    let wait = if remembered { steps[step] } else { 0 };
+    dates.insert(
+        id,
+        json!([
+            mm_layout::dates::today() + wait,
+            if remembered { step + 1 } else { 0 }
+        ]),
+    );
+    s.set_preference(&name, Value::Object(dates))?;
+    Ok(Some(wait))
+}
+
 pub(super) fn grade(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
     let remembered = flag(args, "remembered") == Some(true);
+    let interval = record(session, remembered)?;
     let review = session
         .view
         .review
@@ -152,7 +215,11 @@ pub(super) fn grade(session: &mut Session, args: &Args) -> Result<Value, Command
         }
         review.at += 1;
     }
-    Ok(report(session))
+    let mut result = report(session);
+    if let Some(days) = interval {
+        result["nextInDays"] = json!(days);
+    }
+    Ok(result)
 }
 
 pub(super) fn stop(session: &mut Session, _: &Args) -> Result<Value, CommandError> {

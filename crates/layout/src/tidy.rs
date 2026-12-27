@@ -199,6 +199,16 @@ pub(crate) fn measure(
     let picks = mm_style::decide::marks(doc, root);
     tree.summed |= !picks.is_empty();
     // 公式：得数写在主题下面，改了别处的数这里跟着变。
+    let rollup = doc
+        .sheet_of(root)
+        .and_then(|i| mm_style::numbers::extension(&doc.sheets()[i].extra, "ramo.markerRollup"))
+        .is_some_and(|v| v["enabled"] == true);
+    tree.summed |= rollup;
+    let inherited = if rollup {
+        inherited_markers(doc, root)
+    } else {
+        Default::default()
+    };
     let answers = mm_style::formula::results(doc, root);
     tree.summed |= !answers.is_empty();
     // 画布级笔记/任务显示设置与 task.highlight 集合（见 docs/format/02 §1、§13.1）。
@@ -373,7 +383,11 @@ pub(crate) fn measure(
             .filter_map(|m| m.get("markerId")?.as_str())
             .map(str::to_owned)
             .collect();
-        for id in &style.extra_markers {
+        for id in style
+            .extra_markers
+            .iter()
+            .chain(inherited.get(&key).into_iter().flatten())
+        {
             if !ids.contains(id) {
                 ids.push(id.clone());
             }
@@ -491,6 +505,21 @@ pub(crate) fn measure(
             natural.max(width_floor),
             content.size.h + detail_height + pad_y * 2.0,
         );
+        // 统一宽度只拉宽外框，保留文字、图片原来的换行和尺寸，圆形同步增加高度。
+        let target = mm_style::numbers::extension(&topic.extra, "ramo.equalWidth")
+            .and_then(|v| v.as_f64())
+            .filter(|v| (0.0..=3000.0).contains(v))
+            .unwrap_or(0.) as f32;
+        let w = w.max(target);
+        let h = if target > h
+            && matches!(
+                style.shape,
+                mm_style::Shape::Glyph(mm_style::Glyph::Circle | mm_style::Glyph::DoubleCircle)
+            ) {
+            target
+        } else {
+            h
+        };
         // 盒子被设得比内容宽时，内容按文字对齐方式靠边，不总是居中。
         let spare = custom_width.map_or(0.0, |c| (c - natural).max(0.0)) / 2.0;
         let lean = match style.align {
@@ -1492,4 +1521,47 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let year = if m <= 2 { y + 1 } else { y };
     (year, m as u32, d as u32)
+}
+
+/// 仅排版时汇总真实标记，不往上级数据里写。折叠分支照算，每个上级至多取八种。
+fn inherited_markers(
+    doc: &Document,
+    root: TopicKey,
+) -> std::collections::HashMap<TopicKey, Vec<String>> {
+    let mut out = std::collections::HashMap::<TopicKey, Vec<String>>::new();
+    let keys = doc.walk(root).collect::<Vec<_>>();
+    for k in keys.into_iter().rev() {
+        let Some(node) = doc.topic(k) else {
+            continue;
+        };
+        let mut found = Vec::<String>::new();
+        for &child in node.children() {
+            let Some(t) = doc.topic(child) else {
+                continue;
+            };
+            let own = t
+                .extra
+                .get("markers")
+                .and_then(|v| v.as_array())
+                .into_iter()
+                .flatten()
+                .filter_map(|v| v["markerId"].as_str());
+            let down = out.get(&child).into_iter().flatten().map(String::as_str);
+            for id in own.chain(down) {
+                if !found.iter().any(|v| v == id) {
+                    found.push(id.to_owned());
+                }
+                if found.len() >= 8 {
+                    break;
+                }
+            }
+            if found.len() >= 8 {
+                break;
+            }
+        }
+        if !found.is_empty() {
+            out.insert(k, found);
+        }
+    }
+    out
 }

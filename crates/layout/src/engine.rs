@@ -161,6 +161,9 @@ impl Family {
 
 /// 解析文件里的结构名称。第二项表示这个结构是朝左的。
 fn parse(class: &str) -> Option<(Structure, Family, bool, bool)> {
+    if class == "ramo.radial" {
+        return parse_basic("org.xmind.ui.map").map(|(s, f, left)| (s, f, left, false));
+    }
     let axis = |vertical, symmetric| Family::Axis {
         vertical,
         symmetric,
@@ -372,14 +375,18 @@ fn turned(dir: Side, flip: bool, flop: bool) -> Side {
 /// 父子间距和兄弟间距，按正在排子主题的那个主题的类别取（docs/format/05 §1.1，
 /// 紧凑模式查紧凑表）。
 pub(crate) fn spacing(style: &crate::TopicStyle) -> (f32, f32) {
-    match (style.kind, style.compact) {
+    let (major, minor) = match (style.kind, style.compact) {
         (Kind::Central, false) => (50.0, 35.0),
         (Kind::Main, false) => (26.0, 6.0),
         (Kind::Sub | Kind::Floating | Kind::Summary | Kind::Callout, false) => (26.0, 8.0),
         (Kind::Central, true) => (28.0, 10.0),
         (Kind::Floating, true) => (24.0, 5.0),
         (Kind::Main | Kind::Sub | Kind::Summary | Kind::Callout, true) => (22.0, 5.0),
-    }
+    };
+    (
+        style.parent_gap.map_or(major, f32::from),
+        style.sibling_gap.map_or(minor, f32::from),
+    )
 }
 
 /// 弯线、直线的父子间距要翻倍。
@@ -998,9 +1005,12 @@ pub(crate) fn arrange(
                         continue;
                     }
                 }
-                // 只能用在中心主题上的结构，子主题上写了也不生效。
+                // 让普通分支也能使用水平时间轴，兄弟分支可以各排一条。其余中心结构仍沿用上级布局。
                 let own = parsed.filter(|(_, f, _, _)| {
-                    !matches!(
+                    matches!(
+                        class,
+                        Some("org.xmind.ui.timeline.horizontal" | "ramo.radial")
+                    ) || !matches!(
                         f,
                         Family::Map { .. }
                             | Family::Axis { .. }
@@ -1028,7 +1038,12 @@ pub(crate) fn arrange(
     let wraps = crate::boundaries::wraps(doc, &tree.nodes, &tree.children);
 
     // 没有反向分支、批注、外框或附属物时，后代均向外生长，列近边对齐量恒为零。
-    let mut horizontal = if wraps.is_empty()
+    let radial = |topic| {
+        doc.topic(topic)
+            .is_some_and(|topic| topic.structure.as_deref() == Some("ramo.radial"))
+    };
+    let mut horizontal = if !radial(tree.nodes[0].topic)
+        && wraps.is_empty()
         && matches!(family[0], Family::Map { .. })
         && tree.nodes.iter().enumerate().all(|(i, node)| {
             node.note.is_none()
@@ -1124,7 +1139,7 @@ pub(crate) fn arrange(
             .collect();
         let (table_major, minor) = spacing(&node.style);
         let class = node.style.line_class;
-        let major = if doubles_major(class) {
+        let major = if node.style.parent_gap.is_none() && doubles_major(class) {
             table_major * 2.0
         } else {
             table_major
@@ -1155,6 +1170,28 @@ pub(crate) fn arrange(
 
         let mut placed: Vec<(usize, (f32, f32), Side)> = Vec::with_capacity(kids.len());
         match family[index] {
+            Family::Map { .. } if radial(node.topic) => {
+                // 用每个完整分支包围盒的外接圆定安全半径，避免相邻分支挤在一起。
+                let count = kids.len().max(1) as f32;
+                let radius = kids
+                    .iter()
+                    .map(|&c| {
+                        let b = kid(c, false, flop[c]).bounds;
+                        b.l.abs().max(b.r.abs()).hypot(b.t.abs().max(b.b.abs()))
+                    })
+                    .fold(0., f32::max);
+                let mut ring = half.0.hypot(half.1) + radius + table_major;
+                if kids.len() > 1 {
+                    ring = ring.max((radius + minor / 2.) / (std::f32::consts::PI / count).sin());
+                }
+                for (order, &c) in kids.iter().enumerate() {
+                    let angle = std::f32::consts::TAU * order as f32 / count;
+                    let (y, x) = angle.sin_cos();
+                    flip[c] = x < -0.00001;
+                    let side = if flip[c] { Side::Left } else { Side::Right };
+                    placed.push((c, (ring * x, ring * y), side));
+                }
+            }
             Family::Map {
                 unbalanced,
                 symmetric,
@@ -1519,8 +1556,13 @@ pub(crate) fn arrange(
             doc,
             tree,
             &|i| {
-                let b = bounds[i];
-                (b.r - b.l, b.b - b.t)
+                let b = bounds[i].turned(flip[i], flop[i]);
+                Rect {
+                    x: b.l,
+                    y: b.t,
+                    w: b.r - b.l,
+                    h: b.b - b.t,
+                }
             },
             structure,
         )

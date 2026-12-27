@@ -52,9 +52,11 @@ mod label_book;
 mod library;
 pub(crate) mod named_style;
 mod numbers;
+mod overview;
 mod project;
 mod properties;
 mod quick_note;
+pub(crate) mod recorded;
 mod review;
 pub(crate) mod semantic;
 mod shortcut_sets;
@@ -113,6 +115,7 @@ mod notes_ext;
 mod pref_reset;
 mod prefs_ext;
 mod print_ext;
+mod reminders;
 mod structure_ext;
 mod style;
 mod task;
@@ -539,6 +542,25 @@ static REGISTRY: &[CommandSpec] = &[
         effect: Effect::Query,
         params: &[],
         run: critical::critical_path,
+    },
+    CommandSpec {
+        id: "project.overview",
+        title: "在指定主题下生成或更新项目总览。只从勾选的已打开导图读取，不回写源图，保留手动修改过的统计项",
+        effect: Effect::Edit,
+        params: &[
+            TOPIC,
+            req(
+                "sources",
+                ParamKind::Json,
+                "已打开且未加密的 .xmind 绝对路径数组",
+            ),
+            opt(
+                "labels",
+                ParamKind::Json,
+                "进度、逾期和下一步三个标题的数组",
+            ),
+        ],
+        run: overview::build,
     },
     CommandSpec {
         id: "project.progress",
@@ -2182,6 +2204,52 @@ static REGISTRY: &[CommandSpec] = &[
         run: bookmark::set,
     },
     CommandSpec {
+        id: "bookmark.bar",
+        title: "显示或隐藏当前标签页的书签栏，不改文件",
+        effect: Effect::View,
+        params: &[ENABLED],
+        run: bookmark::bar,
+    },
+    CommandSpec {
+        id: "bookmark.move",
+        title: "移动同一画布内的书签，不改变主题顺序",
+        effect: Effect::Edit,
+        params: &[
+            TOPIC,
+            req("target", ParamKind::Topic, "参照书签的主题 ID"),
+            opt(
+                "after",
+                ParamKind::Bool,
+                "true 放在参照书签后面，默认放在前面",
+            ),
+        ],
+        run: bookmark::move_mark,
+    },
+    CommandSpec {
+        id: "bookmark.setHome",
+        title: "将画布位置和缩放存为主页视图，或清除主页",
+        effect: Effect::Edit,
+        params: &[
+            SHEET,
+            opt("panX", ParamKind::Number, "相对窗口中心的水平偏移"),
+            opt("panY", ParamKind::Number, "相对窗口中心的垂直偏移"),
+            opt(
+                "zoom",
+                ParamKind::Number,
+                "缩放比例 0.1 到 4。窗口内同时省略三个数值时取当前视图",
+            ),
+            opt("clear", ParamKind::Bool, "清除这张画布的主页视图"),
+        ],
+        run: bookmark::set_home,
+    },
+    CommandSpec {
+        id: "bookmark.goHome",
+        title: "回到这张画布的主页视图，返回平移量和缩放比例",
+        effect: Effect::View,
+        params: &[SHEET],
+        run: bookmark::go_home,
+    },
+    CommandSpec {
         id: "bookmark.list",
         title: "列出整份导图的书签",
         effect: Effect::Query,
@@ -2604,6 +2672,11 @@ static REGISTRY: &[CommandSpec] = &[
                 "只复习这个主题下面的，默认整张画布",
             ),
             opt("missedOnly", ParamKind::Bool, "只重来上一轮没记住的"),
+            opt(
+                "spaced",
+                ParamKind::Bool,
+                "间隔复习：只看没练过或已到期的，评分后将复习日记入本机偏好",
+            ),
         ],
         run: review::start,
     },
@@ -3256,6 +3329,17 @@ static REGISTRY: &[CommandSpec] = &[
             OVERWRITE,
         ],
         run: office::export_task_calendar,
+    },
+    CommandSpec {
+        id: "file.previewMarkdown",
+        title: "从本地 Markdown 文件生成 PNG 预览，不改当前导图。窗口在外部保存后自动刷新",
+        effect: Effect::File,
+        params: &[req(
+            "path",
+            ParamKind::Path,
+            "本地 .md 或 .markdown 文件路径",
+        )],
+        run: transfer::preview_markdown,
     },
     CommandSpec {
         id: "import.markdown",
@@ -4098,6 +4182,17 @@ static REGISTRY: &[CommandSpec] = &[
         run: topic_edit::width,
     },
     CommandSpec {
+        id: "topic.equalWidth",
+        title: "统一所选主题宽度，按最宽外框设置最小宽度，保留原换行。用 topic.width 清除或重设",
+        effect: Effect::Edit,
+        params: &[req(
+            "topic",
+            ParamKind::TopicSelection,
+            "同一画布至少两个可见的不同主题 ID，整批一次撤销",
+        )],
+        run: |s, args| alignment::equal_width(s, args, None),
+    },
+    CommandSpec {
         id: "topic.alignLeft",
         title: "自由主题居左，按所选主题矩形最左边界对齐左沿，返回 changed 修改数",
         effect: Effect::Edit,
@@ -4201,7 +4296,7 @@ static REGISTRY: &[CommandSpec] = &[
             req(
                 "structure",
                 ParamKind::Text,
-                "结构 ID，如 org.xmind.ui.logic.right，可省略 org.xmind.ui. 前缀",
+                "结构 ID，如 logic.right、map 或千枝放射图 ramo.radial，标准结构可带 org.xmind.ui. 前缀",
             ),
         ],
         run: structure::set,
@@ -4338,6 +4433,13 @@ static REGISTRY: &[CommandSpec] = &[
             opt("order", ParamKind::Text, "name 按名称或 count 按使用次数"),
         ],
         run: label_book::set,
+    },
+    CommandSpec {
+        id: "marker.rollup",
+        title: "自动在上级显示下级标记，最多汇总八种，不会写入上级主题",
+        effect: Effect::Edit,
+        params: &[SHEET, opt("enabled", ParamKind::Bool, "不填时切换")],
+        run: label_book::rollup,
     },
     CommandSpec {
         id: "label.report",
@@ -4571,6 +4673,25 @@ static REGISTRY: &[CommandSpec] = &[
             opt("clearDuration", ParamKind::Bool, "true 清除时长"),
         ],
         run: task::task_dates,
+    },
+    CommandSpec {
+        id: "task.reminder",
+        title: "给主题设置到点提醒，打开导图后生效，程序退出时不常驻",
+        effect: Effect::Edit,
+        params: &[
+            TOPIC,
+            opt("at", ParamKind::Index, "Unix 毫秒时间戳"),
+            opt("minutes", ParamKind::Index, "从现在起几分钟，0 为立即"),
+            opt("clear", ParamKind::Bool, "移除提醒"),
+        ],
+        run: reminders::set,
+    },
+    CommandSpec {
+        id: "task.reminders",
+        title: "列出当前导图的提醒，due 表示到点或已错过",
+        effect: Effect::Query,
+        params: &[],
+        run: reminders::list,
     },
     CommandSpec {
         id: "task.duration",
@@ -5270,6 +5391,48 @@ static REGISTRY: &[CommandSpec] = &[
             ),
         ],
         run: style::border_color,
+    },
+    CommandSpec {
+        id: "style.parentGap",
+        title: "父子间距",
+        effect: Effect::Edit,
+        params: &[
+            TOPIC,
+            opt(
+                "value",
+                ParamKind::Text,
+                "父子间距，0 到 512 的整数字符串，省略则恢复默认值",
+            ),
+        ],
+        run: style::parent_gap,
+    },
+    CommandSpec {
+        id: "style.siblingGap",
+        title: "同级间距",
+        effect: Effect::Edit,
+        params: &[
+            TOPIC,
+            opt(
+                "value",
+                ParamKind::Text,
+                "同级间距，0 到 512 的整数字符串，省略则恢复默认值",
+            ),
+        ],
+        run: style::sibling_gap,
+    },
+    CommandSpec {
+        id: "style.padding",
+        title: "内边距",
+        effect: Effect::Edit,
+        params: &[
+            TOPIC,
+            opt(
+                "value",
+                ParamKind::Text,
+                "内边距，0 到 512 的整数字符串，省略则恢复默认值",
+            ),
+        ],
+        run: style::padding,
     },
     CommandSpec {
         id: "style.borderWidth",
@@ -8181,6 +8344,27 @@ static REGISTRY: &[CommandSpec] = &[
             ),
         ],
         run: agent_ops::preview,
+    },
+    CommandSpec {
+        id: "edit.recordSteps",
+        title: "录制单主题样式、标记、标签、任务状态。停止时保存一组到本机偏好，最多 128 步",
+        effect: Effect::View,
+        params: &[
+            opt("enabled", ParamKind::Bool, "开始或结束，未给则切换"),
+            opt(
+                "discard",
+                ParamKind::Bool,
+                "取消本次录制，保留上次保存的步骤",
+            ),
+        ],
+        run: recorded::record,
+    },
+    CommandSpec {
+        id: "edit.runSteps",
+        title: "在目标主题重放已保存的步骤，或重复上次可录制的操作，一步撤销",
+        effect: Effect::Edit,
+        params: &[TOPIC, opt("last", ParamKind::Bool, "仅重复上次可录制操作")],
+        run: recorded::replay,
     },
     CommandSpec {
         id: "edit.batch",

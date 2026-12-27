@@ -11,6 +11,7 @@ pub use backdrop::{
 };
 mod boundaries;
 pub use boundaries::{Boundary, BoundaryTitle, parse_range};
+pub mod direction;
 mod draw;
 mod engine;
 mod figure;
@@ -1244,6 +1245,10 @@ impl Placed {
 /// 文字到边框的距离。文件带主题配色时用原版各类主题的内边距，
 /// 否则用本软件默认外观的间距。数值来自 docs/format/05，未经原版样本核对。
 pub(crate) fn padding(style: &TopicStyle, builtin_theme: bool, metrics: &Metrics) -> (f32, f32) {
+    if let Some(p) = style.padding {
+        let p = f32::from(p);
+        return (p, p);
+    }
     // 紧凑模式查紧凑表（docs/format/05 §1.1），本软件自带外观也一样。
     if style.compact {
         return match style.kind {

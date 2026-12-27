@@ -532,3 +532,113 @@ fn topic_addresses_round_trip_between_maps_and_within_their_own_map() {
     ok(&mut b, "edit.undo", json!({}));
     assert!(!b.is_dirty());
 }
+
+#[test]
+fn spaced_review_uses_due_cards_and_leaves_the_document_untouched() {
+    let mut s = Session::blank_seeded(58);
+    let r = root(&mut s, 0);
+    let a = add(&mut s, &r, "熟悉");
+    let b = add(&mut s, &r, "再来");
+    let before = s.doc().revision();
+    let start = ok(&mut s, "review.start", json!({"topic":r,"spaced":true}));
+    assert_eq!(start["total"], 2);
+    assert_eq!(start["current"], a);
+    let good = ok(&mut s, "review.grade", json!({"remembered":true}));
+    assert_eq!(good["nextInDays"], 1);
+    ok(&mut s, "review.grade", json!({"remembered":false}));
+    let retry = ok(&mut s, "review.start", json!({"topic":r,"spaced":true}));
+    assert_eq!(retry["total"], 1);
+    assert_eq!(retry["current"], b);
+    ok(&mut s, "review.grade", json!({"remembered":true}));
+    assert!(run(&mut s, "review.start", json!({"topic":r,"spaced":true})).is_err());
+    assert_eq!(ok(&mut s, "review.start", json!({"topic":r}))["total"], 2);
+    assert_eq!(s.doc().revision(), before);
+}
+
+#[test]
+fn reminders_survive_reopen_and_dismissal_is_undoable() {
+    let dir = folder("提醒");
+    let path = dir.join("到期.xmind");
+    let mut s = Session::blank_seeded(71);
+    let r = root(&mut s, 0);
+    let item = add(&mut s, &r, "明天");
+    ok(
+        &mut s,
+        "task.reminder",
+        json!({"topic":item,"minutes":1440}),
+    );
+    ok(&mut s, "task.reminder", json!({"topic":r,"at":1000}));
+    assert!(
+        run(
+            &mut s,
+            "task.reminder",
+            json!({"topic":r,"at":1,"clear":true})
+        )
+        .is_err()
+    );
+    save(&mut s, &path);
+    let mut reopened = Session::open(&path).unwrap();
+    let list = ok(&mut reopened, "task.reminders", json!({}));
+    assert_eq!(list["items"][0]["due"], true);
+    assert_eq!(list["items"][1]["due"], false);
+    assert!(!reopened.is_dirty());
+    ok(
+        &mut reopened,
+        "task.reminder",
+        json!({"topic":r,"clear":true}),
+    );
+    assert_eq!(reopened.reminders().len(), 1);
+    ok(&mut reopened, "edit.undo", json!({}));
+    assert_eq!(reopened.reminders().len(), 2);
+    assert!(!reopened.is_dirty());
+}
+#[test]
+fn overview_updates_only_untouched_statistics_from_open_sources() {
+    let dir = folder("项目");
+    let mut s = Session::blank_seeded(71);
+    let a = dir.join("甲.xmind");
+    let b = dir.join("乙.xmind");
+    let id = root(&mut s, 0);
+    ok(&mut s, "insert.todo", json!({"topic":id}));
+    save(&mut s, &a);
+    ok(&mut s, "file.newTab", json!({}));
+    let id = root(&mut s, 0);
+    ok(&mut s, "insert.todo", json!({"topic":id}));
+    save(&mut s, &b);
+    ok(&mut s, "file.newTab", json!({}));
+    let r = root(&mut s, 0);
+    let args = json!({"topic":r,"sources":[a,b]});
+    let before = s.doc().revision();
+    assert!(
+        run(
+            &mut s,
+            "project.overview",
+            json!({"topic":r,"sources":[a,dir.join("未打开.xmind")]})
+        )
+        .is_err()
+    );
+    assert_eq!(s.doc().revision(), before);
+    let out = ok(&mut s, "project.overview", args.clone());
+    assert_eq!(out["added"], 2);
+    let project = s.doc().find(out["projects"][1].as_str().unwrap()).unwrap();
+    let cells = s.doc().topic(project).unwrap().children().to_vec();
+    assert_eq!(cells.len(), 3);
+    assert_eq!(s.doc().topic(cells[0]).unwrap().title_str(), "进度 · 0/1");
+    let next = s.doc().topic(cells[2]).unwrap().id.clone();
+    ok(
+        &mut s,
+        "topic.setTitle",
+        json!({"topic":next,"title":"手工安排"}),
+    );
+    ok(&mut s, "window.prevTab", json!({}));
+    ok(&mut s, "todo.check", json!({"topic":id}));
+    ok(&mut s, "window.nextTab", json!({}));
+    let out = ok(&mut s, "project.overview", args);
+    assert_eq!(out["added"], 0);
+    assert_eq!(out["updated"], 1);
+    assert_eq!(out["preserved"], 1);
+    assert_eq!(s.doc().topic(cells[0]).unwrap().title_str(), "进度 · 1/1");
+    assert_eq!(s.doc().topic(cells[2]).unwrap().title_str(), "手工安排");
+    ok(&mut s, "edit.undo", json!({}));
+    assert_eq!(s.doc().topic(cells[0]).unwrap().title_str(), "进度 · 0/1");
+}

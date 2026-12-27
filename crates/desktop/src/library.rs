@@ -528,7 +528,9 @@ impl App {
     }
 
     pub(crate) fn review_step(&mut self, id: &'static str, args: serde_json::Value) {
-        self.run(id, args);
+        if let Some(days) = self.run(id, args).and_then(|v| v["nextInDays"].as_u64()) {
+            self.status = Some(message("距下次复习的天数 {}", &[&days]));
+        }
         self.follow_review();
     }
 
@@ -545,9 +547,9 @@ impl App {
         }
     }
 
-    pub(crate) fn start_review(&mut self) {
+    pub(crate) fn start_review(&mut self, spaced: bool) {
         self.commit_edit();
-        let mut args = json!({"sheet": self.sheet});
+        let mut args = json!({"sheet": self.sheet,"spaced":spaced});
         // 选中了带下级的主题，就只复习这一支。
         if let Some(topic) = self
             .selected_topic()
