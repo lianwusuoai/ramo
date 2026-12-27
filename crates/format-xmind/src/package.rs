@@ -306,21 +306,39 @@ fn load_document(
 }
 
 fn read_entry(archive: &mut ZipArchive<Cursor<&[u8]>>, name: &str) -> Result<Vec<u8>, FormatError> {
+    read_entry_within(archive, name, MAX_CONTENT_BYTES)
+}
+
+/// 从别的软件的压缩包（例如 Excel）里读一个部件，解压后最多 `limit` 字节，防压缩炸弹。
+/// 没有这个部件时返回空。
+pub fn zip_part(bytes: &[u8], name: &str, limit: u64) -> Result<Option<Vec<u8>>, FormatError> {
+    let mut archive = ZipArchive::new(Cursor::new(bytes))?;
+    match archive.index_for_name(name) {
+        Some(_) => read_entry_within(&mut archive, name, limit).map(Some),
+        None => Ok(None),
+    }
+}
+
+fn read_entry_within(
+    archive: &mut ZipArchive<Cursor<&[u8]>>,
+    name: &str,
+    limit: u64,
+) -> Result<Vec<u8>, FormatError> {
     let file = archive.by_name(name)?;
-    if file.size() > MAX_CONTENT_BYTES {
+    if file.size() > limit {
         return Err(FormatError::TooLarge {
             name: name.into(),
-            limit: MAX_CONTENT_BYTES,
+            limit,
         });
     }
     let mut bytes =
         Vec::with_capacity(usize::try_from(file.size().min(MAX_TRUSTED_BYTES)).unwrap_or(0));
     // 条目头里的大小可以伪造，读取时再限一次。
-    file.take(MAX_CONTENT_BYTES + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > MAX_CONTENT_BYTES {
+    file.take(limit + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
         return Err(FormatError::TooLarge {
             name: name.into(),
-            limit: MAX_CONTENT_BYTES,
+            limit,
         });
     }
     Ok(bytes)

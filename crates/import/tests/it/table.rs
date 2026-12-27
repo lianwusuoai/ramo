@@ -1,6 +1,6 @@
 //! 表格导入：CSV 和 Excel 的读法，各列怎样变成主题（M优4 M优5 M缺8 S优1）。
 
-use mm_import::{Cell, FieldValue, ImportError, Outline, Plan, Table, csv, table_outline};
+use mm_import::{Cell, FieldValue, ImportError, Outline, Plan, Table, csv, table_outline, xlsx};
 
 const DAY: i64 = 86_400_000;
 
@@ -17,6 +17,23 @@ fn tree(outline: &Outline) -> String {
 fn outline(text: &str) -> Outline {
     let table = csv(text.as_bytes()).unwrap();
     table_outline(&table, &Plan::guess(&table, None), "表").unwrap()
+}
+
+/// 用几个部件拼出一份 Excel。
+fn book(sheet: &str, styles: &str) -> Result<Table, ImportError> {
+    let workbook =
+        "<workbook xmlns:r='r'><sheets><sheet name='Sheet1' r:id='a'/></sheets></workbook>";
+    let rels = "<Relationships><Relationship Id='a' Target='worksheets/s.xml'/></Relationships>";
+    let read = |name: &str| {
+        Ok(match name {
+            "xl/workbook.xml" => Some(workbook.into()),
+            "xl/_rels/workbook.xml.rels" => Some(rels.into()),
+            "xl/worksheets/s.xml" => Some(sheet.into()),
+            "xl/styles.xml" => Some(styles.into()),
+            _ => None,
+        })
+    };
+    xlsx(&read, 0).map(|(table, _)| table)
 }
 
 #[test]
@@ -104,14 +121,67 @@ fn csv_quotes_separators_and_ids_are_read_as_written() {
     assert_eq!(due, Some(20_546 * DAY), "同一列有 25，说明日在前");
 }
 
+#[test]
+fn excel_dates_follow_the_cell_format() {
+    let styles = "<styleSheet><numFmts>\
+        <numFmt numFmtId='164' formatCode='mmm'/><numFmt numFmtId='165' formatCode='[$-409]mmmm'/>\
+        <numFmt numFmtId='166' formatCode='mm:ss'/><numFmt numFmtId='167' formatCode='[h]:mm'/>\
+        <numFmt numFmtId='168' formatCode='0.0\"m\"'/><numFmt numFmtId='169' formatCode='[Red]0.0'/>\
+        </numFmts><cellXfs><xf numFmtId='0'/><xf numFmtId='14'/><xf numFmtId='164'/>\
+        <xf numFmtId='165'/><xf numFmtId='166'/><xf numFmtId='167'/><xf numFmtId='168'/>\
+        <xf numFmtId='169'/></cellXfs></styleSheet>";
+    let cells: String = [
+        (1, "46000"),
+        (2, "46000"),
+        (3, "46000"),
+        (4, "0.5"),
+        (5, "1.0625"),
+        (6, "46000"),
+        (7, "2"),
+    ]
+    .iter()
+    .map(|(s, v)| format!("<c s='{s}'><v>{v}</v></c>"))
+    .collect();
+    let sheet = format!("<worksheet><sheetData><row>{cells}</row></sheetData></worksheet>");
+    let table = book(&sheet, styles).unwrap();
+    let date = Cell::Date("2025-12-09".into());
+    assert_eq!(
+        table.rows[0][..3],
+        [date.clone(), date.clone(), date],
+        "只有月份的格式也是日期"
+    );
+    let text = |s: &str| Cell::Text(s.into());
+    assert_eq!(table.rows[0][3..5], [text("12:00"), text("25:30")]);
+    assert_eq!(
+        table.rows[0][5..],
+        [Cell::Number(46000.0), Cell::Number(2.0)]
+    );
+}
+
 /// 十万行、每行只有最右一格有字：补齐空格子会占几百 MB，要在补之前就拒绝。
 #[test]
 fn a_small_file_cannot_blow_up_into_millions_of_cells() {
+    let row = "<row><c r='IV1'><v>1</v></c></row>";
+    let sheet = format!(
+        "<worksheet><sheetData>{}</sheetData></worksheet>",
+        row.repeat(50_000)
+    );
     let too_many = |r: Result<Table, ImportError>| {
         assert!(matches!(r, Err(ImportError::TooManyCells { .. })), "{r:?}");
     };
+    too_many(book(&sheet, "<styleSheet/>"));
     let line = format!("{}1\n", ",".repeat(255));
     too_many(csv(line.repeat(50_000).as_bytes()));
+    // 合并单元格往下补的也算。
+    let rows = "<row><c r='A1'><v>1</v></c></row>".repeat(90_000);
+    let merges = "<mergeCell ref='IV1:IV90000'/>";
+    let first = "<row><c r='IV1'><v>1</v></c></row>";
+    too_many(book(
+        &format!(
+            "<worksheet><sheetData>{first}{rows}</sheetData><mergeCells>{merges}</mergeCells></worksheet>"
+        ),
+        "<styleSheet/>",
+    ));
 }
 
 /// 按名字取属性时不分大小写、只认第一个：同名的列要改名，不然后面的值看不到也用不了。

@@ -3053,6 +3053,28 @@ static REGISTRY: &[CommandSpec] = &[
         run: table_import::import_csv,
     },
     CommandSpec {
+        id: "import.excel",
+        title: "导入 Excel（.xlsx）的一张工作表为新画布：一行一个主题，认得的列成为标题、备注、标签、负责人、日期、进度等，其余成为自定义属性",
+        effect: Effect::Edit,
+        params: &[
+            req("path", ParamKind::Path, ".xlsx 或 .xlsm 文件"),
+            opt(
+                "worksheet",
+                ParamKind::Json,
+                "工作表的名字，或从 1 开始的序号，默认第一张",
+            ),
+            opt(
+                "title",
+                ParamKind::Text,
+                "新画布的名称，默认取工作表名或文件名",
+            ),
+            opt("header", ParamKind::Bool, HEADER_DOC),
+            opt("columns", ParamKind::Json, COLUMNS_DOC),
+            opt("preview", ParamKind::Bool, PREVIEW_DOC),
+        ],
+        run: table_import::import_excel,
+    },
+    CommandSpec {
         id: "import.mermaid",
         title: "导入 Mermaid mindmap（普通主题、仅标题与层级）",
         effect: Effect::Edit,

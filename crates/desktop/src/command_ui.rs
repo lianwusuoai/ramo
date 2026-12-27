@@ -29,6 +29,7 @@ fn open_filter(id: &str) -> Option<(&'static str, &'static [&'static str])> {
         "import.mermaid" => ("Mermaid", &["mmd", "mermaid", "txt"]),
         "import.opml" => ("OPML", &["opml", "xml"]),
         "import.csv" => ("CSV", &["csv", "tsv", "txt"]),
+        "import.excel" => ("Excel", &["xlsx", "xlsm"]),
         "import.freeMind" => ("FreeMind", &["mm"]),
         "import.textBundle" => ("TextBundle", &["textbundle", "textpack"]),
         "import.word" => ("Word", &["docx"]),

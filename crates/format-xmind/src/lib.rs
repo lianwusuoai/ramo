@@ -29,6 +29,6 @@ pub use json_tail::read_damaged_json;
 pub use legacy::Converted;
 pub use package::{
     Access, Diagnostic, EntryInfo, Generation, Opened, Package, SalvagedZip, convert_legacy, open,
-    open_with_password, pack_entries, salvage_zip_entries,
+    open_with_password, pack_entries, salvage_zip_entries, zip_part,
 };
 pub use template::{DEFAULT_STRUCTURE, root_topic_extra, sheet_extra};

@@ -27,6 +27,7 @@ mod table_tree;
 mod table_value;
 mod tree_json;
 mod word;
+mod xlsx;
 mod xml;
 
 pub use freemind::parse as freemind;
@@ -42,6 +43,7 @@ pub use table_role::{Plan, Role};
 pub use table_tree::build as table_outline;
 pub use tree_json::parse as tree_json;
 pub use word::{WordOutline, WordParts, parse as word};
+pub use xlsx::{Part, parse as xlsx};
 
 use std::collections::BTreeMap;
 use std::fmt;

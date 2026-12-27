@@ -4,9 +4,12 @@
 use super::import_ext::{insert_outline_sheet, read_bounded};
 use super::{Args, CommandError, flag, text};
 use crate::Session;
-use mm_import::{Plan, Role, Table};
+use mm_import::{ImportError, Plan, Role, Table};
 use serde_json::{Value, json};
 use std::path::Path;
+
+/// 工作表的一个部件解压后最多多大，防压缩炸弹。
+const MAX_PART_BYTES: u64 = 64 << 20;
 
 pub(super) fn import_csv(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
     let bytes = match (text(args, "path"), text(args, "text")) {
@@ -20,6 +23,38 @@ pub(super) fn import_csv(session: &mut Session, args: &Args) -> Result<Value, Co
     };
     let table = mm_import::csv(&bytes)?;
     import(session, args, &table, Vec::new())
+}
+
+pub(super) fn import_excel(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
+    let path = Path::new(text(args, "path").unwrap_or_default());
+    let kind = path.extension().and_then(|e| e.to_str());
+    let kind = kind.map(str::to_ascii_lowercase).unwrap_or_default();
+    if !matches!(kind.as_str(), "xlsx" | "xlsm") {
+        return Err(CommandError::BadArgs(
+            "只支持 .xlsx 和 .xlsm；旧的 .xls 请先在表格软件里另存为 .xlsx".into(),
+        ));
+    }
+    let bytes = read_bounded(path)?;
+    let read = |name: &str| {
+        mm_format_xmind::zip_part(&bytes, name, MAX_PART_BYTES)
+            .map_err(|e| ImportError::Malformed(e.to_string()))
+    };
+    let (mut table, names) = mm_import::xlsx(&read, 0)?;
+    if let Some(wanted) = args.get("worksheet") {
+        let number = wanted.as_u64().and_then(|n| usize::try_from(n).ok());
+        let at = match (number, wanted.as_str()) {
+            (Some(n), _) => n.checked_sub(1).filter(|i| *i < names.len()),
+            (_, Some(name)) => names.iter().position(|n| n == name),
+            _ => None,
+        };
+        let at = at.ok_or_else(|| {
+            CommandError::BadArgs(format!("没有这张工作表；现有：{}", names.join("、")))
+        })?;
+        if at > 0 {
+            table = mm_import::xlsx(&read, at)?.0;
+        }
+    }
+    import(session, args, &table, names)
 }
 
 fn import(
