@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""打包后的检查：安装包体积上限，Mac 应用里带的命令行工具 `mm`。
+
+    python3 -B tools/check_package.py <安装包>... [--app <Ramo.app>] [--arch arm64 ...]
+
+不给 --arch 时按通用版要求苹果芯片和 Intel 都有。--app 会实际运行包里的 mm，只能在 Mac 上用。
+"""
+import argparse
+from pathlib import Path
+import plistlib
+import struct
+import subprocess
+from zipfile import BadZipFile, ZipFile
+
+MB = 10**6
+
+# 各种安装包的体积上限。只在这里改。
+#
+# 依据是 0.18 的实际大小再留约 10%。Mac 从 0.19 起多带一个 mm，按 0.18 的 Linux 包估算：
+# mm 解开 14.7 MB，是桌面程序 37.0 MB 的 40%，gzip 后是桌面程序的 41%。0.18 Mac ZIP 里
+# 的通用版主程序压缩后 26.0 MB，所以通用版 mm 压缩后约 10.7 MB（还没有在 Mac 上实测）。
+#
+#   产物              0.18 实际     0.19 估算          上限
+#   Mac ZIP            26.2 MB       36.9 MB（加 mm）   41 MB
+#   Mac DMG            29.2 MB       约 41 MB（加 mm）  46 MB
+#   Windows 安装包     16.3 MB       本来就带 mm        18 MB
+#   Windows 免安装版   36.9 MB       不带 mm            41 MB
+#   Linux DEB          16.8 MB       本来就带 mm        18.5 MB
+#   Linux tar.gz         22.4 MB    本来就带 mm        25 MB
+#
+# 0.18 的数字与发布页各资产的大小一致（ZIP 26,178,870、DMG 29,218,129、安装版 16,315,450、
+# 免安装版 36,921,344、DEB 16,793,244、tar.gz 22,384,845 字节）。
+LIMITS = {
+    "mac-zip": 41 * MB,
+    "mac-dmg": 46 * MB,
+    "windows-setup": 18 * MB,
+    "windows-portable": 41 * MB,
+    "linux-deb": 18_500_000,
+    "linux-tar": 25 * MB,
+}
+
+CPU_TYPES = {0x01000007: "x86_64", 0x0100000C: "arm64"}
+UNIVERSAL = ["arm64", "x86_64"]
+# Mac 应用包里必须有的两个程序。
+BINARIES = ("Ramo", "mm")
+
+
+class Failed(Exception):
+    pass
+
+
+def require(condition, message):
+    if not condition:
+        raise Failed(message)
+
+
+def kind_of(name):
+    lower = name.lower()
+    if lower.endswith(".zip") and "macos" in lower:
+        return "mac-zip"
+    if lower.endswith(".dmg"):
+        return "mac-dmg"
+    if lower.endswith(".exe") and lower.startswith("ramo"):
+        return "windows-setup" if "setup" in lower else "windows-portable"
+    if lower.endswith(".deb"):
+        return "linux-deb"
+    if lower.endswith(".tar.gz"):
+        return "linux-tar"
+    raise Failed(f"不认识的产物 {name}，没有对应的体积上限")
+
+
+def check_size(path):
+    limit = LIMITS[kind_of(path.name)]
+    size = path.stat().st_size
+    detail = (f"{path.name}：实际 {size / MB:.1f} MB（{size:,} 字节），"
+              f"上限 {limit / MB:.1f} MB（{limit:,} 字节）")
+    require(size <= limit, "超出体积上限 " + detail)
+    return "体积合格 " + detail
+
+
+def arches_of(data):
+    """从 Mach-O 文件头读出支持哪些芯片，不依赖 lipo。"""
+    if len(data) < 8:
+        return []
+    if data[:4] == b"\xcf\xfa\xed\xfe":
+        types = [struct.unpack_from("<I", data, 4)[0]]
+    elif data[:4] in (b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf"):
+        count = struct.unpack_from(">I", data, 4)[0]
+        step = 20 if data[3] == 0xBE else 32
+        require(8 + count * step <= len(data), "Mach-O 文件头不完整")
+        types = [struct.unpack_from(">I", data, 8 + i * step)[0] for i in range(count)]
+    else:
+        return []
+    return sorted(CPU_TYPES.get(t, hex(t)) for t in types)
+
+
+def check_binary(name, data, mode, arches):
+    require(mode & 0o111 == 0o111, f"{name} 没有执行权限")
+    found = arches_of(data)
+    require(found == sorted(arches), f"{name} 架构不对：要 {sorted(arches)}，实际 {found}")
+
+
+def output_of(command):
+    return subprocess.run(command, check=True, capture_output=True, text=True,
+                          timeout=30).stdout
+
+
+def check_app(app, arches, run=output_of):
+    binaries = app / "Contents/MacOS"
+    for name in BINARIES:
+        path = binaries / name
+        require(path.is_file(), f"应用包里缺少 Contents/MacOS/{name}")
+        with path.open("rb") as file:
+            check_binary(name, file.read(4096), path.stat().st_mode, arches)
+    info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+    version = info.get("CFBundleGetInfoString", "").removeprefix("Ramo ")
+    try:
+        answer = run([str(binaries / "mm"), "--version"]).strip()
+    except (OSError, subprocess.SubprocessError) as error:
+        raise Failed(f"包里的 mm 不能运行：{error}") from error
+    require(answer == f"mm {version}",
+            f"mm 版本和应用不一致：应用 {version}，mm 输出 {answer!r}")
+    return f"应用包合格 {app.name}：mm 版本 {version}，架构 {sorted(arches)}"
+
+
+def check_zip(path, arches):
+    """不解压，直接看 Mac ZIP 里的两个程序。"""
+    with ZipFile(path) as z:
+        for name in BINARIES:
+            member = f"Ramo.app/Contents/MacOS/{name}"
+            require(member in z.namelist(), f"{path.name} 里缺少 {member}")
+            with z.open(member) as file:
+                mode = z.getinfo(member).external_attr >> 16
+                check_binary(name, file.read(4096), mode, arches)
+    return f"内容合格 {path.name}：带有 mm，架构 {sorted(arches)}"
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("artifacts", nargs="*", type=Path)
+    parser.add_argument("--app", type=Path)
+    parser.add_argument("--arch", action="append", choices=UNIVERSAL)
+    args = parser.parse_args(argv)
+    if not args.artifacts and not args.app:
+        parser.error("没有给要检查的东西")
+    arches = args.arch or UNIVERSAL
+    checks = []
+    for path in args.artifacts:
+        checks.append(lambda path=path: check_size(path))
+        if path.name.lower().endswith(".zip"):
+            checks.append(lambda path=path: check_zip(path, arches))
+    if args.app:
+        checks.append(lambda: check_app(args.app, arches))
+    # 一次报全，不在第一个问题上停。
+    failed = False
+    for check in checks:
+        try:
+            print("✓", check())
+        except (Failed, OSError, BadZipFile) as error:
+            print("✗", error)
+            failed = True
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

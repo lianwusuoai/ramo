@@ -78,7 +78,10 @@ jobs:
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
           cargo xtask bundle --universal
           app=target/release/macos/Ramo.app
-          lipo "$app/Contents/MacOS/Ramo" -verify_arch arm64 x86_64
+          for binary in Ramo mm; do
+            lipo "$app/Contents/MacOS/$binary" -verify_arch arm64 x86_64
+          done
+          codesign --verify --strict "$app/Contents/MacOS/mm"
           codesign --verify --deep --strict "$app"
           mkdir -p dist dmg
           ditto -c -k --keepParent "$app" dist/Ramo-macos.zip
@@ -87,6 +90,10 @@ jobs:
           hdiutil create -volname Ramo -srcfolder dmg -format UDZO -ov dist/Ramo-macos.dmg
           hdiutil verify dist/Ramo-macos.dmg
           cp target/release/mm dist/mm
+          # 体积上限；解开 ZIP 后确认里面的 mm 签名完好、能运行、版本与应用一致。
+          ditto -x -k dist/Ramo-macos.zip unpacked
+          codesign --verify --deep --strict unpacked/Ramo.app
+          python3 -B tools/check_package.py dist/Ramo-macos.zip dist/Ramo-macos.dmg --app unpacked/Ramo.app
       # Windows：没有签名，首次运行会弹「Windows 已保护你的电脑」，点「更多信息 → 仍要运行」。
       # 安装程序和免安装的 Ramo.exe 都给。
       - name: 打包（Windows）
@@ -98,6 +105,7 @@ jobs:
           cp target/release/Ramo.exe dist/Ramo.exe
           cp target/release/Ramo-setup.exe dist/
           cp target/release/mm.exe dist/
+          PYTHONUTF8=1 python -B tools/check_package.py dist/Ramo.exe dist/Ramo-setup.exe
       # 打开十秒看会不会闪退。构建机没有真显示器，所以只记录结果，不算失败。
       - name: 试着启动
         continue-on-error: true
@@ -146,6 +154,8 @@ jobs:
         run: |
           cargo build --locked -p mm-cli
           python3 -B tools/check_agent.py target/debug/mm
+      - name: 打包检查脚本的测试
+        run: python3 -B tools/test_check_package.py
       - name: 打包（Linux）
         run: |
           cargo xtask bundle
@@ -153,6 +163,7 @@ jobs:
           printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}' | ramo mcp | grep -q serverInfo
           mkdir -p dist
           cp target/release/Ramo-*-linux-* dist/
+          python3 -B tools/check_package.py dist/*
       - uses: actions/upload-artifact@v4
         with:
           name: Ramo-Linux-${{ github.sha }}
