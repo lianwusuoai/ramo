@@ -151,6 +151,8 @@ impl Action {
             Action::ExportSvg => "file.export.svg",
             Action::ExportMarkdown => "export.markdown",
             Action::ExportOpml => "export.opml",
+            Action::RecordSteps | Action::CancelSteps => "edit.recordSteps",
+            Action::RunSteps | Action::RepeatStep => "edit.runSteps",
             Action::Undo => "edit.undo",
             Action::Redo => "edit.redo",
             Action::AlignLeft => "topic.alignLeft",
@@ -750,6 +752,38 @@ impl App {
                         Action::Redo,
                         key(CMD | SHIFT, Key::Z),
                         self.session.can_redo(),
+                        false,
+                    ),
+                    entry(
+                        "重复上次可录操作",
+                        Action::RepeatStep,
+                        None,
+                        edit_topic && self.session.can_repeat_step(),
+                        false,
+                    ),
+                    entry(
+                        if self.session.recording_steps() {
+                            "结束并保存录制"
+                        } else {
+                            "录制操作"
+                        },
+                        Action::RecordSteps,
+                        None,
+                        editable,
+                        false,
+                    ),
+                    entry(
+                        "取消录制",
+                        Action::CancelSteps,
+                        None,
+                        self.session.recording_steps(),
+                        false,
+                    ),
+                    entry(
+                        "重放操作",
+                        Action::RunSteps,
+                        None,
+                        edit_topic && self.session.has_recorded_steps(),
                         false,
                     ),
                     MenuItem::Separator,

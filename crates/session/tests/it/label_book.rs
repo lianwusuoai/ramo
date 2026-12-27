@@ -87,3 +87,69 @@ fn marker_rollup_toggle_never_writes_to_parent_topics() {
     ok(&mut s, "edit.undo", json!({}));
     assert!(s.doc().content_eq(&before));
 }
+
+#[test]
+fn recorded_steps_retarget_and_undo_as_a_group_without_recording_titles() {
+    let mut s = Session::blank_seeded(88);
+    let r = root(&mut s, 0);
+    let a = add(&mut s, &r, "源");
+    let b = add(&mut s, &r, "目标");
+    ok(&mut s, "edit.recordSteps", json!({"enabled":true}));
+    ok(
+        &mut s,
+        "insert.marker",
+        json!({"topic":a,"marker":"priority-1"}),
+    );
+    ok(
+        &mut s,
+        "topic.setTitle",
+        json!({"topic":a,"title":"私有内容"}),
+    );
+    ok(&mut s, "insert.label", json!({"topic":a,"label":"标签"}));
+    assert_eq!(
+        ok(&mut s, "edit.recordSteps", json!({"enabled":false}))["count"],
+        2
+    );
+    let saved = s.preference_value("recordedSteps").unwrap().to_string();
+    assert!(!saved.contains("私有内容"));
+    assert!(!saved.contains(&a));
+    let before = s.doc().clone();
+    ok(&mut s, "edit.runSteps", json!({"topic":b}));
+    assert_eq!(field(&s, &b, "labels"), Some(json!(["标签"])));
+    assert_eq!(field(&s, &a, "markers"), field(&s, &b, "markers"));
+    ok(&mut s, "edit.undo", json!({}));
+    assert!(s.doc().content_eq(&before));
+    ok(&mut s, "edit.runSteps", json!({"topic":b,"last":true}));
+    assert_eq!(field(&s, &b, "labels"), Some(json!(["标签"])));
+    assert!(field(&s, &b, "markers").is_none());
+    ok(&mut s, "edit.recordSteps", json!({}));
+    ok(
+        &mut s,
+        "insert.marker",
+        json!({"topic":b,"marker":"flag-blue"}),
+    );
+    ok(&mut s, "edit.recordSteps", json!({"discard":true}));
+    assert_eq!(
+        s.preference_value("recordedSteps").unwrap().to_string(),
+        saved
+    );
+}
+
+#[test]
+fn recorded_failure_rolls_back_earlier_steps() {
+    let mut s = Session::blank_seeded(89);
+    let r = root(&mut s, 0);
+    let a = add(&mut s, &r, "源");
+    ok(&mut s, "insert.task", json!({"topic":a}));
+    ok(&mut s, "edit.recordSteps", json!({}));
+    ok(
+        &mut s,
+        "insert.marker",
+        json!({"topic":a,"marker":"priority-1"}),
+    );
+    ok(&mut s, "task.priority", json!({"topic":a,"priority":2}));
+    ok(&mut s, "edit.recordSteps", json!({}));
+    let before = s.doc().clone();
+    assert!(run(&mut s, "edit.runSteps", json!({"topic":r})).is_err());
+    assert!(s.doc().content_eq(&before));
+}

@@ -357,6 +357,8 @@ const ENGINE_ONLY: &[(&str, &str, &str)] = &[
         "渲染画面缩略图给 Agent 检查",
         "Preview image",
     ),
+    ("edit.recordSteps", "录制操作", "Record steps"),
+    ("edit.runSteps", "重放操作", "Replay steps"),
     ("edit.batch", "整组原子执行多条命令", "Atomic batch"),
     (
         "ai.provider",
@@ -413,6 +415,8 @@ fn local(id: &str) -> bool {
         "filter.list",
         "filter.remove",
         "select.matching",
+        "edit.recordSteps",
+        "edit.runSteps",
         "edit.applyToMatching",
         "topic.times",
         "topic.recent",

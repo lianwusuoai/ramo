@@ -165,3 +165,35 @@ fn label_book_lists_groups_and_filters_by_parent() {
     assert!(h.state().session().view().filter.is_some());
     assert_eq!(h.state().layout().unwrap().nodes.len(), 2);
 }
+
+#[test]
+fn replay_a_marker_on_another_selected_topic() {
+    let (mut h, a, b) = blank();
+    h.state_mut().select(Some(&a));
+    h.state_mut().perform(Action::RecordSteps);
+    h.state_mut().perform(Action::MarkerPanel);
+    h.run_steps(3);
+    h.get_by_label("priority-1").click();
+    h.run_steps(3);
+    h.state_mut().perform(Action::RecordSteps);
+    h.state_mut().select(Some(&b));
+    h.state_mut().perform(Action::RunSteps);
+    h.run_steps(4);
+    let marker = |h: &Harness<'_, App>| {
+        let d = h.state().session().doc();
+        d.topic(d.find(&b).unwrap())
+            .unwrap()
+            .extra
+            .get("markers")
+            .cloned()
+    };
+    assert_eq!(marker(&h), Some(json!([{"markerId":"priority-1"}])));
+    shot(&mut h, "repeat-steps");
+    h.state_mut().perform(Action::Undo);
+    h.run_steps(3);
+    assert!(marker(&h).is_none());
+    h.state_mut().select(Some(&b));
+    h.state_mut().perform(Action::RepeatStep);
+    h.run_steps(3);
+    assert_eq!(marker(&h), Some(json!([{"markerId":"priority-1"}])));
+}

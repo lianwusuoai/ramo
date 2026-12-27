@@ -154,6 +154,10 @@ pub enum Action {
     ExportOpml,
     Undo,
     Redo,
+    RecordSteps,
+    CancelSteps,
+    RunSteps,
+    RepeatStep,
     AlignLeft,
     AlignCenter,
     AlignRight,
@@ -2001,6 +2005,27 @@ impl App {
             Action::ExportSvg => self.export(tr("导图.svg"), "svg", "file.export.svg"),
             Action::ExportMarkdown => self.export(tr("导图.md"), "md", "export.markdown"),
             Action::ExportOpml => self.export(tr("导图.opml"), "opml", "export.opml"),
+            Action::RecordSteps | Action::CancelSteps => {
+                if let Some(output) = self.run(
+                    "edit.recordSteps",
+                    json!({"discard":action==Action::CancelSteps}),
+                ) {
+                    if output["recording"] == true {
+                        self.status =
+                            Some(tr("正在录制单主题样式、标记、标签和任务状态").to_owned());
+                    } else if action != Action::CancelSteps {
+                        self.status = Some(message("已保存的操作步数 {}", &[&output["count"]]));
+                    }
+                }
+            }
+            Action::RunSteps | Action::RepeatStep => {
+                if let Some(topic) = self.selected_id() {
+                    self.run(
+                        "edit.runSteps",
+                        json!({"topic":topic,"last":action==Action::RepeatStep}),
+                    );
+                }
+            }
             Action::Undo => {
                 self.run("edit.undo", json!({}));
             }

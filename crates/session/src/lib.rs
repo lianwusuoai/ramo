@@ -184,6 +184,7 @@ impl Drop for EphemeralDir {
 
 pub struct Session {
     assist: commands::assist::State,
+    recorder: commands::recorded::Recorder,
     last_comparison: Option<String>,
     // 只有活动页持有其他会话，按标签顺序存放，跳过自身位置。
     inactive: Vec<Session>,
@@ -310,6 +311,7 @@ impl Session {
         }
         Self {
             assist: Default::default(),
+            recorder: Default::default(),
             last_comparison: None,
             view: ViewState::default(),
             zoom: 1.0,
@@ -422,6 +424,7 @@ impl Session {
         Ok(Self {
             readable: document.is_some(),
             assist: Default::default(),
+            recorder: Default::default(),
             last_comparison: None,
             view: ViewState::default(),
             zoom: 1.0,
@@ -474,6 +477,7 @@ impl Session {
         Ok(Self {
             readable: document.is_some(),
             assist: Default::default(),
+            recorder: Default::default(),
             last_comparison: None,
             view: ViewState::default(),
             zoom: 1.0,
@@ -720,6 +724,9 @@ impl Session {
                         self.assist.record(id, &txn.changes, self.doc.revision());
                     }
                     txn.touched = Touched::of(&self.doc, &txn);
+                    if origin == TxnOrigin::User {
+                        self.recorder.capture(id, args);
+                    }
                     self.history.push(spec.id, spec.title, origin, txn);
                 }
                 Ok(value)

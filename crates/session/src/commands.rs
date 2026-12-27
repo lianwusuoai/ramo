@@ -54,6 +54,7 @@ mod numbers;
 mod project;
 mod properties;
 mod quick_note;
+pub(crate) mod recorded;
 mod review;
 pub(crate) mod semantic;
 mod sort;
@@ -7742,6 +7743,27 @@ static REGISTRY: &[CommandSpec] = &[
             ),
         ],
         run: agent_ops::preview,
+    },
+    CommandSpec {
+        id: "edit.recordSteps",
+        title: "录制单主题样式、标记、标签、任务状态。停止时保存一组到本机偏好，最多 128 步",
+        effect: Effect::View,
+        params: &[
+            opt("enabled", ParamKind::Bool, "开始或结束，未给则切换"),
+            opt(
+                "discard",
+                ParamKind::Bool,
+                "取消本次录制，保留上次保存的步骤",
+            ),
+        ],
+        run: recorded::record,
+    },
+    CommandSpec {
+        id: "edit.runSteps",
+        title: "在目标主题重放已保存的步骤，或重复上次可录制的操作，一步撤销",
+        effect: Effect::Edit,
+        params: &[TOPIC, opt("last", ParamKind::Bool, "仅重复上次可录制操作")],
+        run: recorded::replay,
     },
     CommandSpec {
         id: "edit.batch",
