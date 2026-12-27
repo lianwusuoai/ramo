@@ -10,6 +10,8 @@
 //! [`Outline::skipped`] 里按名称计数，交给调用方如实告诉用户。
 
 mod freemind;
+mod html;
+mod html_token;
 mod inline;
 mod inline_link;
 mod markdown;
@@ -23,6 +25,7 @@ mod word;
 mod xml;
 
 pub use freemind::parse as freemind;
+pub use html::parse as html;
 pub use inline::parse as inline;
 pub use markdown::parse as markdown;
 pub use mermaid::parse as mermaid;
@@ -188,6 +191,16 @@ impl Builder {
         });
         self.notes.push(Vec::new());
         Ok(self.nodes.len() - 1)
+    }
+
+    /// 最近加的主题；还没有时为空。
+    pub fn last(&self) -> Option<usize> {
+        self.nodes.len().checked_sub(1).filter(|&i| i > 0)
+    }
+
+    /// 虚拟中心主题下面有几个主题。
+    pub fn top_level(&self) -> usize {
+        self.nodes.iter().filter(|n| n.parent == Some(0)).count()
     }
 
     pub fn node_mut(&mut self, index: usize) -> Option<&mut Node> {

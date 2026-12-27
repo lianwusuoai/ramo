@@ -383,3 +383,44 @@ fn markdown_formatting_links_tasks_and_code_survive_a_round_trip() {
     };
     assert_eq!(parts(&mut s, 2), parts(&mut s, 1));
 }
+
+/// F缺4：从网页粘贴，层级、链接和格式都在，一次撤销全部去掉。
+#[test]
+fn pasting_from_a_web_page_keeps_levels_and_links() {
+    let mut s = Session::blank_seeded(13);
+    let r = root(&mut s, 0);
+    let before = tree(&mut s, 0);
+    let html =
+        "<h2>安装</h2><ul><li>下载<ul><li><a href='https://e.com'>官网</a></li></ul></li></ul>";
+    let args = json!({ "parent": r, "text": "安装\n下载\n官网", "html": html });
+    let done = ok(&mut s, "import.pasteContent", args);
+    assert_eq!(
+        (done["count"].as_u64(), &done["from"]),
+        (Some(3), &json!("html"))
+    );
+    assert_eq!(
+        tree(&mut s, 0),
+        format!("{before}\n  安装\n    下载\n      官网")
+    );
+    let site = id(&mut s, "官网");
+    assert_eq!(field(&s, &site, "href").unwrap(), json!("https://e.com"));
+    ok(&mut s, "edit.undo", json!({}));
+    assert_eq!(tree(&mut s, 0), before);
+
+    // 代码编辑器只带颜色，缩进以纯文本为准；表格仍按表格变。
+    let code = "<div style='white-space:pre'><div><span>甲</span></div><div>  乙</div></div>";
+    ok(
+        &mut s,
+        "import.pasteContent",
+        json!({ "parent": r, "text": "甲\n  乙", "html": code }),
+    );
+    assert_eq!(tree(&mut s, 0), format!("{before}\n  甲\n    乙"));
+    let table = "<table><tr><td>名</td><td>价</td></tr><tr><td>笔</td><td>3</td></tr></table>";
+    let args = json!({ "parent": r, "text": "名\t价\n笔\t3", "html": table });
+    assert!(
+        ok(&mut s, "import.pasteContent", args)
+            .get("from")
+            .is_none()
+    );
+    assert!(run(&mut s, "import.pasteContent", json!({ "parent": r })).is_err());
+}

@@ -6130,6 +6130,11 @@ static REGISTRY: &[CommandSpec] = &[
             "content",
             ParamKind::Text,
             "currentSheet（默认）、allSheets 或 branch",
+            opt(
+                "html",
+                ParamKind::Text,
+                "同一份内容的网页格式：标题、列表的层级和链接、粗体等格式会保留；没有这些内容时按 text 处理",
+            ),
         )],
         run: export_edit_ext::image_content,
     },

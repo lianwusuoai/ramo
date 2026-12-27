@@ -16,6 +16,11 @@ pub enum Clip {
     #[default]
     Empty,
     Text(String),
+    /// 网页、Word 等复制来的内容：同一份东西的纯文本和网页格式。
+    Rich {
+        text: String,
+        html: String,
+    },
     Image(std::sync::Arc<ColorImage>),
     Files(Vec<PathBuf>),
 }
@@ -33,7 +38,10 @@ pub(crate) fn read() -> Clip {
     if let Ok(text) = board.get_text()
         && !text.is_empty()
     {
-        return Clip::Text(text);
+        return match board.get().html() {
+            Ok(html) if !html.trim().is_empty() => Clip::Rich { text, html },
+            _ => Clip::Text(text),
+        };
     }
     match board.get_image() {
         Ok(image) => Clip::Image(std::sync::Arc::new(ColorImage::from_rgba_unmultiplied(
@@ -106,7 +114,7 @@ impl App {
         let inside = self.session.has_copied_topics();
         let own = match &clip {
             Clip::Empty => inside,
-            Clip::Text(text) => {
+            Clip::Text(text) | Clip::Rich { text, .. } => {
                 inside
                     && self
                         .copied_text
@@ -121,6 +129,10 @@ impl App {
             Clip::Text(text) => self.run(
                 "import.pasteContent",
                 json!({ "parent": parent, "text": text }),
+            ),
+            Clip::Rich { text, html } => self.run(
+                "import.pasteContent",
+                json!({ "parent": parent, "text": text, "html": html }),
             ),
             Clip::Image(image) => self.paste_image(&parent, &image),
             Clip::Files(files) => {

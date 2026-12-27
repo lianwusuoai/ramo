@@ -1,5 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod html;
+
 use mm_import::{ImportError, MAX_DEPTH, MAX_TOPICS, Outline, freemind, markdown, opml};
 
 /// 缩进文本形式的树：每层两个空格。

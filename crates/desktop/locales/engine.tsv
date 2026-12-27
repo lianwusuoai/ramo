@@ -387,7 +387,7 @@ mode 仅支持 link 或 attachment	mode 僅支援 link 或 attachment	mode must 
 {} 是文件不是文件夹；普通文件请用 import.dragFile	{} 是檔案不是資料夾；普通檔案請用 import.dragFile	{} is a file, not a folder. Use import.dragFile for regular files
 文件夹 {} 不存在	資料夾 {} 不存在	Folder {} does not exist
 无法确认文件夹 {}：{e}	無法確認資料夾 {}：{e}	Cannot check folder {}: {e}
-text 和 image 至少提供一个	text 和 image 至少提供一個	Give at least one of text and image
+text、html 和 image 至少提供一个	text、html 和 image 至少提供一個	Give at least one of text, html and image
 图像 data URI 的 base64 无效	影像 data URI 的 base64 無效	The base64 in the image data URI is invalid
 粘贴内容为空，未生成主题	貼上內容為空，未生成主題	The pasted content is empty, so no topics were created
 自定义风格导出路径必须以 .xtheme 结尾	自定義風格匯出路徑必須以 .xtheme 結尾	The custom style export path must end in .xtheme

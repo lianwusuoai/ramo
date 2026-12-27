@@ -3235,7 +3235,7 @@ impl App {
             })
         {
             let clip = match self.dialogs.clipboard() {
-                files @ Clip::Files(_) => files,
+                clip @ (Clip::Files(_) | Clip::Rich { .. }) => clip,
                 _ => pasted,
             };
             self.paste_clip(clip);

@@ -1271,8 +1271,19 @@ pub(super) fn paste_content(session: &mut Session, args: &Args) -> Result<Value,
     let parent_key = required_topic(session, args, "parent")?;
     let raw_text = text(args, "text");
     let image_src = text(args, "image");
-    if raw_text.is_none() && image_src.is_none() {
-        return Err(CommandError::BadArgs("text 和 image 至少提供一个".into()));
+    let html = text(args, "html").filter(|h| !h.trim().is_empty());
+    if raw_text.is_none() && image_src.is_none() && html.is_none() {
+        return Err(CommandError::BadArgs(
+            "text、html 和 image 至少提供一个".into(),
+        ));
+    }
+    if let Some(html) = html
+        && image_src.is_none()
+        && text(args, "table").is_none()
+        && raw_text.and_then(super::table::rows).is_none()
+        && let Some(done) = paste_html(session, parent_key, html, raw_text.is_none())?
+    {
+        return Ok(done);
     }
 
     let mut created_ids = Vec::new();
@@ -1413,6 +1424,36 @@ pub(super) fn paste_content(session: &mut Session, args: &Args) -> Result<Value,
         "imageNote": image_note,
         "clipboardNote": "系统剪贴板读取属平台层：桌面应用经 paste-content hook 传内容；引擎侧接受 text/image 参数，headless 环境如实无系统剪贴板",
     }))
+}
+
+/// 按网页格式粘贴。`always` 为假时，网页里没有层级、链接和格式就返回 `None`，
+/// 改按纯文本处理：代码编辑器也会带网页格式，但只有颜色，缩进要看纯文本才知道。
+fn paste_html(
+    session: &mut Session,
+    parent: TopicKey,
+    html: &str,
+    always: bool,
+) -> Result<Option<Value>, CommandError> {
+    let (outline, single) = mm_import::html(html, "")?;
+    let base = usize::from(!single);
+    let richer = outline.nodes.iter().skip(base).any(|n| {
+        n.depth > base
+            || n.link.is_some()
+            || n.note.is_some()
+            || n.todo.is_some()
+            || !n.spans.is_empty()
+    });
+    if outline.nodes.len() <= base || !(richer || always) {
+        return Ok(None);
+    }
+    let (tops, count) = super::outline_build::insert_under(session, parent, &outline, single)?;
+    let created: Vec<String> = tops.iter().map(|&k| id_of(session, k)).collect();
+    Ok(Some(json!({
+        "parent": id_of(session, parent),
+        "created": created,
+        "count": count,
+        "from": "html",
+    })))
 }
 
 /// 10. `export.customTheme`：导出当前画布风格为 `.xtheme` JSON 文件。
