@@ -79,6 +79,8 @@
 | Linux DEB | `/usr/lib/ramo/mm` | `/usr/bin/ramo` |
 | Linux tar.gz | 解压目录里的 `ramo/usr/lib/ramo/mm` | `ramo/usr/bin/ramo` |
 
+Mac 和 Linux 上的 `mm` 是指向桌面程序的链接，程序按启动时的名字决定当命令行工具用还是开窗口。所以自己建的链接也要叫 `mm`，配置里也要写 `mm` 的路径，不能换成桌面程序的路径。Windows 上是单独的 `mm.exe`。
+
 **0.18 的 Mac 安装包里没有 `mm`**，只能用桌面程序接入，或自己编译。Windows 免安装版也不带 `mm`。
 
 下文的命令直接写 `mm`。没加进 PATH 时换成上表里的完整路径，加进 PATH 的做法见 [README](../README.zh-CN.md#进阶用法) 的「命令行工具 mm」。

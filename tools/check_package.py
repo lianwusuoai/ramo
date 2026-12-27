@@ -8,6 +8,7 @@
 import argparse
 from pathlib import Path
 import plistlib
+import stat
 import struct
 import subprocess
 from zipfile import BadZipFile, ZipFile
@@ -16,33 +17,34 @@ MB = 10**6
 
 # 各种安装包的体积上限。只在这里改。
 #
-# 依据是 0.18 的实际大小再留约 10%。Mac 从 0.19 起多带一个 mm，按 0.18 的 Linux 包估算：
-# mm 解开 14.7 MB，是桌面程序 37.0 MB 的 40%，gzip 后是桌面程序的 41%。0.18 Mac ZIP 里
-# 的通用版主程序压缩后 26.0 MB，所以通用版 mm 压缩后约 10.7 MB（还没有在 Mac 上实测）。
+# 目标是体积和 0.18 基本一样，所以只留约 5% 余量。Mac 和 Linux 包里的 mm 是指向主程序的链接，
+# 不占体积：Mac 从没有 mm 变成有，只大约 1%；Linux 去掉了原来重复的那一份，小了约三成。
+# 估算来自 Linux arm64 实测：主程序 gzip 后 14.57 → 14.72 MB，DEB 13.45 → 9.56 MB。
+# Mac 和 amd64 按同样比例推算，还没有实测；第一次在 CI 上打出来后按实际值核对。
 #
-#   产物              0.18 实际     0.19 估算          上限
-#   Mac ZIP            26.2 MB       36.9 MB（加 mm）   41 MB
-#   Mac DMG            29.2 MB       约 41 MB（加 mm）  46 MB
-#   Windows 安装包     16.3 MB       本来就带 mm        18 MB
-#   Windows 免安装版   36.9 MB       不带 mm            41 MB
-#   Linux DEB          16.8 MB       本来就带 mm        18.5 MB
-#   Linux tar.gz         22.4 MB    本来就带 mm        25 MB
+#   产物              0.18 实际     0.19 估算     上限
+#   Mac ZIP            26.2 MB       26.5 MB       27.5 MB
+#   Mac DMG            29.2 MB       29.5 MB       31 MB
+#   Windows 安装包     16.3 MB       16.4 MB       17.2 MB（单独的 mm.exe，本来就带）
+#   Windows 免安装版   36.9 MB       37.1 MB       38.8 MB（不带 mm）
+#   Linux DEB          16.8 MB       11.9 MB       12.6 MB
+#   Linux tar.gz       22.4 MB       16.0 MB       16.8 MB
 #
 # 0.18 的数字与发布页各资产的大小一致（ZIP 26,178,870、DMG 29,218,129、安装版 16,315,450、
 # 免安装版 36,921,344、DEB 16,793,244、tar.gz 22,384,845 字节）。
 LIMITS = {
-    "mac-zip": 41 * MB,
-    "mac-dmg": 46 * MB,
-    "windows-setup": 18 * MB,
-    "windows-portable": 41 * MB,
-    "linux-deb": 18_500_000,
-    "linux-tar": 25 * MB,
+    "mac-zip": 27_500_000,
+    "mac-dmg": 31 * MB,
+    "windows-setup": 17_200_000,
+    "windows-portable": 38_800_000,
+    "linux-deb": 12_600_000,
+    "linux-tar": 16_800_000,
 }
 
 CPU_TYPES = {0x01000007: "x86_64", 0x0100000C: "arm64"}
 UNIVERSAL = ["arm64", "x86_64"]
-# Mac 应用包里必须有的两个程序。
-BINARIES = ("Ramo", "mm")
+# Mac 应用包里的命令行工具：指向主程序的相对链接。换成一份真的程序，安装包会白白大四成。
+TOOL, PROGRAM = "mm", "Ramo"
 
 
 class Failed(Exception):
@@ -105,17 +107,23 @@ def output_of(command):
                           timeout=30).stdout
 
 
+def check_link(is_link, target):
+    require(is_link, f"{TOOL} 应该是指向 {PROGRAM} 的链接，实际是单独一份文件")
+    require(target == PROGRAM, f"{TOOL} 链接指向 {target!r}，应该是 {PROGRAM!r}")
+
+
 def check_app(app, arches, run=output_of):
     binaries = app / "Contents/MacOS"
-    for name in BINARIES:
-        path = binaries / name
-        require(path.is_file(), f"应用包里缺少 Contents/MacOS/{name}")
-        with path.open("rb") as file:
-            check_binary(name, file.read(4096), path.stat().st_mode, arches)
+    program, tool = binaries / PROGRAM, binaries / TOOL
+    require(program.is_file(), f"应用包里缺少 Contents/MacOS/{PROGRAM}")
+    with program.open("rb") as file:
+        check_binary(PROGRAM, file.read(4096), program.stat().st_mode, arches)
+    require(tool.is_symlink() or tool.exists(), f"应用包里缺少 Contents/MacOS/{TOOL}")
+    check_link(tool.is_symlink(), str(tool.readlink()) if tool.is_symlink() else "")
     info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
     version = info.get("CFBundleGetInfoString", "").removeprefix("Ramo ")
     try:
-        answer = run([str(binaries / "mm"), "--version"]).strip()
+        answer = run([str(tool), "--version"]).strip()
     except (OSError, subprocess.SubprocessError) as error:
         raise Failed(f"包里的 mm 不能运行：{error}") from error
     require(answer == f"mm {version}",
@@ -124,14 +132,17 @@ def check_app(app, arches, run=output_of):
 
 
 def check_zip(path, arches):
-    """不解压，直接看 Mac ZIP 里的两个程序。"""
+    """不解压，直接看 Mac ZIP 里的主程序和 mm 链接。"""
     with ZipFile(path) as z:
-        for name in BINARIES:
+        def read(name):
             member = f"Ramo.app/Contents/MacOS/{name}"
             require(member in z.namelist(), f"{path.name} 里缺少 {member}")
             with z.open(member) as file:
-                mode = z.getinfo(member).external_attr >> 16
-                check_binary(name, file.read(4096), mode, arches)
+                return file.read(4096), z.getinfo(member).external_attr >> 16
+
+        check_binary(PROGRAM, *read(PROGRAM), arches)
+        data, mode = read(TOOL)
+        check_link(stat.S_ISLNK(mode), data.decode("utf-8", "replace"))
     return f"内容合格 {path.name}：带有 mm，架构 {sorted(arches)}"
 
 

@@ -35,24 +35,29 @@ class Case(unittest.TestCase):
             file.truncate(size)
         return path
 
-    def app(self, mm=macho(*UNIVERSAL), desktop=macho(*UNIVERSAL), mode=0o755):
+    def app(self, mm="Ramo", desktop=macho(*UNIVERSAL), mode=0o755):
         app = Path(tempfile.mkdtemp(dir=self.dir)) / "Ramo.app"
         (app / "Contents/MacOS").mkdir(parents=True)
         (app / "Contents/Info.plist").write_bytes(
             plistlib.dumps({"CFBundleGetInfoString": "Ramo 0.19"}))
-        for name, data in (("Ramo", desktop), ("mm", mm)):
-            if data is not None:
-                (app / "Contents/MacOS" / name).write_bytes(data)
-                (app / "Contents/MacOS" / name).chmod(mode)
+        program, tool = app / "Contents/MacOS/Ramo", app / "Contents/MacOS/mm"
+        program.write_bytes(desktop)
+        program.chmod(mode)
+        if isinstance(mm, bytes):
+            tool.write_bytes(mm)
+            tool.chmod(mode)
+        elif mm:
+            tool.symlink_to(mm)
         return app
 
-    def zipped(self, mm=macho(*UNIVERSAL), mode=0o755):
+    def zipped(self, mm="Ramo", desktop=macho(*UNIVERSAL), mode=0o755):
         path = self.dir / "Ramo-0.19-macos-universal.zip"
         with ZipFile(path, "w") as z:
-            for name, data in (("Ramo", macho(*UNIVERSAL)), ("mm", mm)):
+            for name, data in (("Ramo", desktop), ("mm", mm)):
                 if data is not None:
                     info = ZipInfo("Ramo.app/Contents/MacOS/" + name)
-                    info.external_attr = (0o100000 | mode) << 16
+                    kind = 0o120000 if isinstance(data, str) else 0o100000
+                    info.external_attr = (kind | mode) << 16
                     z.writestr(info, data)
         return path
 
@@ -104,17 +109,26 @@ class MacApp(Case):
         self.check(self.app())
 
     def test_single_arch_app_passes_when_that_is_what_was_asked_for(self):
-        self.check(self.app(macho("arm64"), macho("arm64")), ["arm64"])
+        self.check(self.app(desktop=macho("arm64")), ["arm64"])
 
     def test_missing_tool_fails(self):
         with self.assertRaisesRegex(package.Failed, "缺少"):
             self.check(self.app(mm=None))
 
-    def test_tool_with_one_arch_in_a_universal_app_fails(self):
+    def test_program_with_one_arch_in_a_universal_app_fails(self):
         with self.assertRaisesRegex(package.Failed, "架构"):
-            self.check(self.app(mm=macho("arm64")))
+            self.check(self.app(desktop=macho("arm64")))
 
-    def test_tool_without_execute_permission_fails(self):
+    def test_second_copy_of_the_program_fails(self):
+        with self.assertRaisesRegex(package.Failed, "单独一份"):
+            self.check(self.app(mm=macho(*UNIVERSAL)))
+
+    def test_link_to_somewhere_else_fails(self):
+        for target in ("/Applications/Ramo.app/Contents/MacOS/Ramo", "old"):
+            with self.assertRaisesRegex(package.Failed, "链接指向"):
+                self.check(self.app(mm=target))
+
+    def test_program_without_execute_permission_fails(self):
         with self.assertRaisesRegex(package.Failed, "执行权限"):
             self.check(self.app(mode=0o644))
 
@@ -129,7 +143,8 @@ class MacApp(Case):
 
     def test_zip_is_checked_without_unpacking(self):
         package.check_zip(self.zipped(), UNIVERSAL)
-        for broken in ({"mm": None}, {"mm": macho("x86_64")}, {"mode": 0o644}):
+        for broken in ({"mm": None}, {"mm": macho(*UNIVERSAL)}, {"mm": "old"},
+                       {"desktop": macho("x86_64")}, {"mode": 0o644}):
             with self.assertRaises(package.Failed):
                 package.check_zip(self.zipped(**broken), UNIVERSAL)
 

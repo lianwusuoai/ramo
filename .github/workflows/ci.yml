@@ -78,10 +78,7 @@ jobs:
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
           cargo xtask bundle --universal
           app=target/release/macos/Ramo.app
-          for binary in Ramo mm; do
-            lipo "$app/Contents/MacOS/$binary" -verify_arch arm64 x86_64
-          done
-          codesign --verify --strict "$app/Contents/MacOS/mm"
+          lipo "$app/Contents/MacOS/Ramo" -verify_arch arm64 x86_64
           codesign --verify --deep --strict "$app"
           mkdir -p dist dmg
           ditto -c -k --keepParent "$app" dist/Ramo-macos.zip
@@ -89,8 +86,7 @@ jobs:
           ln -s /Applications dmg/Applications
           hdiutil create -volname Ramo -srcfolder dmg -format UDZO -ov dist/Ramo-macos.dmg
           hdiutil verify dist/Ramo-macos.dmg
-          cp target/release/mm dist/mm
-          # 体积上限；解开 ZIP 后确认里面的 mm 签名完好、能运行、版本与应用一致。
+          # 体积上限；解开 ZIP 后确认签名完好，mm 仍是链接、能运行、版本与应用一致。
           ditto -x -k dist/Ramo-macos.zip unpacked
           codesign --verify --deep --strict unpacked/Ramo.app
           python3 -B tools/check_package.py dist/Ramo-macos.zip dist/Ramo-macos.dmg --app unpacked/Ramo.app
@@ -161,6 +157,8 @@ jobs:
           cargo xtask bundle
           sudo apt-get install -y ./target/release/Ramo-*-linux-amd64.deb
           printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}' | ramo mcp | grep -q serverInfo
+          # 装好的 mm 是指向 ramo 的链接，要能不开窗口就读写导图。
+          python3 -B tools/check_agent.py /usr/lib/ramo/mm
           mkdir -p dist
           cp target/release/Ramo-*-linux-* dist/
           python3 -B tools/check_package.py dist/*

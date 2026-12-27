@@ -56,7 +56,7 @@ def main():
     require(all(not root.is_relative_to(p.resolve()) and not p.resolve().is_relative_to(root)
                 for p in args.extra),
             "验收结果须与输入分开存放")
-    mm = args.mm.resolve()
+    mm = args.mm.absolute()
     config = dict(binary=digest(mm), checks=digest(Path(__file__).with_name("check_interop.py")),
                   runner=digest(Path(__file__)))
     stamp = root / "config.json"

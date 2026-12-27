@@ -35,6 +35,11 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 [target.'cfg(target_os = "macos")'.dependencies]
 muda = { version = "0.22", default-features = false }
 
+# 命令行工具 mm 就是这个程序换个名字启动，安装包里不用放两份。Windows 的窗口程序
+# 没有控制台输出，那里仍用单独的 mm.exe。
+[target.'cfg(not(windows))'.dependencies]
+mm-cli.workspace = true
+
 # Linux：窗口走 X11（Wayland 桌面自带兼容层，这样标题栏和剪贴板都正常）；
 # 文件对话框走系统的桌面门户，不链接 GTK。
 [target.'cfg(target_os = "linux")'.dependencies]

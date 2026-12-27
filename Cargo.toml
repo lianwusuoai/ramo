@@ -29,6 +29,7 @@ mm-style = { path = "crates/style" }
 mm-layout = { path = "crates/layout" }
 mm-export = { path = "crates/export" }
 mm-agent = { path = "crates/agent" }
+mm-cli = { path = "crates/cli" }
 mm-import = { path = "crates/import" }
 mm-session = { path = "crates/session" }
 mm-platform = { path = "crates/platform" }
