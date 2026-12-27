@@ -114,6 +114,7 @@ pub enum Action {
     CheckMapLinks,
     Mentions,
     StartReview,
+    SpacedReview,
     PlayGrowth,
     Decide,
     Variants,
@@ -127,6 +128,7 @@ pub enum Action {
     CompareMaps,
     Properties,
     LabelBook,
+    RollupMarkers,
     Formula,
     AllTodos,
     TaskCalendar,
@@ -2401,7 +2403,9 @@ impl App {
             Action::SearchMaps => self.open_library = Some(library::Purpose::Search),
             Action::CheckMapLinks => self.start_check(None),
             Action::LinkMap | Action::Mentions => self.open_map_links(action == Action::LinkMap),
-            Action::StartReview => self.start_review(),
+            Action::StartReview | Action::SpacedReview => {
+                self.start_review(action == Action::SpacedReview)
+            }
             Action::PlayGrowth => self.start_growth(),
             Action::Decide => self.open_decide(),
             Action::Variants => self.open_variants(),
@@ -2418,6 +2422,9 @@ impl App {
             }),
             Action::CompareMaps => self.open_compare(),
             Action::Properties => self.open_properties(),
+            Action::RollupMarkers => {
+                self.run("marker.rollup", json!({"sheet":self.sheet}));
+            }
             Action::LabelBook => {
                 self.commit_edit();
                 self.tool = Some(file_tools::Tool::LabelBook(Box::default()));

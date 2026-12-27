@@ -64,3 +64,26 @@ fn groups_sort_and_filter_by_ancestor_and_keep_labels() {
     }
     assert!(s.doc().content_eq(&before));
 }
+
+#[test]
+fn marker_rollup_toggle_never_writes_to_parent_topics() {
+    let mut s = Session::blank_seeded(90);
+    let r = root(&mut s, 0);
+    let child = add(&mut s, &r, "子主题");
+    ok(
+        &mut s,
+        "insert.marker",
+        json!({"topic":child,"marker":"flag-red"}),
+    );
+    let before = s.doc().clone();
+    assert_eq!(ok(&mut s, "marker.rollup", json!({}))["enabled"], true);
+    assert!(field(&s, &r, "markers").is_none());
+    assert_eq!(
+        ok(&mut s, "marker.rollup", json!({"enabled":true}))["changed"],
+        false
+    );
+    assert_eq!(ok(&mut s, "marker.rollup", json!({}))["enabled"], false);
+    ok(&mut s, "edit.undo", json!({}));
+    ok(&mut s, "edit.undo", json!({}));
+    assert!(s.doc().content_eq(&before));
+}

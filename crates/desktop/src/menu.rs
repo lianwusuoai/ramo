@@ -116,7 +116,7 @@ impl Action {
             Action::LinkMap => "insert.mapLink",
             Action::CheckMapLinks => "link.checkMaps",
             Action::Mentions => "link.mentions",
-            Action::StartReview => "review.start",
+            Action::StartReview | Action::SpacedReview => "review.start",
             Action::PlayGrowth => "export.growth",
             Action::Decide => "decide.report",
             Action::Variants => "variant.compare",
@@ -126,6 +126,7 @@ impl Action {
             Action::Duplicates => "tools.duplicates",
             Action::CompareMaps => "tools.compareMaps",
             Action::Properties => "fields.list",
+            Action::RollupMarkers => "marker.rollup",
             Action::LabelBook => "label.report",
             Action::Formula => "formula.set",
             Action::AllTodos | Action::TaskCalendar => "home.tasks",
@@ -1963,6 +1964,13 @@ impl App {
                         false,
                     ),
                     entry(
+                        "间隔复习",
+                        Action::SpacedReview,
+                        None,
+                        on_map && self.session.view().zen.is_none(),
+                        false,
+                    ),
+                    entry(
                         "复习模式（遮住答案）",
                         Action::StartReview,
                         None,
@@ -2117,6 +2125,26 @@ impl App {
                     entry("找重复的主题…", Action::Duplicates, None, true, false),
                     entry("检查跨图链接…", Action::CheckMapLinks, None, true, false),
                     entry("和另一份导图对比…", Action::CompareMaps, None, true, false),
+                    entry(
+                        if self
+                            .session
+                            .doc()
+                            .sheets()
+                            .get(self.sheet)
+                            .and_then(|sheet| {
+                                mm_layout::numbers::extension(&sheet.extra, "ramo.markerRollup")
+                            })
+                            .is_some_and(|v| v["enabled"] == true)
+                        {
+                            "停止汇总下级标记"
+                        } else {
+                            "汇总下级标记"
+                        },
+                        Action::RollupMarkers,
+                        None,
+                        editable,
+                        false,
+                    ),
                     entry("标签分类和颜色…", Action::LabelBook, None, editable, false),
                     entry("按条件变样式…", Action::ColorRules, None, editable, false),
                     entry("花费和工时汇总…", Action::Totals, None, true, false),

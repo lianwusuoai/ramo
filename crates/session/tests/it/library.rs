@@ -532,3 +532,25 @@ fn topic_addresses_round_trip_between_maps_and_within_their_own_map() {
     ok(&mut b, "edit.undo", json!({}));
     assert!(!b.is_dirty());
 }
+
+#[test]
+fn spaced_review_uses_due_cards_and_leaves_the_document_untouched() {
+    let mut s = Session::blank_seeded(58);
+    let r = root(&mut s, 0);
+    let a = add(&mut s, &r, "熟悉");
+    let b = add(&mut s, &r, "再来");
+    let before = s.doc().revision();
+    let start = ok(&mut s, "review.start", json!({"topic":r,"spaced":true}));
+    assert_eq!(start["total"], 2);
+    assert_eq!(start["current"], a);
+    let good = ok(&mut s, "review.grade", json!({"remembered":true}));
+    assert_eq!(good["nextInDays"], 1);
+    ok(&mut s, "review.grade", json!({"remembered":false}));
+    let retry = ok(&mut s, "review.start", json!({"topic":r,"spaced":true}));
+    assert_eq!(retry["total"], 1);
+    assert_eq!(retry["current"], b);
+    ok(&mut s, "review.grade", json!({"remembered":true}));
+    assert!(run(&mut s, "review.start", json!({"topic":r,"spaced":true})).is_err());
+    assert_eq!(ok(&mut s, "review.start", json!({"topic":r}))["total"], 2);
+    assert_eq!(s.doc().revision(), before);
+}

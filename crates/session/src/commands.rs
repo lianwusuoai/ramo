@@ -2545,6 +2545,11 @@ static REGISTRY: &[CommandSpec] = &[
                 "只复习这个主题下面的，默认整张画布",
             ),
             opt("missedOnly", ParamKind::Bool, "只重来上一轮没记住的"),
+            opt(
+                "spaced",
+                ParamKind::Bool,
+                "间隔复习：只看没练过或已到期的，评分后将复习日记入本机偏好",
+            ),
         ],
         run: review::start,
     },
@@ -4054,6 +4059,13 @@ static REGISTRY: &[CommandSpec] = &[
             opt("order", ParamKind::Text, "name 按名称或 count 按使用次数"),
         ],
         run: label_book::set,
+    },
+    CommandSpec {
+        id: "marker.rollup",
+        title: "自动在上级显示下级标记，最多汇总八种，不会写入上级主题",
+        effect: Effect::Edit,
+        params: &[SHEET, opt("enabled", ParamKind::Bool, "不填时切换")],
+        run: label_book::rollup,
     },
     CommandSpec {
         id: "label.report",

@@ -809,3 +809,42 @@ fn critical_items_navigate_to_the_critical_task() {
     press_button(&mut h, "设计评审");
     assert_eq!(h.state().selected(), Some(task.as_str()));
 }
+
+#[test]
+fn marker_rollup_includes_folded_branches_once_and_chinese_formula_titles_wrap() {
+    let mut h = harness();
+    let root = root_id(&h);
+    let a = add(&mut h, &root, &"本轮预算与实际交付情况".repeat(10));
+    let b = add(&mut h, &a, "乙");
+    let c = add(&mut h, &a, "丙");
+    for id in [&b, &c] {
+        run(
+            &mut h,
+            "insert.marker",
+            json!({"topic":id,"marker":"flag-red"}),
+        );
+    }
+    run(&mut h, "formula.set", json!({"topic":a,"expr":"1+2"}));
+    run(&mut h, "topic.setFolded", json!({"topic":a,"folded":true}));
+    h.run_steps(4);
+    let layout = h.state().layout().unwrap();
+    assert!(layout.nodes[0].markers.is_empty());
+    assert!(
+        layout.nodes[1]
+            .wrapped_title
+            .as_ref()
+            .is_some_and(|t| t.contains('\n'))
+    );
+    assert!(layout.nodes[1].task.is_some());
+    h.state_mut().perform(Action::RollupMarkers);
+    h.run_steps(4);
+    let layout = h.state().layout().unwrap();
+    for n in &layout.nodes[..2] {
+        assert_eq!(n.markers.len(), 1);
+        assert_eq!(n.markers[0].id, "flag-red");
+    }
+    shot(&mut h, "marker-rollup");
+    h.state_mut().perform(Action::Undo);
+    h.run_steps(3);
+    assert!(h.state().layout().unwrap().nodes[0].markers.is_empty());
+}
