@@ -5377,6 +5377,7 @@ mod guard;
 mod help;
 mod kanban;
 mod library;
+mod looks;
 mod organize;
 mod quick;
 mod rules;

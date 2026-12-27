@@ -322,6 +322,7 @@ fn login_item(home: &Path, program: &Path) -> (PathBuf, String) {
 
 /// 偏好设置里的三个开关。
 pub(crate) fn preferences(app: &mut App, ui: &mut egui::Ui) {
+    crate::style_prefs::preferences(app, ui);
     let on = |app: &App, key: &str| app.session.preference_value(key) == Some(&Value::Bool(true));
     let mut spelling = app.session.checks_spelling();
     if ui

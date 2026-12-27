@@ -147,9 +147,6 @@ const FIELD_ONLY: &[&str] = &[
     "pref.toolbarEffect",
     "pref.watermark",
     "pref.weekStart",
-    "view.formatPanel.skeleton",
-    "view.illustrationPanel",
-    "view.stickerPanel",
     "window.tile",
 ];
 

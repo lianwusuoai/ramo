@@ -936,3 +936,35 @@ mod tests {
         assert!(none.is_empty());
     }
 }
+
+// ---- 给贴纸、插画面板用 ----
+
+/// 贴纸或插画的分类：（类名，显示名）。
+pub fn art_categories(stickers: bool) -> Vec<(&'static str, &'static str)> {
+    if stickers {
+        STICKER_CATEGORIES.iter().map(|c| (c.0, c.1)).collect()
+    } else {
+        ILLUSTRATION_CATEGORIES.iter().map(|c| (c.0, c.1)).collect()
+    }
+}
+
+/// 一类里的全部素材：（ID，名字）。
+pub fn art_items(stickers: bool, category: &str) -> Vec<(&'static str, &'static str)> {
+    let catalog = if stickers {
+        self::stickers()
+    } else {
+        illustrations()
+    };
+    let listed = catalog.iter().filter(|a| a.category == category);
+    listed.map(|a| (a.id.as_str(), a.name.as_str())).collect()
+}
+
+/// 一个素材的 SVG。
+pub fn art_svg(stickers: bool, id: &str) -> Option<Vec<u8>> {
+    let found = if stickers {
+        sticker_svg_bytes(id)
+    } else {
+        illustration_svg_bytes(id)
+    };
+    found.map(|(bytes, _)| bytes)
+}

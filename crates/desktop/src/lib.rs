@@ -45,6 +45,7 @@ mod compare_window;
 mod file_guard;
 pub mod help;
 mod knowledge;
+mod look_panel;
 mod menu;
 #[cfg(target_os = "macos")]
 pub mod native_menu;
@@ -669,6 +670,8 @@ pub struct App {
     agent: Option<mm_agent::bridge::Bridge>,
     /// 主题图片的纹理，按文件包里的条目名存。解不出来的记 `None`，不反复重试。
     images: image_loader::ImageLoader,
+    /// 贴纸、插画面板的缩略图。
+    art: image_loader::ImageLoader,
     preview_worker: preview_worker::PreviewWorker,
     /// 纹理是给哪一份文档载入的。
     images_epoch: u64,
@@ -820,6 +823,7 @@ impl App {
             quit: false,
             agent: None,
             images: Default::default(),
+            art: Default::default(),
             preview_worker: Default::default(),
             images_epoch: 0,
             pitch_since: None,
@@ -4352,7 +4356,6 @@ impl App {
             {
                 self.run("pref.updateReminder", json!({"enabled": remind}));
             }
-            style_prefs::preferences(self, ui);
             quick::preferences(self, ui);
             ui.add_space(8.0);
             ui.button(tr("完成设置")).clicked()

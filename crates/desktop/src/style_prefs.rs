@@ -37,7 +37,7 @@ fn combo(
 ) -> Option<String> {
     let mut picked = None;
     ui.horizontal(|ui| {
-        ui.label(label);
+        let name = ui.label(label);
         let shown = list
             .iter()
             .find(|(v, _)| *v == now)
@@ -51,7 +51,9 @@ fn combo(
                         picked = Some((*value).to_string());
                     }
                 }
-            });
+            })
+            .response
+            .labelled_by(name.id);
     });
     picked
 }

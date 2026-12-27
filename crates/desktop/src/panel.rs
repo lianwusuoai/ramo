@@ -5,6 +5,7 @@
 //! 颜色用一排预设色块，不用连续取色器：取色器拖动时每帧都会变，会产生几十步撤销。
 
 use crate::i18n::{message, tr};
+use crate::look_panel::tab_of;
 use crate::{App, theme};
 use eframe::egui;
 use mm_format_xmind::Access;
@@ -270,6 +271,9 @@ impl App {
             Some("map") => "view.formatPanel.map",
             Some("colorTheme") => "view.formatPanel.colorTheme",
             Some("marker") => "view.markerPanel",
+            Some("skeleton") => "view.formatPanel.skeleton",
+            Some("sticker") => "view.stickerPanel",
+            Some("illustration") => "view.illustrationPanel",
             Some("pitch") => "view.formatPanel.pitch",
             _ => "view.formatPanel.style",
         };
@@ -300,7 +304,9 @@ impl App {
                 ("marker", tr("标记")),
                 ("pitch", tr("演说")),
             ];
-            if let Some(name) = theme::segmented(ui, self.session.view().format_panel, &tabs) {
+            if let Some(name) =
+                theme::segmented(ui, tab_of(self.session.view().format_panel), &tabs)
+            {
                 let command = match name {
                     "map" => "view.formatPanel.map",
                     "colorTheme" => "view.formatPanel.colorTheme",
@@ -328,6 +334,7 @@ impl App {
         });
         ui.add_space(theme::GRID / 2.0);
         theme::hairline(ui);
+        self.sub_tabs(ui);
         egui::ScrollArea::vertical()
             .auto_shrink(false)
             .show(ui, |ui| {
@@ -341,6 +348,17 @@ impl App {
                 }
                 if self.session.view().format_panel == Some("marker") {
                     ui.add_enabled_ui(editable, |ui| pick = self.marker_controls(ui));
+                    return;
+                }
+                if self.session.view().format_panel == Some("skeleton") {
+                    ui.add_enabled_ui(editable, |ui| pick = self.skeleton_controls(ui));
+                    return;
+                }
+                if let Some(page @ ("sticker" | "illustration")) = self.session.view().format_panel
+                {
+                    ui.add_enabled_ui(editable, |ui| {
+                        pick = self.art_controls(ui, page == "sticker");
+                    });
                     return;
                 }
                 if self.session.view().format_panel == Some("pitch") {

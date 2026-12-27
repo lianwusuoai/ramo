@@ -25,8 +25,32 @@ pub(crate) struct StyleForm {
     part: usize,
     /// `{类: {键: 值}}`，和命令的 `properties` 一样。
     changes: Map<String, Value>,
-    /// 样图和它画的那套风格；改动后重画。
+    /// 样图和它画的那套风格。
     shown: Option<(egui::TextureHandle, Value)>,
+    sample: Sample,
+}
+
+/// 样图跟不跟得上改动。
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Sample {
+    /// 有改动还没画。
+    Stale,
+    Fresh,
+    /// 这份改动画过了，没画成；等下一次改动再试，不能每帧重画。
+    Failed,
+}
+
+impl Sample {
+    /// 要不要画。画成没画成都只试一次。
+    fn refresh(&mut self, draw: impl FnOnce() -> bool) {
+        if *self == Sample::Stale {
+            *self = if draw() {
+                Sample::Fresh
+            } else {
+                Sample::Failed
+            };
+        }
+    }
 }
 
 fn unbase64(text: &str) -> Vec<u8> {
@@ -69,26 +93,28 @@ impl App {
             part: 1,
             changes: Map::new(),
             shown: None,
+            sample: Sample::Stale,
         }));
     }
 
-    fn style_sample(&mut self, ctx: &egui::Context, form: &mut StyleForm) {
+    fn style_sample(&mut self, ctx: &egui::Context, form: &mut StyleForm) -> bool {
         let (_, category, _) = PARTS[form.part.min(PARTS.len() - 1)];
         let args = json!({
             "sheet": self.sheet, "category": category, "properties": form.changes,
         });
         let Some(result) = self.run("theme.themeEditor.preview", args) else {
-            return;
+            return false;
         };
         let bytes = unbase64(result["data"].as_str().unwrap_or_default());
         let Ok(picture) = image::load_from_memory(&bytes) else {
-            return;
+            return false;
         };
         let pixels = picture.to_rgba8();
         let size = [pixels.width() as usize, pixels.height() as usize];
         let image = egui::ColorImage::from_rgba_unmultiplied(size, pixels.as_raw());
         let texture = ctx.load_texture("style-sample", image, egui::TextureOptions::LINEAR);
         form.shown = Some((texture, result["theme"].clone()));
+        true
     }
 
     pub(crate) fn style_window(
@@ -96,9 +122,9 @@ impl App {
         ctx: &egui::Context,
         mut form: StyleForm,
     ) -> Option<StyleForm> {
-        if form.shown.is_none() {
-            self.style_sample(ctx, &mut form);
-        }
+        let mut sample = form.sample;
+        sample.refresh(|| self.style_sample(ctx, &mut form));
+        form.sample = sample;
         let (mut save, mut close) = (false, false);
         let mut change: Option<(&'static str, Option<String>)> = None;
         let response = egui::Modal::new(egui::Id::unique("style-editor")).show(ctx, |ui| {
@@ -122,11 +148,15 @@ impl App {
                 });
             });
             ui.add_space(8.0);
+            if form.sample == Sample::Failed {
+                let danger = crate::theme::of(ui).danger;
+                ui.colored_label(danger, tr("样图没画出来，换个改动再试。"));
+            }
             ui.horizontal(|ui| {
                 let label = ui.label(tr("名称"));
                 ui.add(egui::TextEdit::singleline(&mut form.name).desired_width(200.0))
                     .labelled_by(label.id);
-                let ready = !form.name.trim().is_empty() && form.shown.is_some();
+                let ready = !form.name.trim().is_empty() && form.sample == Sample::Fresh;
                 let button = egui::Button::new(tr("存为我的风格并使用"));
                 save = ui.add_enabled(ready, button).clicked();
                 close = ui.button(tr("取消")).clicked();
@@ -136,7 +166,8 @@ impl App {
             let class = PARTS[form.part.min(PARTS.len() - 1)].2;
             let part = form.changes.entry(class).or_insert_with(|| json!({}));
             part[key] = value.map_or(Value::Null, Value::String);
-            form.shown = None;
+            form.sample = Sample::Stale;
+            ctx.request_repaint();
         }
         if let Some((_, theme)) = form.shown.as_ref().filter(|_| save) {
             let args = json!({
@@ -186,4 +217,34 @@ fn class_controls(ui: &mut egui::Ui, class: &str, theme: Option<&Value>) -> Chan
         }
     }
     change
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 画不出样图时不能每帧重来，等下一次改动才再试。
+    #[test]
+    fn a_failed_sample_waits_for_the_next_change() {
+        let (mut sample, mut tries) = (Sample::Stale, 0);
+        for _ in 0..5 {
+            sample.refresh(|| {
+                tries += 1;
+                false
+            });
+        }
+        assert_eq!((sample, tries), (Sample::Failed, 1));
+        sample = Sample::Stale;
+        sample.refresh(|| true);
+        assert_eq!(sample, Sample::Fresh);
+    }
+
+    #[test]
+    fn sample_pictures_survive_the_text_encoding() {
+        let cases = [("", vec![]), ("YQ==", vec![97]), ("YWI=", vec![97, 98])];
+        for (text, bytes) in cases {
+            assert_eq!(unbase64(text), bytes);
+        }
+        assert_eq!(unbase64("AP8+P4A="), [0, 255, 62, 63, 128]);
+    }
 }

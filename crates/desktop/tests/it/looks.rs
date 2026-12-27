@@ -1,0 +1,111 @@
+//! 骨架、贴纸、插画面板，新建导图的偏好，换风格后的询问，风格编辑器。
+use super::*;
+use serde_json::{Value, json};
+
+fn call(h: &mut Harness<'_, App>, id: &str, args: Value) -> Value {
+    let args = serde_json::from_value(args).unwrap();
+    let result = h.state_mut().run_for_agent(id, &args).unwrap();
+    h.run();
+    result
+}
+
+fn root_id(h: &Harness<'_, App>) -> String {
+    let doc = h.state().session().doc();
+    doc.topic(doc.sheets()[0].root).unwrap().id.clone()
+}
+
+#[test]
+fn a_skeleton_is_applied_from_the_panel() {
+    let mut h = harness();
+    call(
+        &mut h,
+        "view.formatPanel.skeleton",
+        json!({"enabled": true}),
+    );
+    h.get_by_label("逻辑图·方框").click();
+    h.run();
+    let doc = h.state().session().doc();
+    let theme = &doc.sheets()[0].extra["theme"];
+    assert_eq!(theme["skeletonId"], "logic-boxes");
+    assert!(h.state().session().can_undo());
+}
+
+#[test]
+fn stickers_and_illustrations_are_inserted_from_the_panel() {
+    for (command, label) in [
+        ("view.stickerPanel", "动物·cat00"),
+        ("view.illustrationPanel", "商务·meeting00"),
+    ] {
+        let mut h = harness();
+        call(&mut h, command, json!({"enabled": true}));
+        assert!(h.query_by_label("请单选一个主题").is_some(), "{command}");
+        let id = root_id(&h);
+        h.state_mut().select(Some(&id));
+        h.run();
+        h.get_by_label(label).click();
+        h.run();
+        let doc = h.state().session().doc();
+        let root = doc.topic(doc.sheets()[0].root).unwrap();
+        assert!(root.extra.contains_key("image"), "{command}");
+    }
+}
+
+/// 设置成「每次询问」时先保留，点「改成新风格」才清掉。
+#[test]
+fn changing_colors_asks_what_to_do_with_own_formatting() {
+    let mut h = harness();
+    let id = root_id(&h);
+    let own = json!({"topic": id, "value": "#123456"});
+    call(&mut h, "style.fillColor", own);
+    call(&mut h, "pref.themeChangeAction", json!({"action": "ask"}));
+    h.state_mut().perform(Action::Preferences);
+    h.run();
+    h.get_by_label("完成设置").click();
+    h.run();
+    call(
+        &mut h,
+        "view.formatPanel.colorTheme",
+        json!({"enabled": true}),
+    );
+    h.get_by_label("海湾").click();
+    h.run();
+    h.get_by_label("有 1 个主题的样式是单独改过的。");
+    h.get_by_label("改成新风格").click();
+    h.run();
+    let doc = h.state().session().doc();
+    let root = doc.topic(doc.sheets()[0].root).unwrap();
+    assert!(!root.extra.contains_key("style"), "{:?}", root.extra);
+    assert!(h.query_by_label("改成新风格").is_none());
+}
+
+#[test]
+fn preferences_choose_the_look_of_new_maps() {
+    let mut h = harness();
+    h.state_mut().perform(Action::Preferences);
+    h.run();
+    h.get_by_label("沿用上次的风格").click();
+    h.run();
+    let pref = |h: &Harness<'_, App>, key: &str| h.state().session().preference_value(key).cloned();
+    assert_eq!(pref(&h, "lastTheme"), Some(json!(true)));
+    h.get_by_label("指定风格").click();
+    h.run();
+    assert_eq!(pref(&h, "lastTheme"), Some(json!(false)));
+    assert_eq!(pref(&h, "defaultThemeForNew").unwrap()["enabled"], true);
+}
+
+#[test]
+fn the_style_editor_saves_a_style_and_puts_it_on() {
+    let mut h = harness();
+    h.state_mut().perform(Action::StyleEditor);
+    h.run();
+    h.get_by_label("中心主题").click();
+    h.run();
+    h.get_by_label("填充颜色 #2E8B57").click();
+    h.run();
+    h.get_by_label("存为我的风格并使用").click();
+    h.run();
+    let theme = &h.state().session().doc().sheets()[0].extra["theme"];
+    assert_eq!(theme["title"], "我的风格");
+    assert_eq!(theme["centralTopic"]["properties"]["svg:fill"], "#2E8B57");
+    assert!(h.query_by_label("风格编辑器").is_none());
+}
