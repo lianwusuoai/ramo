@@ -5,7 +5,7 @@
 //! 只写导出所需的最小对象：目录、页树、页、内容流、图像。
 
 use crate::raster::{RasterFormat, RasterOptions, svg_to_jpeg};
-use crate::{Adornments, Overlays};
+use crate::{Adornments, Overlays, PdfPage};
 use mm_layout::SheetLayout;
 use mm_model::Document;
 
@@ -352,14 +352,20 @@ pub fn text_page_svg(title: &str, lines: &[(usize, String)]) -> String {
 /// 每段 SVG 一页。优先写成矢量 PDF；有内容写不进矢量时整份退回图片页。
 /// 第二项是退回图片页的原因，`None` 表示是矢量。
 pub fn pdf_from_svgs(pages: &[String], scale: u32) -> Result<(Vec<u8>, Option<String>), String> {
+    let pages: Vec<PdfPage> = pages.iter().cloned().map(PdfPage::from).collect();
+    pdf_from_pages(&pages, scale)
+}
+
+/// 同上，页面可以带能点的区域。退回图片页时没有链接。
+pub fn pdf_from_pages(pages: &[PdfPage], scale: u32) -> Result<(Vec<u8>, Option<String>), String> {
     let reason = match crate::vector_pdf::vector_pdf(pages, scale as f32) {
         Ok(bytes) => return Ok((bytes, None)),
         Err(reason) => reason,
     };
     let images = pages
         .iter()
-        .map(|svg| {
-            let (jpeg, width, height) = svg_to_jpeg(svg)?;
+        .map(|page| {
+            let (jpeg, width, height) = svg_to_jpeg(&page.svg)?;
             Ok(PdfImagePage {
                 jpeg,
                 width,

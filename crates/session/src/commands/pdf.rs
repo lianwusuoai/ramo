@@ -4,7 +4,7 @@
 //! 大纲、演说内容排成文字页。选项来自 `ViewState::pdf`。
 
 use super::*;
-use mm_export::{RasterOptions, pdf_from_svgs, text_page_svg};
+use mm_export::{DrawnSheet, PdfPage, RasterOptions, linked_pages, pdf_from_pages, text_page_svg};
 
 const PDF_NOTE: &str =
     "写法为本软件自定、未经原版确认：页面大小等于画面尺寸；大纲和演说内容排成文字页，不做分页";
@@ -92,21 +92,31 @@ fn export_pdf_with(
     };
     let scale = session.view().pdf.scale.clamp(1, 2);
     let background = session.view().pdf.background;
-    let mut pages: Vec<String> = Vec::new();
-    for &i in &indices {
-        match content {
-            "map" => pages.push(map_page(session, i, background)?),
-            "outline" => pages.push(outline_page(session, i)?),
-            _ => pages.extend(pitch_pages(session, i)?),
+    let pages: Vec<PdfPage> = if content == "map" {
+        map_pages(session, &indices, background)?
+    } else {
+        let mut texts: Vec<String> = Vec::new();
+        for &i in &indices {
+            match content {
+                "outline" => texts.push(outline_page(session, i)?),
+                _ => texts.extend(pitch_pages(session, i)?),
+            }
         }
-    }
-    let (bytes, raster_reason) = pdf_from_svgs(&pages, scale).map_err(CommandError::BadArgs)?;
+        texts.into_iter().map(PdfPage::from).collect()
+    };
+    let (bytes, raster_reason) = pdf_from_pages(&pages, scale).map_err(CommandError::BadArgs)?;
+    // 能点的网址和主题链接有几处。退回图片页时没有。
+    let links: usize = match raster_reason {
+        None => pages.iter().map(|page| page.links.len()).sum(),
+        Some(_) => 0,
+    };
     before_write();
     write_export(path, &bytes, overwrite)?;
     Ok(json!({
         "path": path_str,
         "content": content,
         "pages": pages.len(),
+        "links": links,
         "bytes": bytes.len(),
         "vector": raster_reason.is_none(),
         // 整份退回图片页的原因，矢量时为 null。
@@ -115,8 +125,31 @@ fn export_pdf_with(
     }))
 }
 
-fn map_page(session: &Session, index: usize, background: bool) -> Result<String, CommandError> {
-    let (layout, adornments) = super::export_helpers::layout_with_adornments(session, index)?;
+/// 每张画布一页。先全部排好，主题链接才能跳到别的页。
+fn map_pages(
+    session: &Session,
+    indices: &[usize],
+    background: bool,
+) -> Result<Vec<PdfPage>, CommandError> {
+    let scenes = indices
+        .iter()
+        .map(|&i| super::export_helpers::layout_with_adornments(session, i))
+        .collect::<Result<Vec<_>, _>>()?;
+    let drawn = indices
+        .iter()
+        .zip(&scenes)
+        .map(|(&i, (layout, adornments))| map_page(session, i, layout, adornments, background))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(linked_pages(session.doc(), drawn))
+}
+
+fn map_page<'a>(
+    session: &Session,
+    index: usize,
+    layout: &'a mm_layout::SheetLayout,
+    adornments: &mm_export::Adornments,
+    background: bool,
+) -> Result<DrawnSheet<'a>, CommandError> {
     let image =
         |name: &str| -> Option<Vec<u8>> { session.package().entry_bytes(name).ok().flatten() };
     let options = RasterOptions {
@@ -128,13 +161,17 @@ fn map_page(session: &Session, index: usize, background: bool) -> Result<String,
         &options,
         &mm_export::SceneInput {
             doc: session.doc(),
-            layout: &layout,
+            layout,
             image: &image,
-            adornments: Some(&adornments),
+            adornments: Some(adornments),
             overlays: &overlays,
         },
     )
-    .map(|(svg, _)| svg)
+    .map(|(svg, offset)| DrawnSheet {
+        svg,
+        layout,
+        offset,
+    })
     .map_err(CommandError::BadArgs)
 }
 

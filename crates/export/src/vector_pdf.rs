@@ -4,8 +4,12 @@
 //! 由调用方退回整页图片，不悄悄漏画。
 
 use crate::raster::parse_svg;
+use crate::{PdfLink, PdfPage, PdfTarget};
+use krilla::action::{Action, LinkAction};
+use krilla::annotation::{Annotation, LinkAnnotation, Target};
 use krilla::color::rgb;
 use krilla::configure::{ConfigurationBuilder, PdfVersion};
+use krilla::destination::{Destination, XyzDestination};
 use krilla::geom::{Path, PathBuilder, Point, Rect, Size, Transform};
 use krilla::image::Image;
 use krilla::num::NormalizedF32;
@@ -29,7 +33,7 @@ const MAX_DEPTH: usize = 256;
 type Done = Result<(), String>;
 
 /// 每段 SVG 一页，页面大小是 SVG 尺寸乘 `scale`。
-pub fn vector_pdf(pages: &[String], scale: f32) -> Result<Vec<u8>, String> {
+pub fn vector_pdf(pages: &[PdfPage], scale: f32) -> Result<Vec<u8>, String> {
     write(pages, scale, settings())
 }
 
@@ -42,27 +46,57 @@ fn settings() -> SerializeSettings {
     }
 }
 
-fn write(pages: &[String], scale: f32, settings: SerializeSettings) -> Result<Vec<u8>, String> {
+/// 能点的区域。`scales` 是各页实际用的倍数。
+fn annotation(link: &PdfLink, zoom: f32, scales: &[f32]) -> Option<Annotation> {
+    let r = link.rect;
+    let rect = Rect::from_xywh(r.x * zoom, r.y * zoom, r.w * zoom, r.h * zoom)?;
+    let target = match &link.to {
+        PdfTarget::Url(url) => Target::Action(Action::Link(LinkAction::new(url.clone()))),
+        PdfTarget::Place { page, x, y } => {
+            let there = scales.get(*page)?;
+            let point = Point::from_xy(x * there, y * there);
+            Target::Destination(Destination::Xyz(XyzDestination::new(*page, point)))
+        }
+    };
+    Some(Annotation::new_link(
+        LinkAnnotation::new(rect, target),
+        None,
+    ))
+}
+
+fn write(pages: &[PdfPage], scale: f32, settings: SerializeSettings) -> Result<Vec<u8>, String> {
     if pages.is_empty() {
         return Err("没有可导出的页面".into());
     }
     let mut pdf = Document::new_with(settings);
     let mut fonts = HashMap::new();
-    for svg in pages {
-        let tree = parse_svg(svg)?;
+    let trees = pages
+        .iter()
+        .map(|page| parse_svg(&page.svg))
+        .collect::<Result<Vec<_>, _>>()?;
+    // 太大的页面缩到上限以内。跳转目标可能在别的页，先算好每一页的倍数。
+    let scales: Vec<f32> = trees
+        .iter()
+        .map(|tree| scale.min(MAX_SIDE / tree.size().width().max(tree.size().height())))
+        .collect();
+    for ((content, tree), &scale) in pages.iter().zip(&trees).zip(&scales) {
         let (w, h) = (tree.size().width(), tree.size().height());
-        let scale = scale.min(MAX_SIDE / w.max(h));
         let size = PageSettings::from_wh(w * scale, h * scale).ok_or("非法页面尺寸")?;
         let mut page = pdf.start_page_with(size);
         let mut surface = page.surface();
         // 画到一半出错也要让页面正常收尾，错误最后再返回。
         let drawn = Painter {
-            tree: &tree,
+            tree,
             fonts: &mut fonts,
             zoom: scale,
         }
         .group(tree.root(), &mut surface, 0);
         surface.finish();
+        for link in &content.links {
+            if let Some(area) = annotation(link, scale, &scales) {
+                page.add_annotation(area);
+            }
+        }
         page.finish();
         drawn?;
         fonts.clear(); // 字体编号只在同一棵树里有效。
@@ -477,7 +511,7 @@ mod tests {
             compress_content_streams: false,
             ..settings()
         };
-        write(&[svg], 2.0, settings).map(|b| String::from_utf8_lossy(&b).into_owned())
+        write(&[svg.into()], 2.0, settings).map(|b| String::from_utf8_lossy(&b).into_owned())
     }
 
     #[test]
