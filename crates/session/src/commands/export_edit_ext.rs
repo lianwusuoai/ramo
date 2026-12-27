@@ -262,7 +262,15 @@ pub(super) fn export_branch(session: &mut Session, args: &Args) -> Result<Value,
                 .ok_or_else(|| CommandError::BadArgs("无法生成分支 PDF".into()))?
             } else {
                 mm_export::framed_svg(options, &scene)
-                    .and_then(|(svg, _)| mm_export::pdf_from_svgs(&[svg], options.scale))
+                    .and_then(|(svg, offset)| {
+                        let drawn = mm_export::DrawnSheet {
+                            svg,
+                            layout: scene.layout,
+                            offset,
+                        };
+                        let pages = mm_export::linked_pages(session.doc(), vec![drawn]);
+                        mm_export::pdf_from_pages(&pages, options.scale)
+                    })
                     .map_err(CommandError::BadArgs)?
                     .0
             };

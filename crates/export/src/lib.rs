@@ -33,6 +33,7 @@ mod mermaid;
 mod office;
 mod opml;
 mod pdf;
+mod pdf_links;
 mod pitch;
 mod textbundle;
 mod tree;
@@ -44,9 +45,10 @@ pub use office::pptx_pitch;
 pub use office::{docx, pptx, xlsx, xlsx_table};
 pub use opml::opml;
 pub use pdf::{
-    PdfImagePage, PdfOptions, PrintPageOptions, pdf_from_jpegs, pdf_from_svgs, render_print_pages,
-    render_print_pages_full, text_page_svg,
+    PdfImagePage, PdfOptions, PrintPageOptions, pdf_from_jpegs, pdf_from_pages, pdf_from_svgs,
+    render_print_pages, render_print_pages_full, text_page_svg,
 };
+pub use pdf_links::{DrawnSheet, PdfLink, PdfPage, PdfTarget, linked_pages};
 pub use pitch::{PitchPage, pitch_page_svg, pitch_pages, pitch_pages_from};
 pub use textbundle::{TEXTBUNDLE_INFO, textpack, textpack_with_assets};
 pub use tree::TextExport;
@@ -222,6 +224,15 @@ pub(crate) struct SvgFrame {
     pub frame: Option<(f32, f32, f32, f32)>,
 }
 
+/// 内容居中时，布局坐标到画面坐标的平移量。有日期条时让出它的高度。
+fn centered(size: (f32, f32), bounds: mm_layout::Rect, dated: bool) -> (f32, f32) {
+    let footer = if dated { raster::DATE_HEIGHT } else { 0. };
+    (
+        (size.0 - bounds.w) * 0.5 - bounds.x,
+        (size.1 - bounds.h - footer) * 0.5 - bounds.y,
+    )
+}
+
 fn render_svg(scene: &SceneInput, spec: &SvgFrame) -> String {
     let (doc, layout, image, adornments, overlays) = (
         scene.doc,
@@ -237,20 +248,10 @@ fn render_svg(scene: &SceneInput, spec: &SvgFrame) -> String {
     let frame = spec.frame;
     let (width, height, dx, dy) = match frame {
         Some((w, h, dx, dy)) => (w, h, dx, dy),
-        None => (
-            width,
-            height,
-            (width - bounds.w) * 0.5 - bounds.x,
-            (height
-                - bounds.h
-                - if date.is_some() {
-                    raster::DATE_HEIGHT
-                } else {
-                    0.
-                })
-                * 0.5
-                - bounds.y,
-        ),
+        None => {
+            let (dx, dy) = centered((width, height), bounds, date.is_some());
+            (width, height, dx, dy)
+        }
     };
 
     // 透明底时不知道会垫在什么颜色上，按画布底色算。

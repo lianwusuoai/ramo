@@ -212,3 +212,73 @@ fn oversized_maps_export_a_reduced_image_instead_of_failing() {
     );
     assert_eq!(v["shrunkToPercent"], Value::Null, "放得下就不缩");
 }
+
+/// PDF 里的网址和主题链接要能点。Freeplane 用户投票最多的抱怨就是点不了。
+#[test]
+fn export_pdf_links_can_be_clicked() {
+    let dir = TempDir::new("pdf-links");
+    let mut s = Session::blank_seeded(7);
+    let root = ok(&mut s, "doc.outline", json!({}))[0]["id"].clone();
+    let mut child = |title: &str| {
+        ok(
+            &mut s,
+            "topic.addChild",
+            json!({"parent": root, "title": title}),
+        )["id"]
+            .clone()
+    };
+    let (web, script, jump, folded) = (child("网站"), child("脚本"), child("跳转"), child("折叠"));
+    let inner = ok(
+        &mut s,
+        "topic.addChild",
+        json!({"parent": folded, "title": "里面"}),
+    )["id"]
+        .clone();
+    ok(
+        &mut s,
+        "insert.webLink",
+        json!({"topic": web, "url": "https://example.com/a?b=1"}),
+    );
+    ok(
+        &mut s,
+        "insert.fileLink",
+        json!({"topic": script, "path": "/tmp/秘密.txt"}),
+    );
+    ok(
+        &mut s,
+        "insert.topicLink",
+        json!({"topic": jump, "target": inner}),
+    );
+    ok(
+        &mut s,
+        "topic.setFolded",
+        json!({"topic": folded, "folded": true}),
+    );
+
+    let path = dir.path("links.pdf");
+    let v = ok(&mut s, "export.pdf", json!({"path": path}));
+    assert_eq!(
+        v["links"], 2,
+        "网址一个，主题跳转一个；本机文件路径不写进去"
+    );
+    let bytes = std::fs::read(&path).unwrap();
+    assert_pdf(&bytes, 1);
+    let text = String::from_utf8_lossy(&bytes);
+    assert!(text.contains("(https://example.com/a?b=1)"));
+    assert_eq!(text.matches("/Subtype/Link").count(), 2);
+    assert!(text.contains("/XYZ"), "目标折叠时跳到看得见的上级");
+    assert!(!text.contains("file:"), "别人的电脑上打不开，还会泄露路径");
+
+    // 两张画布一起导出时，跳转能跨页。
+    ok(&mut s, "sheet.add", json!({}));
+    ok(&mut s, "export.pdf.scope", json!({"scope": "all"}));
+    let v = ok(
+        &mut s,
+        "export.pdf",
+        json!({"path": path, "overwrite": true}),
+    );
+    assert_eq!(
+        (v["pages"].clone(), v["links"].clone()),
+        (json!(2), json!(2))
+    );
+}

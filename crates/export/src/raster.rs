@@ -186,14 +186,15 @@ pub(crate) struct Framed {
     pub svg: String,
     outer: (f32, f32),
     skipped: usize,
+    offset: (f32, f32),
 }
 
-/// 整张画布连同边距的 SVG，给矢量 PDF 用。第二项是没能放进来的图片数。
+/// 整张画布连同边距的 SVG，给矢量 PDF 用。第二项是布局坐标到画面坐标的平移量。
 pub fn framed_svg(
     options: &RasterOptions,
     scene: &crate::SceneInput,
-) -> Result<(String, usize), String> {
-    frame(options, None, RasterFormat::Jpeg, scene).map(|f| (f.svg, f.skipped))
+) -> Result<(String, (f32, f32)), String> {
+    frame(options, None, RasterFormat::Jpeg, scene).map(|f| (f.svg, f.offset))
 }
 
 fn frame(
@@ -279,6 +280,7 @@ fn frame(
             background.is_some() && (299 * r as u32 + 587 * g as u32 + 114 * b as u32) < 128000;
         (label, light)
     });
+    let offset = crate::centered(size, bounds, date.is_some());
     let svg = render_svg(
         &crate::SceneInput {
             doc,
@@ -306,6 +308,7 @@ fn frame(
         svg,
         outer,
         skipped,
+        offset,
     })
 }
 
@@ -320,6 +323,7 @@ fn render(
         svg,
         outer,
         skipped,
+        ..
     } = frame(options, date, format, scene)?;
     let tree = parse_svg(&svg)?;
     let inset = if options.shadow { 12u32 } else { 0 };
