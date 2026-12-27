@@ -488,5 +488,5 @@ pub(super) fn outline_export_print(s: &mut Session, args: &Args) -> Result<Value
         pdf_args.insert("overwrite".into(), overwrite.clone());
     }
     pdf_args.insert("content".into(), json!("outline"));
-    pdf::export_pdf(s, &pdf_args)
+    pdf::print_outline(s, &pdf_args)
 }

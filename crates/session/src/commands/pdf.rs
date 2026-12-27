@@ -59,6 +59,20 @@ fn export_pdf_with(
     args: &Args,
     before_write: impl FnOnce(),
 ) -> Result<Value, CommandError> {
+    export_pages(session, args, false, before_write)
+}
+
+/// 大纲打印和大纲窗口用相同行序。普通 PDF 导出仍包含折叠的下级。
+pub(super) fn print_outline(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
+    export_pages(session, args, true, || {})
+}
+
+fn export_pages(
+    session: &mut Session,
+    args: &Args,
+    visible_outline: bool,
+    before_write: impl FnOnce(),
+) -> Result<Value, CommandError> {
     let path_str =
         text(args, "path").ok_or_else(|| CommandError::BadArgs("缺少 path 参数".into()))?;
     let path = Path::new(path_str);
@@ -85,7 +99,7 @@ fn export_pdf_with(
             path.display()
         )));
     }
-    let indices: Vec<usize> = if session.view().pdf.scope == "all" {
+    let indices: Vec<usize> = if !visible_outline && session.view().pdf.scope == "all" {
         (0..session.doc().sheets().len()).collect()
     } else {
         vec![index]
@@ -98,6 +112,20 @@ fn export_pdf_with(
         let mut texts: Vec<String> = Vec::new();
         for &i in &indices {
             match content {
+                "outline" if visible_outline => {
+                    let rows = session.outline_rows(i);
+                    let mut entries = rows.into_iter().filter_map(|(key, depth)| {
+                        let t = session.doc().topic(key)?;
+                        Some((depth.min(24), t.title_str().replace(['\r', '\n'], " ")))
+                    });
+                    let (_, title) = entries
+                        .next()
+                        .ok_or_else(|| CommandError::BadArgs("找不到这张画布".into()))?;
+                    let lines: Vec<_> = entries
+                        .map(|(depth, title)| (depth.saturating_sub(1), title))
+                        .collect();
+                    texts.push(text_page_svg(&title, &lines));
+                }
                 "outline" => texts.push(outline_page(session, i)?),
                 _ => texts.extend(pitch_pages(session, i)?),
             }
