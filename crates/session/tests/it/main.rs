@@ -35,6 +35,7 @@ mod media_elements;
 mod organize;
 mod prefs_ext;
 mod print_ext;
+mod properties;
 mod quick_spelling;
 mod relationship;
 mod resources;

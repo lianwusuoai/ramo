@@ -60,6 +60,7 @@ mod pitch;
 mod pitch_slide;
 mod preview_worker;
 mod project;
+mod properties_window;
 pub mod quick;
 mod raster;
 mod recording;
@@ -123,6 +124,7 @@ pub enum Action {
     SplitMap,
     Duplicates,
     CompareMaps,
+    Properties,
     Formula,
     AllTodos,
     TaskCalendar,
@@ -2383,6 +2385,7 @@ impl App {
                 report: None,
             }),
             Action::CompareMaps => self.open_compare(),
+            Action::Properties => self.open_properties(),
             Action::Formula => self.open_formula(),
             Action::AllTodos | Action::TaskCalendar => {
                 self.open_todo = Some(action == Action::TaskCalendar);

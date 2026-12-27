@@ -15,6 +15,7 @@ pub(crate) enum Tool {
     Print(Print),
     Shot(Shot),
     Rules(crate::rules_window::RulesForm),
+    Properties(Box<crate::properties_window::Properties>),
     /// 花费和工时汇总。
     Totals,
 }
@@ -250,6 +251,7 @@ impl App {
             Tool::Lock(form) => self.lock_window(ctx, form).map(Tool::Lock),
             Tool::Print(form) => self.print_window(ctx, form).map(Tool::Print),
             Tool::Shot(form) => self.shot_window(ctx, form).map(Tool::Shot),
+            Tool::Properties(form) => self.properties_window(ctx, form).map(Tool::Properties),
             Tool::Rules(form) => self.rules_window(ctx, form).map(Tool::Rules),
             Tool::Totals => self.totals_window(ctx).then_some(Tool::Totals),
         };

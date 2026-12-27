@@ -50,6 +50,7 @@ pub(crate) mod knowledge;
 mod library;
 mod numbers;
 mod project;
+mod properties;
 mod quick_note;
 mod review;
 pub(crate) mod semantic;
@@ -2002,6 +2003,84 @@ static REGISTRY: &[CommandSpec] = &[
         run: numbers::report,
     },
     CommandSpec {
+        id: "fields.set",
+        title: "给一个或一组主题新增、修改或删除一个自定义属性，同名不区分大小写",
+        effect: Effect::Edit,
+        params: &[
+            req("topic", ParamKind::TopicSelection, "主题 ID 或一组 ID"),
+            req("name", ParamKind::Text, "属性名，最多 128 个字"),
+            opt(
+                "value",
+                ParamKind::Json,
+                "文字或数字，日期用 YYYY-MM-DD，空串保留属性并清空其值",
+            ),
+            opt("remove", ParamKind::Bool, "删除该属性，不同时传 value"),
+        ],
+        run: properties::set,
+    },
+    CommandSpec {
+        id: "fields.list",
+        title: "查看主题的自定义属性、别名、画布显示设置和实际显示的内容",
+        effect: Effect::Query,
+        params: &[TOPIC],
+        run: properties::list,
+    },
+    CommandSpec {
+        id: "fields.display",
+        title: "选择画布上要显示的属性，最多展示六个，默认隐藏空值",
+        effect: Effect::Edit,
+        params: &[
+            SHEET,
+            opt("show", ParamKind::Json, "all、none 或要显示的属性名数组"),
+            opt("empty", ParamKind::Bool, "同时显示未填的属性"),
+        ],
+        run: properties::display,
+    },
+    CommandSpec {
+        id: "formula.alias",
+        title: "设置公式引用时优先使用的主题别名，同一画布内唯一，改标题时不会改变",
+        effect: Effect::Edit,
+        params: &[
+            TOPIC,
+            req("name", ParamKind::Text, "用 [别名] 引用，传空串清除别名"),
+        ],
+        run: properties::alias,
+    },
+    CommandSpec {
+        id: "formula.trace",
+        title: "列出给定主题公式引用的主题 ID（uses）及引用这个主题的公式所在的主题 ID（usedBy）",
+        effect: Effect::Query,
+        params: &[TOPIC],
+        run: properties::trace,
+    },
+    CommandSpec {
+        id: "fields.find",
+        title: "按属性名和属性值查找当前画布的主题，匹配折叠分支，区分值的大小写",
+        effect: Effect::Query,
+        params: &[
+            SHEET,
+            opt("name", ParamKind::Text, "只查这个属性，留空查全部"),
+            opt(
+                "query",
+                ParamKind::Text,
+                "属性值包含的文字，只按名字查可省略",
+            ),
+        ],
+        run: properties::find,
+    },
+    CommandSpec {
+        id: "fields.replace",
+        title: "在指定画布上替换所有匹配的属性值，一次撤销。用 fields.find 预览",
+        effect: Effect::Edit,
+        params: &[
+            SHEET,
+            opt("name", ParamKind::Text, "只改这个属性，留空查全部"),
+            req("query", ParamKind::Text, "要替换的文字，区分大小写"),
+            req("replace", ParamKind::Text, "替换成的文字，可为空"),
+        ],
+        run: properties::replace,
+    },
+    CommandSpec {
         id: "formula.set",
         title: "主题里写公式，得数显示在主题下面，用到的数变了它跟着变。返回 value，算不出来返回 problem",
         effect: Effect::Edit,
@@ -2010,7 +2089,7 @@ static REGISTRY: &[CommandSpec] = &[
             opt(
                 "expr",
                 ParamKind::Text,
-                "[名字] 取同画布主题的数（标题写成「单价：12」），合计() 平均() 最大() 最小() 个数() 不写参数时算子主题，花费、工时是含下级的合计，支持 + - * / % 括号和 round(数, 位数)；空的去掉公式",
+                "@数量 取本主题属性，[别名]@数量 取指定主题属性，[交货]@日期 + 7 表示延后七天，[名字] 取同画布主题的数（标题写成「单价：12」），合计() 平均() 最大() 最小() 个数() 不写参数时算子主题，花费、工时是含下级的合计，支持 + - * / % 括号和 round(数, 位数)；空的去掉公式",
             ),
         ],
         run: formula::set,

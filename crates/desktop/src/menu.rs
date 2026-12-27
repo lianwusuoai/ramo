@@ -125,6 +125,7 @@ impl Action {
             Action::SplitMap => "topic.splitToMap",
             Action::Duplicates => "tools.duplicates",
             Action::CompareMaps => "tools.compareMaps",
+            Action::Properties => "fields.list",
             Action::Formula => "formula.set",
             Action::AllTodos | Action::TaskCalendar => "home.tasks",
             Action::ColorRules => "rules.list",
@@ -1386,6 +1387,7 @@ impl App {
                         ],
                     ),
                     run("花费和工时…", "numbers.set", edit_topic),
+                    entry("自定义属性…", Action::Properties, None, edit_topic, false),
                     entry("公式…", Action::Formula, None, edit_topic, false),
                     entry("常用分支…", Action::Branches, None, true, false),
                     run_key(

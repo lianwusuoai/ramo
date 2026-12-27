@@ -565,7 +565,10 @@ impl App {
                 continue;
             };
             let (name, number) = formula::read_title(t.title_str());
-            let useful = number.is_some() || formula::text_of(&t.extra).is_some();
+            let name = formula::alias_of(&t.extra).unwrap_or(name);
+            let useful = number.is_some()
+                || formula::text_of(&t.extra).is_some()
+                || formula::alias_of(&t.extra).is_some();
             if useful && !name.is_empty() && !name.contains([']', '】']) && !names.contains(&name)
             {
                 names.push(name);
@@ -671,7 +674,11 @@ impl App {
                             let title =
                                 crate::listed_title(f["title"].as_str().unwrap_or_default());
                             let value = f["value"].as_f64().map_or_else(
-                                || "= ?".to_owned(),
+                                || {
+                                    f["value"]
+                                        .as_str()
+                                        .map_or_else(|| "= ?".to_owned(), |v| format!("= {v}"))
+                                },
                                 |v| format!("= {}", mm_layout::numbers::plain(v)),
                             );
                             let row = egui::Button::selectable(false, format!("{title}  {value}"));
@@ -690,6 +697,7 @@ impl App {
                 Ok(out) => out["value"]
                     .as_f64()
                     .map(|v| Ok(mm_layout::numbers::plain(v)))
+                    .or_else(|| out["value"].as_str().map(|d| Ok(d.to_owned())))
                     .or_else(|| {
                         let why = out["problem"].as_str()?;
                         Some(Err(i18n::explain(why)))

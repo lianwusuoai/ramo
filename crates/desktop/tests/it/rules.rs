@@ -89,3 +89,52 @@ fn a_copied_topic_pastes_as_synced_and_the_menu_jumps_between_places() {
     h.run();
     assert!(h.query_by_label("花费和工时汇总").is_none());
 }
+
+#[test]
+fn topic_attributes_can_be_hidden_traced_and_removed_from_the_window() {
+    let (mut h, a, b) = blank();
+    run(
+        &mut h,
+        "fields.set",
+        json!({"topic":a,"name":"单价","value":17}),
+    );
+    run(&mut h, "formula.alias", json!({"topic":a,"name":"报价"}));
+    run(
+        &mut h,
+        "formula.set",
+        json!({"topic":b,"expr":"[报价]@单价 * 2"}),
+    );
+    h.state_mut().select(Some(&a));
+    h.state_mut().perform(Action::Properties);
+    h.run();
+    h.run();
+    h.get_by_label("单价   17");
+    h.get_by_label("追踪公式引用").click();
+    h.run();
+    h.run();
+    h.get_by_label("被引用 (1)");
+    shot(&mut h, "properties");
+    h.get_by_label("隐藏").click();
+    h.run();
+    h.run();
+    assert!(run(&mut h, "fields.list", json!({"topic":a}))["line"].is_null());
+    h.get_by_label("全部显示").click();
+    h.run();
+    h.run();
+    assert_eq!(
+        run(&mut h, "fields.list", json!({"topic":a}))["line"],
+        "单价 17"
+    );
+    h.get_by_label("删除").click();
+    h.run();
+    h.run();
+    assert_eq!(
+        run(&mut h, "fields.list", json!({"topic":a}))["fields"],
+        json!([])
+    );
+    run(&mut h, "edit.undo", json!({}));
+    assert_eq!(
+        run(&mut h, "fields.list", json!({"topic":a}))["line"],
+        "单价 17"
+    );
+}
