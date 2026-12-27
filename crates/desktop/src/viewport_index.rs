@@ -15,6 +15,8 @@ pub(crate) struct ViewportIndex {
     pub hidden_topics: usize,
     /// 第一个折叠着的内嵌表格，状态栏据此提供「定位到表格」。
     pub folded_table: Option<mm_model::TopicKey>,
+    /// 只显示一部分联系线时的跳线：显示哪几条，以及各自的小段。
+    pub jumps: Option<(Vec<usize>, Vec<Vec<mm_layout::Piece>>)>,
 }
 
 fn extent(shape: &Connector) -> Rect {
@@ -77,6 +79,7 @@ impl ViewportIndex {
             images,
             hidden_topics,
             folded_table: None,
+            jumps: None,
         }
     }
 

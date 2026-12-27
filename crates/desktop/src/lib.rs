@@ -8,6 +8,7 @@
 
 use crate::i18n::{message, tr};
 mod canvas;
+mod canvas_focus;
 mod command_ui;
 mod decide_window;
 pub mod drag_shortcut_hooks;

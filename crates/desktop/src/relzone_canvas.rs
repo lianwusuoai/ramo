@@ -637,8 +637,13 @@ pub fn boundary_at(boundaries: &[BoundaryGeo], x: f32, y: f32) -> Option<&Bounda
     })
 }
 
-/// 点中的联系：线（折线按拐点算）或标题。
-pub fn relationship_at(layout: &SheetLayout, p: (f32, f32), tol: f32) -> Option<String> {
+/// 点中的联系：线（折线按拐点算）或线上的字。只认画出来的那些。
+pub fn relationship_at(
+    layout: &SheetLayout,
+    p: (f32, f32),
+    tol: f32,
+    shown: impl Fn(&mm_layout::Relationship) -> bool,
+) -> Option<String> {
     let near = |r: &mm_layout::Relationship| match &r.bends {
         Some(bends) => bends
             .windows(2)
@@ -660,6 +665,7 @@ pub fn relationship_at(layout: &SheetLayout, p: (f32, f32), tol: f32) -> Option<
         .relationships
         .iter()
         .rev()
+        .filter(|r| shown(r))
         .find(|r| {
             near(r)
                 || r.title
@@ -923,6 +929,8 @@ pub struct OverlayState<'a> {
     pub rel_selection: &'a [String],
     /// 要画的关系线（id 与几何）。
     pub rels: &'a [(String, RelGeo)],
+    /// 只显示一部分联系时另算的跳线，和 `rels` 一一对应；`None` 用布局里的。
+    pub jumps: Option<&'a [Vec<mm_layout::Piece>]>,
     /// 正在拖动的控制点：(关系线 id, 控制点 "0"/"1", 指针的文档坐标)。
     pub live_rel: Option<(&'a str, &'a str, (f32, f32))>,
     /// 正在拖出新专区时的预览框（屏幕坐标）。
@@ -948,12 +956,18 @@ pub fn paint_overlay(
         boundary_selection,
         rel_selection,
         rels,
+        jumps,
         live_rel,
         drag_preview,
         resize_preview,
     } = *state;
     // 关系线：三次贝塞尔，颜色宽度来自样式（默认与 SVG 一致）。
-    for ((id, geo), route) in rels.iter().zip(&layout.relationships) {
+    // `rels` 是布局里的一部分（可能只显示选中主题的），先后顺序相同。
+    let mut routes = layout.relationships.iter();
+    for (at, (id, geo)) in rels.iter().enumerate() {
+        let Some(route) = routes.find(|r| r.id == *id) else {
+            break;
+        };
         let mut g = *geo;
         if let Some((live_id, point_key, pointer)) = live_rel
             && live_id == id
@@ -971,7 +985,18 @@ pub fn paint_overlay(
         let stroke = Stroke::new((g.width * zoom).clamp(0.6, 8.0), c32(g.stroke));
         let live = live_rel.is_some_and(|(key, _, _)| key == id);
         let bends = route.bends.as_ref().filter(|_| !live);
-        if bends.is_none() && route.pattern == mm_layout::LinePattern::Solid {
+        let pieces = jumps.map_or(Some(&route.pieces), |list| list.get(at));
+        let pieces = pieces.filter(|p| !p.is_empty() && !live);
+        if let Some(pieces) = pieces {
+            for piece in pieces {
+                let line: Vec<_> = piece.points.iter().map(|&(x, y)| point(x, y)).collect();
+                if piece.jump || route.pattern == mm_layout::LinePattern::Solid {
+                    painter.add(egui::Shape::line(line, stroke));
+                } else {
+                    painter.extend(crate::canvas::patterned(&line, route.pattern, stroke));
+                }
+            }
+        } else if bends.is_none() && route.pattern == mm_layout::LinePattern::Solid {
             painter.add(egui::epaint::CubicBezierShape::from_points_stroke(
                 [p0, p1, p2, p3],
                 false,
@@ -997,7 +1022,7 @@ pub fn paint_overlay(
                 Stroke::NONE,
             ));
         }
-        if let Some((title, rect)) = &route.title {
+        for (title, rect) in route.texts() {
             let at = point(rect.x + rect.w / 2., rect.center_y());
             painter.rect_filled(
                 egui::Rect::from_center_size(at, egui::vec2(rect.w, rect.h) * zoom),

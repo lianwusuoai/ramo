@@ -24,9 +24,12 @@ mod numbering;
 mod table;
 pub(crate) use engine::spacing;
 pub use table::{CellKind, CellStyle, TableCell};
+mod rel_lines;
 mod relationships;
 mod tidy;
 mod wrap;
+pub use mm_style::rel::{Jump, REL_ENDS, REL_JUMPS, end_texts, jump_of};
+pub use rel_lines::{Piece, jump_pieces};
 pub use relationships::{Relationship, cubic_point};
 
 pub use draw::{Connector, Outline, Seg, outline};

@@ -40,6 +40,10 @@ pub struct RelDraw {
     /// 两端控制点的绝对位置（布局坐标；无控制点时退化为连线三分点）。
     pub ctrl1: (f32, f32),
     pub ctrl2: (f32, f32),
+    /// 跨过别的联系的小弧，一律画实线。没有跳线时为空。
+    pub jumps: String,
+    /// 起点、终点旁边的字，画法和标题一样。
+    pub end_texts: Vec<(String, Rect)>,
 }
 
 /// 一个概要：括号 + 概要主题节点。
@@ -353,6 +357,17 @@ fn rel_title_text(rel: &Value) -> Option<String> {
     None
 }
 
+/// 有跳线的联系拆成的小段：`jump` 取跨过去的弧，否则取其余部分。
+fn path_of(r: &mm_layout::Relationship, jump: bool) -> String {
+    let mut d = String::new();
+    for piece in r.pieces.iter().filter(|p| p.jump == jump) {
+        for (i, (x, y)) in piece.points.iter().enumerate() {
+            let _ = write!(d, "{}{x:.1} {y:.1}", if i == 0 { "M" } else { " L" });
+        }
+    }
+    d
+}
+
 fn compute_relationships(sheet: &mm_model::Sheet, layout: &SheetLayout, out: &mut Adornments) {
     let Some(rels) = sheet.extra.get("relationships").and_then(Value::as_array) else {
         return;
@@ -382,6 +397,7 @@ fn compute_relationships(sheet: &mm_model::Sheet, layout: &SheetLayout, out: &mu
         out.relationships.push(RelDraw {
             id: r.id.clone(),
             d: match &r.bends {
+                _ if !r.pieces.is_empty() => path_of(r, false),
                 None => format!("M{x:.1} {y:.1} C{a:.1} {b:.1} {c:.1} {d:.1} {u:.1} {v:.1}"),
                 Some(bends) => {
                     let list: Vec<String> = bends
@@ -410,6 +426,8 @@ fn compute_relationships(sheet: &mm_model::Sheet, layout: &SheetLayout, out: &mu
             }),
             title_size: r.title_size,
             title_color: r.title_color,
+            jumps: path_of(r, true),
+            end_texts: r.end_texts.clone(),
         });
     }
 }

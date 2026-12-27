@@ -66,6 +66,7 @@ mod office;
 mod own_style;
 mod raster;
 pub(crate) use raster::{render_thumbnail, thumbnail_supported};
+mod rel_lines;
 mod relationship;
 mod removal;
 mod resources;
@@ -1034,6 +1035,24 @@ static REGISTRY: &[CommandSpec] = &[
             }
             Ok(json!({"topic":id_of(s,key),"sheetIndex":s.doc().sheet_of(key),"topics":keys}))
         },
+    },
+    CommandSpec {
+        id: "view.relationships",
+        title: "画布上显示哪些联系线。只影响当前标签页看到的，不改文件，导出仍是全部",
+        effect: Effect::View,
+        params: &[opt(
+            "show",
+            ParamKind::Text,
+            "all 全部（默认）；selected 一端是选中主题的；in 指向选中主题的；out 从选中主题出发的",
+        )],
+        run: rel_lines::view,
+    },
+    CommandSpec {
+        id: "view.highlightPath",
+        title: "标出选中主题到中心主题的分支线。只影响当前标签页的显示，不改文件",
+        effect: Effect::View,
+        params: &[ENABLED],
+        run: rel_lines::highlight_path,
     },
     CommandSpec {
         id: "view.showBranchOnly",
@@ -3351,6 +3370,40 @@ static REGISTRY: &[CommandSpec] = &[
             req("title", ParamKind::Text, "新标题"),
         ],
         run: edit_relationship_title,
+    },
+    CommandSpec {
+        id: "rel.endTexts",
+        title: "在联系线的起点、终点旁边各写几个字，例如「1」和「多」。没给的一端不变，给空文字就去掉。Xmind 里看不到",
+        effect: Effect::Edit,
+        params: &[
+            SHEET,
+            req(
+                "relationship",
+                ParamKind::Text,
+                "select.relationships 返回的联系 ID",
+            ),
+            opt(
+                "startText",
+                ParamKind::Text,
+                "起点（end1）旁边的字，最多 60 个字",
+            ),
+            opt(
+                "endText",
+                ParamKind::Text,
+                "终点（end2）旁边的字，最多 60 个字",
+            ),
+        ],
+        run: rel_lines::set_end_texts,
+    },
+    CommandSpec {
+        id: "rel.jumps",
+        title: "整张画布的联系线互相交叉时怎么画：arc 后面的线拱起跨过去，gap 后面的线断开，none 照常叠着。Xmind 里看不到",
+        effect: Effect::Edit,
+        params: &[
+            SHEET,
+            opt("style", ParamKind::Text, "arc（默认）、gap 或 none"),
+        ],
+        run: rel_lines::jumps,
     },
     CommandSpec {
         id: "topic.path",
@@ -8745,6 +8798,8 @@ fn doc_stats(session: &mut Session, _: &Args) -> Result<Value, CommandError> {
         "smartGuideline":session.view.smart_guideline,
         "alwaysGuideline":session.always_guideline(),
         "guidelineVisible":session.show_guideline(),
+        "relationships":session.view.rel_view,
+        "highlightPath":session.view.path_highlight,
         "appearance":session.appearance(),
     "floatingToolbar":session.floating_toolbar_mode(),
         "defaultZoom":session.default_zoom(),

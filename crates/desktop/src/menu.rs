@@ -1279,6 +1279,11 @@ impl App {
                         key(CMD | SHIFT, Key::R),
                         edit_topic && on_map,
                     ),
+                    run(
+                        "联系线两端的文字…",
+                        "rel.endTexts",
+                        editable && self.relationships.len() == 1,
+                    ),
                     run("概要", "topic.addSummary", edit_topic),
                     run_key(
                         "外框",
@@ -1889,6 +1894,37 @@ impl App {
                         ],
                     ),
                     MenuItem::Submenu(
+                        "联系线和路线",
+                        vec![
+                            with(
+                                "显示全部联系线",
+                                "view.relationships",
+                                r#"{"show":"all"}"#,
+                                on_map,
+                            ),
+                            with(
+                                "只显示选中主题的联系线",
+                                "view.relationships",
+                                r#"{"show":"selected"}"#,
+                                on_map,
+                            ),
+                            with(
+                                "只显示指向选中主题的联系线",
+                                "view.relationships",
+                                r#"{"show":"in"}"#,
+                                on_map,
+                            ),
+                            with(
+                                "只显示从选中主题出发的联系线",
+                                "view.relationships",
+                                r#"{"show":"out"}"#,
+                                on_map,
+                            ),
+                            MenuItem::Separator,
+                            run("标出选中主题到中心的路线", "view.highlightPath", on_map),
+                        ],
+                    ),
+                    MenuItem::Submenu(
                         "书签和跳转",
                         vec![
                             with(
@@ -2095,6 +2131,24 @@ impl App {
                             run("显示外框标题", "map.showBoundaryTitle", editable),
                             run("显示联系标题", "map.showRelTitle", editable),
                             run("联系线颜色跟随主题", "map.relLineFollowTopic", editable),
+                            with(
+                                "联系线交叉处拱起",
+                                "rel.jumps",
+                                r#"{"style":"arc"}"#,
+                                editable,
+                            ),
+                            with(
+                                "联系线交叉处断开",
+                                "rel.jumps",
+                                r#"{"style":"gap"}"#,
+                                editable,
+                            ),
+                            with(
+                                "联系线交叉处照常",
+                                "rel.jumps",
+                                r#"{"style":"none"}"#,
+                                editable,
+                            ),
                             MenuItem::Separator,
                             with("方格背景", "map.texture", r#"{"style":"grid"}"#, editable),
                             with("圆点背景", "map.texture", r#"{"style":"dots"}"#, editable),

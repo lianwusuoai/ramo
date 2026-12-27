@@ -273,8 +273,15 @@ impl App {
             return;
         };
         // W8：关系线/专区/外框的画布几何（与导出同规则，纯读文档与布局）。
-        let rz_rels =
+        let mut rz_rels =
             crate::relzone_canvas::sheet_relationships(self.session.doc(), self.sheet, &layout);
+        let around = self.selected_topics();
+        let part = self.session.view().rel_view != "all";
+        if part {
+            let mut routes = layout.relationships.iter();
+            rz_rels.retain(|_| routes.next().is_some_and(|r| self.shows_rel(r, &around)));
+            self.refresh_jumps(&layout, &around);
+        }
         let rz_zones = crate::relzone_canvas::sheet_zones(self.session.doc(), self.sheet);
         let rz_boundaries = self.viewport_index.boundaries.clone();
         self.images.receive(ui.ctx());
@@ -386,7 +393,9 @@ impl App {
                     .filter(|_| next.is_none())
                     .map(|pos| (pos - center - view.pan) / view.zoom);
                 let line = blank.and_then(|w| {
-                    crate::relzone_canvas::relationship_at(&layout, (w.x, w.y), 7. / view.zoom)
+                    let shown = |r: &_| self.shows_rel(r, &around);
+                    let tol = 7. / view.zoom;
+                    crate::relzone_canvas::relationship_at(&layout, (w.x, w.y), tol, shown)
                 });
                 let frame = blank.filter(|_| line.is_none()).and_then(|w| {
                     crate::relzone_canvas::boundary_at(&rz_boundaries, w.x, w.y)
@@ -849,7 +858,10 @@ impl App {
                 (!entries.is_empty()).then_some(MenuItem::Submenu(title, entries))
             };
             let items: Vec<MenuItem> = if self.relationships.len() == 1 && !has {
-                pick(&[&[Action::EditRelationship], &[Action::SelectRelationships]])
+                pick(&[
+                    &[Action::EditRelationship, Action::Run("rel.endTexts")],
+                    &[Action::SelectRelationships],
+                ])
             } else if has {
                 let mut items: Vec<MenuItem> = gather(
                     tr("插入"),
@@ -1048,6 +1060,10 @@ impl App {
                             .map(|(_, id)| id.as_str()),
                         rel_selection: &self.relationships,
                         rels: &rz_rels,
+                        jumps: match &self.viewport_index.jumps {
+                            Some((_, cuts)) if part => Some(cuts),
+                            _ => None,
+                        },
                         live_rel,
                         drag_preview: create_preview,
                         resize_preview,
@@ -1560,8 +1576,19 @@ impl App {
         // 标注引线和概要均由布局层提供，避免重复画到父主题中心。
         let world = |p| Pos2::ZERO + (p - center - view.pan) / view.zoom;
         let viewport = Rect::from_two_pos(world(area.min), world(area.max)).expand(8.0 / view.zoom);
+        let path = self.highlighted_path();
         for idx in self.viewport_index.links(viewport, layout.links.len()) {
             let link = &layout.links[idx];
+            // 标出到中心的路：在分支线下面垫一条宽的强调色。
+            let child = layout.nodes.get(link.node).map(|n| n.topic);
+            if child.is_some_and(|k| path.contains(&k)) {
+                let width = (link.width * view.zoom).clamp(0.6, 12.0) + 5.0;
+                let glow = Stroke::new(width, SELECTION.gamma_multiply(0.45));
+                for line in link.shape.flatten() {
+                    let line = line.into_iter().map(to_pos).collect();
+                    painter.add(egui::Shape::line(line, glow));
+                }
+            }
             let stroke = Stroke::new(
                 (link.width * view.zoom).clamp(0.6, 12.0),
                 zen.map_or(color32(link.color), |p| p[3]),

@@ -17,6 +17,7 @@ mod element;
 mod fallback;
 pub mod formula;
 pub mod numbers;
+pub mod rel;
 pub mod rules;
 mod theme;
 pub mod variants;

@@ -3,7 +3,7 @@
 
 use super::*;
 
-fn layout0(s: &Session) -> mm_layout::SheetLayout {
+pub(crate) fn layout0(s: &Session) -> mm_layout::SheetLayout {
     mm_layout::layout_sheet(
         s.doc(),
         0,
@@ -23,7 +23,7 @@ fn layout_of(s: &Session, sheet: usize) -> mm_layout::SheetLayout {
     .unwrap()
 }
 
-fn svg(s: &mut Session, sheet: usize) -> String {
+pub(crate) fn svg(s: &mut Session, sheet: usize) -> String {
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let dir = TempDir::new(&format!("field-render-{n}"));

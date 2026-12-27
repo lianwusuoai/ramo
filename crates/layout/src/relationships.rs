@@ -1,8 +1,9 @@
 //! 联系的曲线、箭头和标题只排一次。显式控制点优先，自动绕行是本地算法。
+use crate::rel_lines::{self, Piece};
 use crate::{Color, LinePattern, Placed, Rect, TextMeasurer};
-use mm_model::Document;
+use mm_model::{Document, TopicKey};
 use std::collections::HashMap;
-type Point = (f32, f32);
+pub(crate) type Point = (f32, f32);
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Relationship {
@@ -21,18 +22,24 @@ pub struct Relationship {
     pub title_size: f32,
     pub title_color: Color,
     pub bounds: Rect,
+    /// 两端的主题；接在外框上的一端为 `None`。
+    pub ends: [Option<TopicKey>; 2],
+    /// 起点、终点旁边写的字，字号和颜色跟标题一样。
+    pub end_texts: Vec<(String, Rect)>,
+    /// 有跳线时按这些小段画；没有时为空，按 `bends` 或 `points` 画。
+    pub pieces: Vec<Piece>,
 }
 
 fn center(r: Rect) -> Point {
     (r.x + r.w / 2., r.center_y())
 }
-fn offset(p: Point, d: Point, k: f32) -> Point {
+pub(crate) fn offset(p: Point, d: Point, k: f32) -> Point {
     (p.0 + d.0 * k, p.1 + d.1 * k)
 }
 fn diff(p: Point, q: Point) -> Point {
     (p.0 - q.0, p.1 - q.1)
 }
-fn distance(p: Point, q: Point) -> f32 {
+pub(crate) fn distance(p: Point, q: Point) -> f32 {
     (p.0 - q.0).hypot(p.1 - q.1)
 }
 fn edge(r: Rect, d: Point) -> Point {
@@ -115,7 +122,7 @@ fn head(class: Option<&str>, tip: Point, ctrl: Point, width: f32) -> Vec<Vec<Poi
     }
 }
 
-fn around(p: Point, w: f32, h: f32) -> Rect {
+pub(crate) fn around(p: Point, w: f32, h: f32) -> Rect {
     Rect {
         x: p.0 - w / 2.,
         y: p.1 - h / 2.,
@@ -477,7 +484,24 @@ pub(crate) fn layout(
             title_size,
             title_color,
             bounds,
+            ends: [key("end1Id"), key("end2Id")],
+            end_texts: Vec::new(),
+            pieces: Vec::new(),
         });
+        let texts = crate::end_texts(rel);
+        if texts != ["", ""]
+            && let Some(line) = result.last_mut()
+        {
+            line.end_texts =
+                rel_lines::place_end_texts(texts, &line.route(), [a, b], title_size, measure);
+            for (_, rect) in &line.end_texts {
+                obstacles.push(*rect);
+                line.bounds = line.bounds.union(rect);
+            }
+        }
+    }
+    if let Some(style) = crate::jump_of(extra) {
+        rel_lines::jumps(&mut result, style);
     }
     result
 }
@@ -502,6 +526,9 @@ mod route_tests {
             title_size: 13.,
             title_color: Color::rgb(60, 64, 67),
             bounds: around((0., 0.), 1., 60.),
+            ends: [None, None],
+            end_texts: vec![],
+            pieces: vec![],
         };
         let points = route(a, b, &[], 0., false, &[vertical]);
         let mut prev = points[0];

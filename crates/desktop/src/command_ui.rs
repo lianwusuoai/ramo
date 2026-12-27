@@ -115,6 +115,7 @@ fn form_first(id: &str) -> bool {
             | "map.watermark"
             | "numbers.set"
             | "numbers.display"
+            | "rel.endTexts"
             | "text.fontWeight"
             | "style.borderWidth"
             | "style.borderPattern"
@@ -354,6 +355,8 @@ fn field_name(param: &ParamSpec) -> &'static str {
     match param.name {
         "url" => tr("网址"),
         "label" => tr("标签"),
+        "startText" => tr("起点文字"),
+        "endText" => tr("终点文字"),
         "path" => tr("文件"),
         "directory" => tr("文件夹"),
         "target" => tr("目标主题"),
@@ -674,6 +677,11 @@ impl App {
                 ("sheet", _) => {
                     args.insert("sheet".into(), json!(self.sheet));
                 }
+                ("relationship", _) => {
+                    if let [id] = self.relationships.as_slice() {
+                        args.insert("relationship".into(), json!(id));
+                    }
+                }
                 ("overwrite", _) => {
                     args.insert("overwrite".into(), json!(true));
                 }
@@ -747,6 +755,14 @@ impl App {
 
     /// 花费、工时已经填过的，表单里先写上。
     fn known_number(&self, id: &str, name: &str) -> Option<String> {
+        if id == "rel.endTexts" {
+            let rels = self.session.doc().sheets().get(self.sheet)?;
+            let rels = rels.extra.get("relationships")?.as_array()?;
+            let picked = self.relationships.first()?;
+            let rel = rels.iter().find(|r| r["id"] == picked.as_str())?;
+            let [start, end] = mm_layout::end_texts(rel);
+            return Some(if name == "startText" { start } else { end }.to_string());
+        }
         let own = mm_layout::numbers::own(&self.selected_topic()?.extra);
         match (id, name) {
             ("numbers.set", "cost") => own.cost,

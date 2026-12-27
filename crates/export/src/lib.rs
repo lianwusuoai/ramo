@@ -354,6 +354,15 @@ fn render_svg(scene: &SceneInput, spec: &SvgFrame) -> String {
                 rel.stroke.to_hex(),
                 rel.width
             );
+            if !rel.jumps.is_empty() {
+                let _ = write!(
+                    out,
+                    r#"<path class="rel-jump" d="{}" fill="none" stroke="{}" stroke-width="{:.1}"/>"#,
+                    rel.jumps,
+                    rel.stroke.to_hex(),
+                    rel.width
+                );
+            }
             for part in &rel.arrows {
                 let points: Vec<String> =
                     part.iter().map(|(x, y)| format!("{x:.1},{y:.1}")).collect();
@@ -475,6 +484,22 @@ fn render_svg(scene: &SceneInput, spec: &SvgFrame) -> String {
                 let _ = write!(
                     out,
                     r##"<text x="{x:.1}" y="{y:.1}" text-anchor="middle" font-size="{:.1}" fill="{}">{}</text>"##,
+                    rel.title_size,
+                    rel.title_color.to_hex(),
+                    escape(text)
+                );
+            }
+            for (text, r) in &rel.end_texts {
+                let _ = write!(
+                    out,
+                    r##"<rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="5" fill="{}"/><text class="rel-end" x="{:.1}" y="{:.1}" text-anchor="middle" font-size="{:.1}" fill="{}">{}</text>"##,
+                    r.x,
+                    r.y,
+                    r.w,
+                    r.h,
+                    layout.background.to_hex(),
+                    r.x + r.w / 2.0,
+                    r.center_y() + rel.title_size * 0.3,
                     rel.title_size,
                     rel.title_color.to_hex(),
                     escape(text)
