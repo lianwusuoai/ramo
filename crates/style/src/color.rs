@@ -115,6 +115,48 @@ impl Color {
         }
     }
 
+    /// 软件自己挑的文字颜色至少要有的对比度（WCAG 2 AA 级正文）。
+    pub const MIN_OWN_CONTRAST: f32 = 4.5;
+
+    /// 浅色纸面：又亮又不鲜艳，例如白、米白、淡蓝。
+    ///
+    /// 软件自带的灰字、彩字是照这种底色配的，在它上面一律照原样画（有几种本来就
+    /// 不到 4.5:1，见 `crates/desktop/tests/it/contrast.rs`）。纯黄、纯绿虽然也亮，
+    /// 但不算浅色纸面。
+    pub fn is_pale(self) -> bool {
+        self.r.min(self.g).min(self.b) >= 0xB0 && self.luminance() >= 0.65
+    }
+
+    /// 软件自己挑的文字颜色画在 `under` 上看不清时，往白或往黑调到刚好看得清，
+    /// 尽量留住原来的色调。本来就看得清的原样返回。透明度不变。
+    ///
+    /// 文件里写明的颜色是用户的数据，不要经过这里。
+    pub fn legible_on(self, under: Color) -> Color {
+        const STEPS: u8 = 20;
+        let own = Color { a: 255, ..self };
+        // 半透明底色叠出来的颜色各处取整不同，留一点余量。
+        let enough = |c: Color| c.contrast(under) >= Color::MIN_OWN_CONTRAST + 0.05;
+        if own.contrast(under) >= Color::MIN_OWN_CONTRAST {
+            return self;
+        }
+        let toward = |pole: Color, step: u8| {
+            pole.with_alpha(f32::from(step) / f32::from(STEPS))
+                .over(own)
+        };
+        let found = (1..=STEPS)
+            .flat_map(|step| [toward(Color::WHITE, step), toward(Color::BLACK, step)])
+            .find(|c| enough(*c))
+            // 最难的中间灰上，黑白两头里较好的一头也有 4.58。
+            .unwrap_or_else(|| {
+                if Color::WHITE.contrast(under) >= Color::BLACK.contrast(under) {
+                    Color::WHITE
+                } else {
+                    Color::BLACK
+                }
+            });
+        Color { a: self.a, ..found }
+    }
+
     /// 色相和饱和度不变，把 HSL 的亮度改成 `lightness`（0–1）。
     pub fn with_lightness(self, lightness: f32) -> Color {
         let (r, g, b) = (

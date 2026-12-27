@@ -78,6 +78,10 @@ fn add_galley(painter: &egui::Painter, at: Pos2, galley: std::sync::Arc<egui::Ga
     painter.add(shape);
 }
 
+fn c32(c: mm_layout::Color) -> Color32 {
+    Color32::from_rgba_unmultiplied(c.r, c.g, c.b, c.a)
+}
+
 /// 随画布一起缩放的单行文字，用法与 `Painter::text` 相同。
 pub(crate) fn canvas_text(
     painter: &egui::Painter,
@@ -291,10 +295,13 @@ pub(crate) fn paint_title(painter: &egui::Painter, node: &Placed, title: &str, p
     }
 }
 
-/// 笔记卡片（块模式）和任务信息行，几何都来自布局层。
+/// 标签、笔记卡片（块模式）和任务信息行，几何和颜色都来自布局层。
+/// `fill` 是主题盒子实际画出来的填充。
 pub(crate) fn paint_note_and_task(
     painter: &egui::Painter,
     node: &Placed,
+    behind: &mm_layout::Backdrop,
+    fill: Option<mm_layout::Color>,
     box_min: Pos2,
     zoom: f32,
 ) {
@@ -307,7 +314,7 @@ pub(crate) fn paint_note_and_task(
             rect,
             8. * zoom,
             Color32::TRANSPARENT,
-            Stroke::new((1. * zoom).max(0.5), Color32::from_rgb(0xb9, 0xbe, 0xc6)),
+            Stroke::new((1. * zoom).max(0.5), c32(mm_layout::LABEL_LINE)),
             StrokeKind::Inside,
         );
         if zoom >= 0.25 {
@@ -317,7 +324,13 @@ pub(crate) fn paint_note_and_task(
                 Align2::CENTER_CENTER,
                 label,
                 FontId::proportional(mm_layout::LABEL_FONT * zoom),
-                Color32::from_rgb(0x85, 0x8b, 0x95),
+                c32(behind.ink(
+                    mm_layout::LABEL_INK,
+                    (
+                        node.rect.x + slot.x + slot.w / 2.0,
+                        node.rect.y + slot.center_y(),
+                    ),
+                )),
             );
         }
     }
@@ -329,7 +342,7 @@ pub(crate) fn paint_note_and_task(
         painter.rect(
             card,
             3.0 * zoom,
-            Color32::from_rgb(0xff, 0xfb, 0xe8),
+            c32(mm_layout::NOTE_PAPER),
             Stroke::new(0.8, Color32::from_rgb(0xd9, 0xc9, 0x7e)),
             StrokeKind::Inside,
         );
@@ -347,7 +360,7 @@ pub(crate) fn paint_note_and_task(
                     Align2::LEFT_TOP,
                     line,
                     FontId::proportional(size),
-                    Color32::from_rgb(0x5c, 0x56, 0x44),
+                    c32(mm_layout::NOTE_INK),
                 );
             }
         }
@@ -358,11 +371,8 @@ pub(crate) fn paint_note_and_task(
         if size < 3.0 {
             return;
         }
-        let (color, cancelled) = match task.status.as_deref() {
-            Some("done") => (Color32::from_rgb(0x16, 0xa3, 0x4a), false),
-            Some("cancelled") => (Color32::from_rgb(0x8a, 0x8f, 0x98), true),
-            _ => (Color32::from_rgb(0x47, 0x55, 0x69), false),
-        };
+        let color = c32(behind.task(node, fill));
+        let cancelled = task.status.as_deref() == Some("cancelled");
         let decor = Decor {
             strike: cancelled,
             ..Decor::default()
@@ -387,7 +397,7 @@ pub(crate) fn paint_highlight(painter: &egui::Painter, rect: Rect, zoom: f32) {
     painter.rect(
         rect.expand(4.0 * zoom),
         6.0 * zoom,
-        Color32::from_rgba_unmultiplied(0xf5, 0x9e, 0x0b, 64),
+        c32(mm_layout::HIGHLIGHT),
         Stroke::new(2.5, amber),
         StrokeKind::Middle,
     );
@@ -398,6 +408,7 @@ pub(crate) fn paint_highlight(painter: &egui::Painter, rect: Rect, zoom: f32) {
 pub(crate) fn paint_table_cells(
     painter: &egui::Painter,
     layout: &SheetLayout,
+    behind: &mm_layout::Backdrop,
     zoom: f32,
     to_screen: impl Fn(mm_layout::Rect) -> Rect,
 ) {
@@ -410,7 +421,6 @@ pub(crate) fn paint_table_cells(
         Color32::from_rgba_unmultiplied(line.r, line.g, line.b, line.a),
     );
     let text = root.style.text_color;
-    let text = Color32::from_rgba_unmultiplied(text.r, text.g, text.b, text.a);
     let size = root.font_size * zoom;
     for cell in &layout.table_cells {
         let rect = to_screen(cell.rect);
@@ -446,7 +456,7 @@ pub(crate) fn paint_table_cells(
                 Align2::CENTER_CENTER,
                 label,
                 FontId::proportional(size),
-                text,
+                c32(behind.header(layout, cell, text)),
             );
         }
     }

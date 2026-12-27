@@ -52,7 +52,9 @@ pub use textbundle::{TEXTBUNDLE_INFO, textpack, textpack_with_assets};
 pub use tree::TextExport;
 pub use web::{WebPage, web_page};
 
-use mm_layout::{Connector, Outline, Placed, Prim, Seg, SheetLayout, marker_art, outline};
+use mm_layout::{
+    Backdrop, Connector, Outline, Placed, Prim, Seg, SheetLayout, marker_art, outline,
+};
 use mm_model::Document;
 use std::fmt::Write;
 
@@ -251,6 +253,19 @@ fn render_svg(scene: &SceneInput, spec: &SvgFrame) -> String {
         ),
     };
 
+    // 透明底时不知道会垫在什么颜色上，按画布底色算。
+    let paper = background
+        .and_then(mm_layout::Color::parse)
+        .unwrap_or(layout.background);
+    let mut behind = Backdrop::new(layout, paper);
+    if let Some(ads) = adornments {
+        for zone in &ads.zones {
+            behind.cover(zone.body, zone.fill.0, zone.fill.1);
+        }
+        behind.cover_boundaries(&ads.boundaries);
+    }
+    behind.cover_cells(&layout.table_cells);
+
     let mut out = String::new();
     // 写入 String 不会失败，忽略返回值。
     let _ = write!(
@@ -309,6 +324,7 @@ fn render_svg(scene: &SceneInput, spec: &SvgFrame) -> String {
                 zone.stroke_width,
             );
             if let (Some((tx, ty, text, color)), Some(tr)) = (&zone.title, &zone.title_rect) {
+                let color = behind.zone_title(*color, zone.stroke, *tr);
                 let _ = write!(
                     out,
                     r#"<rect class="zone-title-bg" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="3" fill="{}" fill-opacity="0.85"/><text class="zone-title" x="{tx:.1}" y="{ty:.1}" font-size="14" fill="{}">{}</text>"#,
@@ -324,7 +340,7 @@ fn render_svg(scene: &SceneInput, spec: &SvgFrame) -> String {
         }
         // 外框在专区之上、主题节点之下。
         // 表格格线在专区之上、外框/关系线/分支线/主题之下。
-        draw_table_cells(&mut out, layout);
+        draw_table_cells(&mut out, layout, &behind);
         for boundary in &ads.boundaries {
             draw_boundary(&mut out, boundary);
         }
@@ -349,7 +365,7 @@ fn render_svg(scene: &SceneInput, spec: &SvgFrame) -> String {
             }
         }
     } else {
-        draw_table_cells(&mut out, layout);
+        draw_table_cells(&mut out, layout, &behind);
     }
 
     for link in &layout.links {
@@ -416,7 +432,7 @@ fn render_svg(scene: &SceneInput, spec: &SvgFrame) -> String {
     }
 
     for node in &layout.nodes {
-        draw_node(&mut out, doc, node, image);
+        draw_node(&mut out, doc, node, image, &behind);
     }
 
     if let Some(ads) = adornments {
@@ -429,7 +445,7 @@ fn render_svg(scene: &SceneInput, spec: &SvgFrame) -> String {
                 summary.stroke.to_hex(),
                 summary.stroke_width
             );
-            draw_node(&mut out, doc, &summary.node, image);
+            draw_node(&mut out, doc, &summary.node, image, &behind);
         }
         // 标注：引线 + 标注节点。
         for callout in &ads.callouts {
@@ -439,7 +455,7 @@ fn render_svg(scene: &SceneInput, spec: &SvgFrame) -> String {
                 r#"<line x1="{fx:.1}" y1="{fy:.1}" x2="{tx:.1}" y2="{ty:.1}" stroke="{}" stroke-width="1"/>"#,
                 callout.tail_color.to_hex()
             );
-            draw_node(&mut out, doc, &callout.node, image);
+            draw_node(&mut out, doc, &callout.node, image, &behind);
         }
         // 关系线标题最后画，保证压在曲线上方。
         for rel in &ads.relationships {
@@ -502,9 +518,18 @@ fn render_svg(scene: &SceneInput, spec: &SvgFrame) -> String {
     }
 
     out.push_str("</g>");
-    draw_overlays(&mut out, width, height, overlays);
+    draw_overlays(&mut out, width, height, overlays, paper);
     if let Some((label, light)) = date {
-        draw_date(&mut out, width, height, label, light);
+        let ink = if light {
+            mm_layout::Color::WHITE
+        } else {
+            mm_layout::Color::rgb(0x33, 0x33, 0x33)
+        };
+        let ink = match background {
+            Some(_) if !paper.is_pale() => ink.legible_on(paper),
+            _ => ink,
+        };
+        draw_date(&mut out, width, height, label, ink);
     }
     out.push_str("</svg>\n");
     out
@@ -617,7 +642,7 @@ fn draw_boundary(out: &mut String, b: &mm_layout::Boundary) {
 /// 画一条框线；没有对应主题的表头格（矩阵次表头、引导表头）在格内居中画出表头文字。
 /// 线色取中心主题的分支线色、线宽 1，表头文字取主分支文字色——都是推断，
 /// 原版表格的线色/线宽规则未经原版确认。
-fn draw_table_cells(out: &mut String, layout: &SheetLayout) {
+fn draw_table_cells(out: &mut String, layout: &SheetLayout, behind: &Backdrop) {
     if layout.table_cells.is_empty() {
         return;
     }
@@ -684,7 +709,7 @@ fn draw_table_cells(out: &mut String, layout: &SheetLayout) {
             r#"<text class="table-cell-text" x="{:.1}" y="{:.1}" text-anchor="middle" font-size="{font_size:.0}" fill="{}">{}</text>"#,
             r.x + r.w / 2.0,
             r.center_y() + font_size * 0.35,
-            text_color.to_hex(),
+            behind.header(layout, cell, text_color).to_hex(),
             escape(text)
         );
     }
@@ -695,9 +720,11 @@ fn draw_node(
     doc: &Document,
     node: &Placed,
     image: &dyn Fn(&str) -> Option<Vec<u8>>,
+    behind: &Backdrop,
 ) {
     let rect = node.rect;
     let style = &node.style;
+    let ink = behind.title(node);
     // task.highlight 突出光圈：画在形状之下，外圈 3px 露出来，不遮盖文字。
     if node.highlighted {
         let _ = write!(
@@ -824,10 +851,7 @@ fn draw_node(
                         span.family.as_deref().or(style.font_family.as_deref()),
                         style.cjk_font.as_deref(),
                     ));
-                    let fill = span
-                        .color
-                        .as_deref()
-                        .map_or_else(|| style.text_color.to_hex(), escape);
+                    let fill = span.color.as_deref().map_or_else(|| ink.to_hex(), escape);
                     let _ = write!(
                         out,
                         r#"<text class="title-span" x="{:.1}" y="{baseline:.1}" font-size="{:.1}" fill="{fill}"{span_attrs}>{}</text>"#,
@@ -849,7 +873,7 @@ fn draw_node(
                 out,
                 r#"<text text-anchor="{anchor}" font-size="{:.0}" fill="{}"{attrs}>"#,
                 node.font_size,
-                style.text_color.to_hex()
+                ink.to_hex()
             );
             for (i, line) in lines.iter().enumerate() {
                 let _ = write!(
@@ -873,7 +897,7 @@ fn draw_node(
             at.x,
             at.center_y() + number.font_size * 0.35,
             number.font_size,
-            style.text_color.to_hex(),
+            ink.to_hex(),
             escape(&number.text)
         );
     }
@@ -990,8 +1014,8 @@ fn draw_node(
             rect.y + marker.y,
             marker.size
         );
-        let prims = mm_layout::info_art(&marker.id, style.text_color)
-            .unwrap_or_else(|| marker_art(&marker.id).prims);
+        let prims =
+            mm_layout::info_art(&marker.id, ink).unwrap_or_else(|| marker_art(&marker.id).prims);
         for prim in prims {
             draw_prim(out, &prim);
         }
@@ -1003,13 +1027,17 @@ fn draw_node(
         let at = node.absolute(*slot);
         let _ = write!(
             out,
-            r##"<rect class="topic-label" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="8" fill="none" stroke="#b9bec6"/><text x="{:.1}" y="{:.1}" text-anchor="middle" font-size="13" fill="#858b95">{}</text>"##,
+            r#"<rect class="topic-label" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="8" fill="none" stroke="{}"/><text x="{:.1}" y="{:.1}" text-anchor="middle" font-size="13" fill="{}">{}</text>"#,
             at.x,
             at.y,
             at.w,
             at.h,
+            mm_layout::LABEL_LINE.to_hex(),
             at.x + at.w / 2.,
             at.center_y() + 4.5,
+            behind
+                .ink(mm_layout::LABEL_INK, (at.x + at.w / 2., at.center_y()))
+                .to_hex(),
             escape(label)
         );
     }
@@ -1017,8 +1045,12 @@ fn draw_node(
         let at = node.absolute(note.rect);
         let _ = write!(
             out,
-            r##"<rect class="note-card" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="3" fill="#fffbe8" stroke="#d9c97e" stroke-width="0.8"/>"##,
-            at.x, at.y, at.w, at.h
+            r##"<rect class="note-card" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="3" fill="{}" stroke="#d9c97e" stroke-width="0.8"/>"##,
+            at.x,
+            at.y,
+            at.w,
+            at.h,
+            mm_layout::NOTE_PAPER.to_hex()
         );
         let note_font = node.font_size * 0.78;
         for (i, line) in note.lines.iter().enumerate() {
@@ -1028,9 +1060,10 @@ fn draw_node(
             let baseline = rect.y + note.text_y + note.line_height * (i as f32 + 0.75);
             let _ = write!(
                 out,
-                r##"<text class="note-text" x="{:.1}" y="{:.1}" font-size="{note_font:.1}" fill="#5c5644">{}</text>"##,
+                r##"<text class="note-text" x="{:.1}" y="{:.1}" font-size="{note_font:.1}" fill="{}">{}</text>"##,
                 rect.x + note.text_x,
                 baseline,
+                mm_layout::NOTE_INK.to_hex(),
                 escape(line)
             );
         }
@@ -1039,11 +1072,7 @@ fn draw_node(
     // 主题内任务信息行（task.displayInTopic）。
     if let Some(task) = &node.task {
         let at = node.absolute(task.rect);
-        let color = match task.status.as_deref() {
-            Some("done") => "#16a34a",
-            Some("cancelled") => "#8a8f98",
-            _ => "#475569",
-        };
+        let color = behind.task(node, style.fill).to_hex();
         let deco = if task.status.as_deref() == Some("cancelled") {
             r#" text-decoration="line-through""#
         } else {
@@ -1230,10 +1259,10 @@ fn escape(text: &str) -> String {
     out
 }
 
-fn draw_date(out: &mut String, width: f32, height: f32, date: &str, light_text: bool) {
+fn draw_date(out: &mut String, width: f32, height: f32, date: &str, ink: mm_layout::Color) {
     let x = width / 2.0;
     let y = height - 12.0;
-    let color = if light_text { "#ffffff" } else { "#333333" };
+    let color = ink.to_hex();
     let _ = write!(
         out,
         r#"<text x="{x}" y="{y}" text-anchor="middle" font-size="14" fill="{color}">{date}</text>"#,
@@ -1249,7 +1278,13 @@ pub(crate) fn aux_padding(style: &mm_layout::TopicStyle) -> (f32, f32) {
 }
 
 /// 画叠加层：平铺水印与署名。叠加层在画布的 SVG 坐标之外，用整张图的尺寸。
-fn draw_overlays(out: &mut String, width: f32, height: f32, overlays: &Overlays) {
+fn draw_overlays(
+    out: &mut String,
+    width: f32,
+    height: f32,
+    overlays: &Overlays,
+    paper: mm_layout::Color,
+) {
     let tile = |out: &mut String, wm: &TextWatermark| {
         let (cw, ch) = wm.cell;
         if wm.text.is_empty() || cw < 8.0 || ch < 8.0 {
@@ -1304,10 +1339,15 @@ fn draw_overlays(out: &mut String, width: f32, height: f32, overlays: &Overlays)
             "middle" => x - width_est / 2.0,
             _ => x - width_est + 6.0,
         };
+        let mut ink = mm_layout::Color::rgb(0x5f, 0x63, 0x68);
+        if !paper.is_pale() {
+            ink = ink.legible_on(mm_layout::Color::WHITE.with_alpha(0.75).over(paper));
+        }
         let _ = write!(
             out,
-            r##"<rect x="{rx:.1}" y="{:.1}" width="{width_est:.1}" height="20" rx="4" fill="#ffffff" fill-opacity="0.75"/><text x="{x:.1}" y="{y:.1}" text-anchor="{anchor}" font-size="12" fill="#5f6368">{}</text>"##,
+            r##"<rect x="{rx:.1}" y="{:.1}" width="{width_est:.1}" height="20" rx="4" fill="#ffffff" fill-opacity="0.75"/><text x="{x:.1}" y="{y:.1}" text-anchor="{anchor}" font-size="12" fill="{}">{}</text>"##,
             y - 16.0,
+            ink.to_hex(),
             escape(text)
         );
     }

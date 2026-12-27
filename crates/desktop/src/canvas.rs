@@ -216,6 +216,11 @@ fn color32(color: mm_layout::Color) -> Color32 {
     Color32::from_rgba_unmultiplied(color.r, color.g, color.b, color.a)
 }
 
+fn from32(color: Color32) -> mm_layout::Color {
+    let [r, g, b, a] = color.to_srgba_unmultiplied();
+    mm_layout::Color { r, g, b, a }
+}
+
 impl App {
     /// 画面里（含半屏余量）看得见的图片按屏幕尺寸排进后台解码，见 image_loader。
     fn request_images(&mut self, ctx: &egui::Context, layout: &SheetLayout, area: Rect) {
@@ -1090,7 +1095,10 @@ impl App {
                 egui::Align2::CENTER_BOTTOM,
                 message("右侧 {count} 个主分支", &[&count]),
                 egui::FontId::proportional(14.0),
-                SELECTION,
+                color32(
+                    mm_layout::Backdrop::new(&layout, layout.background)
+                        .ink(from32(SELECTION), (0.0, 0.0)),
+                ),
             );
         }
         if let Some(rect) = marquee {
@@ -1525,20 +1533,27 @@ impl App {
             }
         }
         let to_pos = |p: (f32, f32)| point(p.0, p.1);
+        // 软件自己配色的文字按身后的颜色取色，和导出同一套规则。
+        let zones = if zen.is_some() || self.growth_unfinished() {
+            Vec::new()
+        } else {
+            crate::relzone_canvas::sheet_zones(doc, self.sheet)
+        };
+        let boundaries = match zen {
+            Some(_) => &[],
+            None => &self.viewport_index.boundaries[..],
+        };
+        let paper = zen.map_or(layout.background, |p| from32(p[0]));
+        let behind = crate::relzone_canvas::backdrop(layout, paper, &zones, boundaries);
         // W8：专区（按层序）与外框体画在最底层，主题节点之前（与 SVG 导出同序）。
         if zen.is_none() {
             crate::relzone_canvas::paint_underlay(
-                painter,
-                self.session.doc(),
-                (!self.growth_unfinished()).then_some(self.sheet),
-                &self.viewport_index.boundaries,
-                point,
-                view.zoom,
+                painter, &zones, boundaries, &behind, point, view.zoom,
             );
         }
 
         // 表格类结构的格线在最底层，分支线和主题画在它上面。
-        crate::topic_text::paint_table_cells(painter, layout, view.zoom, |r| {
+        crate::topic_text::paint_table_cells(painter, layout, &behind, view.zoom, |r| {
             view.to_screen(center, r)
         });
 
@@ -1712,7 +1727,8 @@ impl App {
                     }
                 }
             }
-            let text_color = zen.map_or(color32(style.text_color), |p| p[2]);
+            let ink = zen.map_or_else(|| behind.title(node), |p| from32(p[2]));
+            let text_color = color32(ink);
             if asking == Some(node.topic) {
                 painter.rect_stroke(
                     rect.expand(3.0),
@@ -1795,16 +1811,26 @@ impl App {
             for marker in node.markers.iter().rev() {
                 let cell = marker.size * view.zoom;
                 let origin = rect.min + Vec2::new(marker.x, marker.y) * view.zoom;
-                let ink = zen.map_or(style.text_color, |_| {
-                    let [r, g, b, a] = text_color.to_srgba_unmultiplied();
-                    mm_layout::Color { r, g, b, a }
-                });
                 match mm_layout::info_art(&marker.id, ink) {
                     Some(prims) => paint_prims(painter, origin, cell, prims),
                     None => paint_marker(painter, origin, cell, &marker.id),
                 }
             }
-            crate::topic_text::paint_note_and_task(painter, node, rect.min, view.zoom);
+            crate::topic_text::paint_note_and_task(
+                painter,
+                node,
+                &behind,
+                zen.map_or(style.fill, |p| {
+                    let boxed = !matches!(
+                        style.shape,
+                        mm_layout::Shape::Underline
+                            | mm_layout::Shape::Glyph(mm_layout::Glyph::DoubleUnderline)
+                    );
+                    boxed.then(|| from32(p[1]))
+                }),
+                rect.min,
+                view.zoom,
+            );
 
             if selected == Some(node.topic) || self.multiple.contains(&node.topic) {
                 painter.rect_stroke(
@@ -1859,7 +1885,7 @@ impl App {
                         egui::Align2::CENTER_CENTER,
                         label,
                         egui::FontId::proportional(r * 1.2),
-                        color,
+                        color32(behind.badge(from32(color))),
                     );
                 }
             }
