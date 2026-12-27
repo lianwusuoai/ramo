@@ -5,6 +5,10 @@
 //!
 //! 每个主题按自己所属的结构给子主题排位，不同结构可以混用，做法见 `engine` 模块。
 
+mod backdrop;
+pub use backdrop::{
+    Backdrop, HIGHLIGHT, LABEL_INK, LABEL_LINE, NOTE_INK, NOTE_PAPER, ZONE_TITLE_INK,
+};
 mod boundaries;
 pub use boundaries::{Boundary, BoundaryTitle, parse_range};
 mod draw;

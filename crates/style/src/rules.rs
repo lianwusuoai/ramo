@@ -228,6 +228,7 @@ impl Rules {
             let light =
                 0.299 * f32::from(fill.r) + 0.587 * f32::from(fill.g) + 0.114 * f32::from(fill.b);
             let dark_text = light > 150.0;
+            style.own_text_color = true;
             style.text_color = if dark_text {
                 Color {
                     r: 0x22,
@@ -250,6 +251,7 @@ impl Rules {
         }
         if let Some(text) = rule.text {
             style.text_color = text;
+            style.own_text_color = false;
         }
     }
 }

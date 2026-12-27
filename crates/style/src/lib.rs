@@ -23,7 +23,7 @@ pub mod variants;
 pub use theme::builtin as builtin_theme;
 
 pub use color::Color;
-pub use element::{ElementStyle, Elements};
+pub use element::{BOUNDARY_LINE, ElementStyle, Elements};
 
 use mm_model::{Document, Slot, TopicKey};
 use serde_json::Value;
@@ -329,6 +329,8 @@ pub struct TopicStyle {
     pub border_sketch: bool,
     pub fill_pattern: FillPattern,
     pub text_color: Color,
+    /// 文字颜色不是文件里写的，是软件挑的。只有这种才允许为了看得清而调整。
+    pub own_text_color: bool,
     pub font_size: f32,
     /// 字重不低于 600。
     pub bold: bool,
@@ -422,6 +424,8 @@ fn length(value: &str) -> Option<f32> {
 
 struct Cascade<'a> {
     theme: &'a Value,
+    /// `theme` 是文件带的，不是软件的默认外观。
+    from_file: bool,
     map: Option<&'a serde_json::Map<String, Value>>,
     sheet_style: Option<&'a serde_json::Map<String, Value>>,
     multi_colors: Vec<Color>,
@@ -455,6 +459,7 @@ impl<'a> Cascade<'a> {
         let theme = file_theme.unwrap_or(&theme::BUILTIN);
         let mut cascade = Cascade {
             theme,
+            from_file: file_theme.is_some(),
             map: properties(theme.get("map")),
             sheet_style: properties(entry.extra.get("style")),
             multi_colors: Vec::new(),
@@ -498,6 +503,14 @@ impl<'a> Cascade<'a> {
         properties(self.theme.get(class))
             .and_then(|p| p.get(key))
             .and_then(text)
+    }
+
+    /// 文件自带的画布主题在这几个类别里写了 `key`。
+    fn written<'c>(&self, classes: impl IntoIterator<Item = &'c str>, key: &str) -> bool {
+        self.from_file
+            && classes
+                .into_iter()
+                .any(|c| self.class_value(c, key).is_some())
     }
 
     /// 按层叠顺序找一个属性。`preset` 是多分支配色这类派生值，排在用户类别之后、
@@ -596,6 +609,7 @@ pub fn resolve_branch(
     let mut picks: HashMap<TopicKey, decide::Mark> = HashMap::new();
     let mut topics: HashMap<TopicKey, TopicStyle> = HashMap::new();
     let mut defaults = HashMap::new();
+    let mut inks: HashMap<(Color, Color), Color> = HashMap::new();
     let mut stack = vec![Pending {
         key: entry.root,
         kind: Kind::Central,
@@ -639,6 +653,14 @@ pub fn resolve_branch(
         }
         if let Some(mark) = picks.remove(&item.key) {
             mark.paint(&mut style);
+        }
+        // 默认外观的深色字是照浅色画布配的；画布换成深色、鲜艳的颜色后要跟着调。
+        if style.own_text_color && !background.is_pale() {
+            let under = style.fill.map_or(background, |f| f.over(background));
+            let ink = style.text_color;
+            style.text_color = *inks
+                .entry((ink, under))
+                .or_insert_with(|| ink.legible_on(under));
         }
         picks.extend(decide::marks_under(doc, item.key));
         topics.insert(item.key, style);
@@ -865,6 +887,16 @@ fn compute(
         border_color.filter(|_| border_width > 0.0 && border_pattern != LinePattern::None);
 
     let text_raw = get("fo:color");
+    // 自己写的，或者文件自带的画布主题写的，都算用户的数据；默认外观和兜底表里的不算。
+    let text_written = text_raw.as_deref().is_some_and(|v| v != "inherited")
+        && (own.is_some_and(|p| p.contains_key("fo:color"))
+            || cascade.written(
+                ["global"]
+                    .into_iter()
+                    .chain(user_classes.iter().copied())
+                    .chain(default_classes.iter().map(String::as_str)),
+                "fo:color",
+            ));
     let text_color = match text_raw.as_deref() {
         Some(value) if value != "inherited" => Color::parse(value),
         _ => None,
@@ -900,6 +932,7 @@ fn compute(
             .map(|v| FillPattern::parse(&v))
             .unwrap_or_default(),
         text_color,
+        own_text_color: !text_written,
         font_size: get("fo:font-size")
             .as_deref()
             .and_then(length)

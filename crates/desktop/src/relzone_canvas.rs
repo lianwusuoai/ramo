@@ -166,6 +166,8 @@ pub struct ZoneGeo {
     pub dashed: bool,
     pub title: Option<String>,
     pub title_rect: Option<Rect>,
+    /// 文件里写明的标题颜色。
+    pub title_color: Option<Color>,
     /// zones 数组里的下标（层序：越大越上层）。
     pub order: usize,
     pub folded: bool,
@@ -256,6 +258,7 @@ pub fn sheet_zones(doc: &Document, sheet: usize) -> Vec<ZoneGeo> {
             dashed,
             title,
             title_rect,
+            title_color: prop_str(&["fo:color", "textColor"]).and_then(Color::parse),
             order,
             folded: obj.get("folded").and_then(Value::as_bool) == Some(true),
         });
@@ -710,19 +713,35 @@ fn with_alpha(c: Color32, opacity: f32) -> Color32 {
     Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), (255.0 * opacity.clamp(0.0, 1.0)) as u8)
 }
 
+/// 画布上文字身后的颜色：底色叠上专区、外框和网格格子。
+pub fn backdrop(
+    layout: &SheetLayout,
+    paper: Color,
+    zones: &[ZoneGeo],
+    boundaries: &[BoundaryGeo],
+) -> mm_layout::Backdrop {
+    let mut behind = mm_layout::Backdrop::new(layout, paper);
+    for z in zones {
+        behind.cover(z.body, z.fill.0, z.fill.1);
+    }
+    behind.cover_boundaries(boundaries.iter().map(|b| &b.look));
+    behind.cover_cells(&layout.table_cells);
+    behind
+}
+
 /// 底层绘制：专区（按层序）与外框体。必须在主题节点之前调用（P1 #194/#198/#202）。
-/// `point` 把布局坐标换算成屏幕坐标。`sheet` 为空时不画专区。
+/// `point` 把布局坐标换算成屏幕坐标。
 pub fn paint_underlay(
     painter: &egui::Painter,
-    doc: &Document,
-    sheet: Option<usize>,
+    zones: &[ZoneGeo],
     boundaries: &[BoundaryGeo],
+    behind: &mm_layout::Backdrop,
     point: impl Fn(f32, f32) -> Pos2,
     zoom: f32,
 ) {
     // 专区：数组顺序（层序）依次画，后画者压先画者。
-    for z in sheet.map(|s| sheet_zones(doc, s)).unwrap_or_default() {
-        paint_zone(painter, &z, &point, zoom, false);
+    for z in zones {
+        paint_zone(painter, z, behind, &point, zoom, false);
     }
     // 外框在专区之上、节点之下，外层的先画。
     for b in boundaries {
@@ -813,6 +832,7 @@ fn round_rect_outline(rect: egui::Rect, radius: f32) -> Vec<Pos2> {
 fn paint_zone(
     painter: &egui::Painter,
     z: &ZoneGeo,
+    behind: &mm_layout::Backdrop,
     point: &impl Fn(f32, f32) -> Pos2,
     zoom: f32,
     selected: bool,
@@ -847,7 +867,7 @@ fn paint_zone(
                 egui::Align2::CENTER_CENTER,
                 text,
                 egui::FontId::proportional(font),
-                Color32::from_rgb(0x33, 0x33, 0x33),
+                c32(behind.zone_title(z.title_color, z.stroke, *tr)),
             );
         }
     }
@@ -1043,10 +1063,10 @@ pub fn paint_overlay(
     }
     // 选中专区的手柄。
     if let Some(sel) = zone_selection {
-        for z in sheet_zones(doc, sheet) {
-            if z.id == sel {
-                paint_zone(painter, &z, &point, zoom, true);
-            }
+        let zones = sheet_zones(doc, sheet);
+        let behind = backdrop(layout, layout.background, &zones, boundaries);
+        for z in zones.iter().filter(|z| z.id == sel) {
+            paint_zone(painter, z, &behind, &point, zoom, true);
         }
     }
     // 拖拽创建预览。
@@ -1160,6 +1180,7 @@ mod tests {
                 w: 80.0,
                 h: ZONE_TITLE_HEIGHT,
             }),
+            title_color: None,
             order,
             folded: false,
         }

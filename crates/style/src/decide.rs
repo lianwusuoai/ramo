@@ -221,6 +221,7 @@ impl Mark {
         style.border_color = Some(Color::rgb(0xf5, 0x9f, 0x00));
         style.border_width = style.border_width.max(2.5);
         style.text_color = Color::rgb(0x3d, 0x2c, 0x00);
+        style.own_text_color = true;
         // 下划线式主题没有可以填色的盒子。
         if style.shape == Shape::Underline {
             style.shape = Shape::RoundedRect;
