@@ -720,11 +720,25 @@ pub(crate) fn plan(
                     1 => start + span - len - pad.min((span - len).max(0.0) / 2.0),
                     _ => start + (span - len) / 2.0,
                 };
+                let mut x = place(rect.x, c.w, size.0, 22.0, ax);
+                let mut y = place(rect.y, c.h, size.1, 16.0, ay);
+                // 分支盒已经预留标签和笔记，但竖直居中时只按主题本身计算。
+                // 仅在附属文字伸出格外时往格内收，保留其余格子的原位置。
+                let topic = &tree.nodes[node];
+                for child in topic
+                    .labels
+                    .iter()
+                    .map(|(_, r)| r)
+                    .chain(topic.note.as_ref().map(|n| &n.rect))
+                {
+                    x = x.min(rect.right() - child.right()).max(rect.x);
+                    y = y.min(rect.bottom() - child.bottom()).max(rect.y);
+                }
                 rects.push((
                     node,
                     Rect {
-                        x: place(rect.x, c.w, size.0, 22.0, ax),
-                        y: place(rect.y, c.h, size.1, 16.0, ay),
+                        x,
+                        y,
                         w: size.0,
                         h: size.1,
                     },
@@ -1014,17 +1028,12 @@ fn build_treetable(
     }
     // 行起始：父块起始 + 前面兄弟的行数之和。
     let mut starts = vec![0usize; tree.nodes.len()];
-    for index in 1..tree.nodes.len() {
-        if let Some(parent) = tree.nodes[index].parent {
-            let base = starts[parent];
-            let mut offset = 0usize;
-            for &sibling in &tree.children[parent] {
-                if sibling == index {
-                    break;
-                }
-                offset += row_span[sibling];
-            }
-            starts[index] = base + offset;
+    // 父主题先于子主题出现。每个同级组只扫一次，避免宽表逐行重加前面的行数。
+    for (parent, children) in tree.children.iter().enumerate() {
+        let mut pos = starts[parent];
+        for &child in children {
+            starts[child] = pos;
+            pos += row_span[child];
         }
     }
     // 收集表格体主题（根以外、先序）。
@@ -1201,6 +1210,16 @@ fn content_of(node: &Placed) -> Rect {
         w: (node.rect.w - node.pad_x * 2.0).max(0.0),
         h: (node.rect.h - node.pad_y * 2.0).max(0.0),
     };
+    let inner = if let Some(d) = &node.details {
+        inner.union(&Rect {
+            x: d.x,
+            y: d.y,
+            w: d.width,
+            h: d.line_height * d.text.split('\n').count() as f32,
+        })
+    } else {
+        inner
+    };
     node.labels
         .iter()
         .map(|(_, r)| r)
@@ -1218,6 +1237,10 @@ fn fill_cell(node: &mut Placed, w: f32, h: f32) {
     node.rect.h = h;
     node.pad_x += dx;
     node.pad_y += dy;
+    if let Some(d) = &mut node.details {
+        d.x += dx;
+        d.y += dy;
+    }
     let mut rects = vec![&mut node.text];
     rects.extend(node.spans.iter_mut().flatten().map(|s| &mut s.rect));
     rects.extend(node.labels.iter_mut().map(|(_, r)| r));

@@ -479,6 +479,7 @@ pub const DETAILS: &str = "ramo.details";
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlacedDetails {
     pub text: String,
+    pub width: f32,
     pub x: f32,
     pub y: f32,
     pub size: f32,

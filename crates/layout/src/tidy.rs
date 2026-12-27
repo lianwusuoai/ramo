@@ -112,6 +112,9 @@ fn widen(node: &mut Placed, width: f32) {
     node.rect.w = width;
     node.pad_x += dx;
     node.text.x += dx;
+    if let Some(d) = &mut node.details {
+        d.x += dx;
+    }
     for marker in &mut node.markers {
         marker.x += dx;
     }
@@ -417,6 +420,7 @@ pub(crate) fn measure(
                     line_height * lines as f32 + 4.,
                     Box::new(crate::PlacedDetails {
                         text,
+                        width,
                         size,
                         line_height,
                         x: 0.,

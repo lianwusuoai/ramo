@@ -209,3 +209,90 @@ fn details_wrap_below_title_and_can_be_hidden_independently_of_notes() {
     );
     assert!(newer.doc().content_eq(&before));
 }
+
+#[test]
+fn details_follow_expanded_matrix_title_and_row() {
+    let mut s = Session::blank_seeded(211);
+    let r = root(&mut s, 0);
+    let t = add(&mut s, &r, "A");
+    let row = add(&mut s, &t, "B");
+    add(
+        &mut s,
+        &row,
+        "Long cell content that makes the title stretch",
+    );
+    for topic in [&t, &row] {
+        ok(
+            &mut s,
+            "topic.details",
+            json!({"topic":topic,"text":"Details wider than label"}),
+        );
+    }
+    ok(
+        &mut s,
+        "structure.matrix",
+        json!({"topic":t,"variant":"row"}),
+    );
+    let l = layout0(&s);
+    assert!(!l.table_cells.is_empty());
+    for id in [&t, &row] {
+        let n = l
+            .nodes
+            .iter()
+            .find(|n| n.topic == s.doc().find(id).unwrap())
+            .unwrap();
+        let d = n.details.as_ref().unwrap();
+        let width =
+            mm_layout::TextMeasurer::measure(&mm_layout::EstimateMeasurer, &d.text, d.size).w;
+        assert!(
+            d.y >= n.text.bottom() && d.x >= 0. && d.x + width <= n.rect.w + 0.1,
+            "{d:?} {:?}",
+            n.rect
+        );
+        assert!(
+            (d.x + width / 2.0 - n.rect.w / 2.0).abs() < 0.1,
+            "{d:?} {:?}",
+            n.rect
+        );
+    }
+}
+
+fn check_table_contents(cmd: &str, variant: &str) {
+    let mut s = from_root(
+        r#"{"id":"r","title":"表","labels":["1","2","3"],"children":{"attached":[{"id":"a","title":"图","labels":["上","中","下"],"image":{"src":"xap:resources/sample.png","width":50,"height":50}},{"id":"b","title":"另一个主题"},{"id":"c","title":"最后一行"}]}}"#,
+    );
+    ok(&mut s, cmd, json!({"topic":"r","variant":variant}));
+    let l = layout0(&s);
+    assert_eq!(l.table_cells.len(), 4);
+    assert!(l.nodes[1].image.is_some());
+    for cell in &l.table_cells {
+        let node = &l.nodes[cell.node.unwrap()];
+        let area = cell.rect;
+        let inside = |r: mm_layout::Rect| {
+            assert!(
+                area.x <= r.x + 0.1
+                    && area.y <= r.y + 0.1
+                    && area.right() + 0.1 >= r.right()
+                    && area.bottom() + 0.1 >= r.bottom(),
+                "{cmd}/{variant}: {r:?} outside {area:?}"
+            );
+        };
+        inside(node.rect);
+        if let Some(image) = &node.image {
+            inside(node.absolute(image.rect));
+        }
+        for (_, label) in &node.labels {
+            inside(node.absolute(*label));
+        }
+    }
+}
+#[test]
+fn labels_fit_grid_cells() {
+    check_table_contents("structure.grid", "standard");
+    check_table_contents("structure.grid", "brainstorming");
+}
+#[test]
+fn labels_fit_tree_table_cells() {
+    check_table_contents("structure.treeTable", "topTitle");
+    check_table_contents("structure.treeTable", "leftTitle");
+}
