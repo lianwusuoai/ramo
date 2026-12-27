@@ -155,3 +155,26 @@ fn cancelling_one_save_dialog_stops_the_rest() {
     let said = h.state().status().unwrap_or_default().to_string();
     assert!(said.contains("还有 3 份没有保存"), "{said}");
 }
+
+/// M优4：选好表格先看各列会变成什么，改一列再导入。
+#[test]
+fn importing_a_table_shows_what_each_column_becomes() {
+    let csv = temp_path("people.csv");
+    std::fs::write(&csv, "任务,负责人,城市\n设计,张三,北京\n开发,李四,上海\n").unwrap();
+    let mut h = crate::entries::harness_dialogs(Some(csv), None);
+    h.state_mut().perform(Action::Run("import.csv"));
+    h.run();
+    assert_eq!(doc(&h).sheets().len(), 1, "确认前不改文档");
+    assert!(h.query_by_label("负责人：负责人").is_some());
+    h.get_by_label("城市：自定义属性").click();
+    h.run();
+    h.get_by_label("标签").click();
+    h.run();
+    h.get_by_label("导入").click();
+    h.run();
+    assert_eq!(doc(&h).sheets().len(), 2);
+    assert_eq!(
+        crate::entries::topic_extra(&h, "设计", "labels"),
+        Some(serde_json::json!(["北京"]))
+    );
+}

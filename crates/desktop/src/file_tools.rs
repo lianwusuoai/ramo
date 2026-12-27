@@ -15,6 +15,7 @@ pub(crate) enum Tool {
     Print(Print),
     Shot(Shot),
     Rules(crate::rules_window::RulesForm),
+    Table(crate::table_window::TableForm),
     /// 花费和工时汇总。
     Totals,
 }
@@ -251,6 +252,7 @@ impl App {
             Tool::Print(form) => self.print_window(ctx, form).map(Tool::Print),
             Tool::Shot(form) => self.shot_window(ctx, form).map(Tool::Shot),
             Tool::Rules(form) => self.rules_window(ctx, form).map(Tool::Rules),
+            Tool::Table(form) => self.table_window(ctx, form).map(Tool::Table),
             Tool::Totals => self.totals_window(ctx).then_some(Tool::Totals),
         };
         // 窗口里的动作可能已经打开了另一个窗口。

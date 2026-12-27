@@ -28,7 +28,7 @@ pub(super) fn read_bounded(path: &Path) -> Result<Vec<u8>, CommandError> {
     Ok(bytes)
 }
 
-fn insert_outline_sheet(
+pub(super) fn insert_outline_sheet(
     session: &mut Session,
     outline: &Outline,
     sheet_title: String,

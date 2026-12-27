@@ -2,11 +2,13 @@
 
 use crate::{CommandError, Session};
 use mm_format_xmind::{DEFAULT_STRUCTURE, root_topic_extra};
-use mm_import::{Node, Outline, Span};
+use mm_import::{FieldValue, Node, Outline, Span};
 use mm_model::{Op, Topic, TopicKey};
 use serde_json::{Map, Value, json};
 
 const TASK: &str = "org.xmind.ui.task";
+/// 自定义属性，存法见 A 批 `mm_style::fields`：`{"list": [{"name", "value"}]}`。
+const FIELDS: &str = "ramo.fields";
 /// 高亮先用字色区分。
 const MARK_COLOR: &str = "#B45309";
 
@@ -49,14 +51,64 @@ pub(super) fn topic_of(node: &Node, is_root: bool, has_children: bool) -> Topic 
     if let Some(link) = &node.link {
         extra.insert("href".into(), json!(link));
     }
-    if let Some(done) = node.todo {
-        let status = if done { "done" } else { "todo" };
-        extra.insert(
-            "extensions".into(),
-            json!([{ "provider": TASK, "content": { "status": status } }]),
-        );
+    if !node.labels.is_empty() {
+        extra.insert("labels".into(), json!(node.labels));
+    }
+    let mut extensions = Vec::new();
+    if node.todo.is_some() || node.task.is_some() {
+        extensions.push(json!({ "provider": TASK, "content": task_of(node) }));
+    }
+    if !node.fields.is_empty() {
+        let list: Vec<Value> = node
+            .fields
+            .iter()
+            .map(|(name, value)| match value {
+                FieldValue::Number(n) if n.fract() == 0.0 && n.abs() < 1e15 => {
+                    json!({ "name": name, "value": *n as i64 })
+                }
+                FieldValue::Number(n) => json!({ "name": name, "value": n }),
+                FieldValue::Text(t) => json!({ "name": name, "value": t }),
+            })
+            .collect();
+        extensions.push(json!({ "provider": FIELDS, "content": { "list": list } }));
+    }
+    if !extensions.is_empty() {
+        extra.insert("extensions".into(), Value::Array(extensions));
     }
     topic
+}
+
+/// 任务内容，写法和补算规则同 `insert.task`：只有开始时，按一天算出截止。
+fn task_of(node: &Node) -> Value {
+    let status = if node.todo == Some(true) {
+        "done"
+    } else {
+        "todo"
+    };
+    let mut content = Map::new();
+    content.insert("status".into(), json!(status));
+    let Some(task) = &node.task else {
+        return Value::Object(content);
+    };
+    let finished = if node.todo == Some(true) { 1.0 } else { 0.0 };
+    content.insert("progress".into(), json!(task.progress.unwrap_or(finished)));
+    let mut put = |key: &str, value: Option<Value>| {
+        if let Some(value) = value {
+            content.insert(key.into(), value);
+        }
+    };
+    let day = i64::try_from(super::task::DEFAULT_DURATION_MS).unwrap_or(0);
+    let due = task.due.or(task.start.map(|s| s.saturating_add(day)));
+    put("priority", task.priority.map(|p| json!(p)));
+    put("start", task.start.map(|s| json!(s)));
+    put("due", due.map(|d| json!(d)));
+    if let (Some(s), Some(d)) = (task.start, due) {
+        put("duration", Some(json!(d - s)));
+    }
+    if !task.assignees.is_empty() {
+        put("assignees", Some(json!(task.assignees)));
+    }
+    Value::Object(content)
 }
 
 /// 每个节点有没有下级。

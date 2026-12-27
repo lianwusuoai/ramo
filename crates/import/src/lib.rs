@@ -20,6 +20,11 @@ mod mindmanager;
 mod mindnode;
 mod opml;
 mod plist_xml;
+mod table;
+mod table_fill;
+mod table_role;
+mod table_tree;
+mod table_value;
 mod tree_json;
 mod word;
 mod xml;
@@ -32,6 +37,9 @@ pub use mermaid::parse as mermaid;
 pub use mindmanager::parse as mindmanager;
 pub use mindnode::parse as mindnode;
 pub use opml::parse as opml;
+pub use table::{Cell, MAX_CELLS, Table, csv};
+pub use table_role::{Plan, Role};
+pub use table_tree::build as table_outline;
 pub use tree_json::parse as tree_json;
 pub use word::{WordOutline, WordParts, parse as word};
 
@@ -56,6 +64,10 @@ pub enum ImportError {
     TooManyTopics {
         limit: usize,
     },
+    /// 表格的格子数，补出来的空格子也算。
+    TooManyCells {
+        limit: usize,
+    },
     /// 输入不是 UTF-8 文本。
     NotUtf8,
     /// XML 语法错误。
@@ -70,6 +82,10 @@ impl fmt::Display for ImportError {
             Self::TooLarge { limit } => write!(f, "文件超过 {limit} 字节的导入上限"),
             Self::TooDeep { limit } => write!(f, "主题嵌套超过 {limit} 层的导入上限"),
             Self::TooManyTopics { limit } => write!(f, "主题数超过 {limit} 个的导入上限"),
+            Self::TooManyCells { limit } => write!(
+                f,
+                "表格超过 {limit} 格的导入上限，请删掉不用的列，或分成几份再导入"
+            ),
             Self::NotUtf8 => write!(f, "文件不是 UTF-8 编码的文本，目前只支持 UTF-8"),
             Self::Xml(e) => write!(f, "XML 解析失败：{e}"),
             Self::Malformed(e) => write!(f, "文件结构不对：{e}"),
@@ -104,14 +120,37 @@ impl Span {
     }
 }
 
+/// 自定义属性的值。
+#[derive(Clone, Debug, PartialEq)]
+pub enum FieldValue {
+    Number(f64),
+    Text(String),
+}
+
+/// 任务信息。日期是毫秒，按 UTC。
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Task {
+    pub start: Option<i64>,
+    pub due: Option<i64>,
+    /// 0 到 1。
+    pub progress: Option<f64>,
+    /// 0 到 9。
+    pub priority: Option<u8>,
+    pub assignees: Vec<String>,
+}
+
 /// 树上的一个主题。
-#[derive(Clone, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Debug, PartialEq, Default)]
 pub struct Node {
     pub title: String,
     /// 标题带格式时的各段，文字连起来等于 `title`；没有格式时为空。
     pub spans: Vec<Span>,
     /// 待办：`Some(true)` 是已完成。
     pub todo: Option<bool>,
+    pub task: Option<Task>,
+    pub labels: Vec<String>,
+    /// 自定义属性，按顺序。
+    pub fields: Vec<(String, FieldValue)>,
     /// 纯文本备注。
     pub note: Option<String>,
     pub folded: bool,
@@ -123,9 +162,15 @@ pub struct Node {
     pub depth: usize,
 }
 
+impl Node {
+    pub(crate) fn task_mut(&mut self) -> &mut Task {
+        self.task.get_or_insert_default()
+    }
+}
+
 /// 解析结果。`nodes[0]` 是中心主题，其余按先序排列：父主题总在子主题之前，
 /// 同一父主题下的子主题按文件里的顺序出现。
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Outline {
     /// 文件里自带的标题（例如 OPML 的 `head/title`），可用作画布名。
     pub title: Option<String>,

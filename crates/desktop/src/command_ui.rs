@@ -28,6 +28,7 @@ fn open_filter(id: &str) -> Option<(&'static str, &'static [&'static str])> {
         "import.markdown" => ("Markdown", &["md", "markdown", "txt"]),
         "import.mermaid" => ("Mermaid", &["mmd", "mermaid", "txt"]),
         "import.opml" => ("OPML", &["opml", "xml"]),
+        "import.csv" => ("CSV", &["csv", "tsv", "txt"]),
         "import.freeMind" => ("FreeMind", &["mm"]),
         "import.textBundle" => ("TextBundle", &["textbundle", "textpack"]),
         "import.word" => ("Word", &["docx"]),
@@ -715,6 +716,9 @@ impl App {
                 }
             } else if let Some((kind, extensions)) = open_filter(id) {
                 match self.dialogs.open_file(kind, extensions) {
+                    Some(path) if matches!(id, "import.csv" | "import.excel") => {
+                        return self.open_table(id, path.display().to_string());
+                    }
                     Some(path) => {
                         args.insert("path".into(), json!(path.display().to_string()));
                     }
@@ -794,7 +798,7 @@ impl App {
     }
 
     /// 执行命令并做界面上的收尾（选中新对象、切画布、提示结果）。成功返回 `true`。
-    fn execute(&mut self, id: &'static str, args: Args) -> bool {
+    pub(crate) fn execute(&mut self, id: &'static str, args: Args) -> bool {
         let path = args
             .get("path")
             .or_else(|| args.get("directory"))

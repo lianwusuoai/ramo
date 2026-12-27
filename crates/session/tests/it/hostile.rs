@@ -24,6 +24,11 @@ const IMPORTS: &[(&str, &str, &str)] = &[
         "# 甲\n\n- [x] 乙\n  - **丙** [链接](http://a.b)\n\n1. 丁\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```\ncode\n```\n> 引\n![图](a.png)\n$x^2$\n",
     ),
     (
+        "import.csv",
+        "csv",
+        "任务,负责人,开始,上级\n甲,\"张三,李四\",2026/12/1,\n乙,,12:30,甲\n\"丙\n二\",x,,乙\n",
+    ),
+    (
         "import.opml",
         "opml",
         "<?xml version=\"1.0\"?><opml version=\"2.0\"><head><title>t</title></head><body><outline text=\"a\" _note=\"n\"><outline text=\"b\" url=\"http://a\"/></outline></body></opml>",

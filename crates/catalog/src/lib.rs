@@ -244,6 +244,7 @@ const ENGINE_ONLY: &[(&str, &str, &str)] = &[
         "导出 Mermaid 层级",
         "Export Mermaid mindmap",
     ),
+    ("import.csv", "导入 CSV 表格", "Import CSV table"),
     (
         "import.mermaid",
         "导入 Mermaid 层级",

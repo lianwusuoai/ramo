@@ -54,6 +54,7 @@ mod sort;
 mod spelling;
 pub(crate) mod sync;
 mod table;
+mod table_import;
 mod tabs;
 mod titles;
 mod variants;
@@ -317,6 +318,10 @@ const DISCARD_FORMAT: ParamSpec = opt(
 const ENABLED: ParamSpec = opt("enabled", ParamKind::Bool, "打开还是关闭，不填则切换");
 const OVERWRITE: ParamSpec = opt("overwrite", ParamKind::Bool, "目标已存在时覆盖");
 /// 导入命令：文件和内容二选一，结果是文档末尾的一张新画布。
+const COLUMNS_DOC: &str = "各列的用途，如 {\"部门\":\"level\",\"3\":\"assignee\"}：键是列名或从 1 开始的列号；用途有 title（标题）、level（从左到右一列一层）、depth（第几层）、parent（上级标题）、note、label、assignee、start、due、progress、priority、status、link、field（自定义属性）、skip（不导入）。不写的列自动判断";
+const HEADER_DOC: &str = "第一行是不是列名，不写就自动判断";
+const PREVIEW_DOC: &str = "只返回各列会变成什么和前几个值，不导入";
+
 const IMPORT_PARAMS: &[ParamSpec] = &[
     opt("path", ParamKind::Path, "要导入的文件，和 text 二选一"),
     opt("text", ParamKind::Text, "要导入的内容本身，和 path 二选一"),
@@ -3032,6 +3037,20 @@ static REGISTRY: &[CommandSpec] = &[
         effect: Effect::Edit,
         params: IMPORT_PARAMS,
         run: transfer::import_markdown,
+    },
+    CommandSpec {
+        id: "import.csv",
+        title: "导入 CSV 表格为新画布：一行一个主题，认得的列成为标题、备注、标签、负责人、日期、进度等，其余成为自定义属性",
+        effect: Effect::Edit,
+        params: &[
+            opt("path", ParamKind::Path, "CSV 文件，和 text 二选一"),
+            opt("text", ParamKind::Text, "CSV 内容本身，和 path 二选一"),
+            opt("title", ParamKind::Text, "新画布的名称，默认取文件名"),
+            opt("header", ParamKind::Bool, HEADER_DOC),
+            opt("columns", ParamKind::Json, COLUMNS_DOC),
+            opt("preview", ParamKind::Bool, PREVIEW_DOC),
+        ],
+        run: table_import::import_csv,
     },
     CommandSpec {
         id: "import.mermaid",

@@ -6,14 +6,17 @@ use egui_kittest::kittest::NodeT;
 use mm_desktop::MenuItem;
 use serde_json::{Value, json};
 
-fn harness_dialogs(open: Option<PathBuf>, save: Option<PathBuf>) -> Harness<'static, App> {
+pub(crate) fn harness_dialogs(
+    open: Option<PathBuf>,
+    save: Option<PathBuf>,
+) -> Harness<'static, App> {
     harness_with(App::new(
         Session::blank_seeded(7),
         Box::new(FakeDialogs { open, save }),
     ))
 }
 
-fn topic_extra(h: &Harness<'_, App>, title: &str, field: &str) -> Option<Value> {
+pub(crate) fn topic_extra(h: &Harness<'_, App>, title: &str, field: &str) -> Option<Value> {
     let doc = doc(h);
     let key = doc.find(&id_by_title(h, title)).unwrap();
     doc.topic(key).unwrap().extra.get(field).cloned()

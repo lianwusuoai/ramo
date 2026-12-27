@@ -1131,3 +1131,8 @@ Mermaid (.mmd)…	Mermaid (.mmd)…	Mermaid (.mmd)…
 文件损坏太严重，没有找到可以找回的内容。原文件没有改动	檔案損壞太嚴重，沒有找到可以找回的內容。原檔案沒有改動	The file is too badly damaged and nothing could be recovered. The original file is unchanged
 没有刚关闭的标签页	沒有剛關閉的分頁	There is no recently closed tab
 还没有保存过，没有所在文件夹	還沒有儲存過，沒有所在資料夾	This map has not been saved, so it has no folder yet
+表格里没有内容	表格裡沒有內容	The table is empty
+列的用途只能是 {}	欄的用途只能是 {}	A column can only be used as {}
+表格里没有「{key}」这一列	表格裡沒有「{key}」這一欄	The table has no column “{key}”
+这份 CSV 不是 UTF-8 编码，请在表格软件里另存为「CSV UTF-8」或 .xlsx 再导入	這份 CSV 不是 UTF-8 編碼，請在試算表軟體裡另存為「CSV UTF-8」或 .xlsx 再匯入	This CSV is not UTF-8. Save it as “CSV UTF-8” or .xlsx in a spreadsheet app, then import it
+表格超过 {limit} 格的导入上限，请删掉不用的列，或分成几份再导入	表格超過 {limit} 格的匯入上限，請刪掉不用的欄，或分成幾份再匯入	The table exceeds the import limit of {limit} cells. Remove unused columns or split it into parts

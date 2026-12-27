@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod html;
+mod table;
 
 use mm_import::{ImportError, MAX_DEPTH, MAX_TOPICS, Outline, freemind, markdown, opml};
 

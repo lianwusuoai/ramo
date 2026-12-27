@@ -68,6 +68,7 @@ mod search;
 mod spelling;
 mod system_clipboard;
 mod system_setup;
+mod table_window;
 mod temp_files;
 mod theme;
 mod title_window;

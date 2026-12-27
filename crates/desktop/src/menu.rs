@@ -575,6 +575,7 @@ impl App {
                             run("Markdown…", "import.markdown", editable),
                             run("Mermaid (.mmd)…", "import.mermaid", editable),
                             run("OPML…", "import.opml", editable),
+                            run("CSV 表格…", "import.csv", editable),
                             run("FreeMind…", "import.freeMind", editable),
                             run("TextBundle…", "import.textBundle", editable),
                             MenuItem::Separator,
