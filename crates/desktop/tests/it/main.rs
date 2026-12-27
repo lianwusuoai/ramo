@@ -4620,6 +4620,25 @@ fn test_desktop_preferences() {
     assert!(h.query_by_label("完成设置").is_none());
 }
 
+/// 窗口很矮时设置内容往下滚，「完成设置」仍在窗口里，点得到。
+#[test]
+fn preferences_can_be_closed_in_a_short_window() {
+    let mut h = harness();
+    for (w, tall) in [(900.0, 500.0), (900.0, 300.0)] {
+        h.set_size(egui::vec2(w, tall));
+        h.state_mut().perform(Action::Preferences);
+        h.run();
+        let done = h.get_by_label("完成设置").rect();
+        assert!(done.max.y <= tall, "{done:?}");
+        // 打开后一次到位：窗口若一帧一帧长高，点下去时按钮已经挪走。
+        h.step();
+        assert_eq!(h.get_by_label("完成设置").rect(), done);
+        h.get_by_label("完成设置").click();
+        h.run();
+        assert!(h.query_by_label("完成设置").is_none());
+    }
+}
+
 /// Windows 门禁上快捷键助手曾因系统字体没有 ⌫ 而画不出（测试里缺字形直接失败）：
 /// 不在 Mac 上时，Mac 默认键位参考改写成文字。
 #[test]
