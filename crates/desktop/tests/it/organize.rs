@@ -863,3 +863,24 @@ fn a_past_reminder_appears_and_can_be_dismissed() {
     h.run_steps(2);
     assert!(h.query_by_label("已到提醒时间").is_none());
 }
+#[test]
+fn overview_chooses_projects_and_inserts_a_dashboard() {
+    let mut h = harness();
+    let dir = folder("overview");
+    run(&mut h, "file.saveAs", json!({"path":dir.join("甲.xmind")}));
+    run(&mut h, "file.newTab", json!({}));
+    h.run_steps(4);
+    let r = root_id(&h);
+    h.state_mut().select(Some(&r));
+    open(&mut h, Action::Overview);
+    h.get_by_role_and_label(Role::CheckBox, "甲.xmind").click();
+    h.run_steps(4);
+    shot(&mut h, "overview");
+    press_button(&mut h, "生成或更新");
+    assert_eq!(children_of(&h, "中心主题"), ["甲"]);
+    assert_eq!(
+        children_of(&h, "甲"),
+        ["进度 · 0/0", "逾期任务数 · 0", "下一步 · —"]
+    );
+    shot(&mut h, "overview-map");
+}

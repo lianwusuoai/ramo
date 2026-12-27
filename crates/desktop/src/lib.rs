@@ -62,6 +62,7 @@ mod pitch;
 mod pitch_slide;
 mod preview_worker;
 mod project;
+mod project_dashboard;
 mod properties_window;
 pub mod quick;
 mod raster;
@@ -134,6 +135,7 @@ pub enum Action {
     AllTodos,
     TaskCalendar,
     Reminders,
+    Overview,
     ColorRules,
     QuickNote,
     SpellCheck,
@@ -729,6 +731,7 @@ pub struct App {
     decide: Option<decide_window::DecideForm>,
     variants: Option<variant_window::VariantForm>,
     organize: Option<organize_window::Organize>,
+    overview: Option<project_dashboard::Overview>,
     alarms: alarms::Alarms,
     title_form: Option<title_window::Form>,
     collab: Option<collab::Panel>,
@@ -870,6 +873,7 @@ impl App {
             decide: None,
             variants: None,
             organize: None,
+            overview: None,
             alarms: Default::default(),
             title_form: None,
             collab: None,
@@ -2459,6 +2463,7 @@ impl App {
                 self.tool = Some(file_tools::Tool::LabelBook(Box::default()));
             }
             Action::Formula => self.open_formula(),
+            Action::Overview => self.open_overview(),
             Action::Reminders => {
                 self.alarms.open = true;
             }
@@ -3118,6 +3123,7 @@ impl App {
         self.collab_window(&ctx);
         self.knowledge_window(&ctx);
         self.project_window(&ctx);
+        self.overview_window(&ctx);
         self.compare_window(&ctx);
         self.check_window(&ctx);
         self.todo_window(&ctx);

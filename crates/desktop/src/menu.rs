@@ -129,6 +129,7 @@ impl Action {
             Action::RollupMarkers => "marker.rollup",
             Action::LabelBook => "label.report",
             Action::Formula => "formula.set",
+            Action::Overview => "project.overview",
             Action::Reminders => "task.reminders",
             Action::AllTodos | Action::TaskCalendar => "home.tasks",
             Action::ColorRules => "rules.list",
@@ -900,6 +901,7 @@ impl App {
                                 true,
                                 false,
                             ),
+                            entry("项目总览", Action::Overview, None, edit_topic, false),
                             entry(
                                 "分支进度",
                                 Action::Workspace("project.progress"),

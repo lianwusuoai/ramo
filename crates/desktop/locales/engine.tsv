@@ -1162,3 +1162,4 @@ days 要大于 0	days 要大於 0	days must be greater than 0
 录制超过 128 步，请取消后分段录制	錄製超過 128 步，請取消後分段錄製	More than 128 steps. Discard this recording and split it into shorter ones.
 提醒时间、分钟数和清除只能选一项	提醒時間、分鐘數和清除只能選一項	Choose one of time, minutes, or clear
 提醒时间超出范围	提醒時間超出範圍	Reminder time is out of range
+请先打开要汇总的已保存导图，不支持加密文件	請先開啟要彙總的已儲存導圖，不支援加密檔案	Open the saved maps to include first. Encrypted files are not supported.

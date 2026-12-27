@@ -51,6 +51,7 @@ pub(crate) mod knowledge;
 mod label_book;
 mod library;
 mod numbers;
+mod overview;
 mod project;
 mod properties;
 mod quick_note;
@@ -500,6 +501,25 @@ static REGISTRY: &[CommandSpec] = &[
         effect: Effect::Query,
         params: &[],
         run: critical::critical_path,
+    },
+    CommandSpec {
+        id: "project.overview",
+        title: "在指定主题下生成或更新项目总览。只从勾选的已打开导图读取，不回写源图，保留手动修改过的统计项",
+        effect: Effect::Edit,
+        params: &[
+            TOPIC,
+            req(
+                "sources",
+                ParamKind::Json,
+                "已打开且未加密的 .xmind 绝对路径数组",
+            ),
+            opt(
+                "labels",
+                ParamKind::Json,
+                "进度、逾期和下一步三个标题的数组",
+            ),
+        ],
+        run: overview::build,
     },
     CommandSpec {
         id: "project.progress",
