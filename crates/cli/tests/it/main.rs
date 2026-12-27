@@ -564,3 +564,17 @@ fn dates_stored_as_local_midnight_keep_their_day() {
         assert!(board.contains("2027-01-05"), "{zone} {board}");
     }
 }
+
+/// 打包检查靠它确认应用里带的 `mm` 和应用是同一版。
+#[test]
+fn version_flag_prints_the_same_version_as_the_app() {
+    for flag in ["--version", "-V"] {
+        let out = mm(&[flag]);
+        assert!(out.status.success(), "{flag}");
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            format!("mm {}\n", mm_session::display_version()),
+            "{flag}"
+        );
+    }
+}
