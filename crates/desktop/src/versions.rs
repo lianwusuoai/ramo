@@ -5,7 +5,7 @@ use eframe::egui;
 use serde_json::json;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-fn age(seconds: u64) -> String {
+pub(crate) fn age(seconds: u64) -> String {
     match seconds {
         0..60 => tr("刚刚").into(),
         60..3600 => message("{} 分钟前", &[&(seconds / 60)]),

@@ -44,6 +44,9 @@ mod collab;
 mod compare_window;
 mod condition_form;
 mod file_guard;
+mod filter_facets;
+mod filter_panel;
+mod filtering;
 pub mod help;
 mod knowledge;
 mod menu;
@@ -69,6 +72,7 @@ mod system_clipboard;
 mod system_setup;
 mod temp_files;
 mod theme;
+mod times;
 mod title_window;
 mod todo_window;
 mod toolbar;
@@ -80,7 +84,7 @@ use search::Search;
 
 use eframe::egui;
 use mm_format_xmind::Access;
-use mm_layout::{Metrics, SheetLayout, layout_reusing};
+use mm_layout::{Metrics, Only, SheetLayout, layout_only};
 use mm_model::TopicKey;
 use mm_session::Session;
 use mm_session::commands::Args;
@@ -638,6 +642,8 @@ pub struct App {
     search: Option<Search>,
     focus_branch: Option<highlight::Branch>,
     highlight: Option<highlight::Highlight>,
+    filtering: filtering::Filtering,
+    times: times::Times,
     /// 只在文档、画布或版本变化时重新统计隐藏分支。
     counts: Option<((u64, usize, u64), String)>,
     /// 右侧格式面板是否展开。
@@ -799,6 +805,8 @@ impl App {
             search: None,
             focus_branch: None,
             highlight: None,
+            filtering: Default::default(),
+            times: Default::default(),
             counts: None,
             maximized: false,
             pending_maximized: None,
@@ -1505,6 +1513,9 @@ impl App {
             self.center_root = false;
             return Ok(result);
         }
+        if matches!(id, "topic.delete" | "edit.cut" | "outline.quickDelete") {
+            self.guard_hidden(args)?;
+        }
         if id == "edit.cut" {
             if self.is_typing()
                 || self.editing.is_some()
@@ -1545,7 +1556,8 @@ impl App {
                     | "select.images"
                     | "select.callouts"
                     | "select.boxSelect"
-            ) {
+            ) || (id == "select.matching" && !args.contains_key("branch"))
+            {
                 args.entry("sheet").or_insert(json!(self.sheet));
             }
             let directional = matches!(id, "select.navigate" | "select.extend");
@@ -1575,6 +1587,10 @@ impl App {
                 .filter_map(Value::as_str);
             self.select_one(None);
             self.multiple = ids.filter_map(|id| self.session.doc().find(id)).collect();
+            // 按条件选中的可以是藏起来的，选中后会露出来；其余选择只选看得见的。
+            if id != "select.matching" {
+                self.drop_hidden_selection();
+            }
             if id == "select.relationships" {
                 self.relationships = result["relationships"]
                     .as_array()
@@ -1646,9 +1662,11 @@ impl App {
                     revision == self.session.doc().revision() && sheet == self.sheet
                 })
             });
-            if matches!(id, "structure.unbalancedRightCount" | "map.balance")
-                && !args.contains_key("sheet")
-            {
+            let here = matches!(
+                id,
+                "structure.unbalancedRightCount" | "map.balance" | "view.filter" | "filter.save"
+            ) || (id == "edit.applyToMatching" && !args.contains_key("branch"));
+            if here && !args.contains_key("sheet") {
                 let mut current = args.clone();
                 current.insert("sheet".into(), json!(self.sheet));
                 return self.session.run_with_layout(id, &current, layout);
@@ -2523,6 +2541,7 @@ impl App {
     fn edit_new(&mut self, result: &Value) {
         if let Some(id) = result.get("id").and_then(Value::as_str) {
             let id = id.to_string();
+            self.note_fresh(&id);
             self.reveal = Some(id.clone());
             // 新主题带着默认标题。输入框从空开始，打字就是替换，和原版直接打字的效果一样。
             self.start_edit(&id, Some(""));
@@ -2549,7 +2568,13 @@ impl App {
         let doc = self.session.doc();
         let next = doc.topic(key).and_then(|topic| {
             let parent = topic.parent()?;
-            let siblings = doc.topic(parent)?.children();
+            let siblings: Vec<TopicKey> = doc
+                .topic(parent)?
+                .children()
+                .iter()
+                .copied()
+                .filter(|k| self.passes_filter(*k))
+                .collect();
             let at = siblings.iter().position(|k| *k == key)?;
             let neighbour = siblings
                 .get(at + 1)
@@ -2729,6 +2754,8 @@ impl App {
     }
 
     fn refresh_layout(&mut self, ctx: &egui::Context) {
+        self.refresh_filter();
+        let shown = self.session.hiding(self.sheet);
         let doc = self.session.doc();
         let large = doc.live_count() >= 256;
         // 独立字体引擎同步量字，无需按帧重复预热。屏幕密度或字体变化时重新量。
@@ -2755,6 +2782,7 @@ impl App {
         };
         let t = std::time::Instant::now();
         if large
+            && shown.is_none()
             && let Some((revision, sheet, epoch)) = self.layout_stamp
             && sheet == self.sheet
             && epoch == stamp.2
@@ -2766,13 +2794,17 @@ impl App {
                 return;
             }
         } else {
-            self.layout = layout_reusing(
+            self.layout = layout_only(
                 doc,
                 self.sheet,
                 self.session.branch_root(self.sheet),
                 measurer,
                 &Metrics::default(),
                 self.layout.take(),
+                shown.as_deref().map(|s| Only {
+                    kept: &s.kept,
+                    open: &s.open,
+                }),
             );
         }
         let l = t.elapsed();
@@ -3105,6 +3137,7 @@ impl App {
             self.summary_handles(ui);
             self.collab_bar(ui);
             self.branch_bar(ui);
+            self.filter_bar(ui);
             if self.focus_branch.is_none() {
                 self.highlight_bar(ui);
             }
@@ -3142,6 +3175,7 @@ impl App {
                                 ("topic", tr("主题树"), "view.navPanel.topic"),
                                 ("notes", tr("笔记列表"), "view.navPanel.notes"),
                                 ("markers", tr("标签与标记"), "view.navPanel.markers"),
+                                ("filter", tr("过滤"), "view.navPanel.filter"),
                             ] {
                                 if ui.selectable_label(current == name, title).clicked() {
                                     self.run(cmd, json!({}));
@@ -3153,6 +3187,7 @@ impl App {
                             Some("topic") => self.outline(ui),
                             Some("notes") => self.notes_panel(ui),
                             Some("markers") => self.tags_panel(ui),
+                            Some("filter") => self.filter_panel(ui),
                             _ => {}
                         }
                     });
@@ -3632,6 +3667,9 @@ impl App {
                     && let Some(status) = &self.status
                 {
                     ui.label(egui::RichText::new(status).weak());
+                }
+                if let Some(times) = self.selected_times() {
+                    ui.weak(times);
                 }
                 if let Some(layout) = &self.layout {
                     if self.single_visible_floating() {

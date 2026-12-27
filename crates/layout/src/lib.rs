@@ -21,6 +21,8 @@ pub use legend::{LegendDraw, LegendEntry, LegendRow, legend_entries, legend_layo
 mod marker;
 mod marker_set;
 mod numbering;
+mod only;
+pub use only::Only;
 mod table;
 pub(crate) use engine::spacing;
 pub use table::{CellKind, CellStyle, TableCell};
@@ -618,6 +620,8 @@ pub struct SheetLayout {
     /// 因为所属专区折叠（zones[].folded）而没有排版的主题及其后代数量。
     /// 语义见 `tidy`：成员子树整棵隐藏，根主题即使被 items 引用也绝不隐藏。
     pub zone_hidden: usize,
+    /// 过滤时没有留下的主题数量。
+    pub filtered_out: usize,
     /// 表格族（矩阵/树型表格/网格）的格线几何；其他结构为空。
     pub table_cells: Vec<TableCell>,
     /// 有主题填了花费或工时（上级显示合计），或者在「帮我选」：改一处会牵动别处。
@@ -687,6 +691,19 @@ pub fn layout_reusing(
     metrics: &Metrics,
     previous: Option<SheetLayout>,
 ) -> Option<SheetLayout> {
+    layout_only(doc, sheet, branch, measurer, metrics, previous, None)
+}
+
+/// 只排 `only` 里的主题，其余不占地方，数量记在 `filtered_out`。
+pub fn layout_only(
+    doc: &Document,
+    sheet: usize,
+    branch: Option<TopicKey>,
+    measurer: &dyn TextMeasurer,
+    metrics: &Metrics,
+    previous: Option<SheetLayout>,
+    only: Option<Only>,
+) -> Option<SheetLayout> {
     let (nodes, links) = previous.map(|p| (p.nodes, p.links)).unwrap_or_default();
     let root = match branch {
         Some(key) if doc.is_live(key) && doc.sheet_of(key) == Some(sheet) => key,
@@ -696,7 +713,7 @@ pub fn layout_reusing(
     let t = std::time::Instant::now();
     let styles = mm_style::resolve(doc, sheet)?;
     let s = t.elapsed();
-    let mut tree = tidy::measure(doc, root, measurer, metrics, &styles, nodes);
+    let mut tree = tidy::measure(doc, root, measurer, metrics, &styles, nodes, only);
     if tidy::uniform_width(doc, sheet) {
         tidy::equalize_siblings(&mut tree);
     }
@@ -739,6 +756,7 @@ pub fn layout_reusing(
         builtin_theme: styles.builtin_theme,
         skipped_aux: tree.skipped_aux,
         zone_hidden: tree.zone_hidden,
+        filtered_out: tree.filtered_out,
         table_cells: arranged.table_cells,
         summed: tree.summed,
         reuse: Reusable {
@@ -929,6 +947,7 @@ impl SheetLayout {
             || self.nodes.first()?.hidden != 0
             || self.skipped_aux != 0
             || self.zone_hidden != 0
+            || self.filtered_out != 0
             || !self.table_cells.is_empty()
             || doc.sheets()[sheet].extra.contains_key("zones")
         {
@@ -1003,8 +1022,15 @@ impl SheetLayout {
                 return None;
             }
             let styles = mm_style::resolve_branch(doc, sheet, Some(key))?;
-            let mut tree =
-                tidy::measure(doc, key, measurer, &Metrics::default(), &styles, Vec::new());
+            let mut tree = tidy::measure(
+                doc,
+                key,
+                measurer,
+                &Metrics::default(),
+                &styles,
+                Vec::new(),
+                None,
+            );
             if tree.skipped_aux != 0
                 || tree.zone_hidden != 0
                 || tree.nodes.iter().enumerate().any(|(i, n)| {
@@ -1075,6 +1101,7 @@ impl SheetLayout {
             children,
             skipped_aux: self.skipped_aux,
             zone_hidden: self.zone_hidden,
+            filtered_out: self.filtered_out,
             summed: self.summed,
         };
         let arranged = engine::arrange(

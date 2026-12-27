@@ -1383,10 +1383,7 @@ impl App {
     }
 
     fn has_children(&self, node: &Placed) -> bool {
-        self.session
-            .doc()
-            .topic(node.topic)
-            .is_some_and(|topic| !topic.children().is_empty())
+        self.foldable(node.topic)
     }
 
     fn hit_badge(

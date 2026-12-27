@@ -307,6 +307,26 @@ const ENGINE_ONLY: &[(&str, &str, &str)] = &[
     ("rules.add", "加一条变样式规则", "Add conditional style"),
     ("rules.remove", "删变样式规则", "Remove conditional style"),
     ("rules.list", "变样式规则列表", "List conditional styles"),
+    ("view.navPanel.filter", "过滤面板", "Filter panel"),
+    ("filter.save", "存常用过滤条件", "Save filter"),
+    ("filter.list", "常用过滤条件列表", "List saved filters"),
+    ("filter.remove", "删常用过滤条件", "Remove saved filter"),
+    (
+        "select.matching",
+        "选中符合条件的主题",
+        "Select matching topics",
+    ),
+    (
+        "edit.applyToMatching",
+        "批量改符合条件的主题",
+        "Change matching topics",
+    ),
+    ("topic.times", "主题的创建和修改时间", "Topic dates"),
+    (
+        "topic.recent",
+        "按最近改动列出主题",
+        "Recently changed topics",
+    ),
     ("doc.stats", "文档概况", "Document stats"),
     ("doc.outline", "读取大纲", "Read outline"),
     ("doc.search", "按文字查找主题", "Search topics"),
@@ -362,6 +382,14 @@ fn local(id: &str) -> bool {
         "kanban.",
         "edit.learnWord",
         "edit.fixSpelling",
+        "view.navPanel.filter",
+        "filter.save",
+        "filter.list",
+        "filter.remove",
+        "select.matching",
+        "edit.applyToMatching",
+        "topic.times",
+        "topic.recent",
     ]
     .iter()
     .any(|p| id.starts_with(p))

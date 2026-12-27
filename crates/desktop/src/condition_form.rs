@@ -94,7 +94,13 @@ fn tell(rule: &Value, depth: usize) -> String {
         return list(items, tr("或者"));
     }
     let id = rule["when"].as_str().unwrap_or_default();
-    let mut text = condition_name(id).replacen("{}", &plain(&rule["value"]), 1);
+    let value = plain(&rule["value"]);
+    let mut text = match (id, value.as_str()) {
+        ("changedWithin", "1") => tr("过去 24 小时内改过").to_owned(),
+        ("createdWithin", "1") => tr("过去 24 小时内新建").to_owned(),
+        ("dueWithin", "1") => tr("一天内到期").to_owned(),
+        _ => condition_name(id).replacen("{}", &value, 1),
+    };
     if let Some(name) = rule["name"].as_str().filter(|n| !n.is_empty()) {
         text = format!("{name}  {text}");
     }
@@ -164,9 +170,11 @@ impl Row {
     fn show(&mut self, ui: &mut egui::Ui) -> bool {
         let mut changed = false;
         let said = |id: &str| condition_name(id).replacen("{}", "…", 1);
-        egui::ComboBox::from_label(tr("条件"))
+        let label = ui.label(tr("条件"));
+        egui::ComboBox::from_id_salt("condition-kind")
             .selected_text(said(self.when))
-            .width(220.0)
+            .width(ui.available_width().min(240.0))
+            .truncate()
             .height(320.0)
             .show_ui(ui, |ui| {
                 for (id, _) in CONDITIONS {
@@ -176,7 +184,9 @@ impl Row {
                         changed = true;
                     }
                 }
-            });
+            })
+            .response
+            .labelled_by(label.id);
         let wants = self.wants();
         if wants.named() {
             changed |= ui
@@ -252,6 +262,23 @@ impl ConditionForm {
             0 => None,
             1 => rows.pop(),
             _ => Some(json!({ if self.any { "any" } else { "all" }: rows })),
+        }
+    }
+
+    /// 有没有这一个条件。
+    pub fn has(&self, leaf: &Value) -> bool {
+        self.rows.iter().any(|r| r.write() == *leaf)
+    }
+
+    /// 有就去掉，没有就加上。没填完的行顺手清掉。
+    pub fn toggle(&mut self, leaf: &Value) {
+        let had = self.has(leaf);
+        self.rows.retain(|r| r.ready() && r.write() != *leaf);
+        if !had {
+            self.rows.extend(Row::read(leaf));
+        }
+        if self.rows.is_empty() {
+            self.rows.push(Row::default());
         }
     }
 
@@ -336,5 +363,17 @@ mod tests {
         }
         assert!(ConditionForm::read(&json!({"all": [{"any": []}]})).is_none());
         assert!(ConditionForm::default().ready().is_none(), "没填完不算");
+        let (a, b) = (
+            json!({"when": "label", "value": "急"}),
+            json!({"when": "done"}),
+        );
+        let mut form = ConditionForm::default();
+        form.toggle(&a);
+        assert_eq!(form.ready().unwrap(), a);
+        form.toggle(&b);
+        assert!(form.has(&a) && form.has(&b));
+        form.toggle(&a);
+        form.toggle(&b);
+        assert!(form.ready().is_none(), "都去掉就没有条件了");
     }
 }

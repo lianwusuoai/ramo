@@ -256,6 +256,19 @@ pub(crate) fn group<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) 
         .inner
 }
 
+/// 弹窗按上一帧的大小居中。大小刚变过就再画一帧，不然停在没居中的地方，
+/// 等鼠标一动才跳回来，第一下点空。
+pub(crate) fn settle(ctx: &egui::Context, window: &egui::Response) {
+    let id = window.id.with("settled");
+    let before = ctx.data_mut(|d| {
+        let slot = d.get_temp_mut_or(id, egui::Rect::NOTHING);
+        std::mem::replace(slot, window.rect)
+    });
+    if before != window.rect {
+        ctx.request_repaint();
+    }
+}
+
 /// 细分隔线（1px，分隔线颜色），上下各留半格。
 pub(crate) fn hairline(ui: &mut egui::Ui) {
     let t = of(ui);

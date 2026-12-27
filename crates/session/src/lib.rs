@@ -21,6 +21,8 @@ mod preferences;
 mod preview;
 pub mod recovery;
 pub mod spelling;
+mod stamps;
+pub use stamps::finish_writing;
 mod store;
 pub mod tiers;
 pub use preferences::Launch;
@@ -41,6 +43,7 @@ use ids::IdSource;
 use mm_format_xmind::{DEFAULT_STRUCTURE, Opened, Package, root_topic_extra, sheet_extra};
 use mm_model::{Document, Op, Sheet, Topic, TopicKey};
 use serde_json::Value;
+use stamps::Touched;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -64,6 +67,9 @@ pub fn display_version() -> &'static str {
 pub struct ViewState {
     /// 最近一次「选择」命令写入的可操作画布选区，供桌面联动高亮与后续命令使用。
     pub canvas_selection: Option<CanvasSelection>,
+    /// 正在用的过滤，不改文档。
+    pub filter: Option<commands::Filter>,
+    filter_extra: Vec<TopicKey>,
     pub raster: mm_export::RasterOptions,
     pub pdf: mm_export::PdfOptions,
     branch: Option<TopicKey>,
@@ -118,6 +124,8 @@ impl Default for ViewState {
     fn default() -> Self {
         Self {
             canvas_selection: None,
+            filter: None,
+            filter_extra: Vec::new(),
             branch: None,
             raster: Default::default(),
             pdf: Default::default(),
@@ -202,6 +210,10 @@ pub struct Session {
     diagnostics: Vec<Diagnostic>,
     path: Option<PathBuf>,
     history: History,
+    /// 打开时本机记着的主题时间，用到时才读。
+    stamps: std::sync::OnceLock<stamps::Known>,
+    times_kept: stamps::Kept,
+    filter_cache: std::cell::RefCell<Option<commands::filter::Cached>>,
     saved_state: u64,
     /// 还没有保存位置时，另存对话框里建议的文件名。
     suggested_name: Option<String>,
@@ -307,6 +319,9 @@ impl Session {
             diagnostics: Vec::new(),
             path: None,
             history: History::default(),
+            stamps: Default::default(),
+            times_kept: Default::default(),
+            filter_cache: Default::default(),
             saved_state: 0,
             suggested_name: None,
             ids,
@@ -415,6 +430,9 @@ impl Session {
             diagnostics,
             path: None,
             history: History::default(),
+            stamps: Default::default(),
+            times_kept: Default::default(),
+            filter_cache: Default::default(),
             saved_state: 0,
             suggested_name: None,
             ids: IdSource::from_clock(),
@@ -464,6 +482,9 @@ impl Session {
             diagnostics,
             path: None,
             history: History::default(),
+            stamps: Default::default(),
+            times_kept: Default::default(),
+            filter_cache: Default::default(),
             saved_state: 0,
             suggested_name: None,
             ids: IdSource::from_clock(),
@@ -698,6 +719,7 @@ impl Session {
                         }
                         self.assist.record(id, &txn.changes, self.doc.revision());
                     }
+                    txn.touched = Touched::of(&self.doc, &txn);
                     self.history.push(spec.id, spec.title, origin, txn);
                 }
                 Ok(value)
@@ -737,10 +759,11 @@ impl Session {
     {
         self.txn = Some(Txn::default());
         let res = f(self);
-        let txn = self.txn.take().unwrap_or_default();
+        let mut txn = self.txn.take().unwrap_or_default();
         match res {
             Ok(()) => {
                 if !txn.forward.is_empty() {
+                    txn.touched = Touched::of(&self.doc, &txn);
                     self.history
                         .push("internal.txn", "内部事务", TxnOrigin::User, txn);
                 }
@@ -1019,17 +1042,15 @@ impl Session {
             .cloned()
             .ok_or_else(|| CommandError::ReviewConflict("找不到原改名操作".into()))?;
         let inverse = self.doc.apply(op.clone())?;
-        self.history.push(
-            "ai.agent.review",
-            "撤回独立改名",
-            TxnOrigin::User,
-            Txn {
-                forward: vec![op],
-                backward: vec![inverse],
-                reverses: Some(serial),
-                ..Default::default()
-            },
-        );
+        let mut txn = Txn {
+            forward: vec![op],
+            backward: vec![inverse],
+            reverses: Some(serial),
+            ..Default::default()
+        };
+        txn.touched = Touched::of(&self.doc, &txn);
+        self.history
+            .push("ai.agent.review", "撤回独立改名", TxnOrigin::User, txn);
         Ok(
             serde_json::json!({"decision":"reverted","txnId":id,"revertedCommand":"独立改名","currentState":self.doc_state()}),
         )
@@ -1646,6 +1667,7 @@ impl Session {
             self.package = reopened.package;
         }
         self.remember_recent(path);
+        self.keep_times(path);
         self.path = Some(path.to_path_buf());
         self.saved_state = self.history.state();
         Ok(true)

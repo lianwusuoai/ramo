@@ -175,6 +175,8 @@ impl App {
             egui::ScrollArea::vertical()
                 .id_salt("rule-form")
                 .max_height(360.0)
+                // 高度固定，窗口才不会在打开后挪动，让第一下点空。
+                .auto_shrink(false)
                 .show(ui, |ui| {
                     if form.condition.show(ui) {
                         form.error = None;
@@ -194,6 +196,7 @@ impl App {
             });
             close
         });
+        theme::settle(ctx, &response.response);
         if let Some((id, mut args)) = step {
             args["sheet"] = json!(self.sheet);
             let args = args.as_object().cloned().unwrap_or_default();

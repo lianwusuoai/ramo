@@ -151,7 +151,11 @@ pub(crate) fn wraps(
                 .get("range")
                 .and_then(|r| r.as_str())
                 .and_then(parse_range)
-                .filter(|&(_, e)| e < kids.len())
+                .filter(|&(_, e)| {
+                    let all = doc.topic(node.topic).map(|t| t.children().len());
+                    all.is_some_and(|all| e < all)
+                })
+                .and_then(|range| crate::only::shown_range(doc, nodes, index, &kids, range))
             else {
                 continue;
             };
@@ -214,15 +218,17 @@ pub(crate) fn layout(
             let inner = match range {
                 None if raw == "master" => Some(branch[index]),
                 None => None,
-                Some((s, e)) => topic.children().get(s..=e).and_then(|covered| {
-                    covered
-                        .iter()
-                        .map(|c| {
-                            let k = kids[index].iter().find(|&&k| nodes[k].topic == *c)?;
-                            Some(branch[*k])
-                        })
-                        .reduce(|a, b| Some(a?.union(&b?)))?
-                }),
+                // 有的子主题没画出来时，框住画出来的那些；一个都没有就不画。
+                Some((_, e)) if e >= topic.children().len() => None,
+                Some(range) => {
+                    let kids = &kids[index];
+                    match crate::only::shown_range(doc, nodes, index, kids, range) {
+                        Some((s, e)) => kids
+                            .get(s..=e)
+                            .and_then(|c| c.iter().map(|&k| branch[k]).reduce(|a, b| a.union(&b))),
+                        None => continue,
+                    }
+                }
             };
             let Some(inner) = inner else {
                 // 折叠起来的子主题看不见，框自然也不画，不算数据有问题。

@@ -537,7 +537,11 @@ fn column_with_gap(parent_half: (f32, f32), kids: &[Kid], c: &Column) -> (Vec<(f
 
 /// 切口 i 在外框或概要内部时，分支 i 必须与上一支同侧。
 /// 按起点记最远终点，线性合并交叠的范围（布局规则 §2.3）。
-fn group_cuts(extra: &mm_model::Extra, n: usize) -> Vec<bool> {
+fn group_cuts(
+    extra: &mm_model::Extra,
+    n: usize,
+    shown: impl Fn((usize, usize)) -> Option<(usize, usize)>,
+) -> Vec<bool> {
     let mut ends = vec![0usize; n + 1];
     for key in ["summaries", "boundaries"] {
         let Some(items) = extra.get(key).and_then(|v| v.as_array()) else {
@@ -548,6 +552,7 @@ fn group_cuts(extra: &mm_model::Extra, n: usize) -> Vec<bool> {
                 && let Some(inner) = range.strip_prefix('(').and_then(|s| s.strip_suffix(')'))
                 && let Some((start, end)) = inner.split_once(',')
                 && let (Ok(s), Ok(e)) = (start.trim().parse::<usize>(), end.trim().parse::<usize>())
+                && let Some((s, e)) = shown((s, e))
                 && s < e
                 && e < n
             {
@@ -568,7 +573,7 @@ fn group_cuts(extra: &mm_model::Extra, n: usize) -> Vec<bool> {
 /// 按主分支顺序列出不拆开外框或概要的所有右侧数量。
 pub fn map_cuts(topic: &mm_model::Topic) -> Vec<usize> {
     let children = topic.children();
-    let cuts = group_cuts(&topic.extra, children.len());
+    let cuts = group_cuts(&topic.extra, children.len(), Some);
     cuts.iter()
         .enumerate()
         .filter_map(|(i, &banned)| (!banned).then_some(i))
@@ -1168,7 +1173,11 @@ pub(crate) fn arrange(
                 };
                 let cuts = doc
                     .topic(node.topic)
-                    .map(|t| group_cuts(&t.extra, kids.len()))
+                    .map(|t| {
+                        group_cuts(&t.extra, kids.len(), |range| {
+                            crate::only::shown_range(doc, &tree.nodes, index, &kids, range)
+                        })
+                    })
                     .unwrap_or_else(|| vec![false; kids.len() + 1]);
                 // k 是前段分支的个数。顺时针时前段在右、后段在左；逆时针互为镜像，
                 // 平衡模式直接取两侧互换（前 n−k 个在左）。right-number（文件里的
@@ -1659,6 +1668,10 @@ pub(crate) fn arrange(
                         a.trim().parse::<usize>().ok()?,
                         b.trim().parse::<usize>().ok()?,
                     ))
+                })
+                .filter(|(start, end)| start <= end)
+                .and_then(|range| {
+                    crate::only::shown_range(doc, &tree.nodes, parent, visible, range)
                 })
                 .filter(|&(start, end)| {
                     start <= end

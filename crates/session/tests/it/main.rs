@@ -20,6 +20,7 @@ mod elements;
 mod embedded_table;
 mod export_edit_ext;
 mod file_ops;
+mod filter;
 mod find_replace;
 mod gantt;
 mod growth;

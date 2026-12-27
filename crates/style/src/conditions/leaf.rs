@@ -231,7 +231,8 @@ impl Leaf {
         match self.id {
             "titleContains" | "titleIs" => self.text.contains(topic.title_str()),
             "textContains" => [topic.title_str(), note(topic)]
-                .iter()
+                .into_iter()
+                .chain(labels())
                 .any(|t| self.text.contains(t)),
             "notesContain" => self.text.contains(note(topic)),
             "label" => labels().any(same),

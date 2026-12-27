@@ -30,6 +30,7 @@ pub(crate) struct Txn {
     pub backward: Vec<Op>,
     pub changes: Vec<String>,
     pub reverses: Option<u64>,
+    pub touched: crate::stamps::Touched,
 }
 
 pub(crate) struct Entry {

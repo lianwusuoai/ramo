@@ -8,6 +8,11 @@ use crate::CommandError;
 use mm_layout::conditions::{self, Condition, Wants};
 use serde_json::{Map, Value, json};
 
+/// 参数里写了条件没有。
+pub(super) fn given(args: &Args) -> bool {
+    args.contains_key("if") || args.contains_key("when")
+}
+
 /// 读出参数里的条件，写成能存进文件的样子，读不懂就报错。
 pub(super) fn rule_part(args: &Args) -> Result<Map<String, Value>, CommandError> {
     let mut rule = Map::new();
@@ -51,4 +56,10 @@ fn tidy(value: &Value, wants: Wants) -> Value {
 
 pub(super) fn parse(rule: &Value) -> Result<Condition, CommandError> {
     mm_layout::rules::condition(rule).map_err(CommandError::BadArgs)
+}
+
+/// 参数里的条件，规范成一个条件值。
+pub(super) fn value_of(args: &Args) -> Result<Value, CommandError> {
+    let mut rule = rule_part(args)?;
+    Ok(rule.remove("if").unwrap_or(Value::Object(rule)))
 }

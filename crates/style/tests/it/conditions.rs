@@ -63,6 +63,8 @@ fn conditions_combine_and_reach_into_folded_branches() {
             vec!["甲", "甲一", "乙 Café"],
         ),
         (json!([urgent, {"when": "hasTask"}]), vec!["甲一"]),
+        // 文字条件连标签一起找。
+        (json!({"when": "textContains", "value": "钱"}), vec!["甲一"]),
         (
             json!({"not": {"any": [urgent, {"all": [done]}]}}),
             vec!["根", "丙"],

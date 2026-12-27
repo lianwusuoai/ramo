@@ -56,6 +56,9 @@ impl eframe::App for Shell {
         }
         self.app.sync_quick_hotkey(&ctx);
         self.app.ui(ui);
+        if self.app.should_quit() || self.app.should_close_window() {
+            mm_session::finish_writing();
+        }
         if let Some(drafts) = &mut self.recovery {
             if self.app.should_quit() || self.app.should_close_window() {
                 self.app.clean_copies();

@@ -1691,7 +1691,7 @@ impl App {
                         false,
                     ),
                     MenuItem::Submenu("显示到第几级", levels),
-                    run("过滤…", "view.filter", on_map),
+                    run("过滤…", "view.navPanel.filter", on_map),
                     with("清除过滤", "view.filter", r#"{"clear":true}"#, on_map),
                     run("显示所有笔记", "note.displayAll", editable),
                     run("标记图例", "marker.legend", editable),

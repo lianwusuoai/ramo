@@ -275,6 +275,7 @@ impl Growth {
             builtin_theme: full.builtin_theme,
             skipped_aux: full.skipped_aux,
             zone_hidden: full.zone_hidden,
+            filtered_out: full.filtered_out,
             table_cells: full
                 .table_cells
                 .iter()

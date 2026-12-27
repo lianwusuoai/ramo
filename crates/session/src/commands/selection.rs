@@ -120,12 +120,16 @@ impl Session {
         };
         let mut stack = vec![(self.branch_root(page).unwrap_or(sheet.root), 0)];
         let mut rows = Vec::new();
+        let shown = self.hiding(page);
         while let Some((key, depth)) = stack.pop() {
+            if depth > 0 && shown.as_ref().is_some_and(|s| !s.kept.contains(&key)) {
+                continue;
+            }
             let Some(topic) = doc.topic(key) else {
                 continue;
             };
             rows.push((key, depth));
-            if !topic.folded {
+            if !topic.folded || shown.as_ref().is_some_and(|s| s.open.contains(&key)) {
                 stack.extend(topic.children().iter().rev().map(|&k| (k, depth + 1)));
             }
         }

@@ -38,6 +38,8 @@ mod export_helpers;
 mod export_words;
 mod fields;
 pub(crate) mod file_ops;
+pub(crate) mod filter;
+pub use filter::{Filter, Shown};
 mod find_replace;
 mod formula;
 mod gantt;
@@ -100,6 +102,7 @@ mod task_ext;
 pub(crate) mod tasks;
 mod templates;
 mod theme_ext;
+mod times;
 mod tools_ext;
 mod topic_edit;
 mod transfer;
@@ -1131,6 +1134,20 @@ static REGISTRY: &[CommandSpec] = &[
             }
             Ok(result)
         },
+    },
+    CommandSpec {
+        id: "view.navPanel.filter",
+        title: "显示或隐藏过滤面板。面板里哪几栏收起来会记住",
+        effect: Effect::View,
+        params: &[
+            ENABLED,
+            opt(
+                "closed",
+                ParamKind::Json,
+                "收起来的几栏，数组：labels、markers、assignees、tasks、recent、saved、change",
+            ),
+        ],
+        run: filter::panel,
     },
     CommandSpec {
         id: "view.navPanel.notes",
@@ -3410,6 +3427,24 @@ static REGISTRY: &[CommandSpec] = &[
             ),
         ],
         run: titles::apply,
+    },
+    CommandSpec {
+        id: "topic.times",
+        title: "看一个主题的创建和修改时间。时间只记在本机，不写进文件；不知道时是 null",
+        effect: Effect::Query,
+        params: &[TOPIC],
+        run: times::one,
+    },
+    CommandSpec {
+        id: "topic.recent",
+        title: "按最近改动列出主题，新的在前。时间只记在本机，不写进文件",
+        effect: Effect::Query,
+        params: &[
+            opt("sheet", ParamKind::Sheet, "只看这张画布，默认全部画布"),
+            opt("days", ParamKind::Number, "只看最近几天改过的"),
+            opt("limit", ParamKind::Index, "最多列几个，默认 100"),
+        ],
+        run: times::recent,
     },
     CommandSpec {
         id: "topic.setTitle",
@@ -6886,16 +6921,111 @@ static REGISTRY: &[CommandSpec] = &[
     },
     CommandSpec {
         id: "view.filter",
-        title: "按标签、标记或任务状态过滤高亮画布主题，clear=true 清除过滤",
+        title: "只看符合条件的主题：文字、标签、标记、负责人、日期、层级、属性都能当条件，可以组合和反选，折叠起来的也算。不改文档；什么都不给时返回正在用的过滤",
         effect: Effect::View,
         params: &[
             SHEET,
-            opt("label", ParamKind::Text, "标签文字精确匹配"),
-            opt("marker", ParamKind::Text, "标记 ID 精确匹配"),
+            WHEN,
+            CONDITION_NAME,
+            CONDITION_VALUE,
+            CONDITION_NOT,
+            CONDITION_IF,
+            opt(
+                "saved",
+                ParamKind::Text,
+                "用存好的过滤条件，填它的名字；和 when、if 一起给时都要符合",
+            ),
+            opt(
+                "descendants",
+                ParamKind::Bool,
+                "符合的主题连下级一起留着，默认不带",
+            ),
+            opt(
+                "mode",
+                ParamKind::Text,
+                "hide 藏起不符合的（默认），dim 只变淡",
+            ),
+            opt("label", ParamKind::Text, "有这个标签"),
+            opt("marker", ParamKind::Text, "有这个标记 ID"),
             opt("taskStatus", ParamKind::Text, "todo/done/cancelled/any"),
             opt("clear", ParamKind::Bool, "true 清除当前过滤"),
         ],
-        run: view_select_ext::view_filter,
+        run: filter::view,
+    },
+    CommandSpec {
+        id: "filter.save",
+        title: "把过滤条件起个名字存起来，各份导图都能用；不给条件就存正在用的。同名的换成新的",
+        effect: Effect::View,
+        params: &[
+            req("title", ParamKind::Text, "名字"),
+            WHEN,
+            CONDITION_NAME,
+            CONDITION_VALUE,
+            CONDITION_NOT,
+            CONDITION_IF,
+            opt("descendants", ParamKind::Bool, "符合的主题连下级一起留着"),
+        ],
+        run: filter::save,
+    },
+    CommandSpec {
+        id: "filter.list",
+        title: "列出存好的过滤条件",
+        effect: Effect::Query,
+        params: &[],
+        run: filter::list,
+    },
+    CommandSpec {
+        id: "filter.remove",
+        title: "删掉一个存好的过滤条件",
+        effect: Effect::View,
+        params: &[req("title", ParamKind::Text, "名字")],
+        run: filter::remove,
+    },
+    CommandSpec {
+        id: "select.matching",
+        title: "一次选中符合条件的主题，折叠起来的也算，返回主题 ID",
+        effect: Effect::View,
+        params: &[
+            SHEET,
+            WHEN,
+            CONDITION_NAME,
+            CONDITION_VALUE,
+            CONDITION_NOT,
+            CONDITION_IF,
+            opt(
+                "saved",
+                ParamKind::Text,
+                "用存好的过滤条件，填它的名字；和 when、if 一起给时都要符合",
+            ),
+            opt("branch", ParamKind::Topic, "只在这个主题和它的下级里找"),
+        ],
+        run: filter::select,
+    },
+    CommandSpec {
+        id: "edit.applyToMatching",
+        title: "对符合条件的每个主题执行同一条编辑命令，合成一次撤销",
+        effect: Effect::Edit,
+        params: &[
+            req(
+                "command",
+                ParamKind::Text,
+                "编辑命令的 ID，要有 topic 参数，例如 style.fillColor",
+            ),
+            opt("args", ParamKind::Json, "命令的其他参数，不用写 topic"),
+            SHEET,
+            WHEN,
+            CONDITION_NAME,
+            CONDITION_VALUE,
+            CONDITION_NOT,
+            CONDITION_IF,
+            opt(
+                "saved",
+                ParamKind::Text,
+                "用存好的过滤条件，填它的名字；和 when、if 一起给时都要符合",
+            ),
+            opt("branch", ParamKind::Topic, "只在这个主题和它的下级里找"),
+        ],
+        run: filter::apply,
     },
     CommandSpec {
         id: "view.formatPanel.pitch",

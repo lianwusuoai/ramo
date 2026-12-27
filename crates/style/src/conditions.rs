@@ -148,11 +148,11 @@ impl Condition {
                 Node::Not => !held.pop().unwrap_or(true),
                 Node::All(n) => {
                     let from = held.len().saturating_sub(*n);
-                    held.drain(from..).fold(true, |a, b| a && b)
+                    held.drain(from..).all(|b| b)
                 }
                 Node::Any(n) => {
                     let from = held.len().saturating_sub(*n);
-                    held.drain(from..).fold(false, |a, b| a || b)
+                    held.drain(from..).any(|b| b)
                 }
             };
             held.push(value);

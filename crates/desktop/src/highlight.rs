@@ -41,6 +41,7 @@ impl App {
         self.highlight
             .as_ref()
             .is_some_and(|h| !h.keys.is_empty() && !h.keys.contains(&key))
+            || self.filter_dims(key)
     }
 
     pub(super) fn highlight_bar(&mut self, ui: &mut egui::Ui) {

@@ -1127,3 +1127,13 @@ Mermaid (.mmd)…	Mermaid (.mmd)…	Mermaid (.mmd)…
 输入概念或短语，如“项目预算”	輸入概念或短語，例如「專案預算」	Enter a concept or phrase, such as project budget
 选择 .vec 文件…	選擇 .vec 檔案…	Choose .vec file…
 重新推荐	重新推薦	Refresh recommendations
+mode 只能是 hide 或 dim	mode 只能是 hide 或 dim	mode must be hide or dim
+{id} 要单独执行	{id} 要單獨執行	{id} must be run on its own
+{id} 不是能用在单个主题上的编辑命令	{id} 不是能用在單個主題上的編輯指令	{id} is not an editing command that works on a single topic
+没有存过叫「{title}」的过滤条件	沒有存過叫「{title}」的過濾條件	There is no saved filter named “{title}”
+请给出条件：when、if 或 saved	請給出條件：when、if 或 saved	Give a condition: when, if or saved
+过滤条件的名字要在 1 到 60 个字之间	過濾條件的名字要在 1 到 60 個字之間	A filter name must be 1 to 60 characters
+请给出条件，或者先开始过滤再存	請給出條件，或者先開始過濾再存	Give a condition, or start filtering before saving
+存的过滤条件太多了，先删掉几个	存的過濾條件太多了，先刪掉幾個	Too many saved filters. Delete some first
+closed 要写成数组	closed 要寫成陣列	closed must be an array
+days 要大于 0	days 要大於 0	days must be greater than 0
