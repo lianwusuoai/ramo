@@ -256,6 +256,11 @@ const ENGINE_ONLY: &[(&str, &str, &str)] = &[
         "导出 Mermaid 层级",
         "Export Mermaid mindmap",
     ),
+    (
+        "file.previewMarkdown",
+        "Markdown 实时预览",
+        "Live Markdown Preview",
+    ),
     ("import.folderTree", "导入文件夹结构", "Import folder tree"),
     (
         "import.bookmarks",

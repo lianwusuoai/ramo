@@ -3080,6 +3080,17 @@ static REGISTRY: &[CommandSpec] = &[
         run: office::export_task_calendar,
     },
     CommandSpec {
+        id: "file.previewMarkdown",
+        title: "从本地 Markdown 文件生成 PNG 预览，不改当前导图。窗口在外部保存后自动刷新",
+        effect: Effect::File,
+        params: &[req(
+            "path",
+            ParamKind::Path,
+            "本地 .md 或 .markdown 文件路径",
+        )],
+        run: transfer::preview_markdown,
+    },
+    CommandSpec {
         id: "import.markdown",
         title: "导入 Markdown",
         effect: Effect::Edit,

@@ -578,3 +578,37 @@ fn idle_startup_does_not_raise_the_window() {
         }
     }
 }
+
+#[test]
+fn markdown_preview_refreshes_and_leaves_unsaved_work_alone() {
+    fn wait_for(h: &mut Harness<'_, App>, label: &str) {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(25);
+        loop {
+            h.step();
+            if h.query_by_label(label).is_some() {
+                return;
+            }
+            assert!(std::time::Instant::now() < until, "未等到 {label}");
+            std::thread::sleep(std::time::Duration::from_millis(40));
+        }
+    }
+    let path = temp_path("watch.md");
+    std::fs::write(&path, "# 计划\n- 设计").unwrap();
+    let mut h = crate::entries::harness_dialogs(Some(path.clone()), None);
+    build_small_tree(&mut h);
+    let before = titles(&h);
+    let revision = doc(&h).revision();
+    h.state_mut().perform(Action::Run("file.previewMarkdown"));
+    wait_for(&mut h, "主题数 2");
+    std::fs::write(&path, "# 计划\n- 设计\n- 开发\n- 验收").unwrap();
+    wait_for(&mut h, "主题数 4");
+    h.step();
+    shot(&mut h, "markdown-watch");
+    h.get_by_label("关闭预览").click();
+    h.run();
+    assert!(h.query_by_label("Markdown 实时预览").is_none());
+    assert_eq!(doc(&h).revision(), revision);
+    assert_eq!(titles(&h), before);
+    assert!(h.state().session().is_dirty());
+    assert_eq!(doc(&h).sheets().len(), 1);
+}

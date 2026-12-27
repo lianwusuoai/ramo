@@ -25,6 +25,7 @@ fn open_filter(id: &str) -> Option<(&'static str, &'static [&'static str])> {
         }
         "insert.audioNote" => (tr("音频"), &["m4a", "mp3", "wav", "aac", "ogg", "webm"]),
         "insert.attachment" | "insert.fileLink" => (tr("任意文件"), &[]),
+        "file.previewMarkdown" => ("Markdown", &["md", "markdown"]),
         "import.markdown" => ("Markdown", &["md", "markdown", "txt"]),
         "import.mermaid" => ("Mermaid", &["mmd", "mermaid", "txt"]),
         "import.opml" => ("OPML", &["opml", "xml"]),
@@ -734,6 +735,9 @@ impl App {
                 }
             } else if let Some((kind, extensions)) = open_filter(id) {
                 match self.dialogs.open_file(kind, extensions) {
+                    Some(path) if id == "file.previewMarkdown" => {
+                        return self.open_markdown_preview(path);
+                    }
                     Some(path) if matches!(id, "import.csv" | "import.excel") => {
                         return self.open_table(id, path.display().to_string());
                     }

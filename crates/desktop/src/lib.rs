@@ -46,6 +46,7 @@ mod damaged;
 mod file_guard;
 pub mod help;
 mod knowledge;
+mod markdown_window;
 mod menu;
 #[cfg(target_os = "macos")]
 pub mod native_menu;
@@ -711,6 +712,7 @@ pub struct App {
         std::sync::mpsc::Receiver<Result<mm_session::commands::FetchedPage, String>>,
     )>,
     guard: file_guard::FileGuard,
+    markdown: Option<markdown_window::Preview>,
     /// 刚才没能正常打开的文件，等用户决定要不要修复。
     damaged: Option<PathBuf>,
     /// 正按着空格；`true` 表示这次已经拖动过画布。
@@ -854,6 +856,7 @@ impl App {
             kanban: None,
             page_fetch: None,
             guard: Default::default(),
+            markdown: None,
             damaged: None,
             space: None,
             help: Default::default(),
@@ -3035,6 +3038,7 @@ impl App {
             }
         }
         if self.note_draft.is_none()
+            && self.markdown.is_none()
             && self.form.is_none()
             && !self.tool_open()
             && !self.help_open()
@@ -3075,6 +3079,7 @@ impl App {
         self.versions_window(&ctx);
         self.ask_password_if_locked();
         self.tool_window(&ctx);
+        self.markdown_window(&ctx);
         self.gantt_window(&ctx);
         self.kanban_window(&ctx);
         self.decide_window(&ctx);

@@ -585,6 +585,7 @@ impl App {
                         "导入",
                         vec![
                             run("Markdown…", "import.markdown", editable),
+                            run("Markdown 实时预览", "file.previewMarkdown", true),
                             run("Mermaid (.mmd)…", "import.mermaid", editable),
                             run("OPML…", "import.opml", editable),
                             run("文件夹结构…", "import.folderTree", editable),
