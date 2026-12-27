@@ -152,3 +152,29 @@ fn export_zone_renders_svg_and_png() {
     assert_eq!(png_res["format"], "png");
     assert!(std::path::Path::new(&png_path).exists());
 }
+
+#[test]
+fn splitting_exports_with_very_long_and_identical_names_finishes() {
+    let dir = TempDir::new("long-split");
+    let mut s = Session::blank();
+    let r = root(&mut s, 0);
+    let title = "超长标题".repeat(48);
+    for _ in 0..3 {
+        add(&mut s, &r, &title);
+    }
+    let out = ok(
+        &mut s,
+        "export.image.splitByMainBranch",
+        json!({"directory":dir.path("result"),"format":"svg"}),
+    );
+    let files = out["files"].as_array().unwrap();
+    assert_eq!(files.len(), 3);
+    let mut paths = std::collections::HashSet::new();
+    for file in files {
+        let path = std::path::Path::new(file["path"].as_str().unwrap());
+        assert!(paths.insert(path));
+        assert!(path.file_name().unwrap().as_encoded_bytes().len() < 255);
+        assert!(std::fs::read_to_string(path).unwrap().contains("<svg"));
+        assert_eq!(file["title"], title);
+    }
+}
