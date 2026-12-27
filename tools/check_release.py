@@ -102,4 +102,4 @@ if __name__ == "__main__":
     parser.add_argument("--mm", type=Path, default=ROOT / "target/release/mm")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    check(args.mm.resolve(), args.out.resolve())
+    check(args.mm.absolute(), args.out.resolve())

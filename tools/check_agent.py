@@ -49,4 +49,5 @@ def check(mm):
 
 
 if __name__ == "__main__":
-    check(Path(sys.argv[1]).resolve())
+    # 不能用 resolve()：安装包里的 mm 是链接，还原成主程序后就不是命令行工具了。
+    check(Path(sys.argv[1]).absolute())

@@ -186,9 +186,9 @@ def main():
         records[key] = record
         try:
             if returned:
-                exchange(args.mm.resolve(), src, returned, folder, record)
+                exchange(args.mm.absolute(), src, returned, folder, record)
             else:
-                check(args.mm.resolve(), src, folder, record, expected)
+                check(args.mm.absolute(), src, folder, record, expected)
             require(digest(src) == checksum_src, "源文件发生变化")
             record["ok"] = True
         except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile,
