@@ -612,3 +612,65 @@ fn markdown_preview_refreshes_and_leaves_unsaved_work_alone() {
     assert!(h.state().session().is_dirty());
     assert_eq!(doc(&h).sheets().len(), 1);
 }
+
+#[test]
+fn idle_window_stops_requesting_immediate_repaints() {
+    let mut h = harness();
+    build_small_tree(&mut h);
+    h.run();
+    for _ in 0..5 {
+        h.step();
+        let root = h
+            .output()
+            .viewport_output
+            .get(&egui::ViewportId::ROOT)
+            .unwrap();
+        assert!(!root.repaint_delay.is_zero(), "静止后不应每帧重画");
+    }
+}
+
+#[test]
+fn opening_a_link_forwards_the_exact_path_and_reports_a_launch_error() {
+    struct Launcher(Arc<std::sync::Mutex<Vec<PathBuf>>>);
+    impl Dialogs for Launcher {
+        fn open(&mut self) -> Option<PathBuf> {
+            None
+        }
+        fn save(&mut self, _: &str, _: &str) -> Option<PathBuf> {
+            None
+        }
+        fn launch(&mut self, path: &std::path::Path) -> std::io::Result<()> {
+            self.0.lock().unwrap().push(path.to_path_buf());
+            Err(std::io::Error::other("测试打开失败"))
+        }
+    }
+    let path = temp_path("文档 A & B.txt");
+    std::fs::write(&path, "文档正文").unwrap();
+    let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let mut h = harness_with(App::new(
+        Session::blank_seeded(7),
+        Box::new(Launcher(calls.clone())),
+    ));
+    let r = root_id(&h);
+    h.state_mut()
+        .run_for_agent(
+            "insert.fileLink",
+            serde_json::json!({"topic":r,"path":path})
+                .as_object()
+                .unwrap(),
+        )
+        .unwrap();
+    h.state_mut().select(Some(&r));
+    h.state_mut().perform(Action::OpenLink);
+    h.run();
+    assert_eq!(
+        calls.lock().unwrap().as_slice(),
+        std::slice::from_ref(&path)
+    );
+    assert!(
+        h.state()
+            .status()
+            .is_some_and(|s| s.contains("测试打开失败"))
+    );
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "文档正文");
+}
