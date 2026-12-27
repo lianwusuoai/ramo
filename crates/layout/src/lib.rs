@@ -701,7 +701,7 @@ pub fn layout_reusing(
         tidy::equalize_siblings(&mut tree);
     }
     let m = t.elapsed();
-    let arranged = engine::arrange(doc, &mut tree, links, None);
+    let arranged = engine::arrange(doc, &mut tree, links, None, measurer);
 
     // 画布范围包住全部主题盒与表格格子（格子带内边距，会比格内主题盒更大，
     // 不并入时导出会把表格外框裁掉）。
@@ -1077,7 +1077,13 @@ impl SheetLayout {
             zone_hidden: self.zone_hidden,
             summed: self.summed,
         };
-        let arranged = engine::arrange(doc, &mut tree, std::mem::take(&mut self.links), reuse);
+        let arranged = engine::arrange(
+            doc,
+            &mut tree,
+            std::mem::take(&mut self.links),
+            reuse,
+            measurer,
+        );
         self.nodes = tree.nodes;
         self.horizontal = arranged.horizontal;
         self.reuse.solved = Some(arranged.solved);

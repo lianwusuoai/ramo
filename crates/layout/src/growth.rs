@@ -278,7 +278,7 @@ impl Growth {
             table_cells: full
                 .table_cells
                 .iter()
-                .filter(|c| c.node.is_none_or(grown))
+                .filter(|c| grown(c.table) && c.node.is_none_or(grown))
                 .cloned()
                 .collect(),
             summed: full.summed,
@@ -414,7 +414,11 @@ impl SheetLayout {
         for link in &mut self.links {
             link.node = to.get(link.node).copied().unwrap_or(usize::MAX);
         }
+        // 中心主题的格子一直都在；内嵌表格的标题不在镜头里时，整个表格都不画。
+        self.table_cells
+            .retain(|c| c.table == 0 || keep.get(c.table) == Some(&true));
         for cell in &mut self.table_cells {
+            cell.table = to[cell.table];
             cell.node = cell
                 .node
                 .filter(|&n| keep.get(n) == Some(&true))

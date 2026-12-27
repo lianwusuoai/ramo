@@ -13,6 +13,8 @@ pub(crate) struct ViewportIndex {
     pub boundaries: Arc<[BoundaryGeo]>,
     pub images: Vec<usize>,
     pub hidden_topics: usize,
+    /// 第一个折叠着的内嵌表格，状态栏据此提供「定位到表格」。
+    pub folded_table: Option<mm_model::TopicKey>,
 }
 
 fn extent(shape: &Connector) -> Rect {
@@ -74,7 +76,23 @@ impl ViewportIndex {
             boundaries,
             images,
             hidden_topics,
+            folded_table: None,
         }
+    }
+
+    /// 折叠着的表格只剩标题，看不出是表格，记下来方便找到它。
+    pub fn note_folded_table(&mut self, layout: &SheetLayout, doc: &mm_model::Document) {
+        self.folded_table = layout
+            .nodes
+            .iter()
+            .skip(1)
+            .filter(|node| node.hidden > 0)
+            .find(|node| {
+                doc.topic(node.topic)
+                    .and_then(|t| t.structure.as_deref())
+                    .is_some_and(|s| s.starts_with("org.xmind.ui.spreadsheet"))
+            })
+            .map(|node| node.topic);
     }
 
     pub fn nodes(&self, area: Rect, len: usize) -> impl DoubleEndedIterator<Item = usize> + '_ {
