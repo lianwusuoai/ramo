@@ -230,3 +230,35 @@ fn a_recording_survives_switching_tabs_quitting_and_a_deleted_topic() {
     h.run_ok();
     h.get_by_label("录音另存为…");
 }
+
+#[test]
+fn arrange_notes_before_saving_under_different_parents() {
+    let mut session = Session::blank_seeded(8);
+    topic_with(&mut session, "清单");
+    let mut h = harness_with(App::new(session, Box::new(Fakes::default())));
+    h.state_mut().perform(Action::QuickNote);
+    h.run();
+    h.get_by_label("当前导图").click();
+    h.run();
+    h.get_by_role(egui::accesskit::Role::MultilineTextInput)
+        .focus();
+    h.run();
+    h.event(egui::Event::Text("咖啡\n\n会议".into()));
+    h.run_steps(3);
+    h.get_by_label("整理…").click();
+    h.run_steps(4);
+    h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "咖啡")
+        .click();
+    h.run_steps(4);
+    h.get_by_label("中心主题 › 清单").click();
+    h.run_steps(4);
+    shot(&mut h, "notes-arrange");
+    h.get_by_label("记下").click();
+    h.run_steps(3);
+    assert_eq!(children_of(&h, "清单"), ["咖啡"]);
+    assert_eq!(children_of(&h, "中心主题"), ["清单", "会议"]);
+    h.state_mut().perform(Action::Undo);
+    h.run();
+    assert_eq!(children_of(&h, "中心主题"), ["清单"]);
+    assert_eq!(children_of(&h, "清单"), Vec::<String>::new());
+}

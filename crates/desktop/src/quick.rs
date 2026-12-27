@@ -22,10 +22,65 @@ pub(crate) struct Quick {
     here: bool,
     error: Option<String>,
     focus: bool,
+    arrange: Option<Arrangement>,
+}
+
+struct Arrangement {
+    source: (u64, usize, u64),
+    choices: Vec<(String, String)>,
+    lines: Vec<(String, usize)>,
+}
+
+impl Arrangement {
+    fn draw(&mut self, ui: &mut egui::Ui) {
+        egui::ScrollArea::vertical().show_rows(
+            ui,
+            ui.spacing().interact_size.y,
+            self.lines.len(),
+            |ui, range| {
+                for (i, (line, choice)) in self.lines[range.clone()].iter_mut().enumerate() {
+                    ui.horizontal(|ui| {
+                        let combo = egui::ComboBox::from_id_salt(("place-note", range.start + i))
+                            .width(140.)
+                            .selected_text(&self.choices[*choice].1)
+                            .show_ui(ui, |ui| {
+                                egui::ScrollArea::vertical().max_height(180.).show_rows(
+                                    ui,
+                                    ui.spacing().interact_size.y,
+                                    self.choices.len(),
+                                    |ui, items| {
+                                        for j in items {
+                                            ui.selectable_value(choice, j, &self.choices[j].1);
+                                        }
+                                    },
+                                );
+                            });
+                        let name = ui
+                            .add(egui::Label::new(line.as_str()).truncate())
+                            .on_hover_text(line.as_str());
+                        combo.response.labelled_by(name.id);
+                    });
+                }
+            },
+        );
+    }
+
+    fn commands(&self) -> Value {
+        let mut groups = std::collections::BTreeMap::<usize, Vec<&str>>::new();
+        for (line, choice) in &self.lines {
+            groups.entry(*choice).or_default().push(line);
+        }
+        let commands=groups.into_iter().map(|(i,lines)|{
+            let args=json!({"text":lines.join("\n"),"sheet":self.source.1,"parent":self.choices[i].0});
+            json!({"id":"tools.quickEntry","args":args})
+        }).collect::<Vec<_>>();
+        json!({"commands":commands})
+    }
 }
 
 enum Did {
     Nothing,
+    Organize,
     Save,
     Close,
 }
@@ -46,13 +101,28 @@ fn draw(ui: &mut egui::Ui, quick: &mut Quick, map: Option<&str>, book: Option<&P
                     ui.colored_label(theme::of(ui).danger, error);
                 }
                 ui.horizontal(|ui| {
-                    if let Some(map) = map {
+                    if quick.arrange.is_some() {
+                        if ui.button(tr("返回编辑")).clicked() {
+                            quick.arrange = None;
+                            quick.focus = true;
+                        }
+                    } else if let Some(map) = map {
                         ui.selectable_value(&mut quick.here, false, tr("记录本"))
                             .on_hover_text(
                                 book.map(|b| b.display().to_string()).unwrap_or_default(),
                             );
                         ui.selectable_value(&mut quick.here, true, tr("当前导图"))
                             .on_hover_text(map);
+                        if quick.here
+                            && ui
+                                .add_enabled(
+                                    !quick.text.trim().is_empty(),
+                                    egui::Button::new(tr("整理…")),
+                                )
+                                .clicked()
+                        {
+                            did = Did::Organize;
+                        }
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let ready = !quick.text.trim().is_empty();
@@ -65,6 +135,10 @@ fn draw(ui: &mut egui::Ui, quick: &mut Quick, map: Option<&str>, book: Option<&P
                     });
                 });
             });
+        if let Some(arrange) = quick.arrange.as_mut() {
+            arrange.draw(ui);
+            return;
+        }
         let edit = ui.add_sized(
             ui.available_size(),
             egui::TextEdit::multiline(&mut quick.text).hint_text(tr("一行一条，记下就走")),
@@ -90,6 +164,7 @@ impl App {
         self.quick.focus = open;
         if !draft.is_empty() {
             self.quick.text = draft.to_owned();
+            self.quick.arrange = None;
         }
     }
 
@@ -111,7 +186,16 @@ impl App {
         let map = self.window_title();
         let book = self.session.quick_note_file();
         let editable = matches!(self.session.access(), mm_format_xmind::Access::Editable);
+        let stamp = (self.epoch, self.sheet, self.session.doc().revision());
         let quick = &mut self.quick;
+        if quick
+            .arrange
+            .as_ref()
+            .is_some_and(|a| a.source != stamp || !editable)
+        {
+            quick.arrange = None;
+            quick.error = Some(tr("导图已变动，请重新整理").to_owned());
+        }
         quick.here &= editable;
         let did = ctx.show_viewport_immediate(
             egui::ViewportId::from_hash_of("quick"),
@@ -125,11 +209,49 @@ impl App {
         );
         match did {
             Did::Nothing => {}
+            Did::Organize => {
+                let doc = self.session.doc();
+                let Some(sheet) = doc.sheets().get(self.sheet) else {
+                    return;
+                };
+                let choices = doc
+                    .walk(sheet.root)
+                    .filter_map(|k| doc.topic(k))
+                    .map(|t| {
+                        let name = crate::listed_title(t.title_str());
+                        let name = if let Some(p) = t.parent().and_then(|k| doc.topic(k)) {
+                            format!("{} › {}", crate::listed_title(p.title_str()), name)
+                        } else {
+                            name
+                        };
+                        (t.id.clone(), name)
+                    })
+                    .collect::<Vec<_>>();
+                if choices.is_empty() {
+                    return;
+                }
+                let lines = self
+                    .quick
+                    .text
+                    .lines()
+                    .map(str::trim)
+                    .filter(|l| !l.is_empty())
+                    .map(|l| (l.to_owned(), 0))
+                    .collect();
+                self.quick.arrange = Some(Arrangement {
+                    source: stamp,
+                    choices,
+                    lines,
+                });
+                self.quick.error = None;
+            }
             Did::Close => {
                 self.run("app.openQuickEntry", json!({"enabled": false}));
             }
             Did::Save => {
-                let (command, args) = if self.quick.here {
+                let (command, args) = if let Some(arrange) = &self.quick.arrange {
+                    ("edit.batch", arrange.commands())
+                } else if self.quick.here {
                     (
                         "tools.quickEntry",
                         json!({"text": self.quick.text, "sheet": self.sheet}),
@@ -140,6 +262,7 @@ impl App {
                 match self.run(command, args) {
                     Some(_) => {
                         self.quick.text.clear();
+                        self.quick.arrange = None;
                         self.quick.error = None;
                         self.run("app.openQuickEntry", json!({"enabled": false}));
                         self.status = Some(tr("已记下").into());
@@ -192,7 +315,7 @@ impl eframe::App for Alone {
         let book = self.app.session.quick_note_file();
         let mut close = false;
         match draw(ui, &mut self.quick, None, book.as_deref()) {
-            Did::Nothing => {}
+            Did::Nothing | Did::Organize => {}
             Did::Close => close = true,
             Did::Save => {
                 let args = json!({"text": self.quick.text});
