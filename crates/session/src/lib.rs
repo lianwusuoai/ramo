@@ -183,6 +183,8 @@ pub struct Session {
     // 未手动切换时，仅多页显示。显隐选择属于整个窗口。
     tab_bar: Option<bool>,
     recent: Vec<String>,
+    /// 刚关闭的标签页，最近的在最后。
+    closed: Vec<ClosedTab>,
     prefs: Preferences,
     document_token: Arc<()>,
     preview: preview::PreviewCache,
@@ -321,6 +323,7 @@ impl Session {
             active: 0,
             tab_bar: None,
             recent: Vec::new(),
+            closed: Vec::new(),
             prefs: Preferences::default(),
             toolbar_text: false,
             document_token: Arc::new(()),
@@ -429,6 +432,7 @@ impl Session {
             active: 0,
             tab_bar: None,
             recent: Vec::new(),
+            closed: Vec::new(),
             prefs: Preferences::default(),
             toolbar_text: false,
             document_token: Arc::new(()),
@@ -478,6 +482,7 @@ impl Session {
             active: 0,
             tab_bar: None,
             recent: Vec::new(),
+            closed: Vec::new(),
             prefs: Preferences::default(),
             toolbar_text: false,
             document_token: Arc::new(()),
@@ -1295,6 +1300,7 @@ impl Session {
         }
         next.view.minimized = self.view.minimized;
         next.recent = std::mem::take(&mut self.recent);
+        next.closed = std::mem::take(&mut self.closed);
         next.prefs = self.prefs.clone();
         next.tab_bar = self.tab_bar;
         next.sheet_clipboard = self.sheet_clipboard.take();
@@ -1317,7 +1323,12 @@ impl Session {
     }
 
     pub(crate) fn add_tab(&mut self) {
-        let tabs = self.take_tabs(self.new_blank());
+        self.push_tab(self.new_blank());
+    }
+
+    /// 在最后加一个标签页并切过去。
+    pub(crate) fn push_tab(&mut self, tab: Session) {
+        let tabs = self.take_tabs(tab);
         self.active = tabs.len();
         self.inactive = tabs;
         self.apply_default_zoom();
@@ -1884,10 +1895,84 @@ impl Session {
         }
         let mut rest = std::mem::take(&mut self.inactive);
         let next = self.active.min(rest.len() - 1);
-        *self = self.inherit_window_settings(rest.remove(next));
+        let next_tab = self.inherit_window_settings(rest.remove(next));
+        let old = std::mem::replace(self, next_tab);
+        self.remember_closed(old);
         self.active = next;
         self.inactive = rest;
         true
+    }
+
+    /// 关掉仅剩的一页，换成空白导图。
+    pub(crate) fn close_last(&mut self) {
+        let blank = self.inherit_window_settings(self.new_blank());
+        let old = std::mem::replace(self, blank);
+        self.apply_default_zoom();
+        self.remember_closed(old);
+    }
+
+    /// 记下刚关闭的一页，供 `file.reopenClosed` 找回。从没动过的空白页不记。
+    fn remember_closed(&mut self, old: Session) {
+        let entry = if old.is_dirty() {
+            ClosedTab::Unsaved(Box::new(old))
+        } else if let Some(path) = old.path {
+            ClosedTab::Saved(path)
+        } else {
+            return;
+        };
+        self.closed.push(entry);
+        // 没保存的整份留在内存里，只留最近 3 份；存过盘的只记路径，一共 20 条。
+        let mut unsaved = 0;
+        let mut kept: Vec<ClosedTab> = std::mem::take(&mut self.closed)
+            .into_iter()
+            .rev()
+            .filter(|c| {
+                unsaved += usize::from(matches!(c, ClosedTab::Unsaved(_)));
+                matches!(c, ClosedTab::Saved(_)) || unsaved <= 3
+            })
+            .take(20)
+            .collect();
+        kept.reverse();
+        self.closed = kept;
+    }
+
+    /// 刚关闭的标签页，最近的在前。
+    pub fn closed_tabs(&self) -> impl Iterator<Item = &ClosedTab> {
+        self.closed.iter().rev()
+    }
+
+    /// 取出第 `at` 个，0 是最近关闭的。
+    pub(crate) fn take_closed_tab(&mut self, at: usize) -> Option<ClosedTab> {
+        let index = self.closed.len().checked_sub(at + 1)?;
+        Some(self.closed.remove(index))
+    }
+}
+
+/// 一个刚关闭的标签页。
+pub enum ClosedTab {
+    /// 存过盘的，再读一遍文件就行。
+    Saved(PathBuf),
+    /// 没保存就关掉的，整份留着，撤销记录也在。
+    Unsaved(Box<Session>),
+}
+
+impl ClosedTab {
+    /// 给人看的名字：文件名，没有文件名的用中心主题。
+    pub fn name(&self) -> String {
+        let path = match self {
+            ClosedTab::Saved(path) => Some(path.as_path()),
+            ClosedTab::Unsaved(tab) => tab.path(),
+        };
+        if let Some(name) = path.and_then(Path::file_name) {
+            return name.to_string_lossy().into_owned();
+        }
+        let ClosedTab::Unsaved(tab) = self else {
+            return String::new();
+        };
+        let root = tab.doc.sheets().first().map(|s| s.root);
+        root.and_then(|k| tab.doc.topic(k))
+            .map(|t| t.title_str().to_string())
+            .unwrap_or_default()
     }
 }
 

@@ -825,7 +825,7 @@ pub(super) fn close_file(session: &mut Session, args: &Args) -> Result<Value, Co
 
     let closed_tab = session.confirm_close_tab();
     if !closed_tab {
-        session.replace_with(session.new_blank());
+        session.close_last();
     }
     Ok(json!({
         "closed": true,

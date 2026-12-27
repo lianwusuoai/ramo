@@ -47,6 +47,7 @@ mod structure_ext;
 mod style;
 mod sweep;
 mod sync;
+mod tabs;
 mod task;
 mod theme_ext;
 mod theme_objects;

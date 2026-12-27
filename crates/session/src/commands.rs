@@ -54,6 +54,7 @@ mod sort;
 mod spelling;
 pub(crate) mod sync;
 mod table;
+mod tabs;
 mod titles;
 mod variants;
 mod web_page;
@@ -2607,6 +2608,34 @@ static REGISTRY: &[CommandSpec] = &[
         effect: Effect::File,
         params: &[],
         run: file_save,
+    },
+    CommandSpec {
+        id: "file.saveAll",
+        title: "保存全部标签页：各存各的，逐份列出已保存、没存成和还没有保存位置的",
+        effect: Effect::File,
+        params: &[],
+        run: tabs::save_all,
+    },
+    CommandSpec {
+        id: "file.reopenClosed",
+        title: "重新打开最近关闭的标签页；没保存就关掉的，内容也还在（本次运行期间）",
+        effect: Effect::View,
+        params: &[
+            opt("list", ParamKind::Bool, "只列出刚关闭的有哪些，不打开"),
+            opt(
+                "index",
+                ParamKind::Index,
+                "打开第几个，0 是最近关闭的（默认）",
+            ),
+        ],
+        run: tabs::reopen_closed,
+    },
+    CommandSpec {
+        id: "file.reveal",
+        title: "当前文件所在的文件夹；窗口版会在文件管理器里打开它",
+        effect: Effect::Query,
+        params: &[],
+        run: tabs::reveal,
     },
     CommandSpec {
         id: "file.saveAs",
@@ -6101,6 +6130,11 @@ static REGISTRY: &[CommandSpec] = &[
         params: &[
             req("parent", ParamKind::Topic, "父主题 ID"),
             opt("text", ParamKind::Text, "多行缩进文本或列表"),
+            opt(
+                "html",
+                ParamKind::Text,
+                "同一份内容的网页格式：标题、列表的层级和链接、粗体等格式会保留；没有这些内容时按 text 处理",
+            ),
             opt("image", ParamKind::Text, "图片资源地址或路径"),
             opt(
                 "table",
@@ -6130,11 +6164,6 @@ static REGISTRY: &[CommandSpec] = &[
             "content",
             ParamKind::Text,
             "currentSheet（默认）、allSheets 或 branch",
-            opt(
-                "html",
-                ParamKind::Text,
-                "同一份内容的网页格式：标题、列表的层级和链接、粗体等格式会保留；没有这些内容时按 text 处理",
-            ),
         )],
         run: export_edit_ext::image_content,
     },

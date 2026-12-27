@@ -76,3 +76,82 @@ fn pasting_a_web_page_in_the_window_uses_its_structure() {
     assert_eq!(children_of(&h, "甲"), vec!["乙"]);
 }
 
+thread_local! {
+    static ASKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+struct Named(Vec<PathBuf>);
+
+impl Dialogs for Named {
+    fn open(&mut self) -> Option<PathBuf> {
+        None
+    }
+    fn save(&mut self, _: &str, _: &str) -> Option<PathBuf> {
+        ASKED.with(|n| n.set(n.get() + 1));
+        self.0.pop()
+    }
+    fn reveal(&mut self, path: &std::path::Path) -> std::io::Result<()> {
+        std::fs::write(path.with_extension("revealed"), "")
+    }
+}
+
+/// F优55：没有位置的逐份问，取消的那份如实说没存，当前标签页不变。
+#[test]
+fn save_all_asks_for_places_and_reports_what_was_left() {
+    let path = temp_path("save-all.xmind");
+    let _ = std::fs::remove_file(&path);
+    let app = App::new(
+        Session::blank_seeded(7),
+        Box::new(Named(vec![path.clone()])),
+    );
+    let mut h = harness_with(app);
+    build_small_tree(&mut h);
+    h.state_mut().perform(Action::NewTab);
+    h.run();
+    build_small_tree(&mut h);
+    h.state_mut().perform(Action::SaveAll);
+    h.run();
+    assert!(path.exists());
+    assert_eq!(h.state().session().tab_index(), 1);
+    let dirty: Vec<bool> = h.state().session().tabs().map(|t| t.is_dirty()).collect();
+    assert_eq!(dirty, vec![false, true]);
+    let said = h.state().status().unwrap_or_default().to_string();
+    assert!(said.contains("还有 1 份没有保存"), "{said}");
+
+    // F优60：打开所在文件夹。
+    h.state_mut().perform(Action::ActivateTab(0));
+    h.run();
+    h.state_mut().perform(Action::Run("file.reveal"));
+    h.run();
+    assert!(path.with_extension("revealed").exists());
+
+    // F优90：关掉再找回来。
+    h.state_mut().perform(Action::CloseWindow);
+    h.run();
+    assert_eq!(h.state().session().tabs().count(), 1);
+    h.state_mut().perform(Action::Run("file.reopenClosed"));
+    h.run();
+    assert_eq!(h.state().session().path(), Some(path.as_path()));
+    assert_eq!(h.state().session().tabs().count(), 2);
+}
+
+/// 取消一次就停下，后面的不再接着弹，都算没保存。
+#[test]
+fn cancelling_one_save_dialog_stops_the_rest() {
+    let mut h = harness_with(App::new(
+        Session::blank_seeded(7),
+        Box::new(Named(Vec::new())),
+    ));
+    build_small_tree(&mut h);
+    for _ in 0..2 {
+        h.state_mut().perform(Action::NewTab);
+        h.run();
+        build_small_tree(&mut h);
+    }
+    let before = ASKED.with(std::cell::Cell::get);
+    h.state_mut().perform(Action::SaveAll);
+    h.run();
+    assert_eq!(ASKED.with(std::cell::Cell::get) - before, 1);
+    let said = h.state().status().unwrap_or_default().to_string();
+    assert!(said.contains("还有 3 份没有保存"), "{said}");
+}

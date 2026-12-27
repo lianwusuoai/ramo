@@ -164,6 +164,13 @@ const ENGINE_ONLY: &[(&str, &str, &str)] = &[
         "本机自动保存历史、差异和副本恢复",
         "Local save history",
     ),
+    ("file.saveAll", "保存全部标签页", "Save all tabs"),
+    (
+        "file.reopenClosed",
+        "重新打开关闭的标签页",
+        "Reopen closed tab",
+    ),
+    ("file.reveal", "打开所在文件夹", "Show in folder"),
     (
         "file.convertLegacy",
         "旧版 XML 文件转成可编辑副本",

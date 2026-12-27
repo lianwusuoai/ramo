@@ -63,6 +63,7 @@ mod recording;
 pub mod relzone_canvas;
 mod review;
 mod rules_window;
+mod save_all;
 mod search;
 mod spelling;
 mod system_clipboard;
@@ -132,6 +133,7 @@ pub enum Action {
     OpenPath(PathBuf),
     Save,
     SaveAs,
+    SaveAll,
     SaveAttachment,
     RemoveAttachment,
     OpenLink,
@@ -1157,6 +1159,19 @@ impl App {
         if id == "file.closeWindow" {
             return self.close_current(args);
         }
+        if id == "file.reopenClosed" {
+            if self.pending.is_some() || self.is_editing() || self.rename.is_some() {
+                return Err(mm_session::CommandError::BadArgs(tr("请先结束编辑").into()));
+            }
+            return self.change_tab(id, args);
+        }
+        if id == "file.reveal" {
+            let result = self.session.run(id, args)?;
+            if let Some(path) = result["path"].as_str() {
+                self.dialogs.reveal(std::path::Path::new(path))?;
+            }
+            return Ok(result);
+        }
         if id == "file.closeFile" {
             if self.pending.is_some() || self.is_editing() {
                 return Err(mm_session::CommandError::BadArgs(tr("请先结束编辑").into()));
@@ -1956,6 +1971,7 @@ impl App {
             Action::Save => {
                 self.save();
             }
+            Action::SaveAll => self.save_all(),
             Action::SaveAs => {
                 self.save_as();
             }

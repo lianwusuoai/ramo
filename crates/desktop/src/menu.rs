@@ -137,6 +137,7 @@ impl Action {
             Action::Open | Action::OpenPath(_) => "file.open",
             Action::Save => "file.save",
             Action::SaveAs => "file.saveAs",
+            Action::SaveAll => "file.saveAll",
             Action::OpenLink => "link.open",
             Action::FetchPreview => "link.refresh",
             Action::RemoveAttachment => "attachment.remove",
@@ -536,6 +537,7 @@ impl App {
                         true,
                         true,
                     ),
+                    entry("保存全部", Action::SaveAll, None, true, true),
                     run("当前画布另存为…", "file.saveSheetAs", true),
                     entry(
                         "本机保存历史…",
@@ -546,7 +548,19 @@ impl App {
                     ),
                     entry("设置密码…", Action::SetPassword, None, editable, false),
                     run("文件属性…", "file.properties", true),
+                    run(
+                        "打开所在文件夹",
+                        "file.reveal",
+                        self.session.path().is_some(),
+                    ),
                     run("关闭文件", "file.closeFile", true),
+                    entry(
+                        "重新打开关闭的标签页",
+                        Action::Run("file.reopenClosed"),
+                        None,
+                        self.session.closed_tabs().next().is_some(),
+                        true,
+                    ),
                     entry(
                         "关闭所有窗口",
                         Action::Run("app.closeAllWindows"),
