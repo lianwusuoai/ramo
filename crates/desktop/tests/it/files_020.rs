@@ -228,3 +228,52 @@ fn middle_button_and_space_drags_move_the_canvas() {
     h.run();
     assert!(h.state().is_typing());
 }
+
+#[test]
+fn settings_search_and_reset_are_scoped_to_one_item() {
+    let mut h = harness();
+    h.state_mut().perform(Action::Preferences);
+    h.run();
+    h.get_by_label("深色").click();
+    h.run();
+    h.get_by_label("显示添加主题按钮").click();
+    h.run();
+    h.get_by_role(egui::accesskit::Role::TextInput).focus();
+    h.run();
+    type_text(&mut h, "深色");
+    h.get_by_label("深色");
+    assert!(h.query_by_label("显示添加主题按钮").is_none());
+    h.get_by_label("恢复默认 外观模式").click();
+    h.run();
+    assert_eq!(h.state().session().appearance(), "auto");
+    assert!(!h.state().session().add_topic_button());
+    h.get_by_label("完成设置").click();
+    h.run();
+    h.state_mut().perform(Action::Preferences);
+    h.run();
+    h.get_by_label("编辑时检查拼写（用系统词典）");
+    assert!(h.state().session().checks_spelling());
+}
+
+#[test]
+fn shortcut_preset_reaches_canvas_and_folds_the_selection() {
+    let mut h = harness();
+    build_small_tree(&mut h);
+    h.state_mut().perform(Action::Shortcuts);
+    h.run();
+    h.get_by_label("整套切换").click();
+    h.run();
+    h.get_by_label("Freeplane、FreeMind 习惯").click();
+    h.run();
+    h.get_by_label("关闭").click();
+    h.run();
+    let a = id_by_title(&h, "A");
+    h.state_mut().select(Some(&a));
+    press(&mut h, Key::Insert);
+    type_text(&mut h, "快捷键新建");
+    press(&mut h, Key::Enter);
+    assert!(children_of(&h, "A").iter().any(|c| c == "快捷键新建"));
+    h.state_mut().select(Some(&a));
+    press(&mut h, Key::Space);
+    assert!(doc(&h).topic(doc(&h).find(&a).unwrap()).unwrap().folded);
+}

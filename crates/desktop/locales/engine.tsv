@@ -1139,3 +1139,17 @@ Mermaid (.mmd)…	Mermaid (.mmd)…	Mermaid (.mmd)…
 这份 CSV 不是 UTF-8 编码，请在表格软件里另存为「CSV UTF-8」或 .xlsx 再导入	這份 CSV 不是 UTF-8 編碼，請在試算表軟體裡另存為「CSV UTF-8」或 .xlsx 再匯入	This CSV is not UTF-8. Save it as “CSV UTF-8” or .xlsx in a spreadsheet app, then import it
 表格超过 {limit} 格的导入上限，请删掉不用的列，或分成几份再导入	表格超過 {limit} 格的匯入上限，請刪掉不用的欄，或分成幾份再匯入	The table exceeds the import limit of {limit} cells. Remove unused columns or split it into parts
 Excel 文件里缺少 {what}	Excel 檔案裡缺少 {what}	The Excel file is missing {what}
+Freeplane、FreeMind 习惯	Freeplane、FreeMind 習慣	Freeplane / FreeMind
+MindManager 习惯	MindManager 習慣	MindManager
+这个键留给打字和编辑，请加上 Ctrl、⌘ 或 Alt	這個鍵用於打字和編輯，請加上 Ctrl、⌘ 或 Alt	Use Ctrl, Cmd or Alt with this key so it stays available for typing
+这个键原来是「{}」的，现在归这一项	這個鍵原來是「{}」的，現在改為這一項	Reassigned this shortcut from “{}”
+切换前的快捷键	切換前的快捷鍵	Previous shortcuts
+setting 和 all 只能给一个	setting 和 all 只能提供一項	Choose either setting or all
+没有这项设置：{id}。可用：{}	沒有這項設定：{id}。可用：{}	Unknown setting {id}. Available settings: {}
+最多保存 {MAX_SETS} 套快捷键	最多儲存 {MAX_SETS} 套快捷鍵	You can save up to {MAX_SETS} shortcut presets
+请给这套快捷键起个名字，最多 60 字	請輸入快捷鍵組合名稱，最多 60 字	Enter a preset name of up to 60 characters
+这个名字是自带的，请换一个	這是內建名稱，請換一個	This name is reserved. Choose another one
+没有叫「{name}」的快捷键方案	沒有叫「{name}」的快捷鍵組合	There is no shortcut preset named “{name}”
+未知动作 {other}，可用：list/apply/save/delete/export/import	未知動作 {other}，可用：list/apply/save/delete/export/import	Unknown action {other}. Choose list, apply, save, delete, export or import
+这不是千枝导出的快捷键文件	這不是千枝匯出的快捷鍵檔案	This is not a valid Ramo shortcut file
+已跳过 {} 项无效快捷键	已跳過 {} 項無效快捷鍵	Skipped {} invalid shortcuts

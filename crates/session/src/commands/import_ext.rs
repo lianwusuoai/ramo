@@ -1267,6 +1267,7 @@ pub(super) fn drag_folder(session: &mut Session, args: &Args) -> Result<Value, C
 }
 
 /// 9. `import.pasteContent`：粘贴外部缩进文本或图片生成主题子树（一步撤销）。
+///
 /// `parent` 可以是一组主题，每个下面各放一份。
 pub(super) fn paste_content(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
     let mut chosen = Args::new();

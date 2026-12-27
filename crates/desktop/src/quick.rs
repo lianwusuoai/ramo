@@ -321,36 +321,34 @@ fn login_item(home: &Path, program: &Path) -> (PathBuf, String) {
 }
 
 /// 偏好设置里的三个开关。
-pub(crate) fn preferences(app: &mut App, ui: &mut egui::Ui) {
+pub(crate) fn preferences(app: &mut App, ui: &mut egui::Ui) -> bool {
     let on = |app: &App, key: &str| app.session.preference_value(key) == Some(&Value::Bool(true));
-    let mut spelling = app.session.checks_spelling();
-    if ui
-        .checkbox(&mut spelling, tr("编辑时检查拼写（用系统词典）"))
-        .changed()
-    {
-        app.run("pref.spellCheck", json!({"enabled": spelling}));
-    }
-    let mut login = on(app, "quickEntryAtLogin");
-    if ui
-        .checkbox(&mut login, tr("登录系统后打开快速记录小窗"))
-        .changed()
-    {
-        app.run("pref.quickEntryAtLogin", json!({"enabled": login}));
-    }
+    let mut found = app.preference_toggle(
+        ui,
+        "pref.spellCheck",
+        tr("编辑时检查拼写（用系统词典）"),
+        app.session.checks_spelling(),
+    );
+    found |= app.preference_toggle(
+        ui,
+        "pref.quickEntryAtLogin",
+        tr("登录系统后打开快速记录小窗"),
+        on(app, "quickEntryAtLogin"),
+    );
     if cfg!(any(target_os = "macos", target_os = "windows")) {
-        let mut hotkey = on(app, "quickHotkey");
         let keys = if cfg!(target_os = "macos") {
             "⌃⌥N"
         } else {
             "Ctrl+Alt+Space"
         };
-        if ui
-            .checkbox(&mut hotkey, message("随时按 {} 打开快速记录", &[&keys]))
-            .changed()
-        {
-            app.run("pref.quickHotkey", json!({"enabled": hotkey}));
-        }
+        found |= app.preference_toggle(
+            ui,
+            "pref.quickHotkey",
+            &message("随时按 {} 打开快速记录", &[&keys]),
+            on(app, "quickHotkey"),
+        );
     }
+    found
 }
 
 #[cfg(all(test, target_os = "linux"))]

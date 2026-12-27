@@ -40,6 +40,7 @@ mod repair;
 mod resources;
 mod rich_elements;
 mod save_safety;
+mod settings;
 mod sheet_fields;
 mod structure;
 mod structure_edits;

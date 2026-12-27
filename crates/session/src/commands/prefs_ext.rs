@@ -8,7 +8,7 @@ use crate::{CommandError, Session};
 use serde_json::{Map, Value, json};
 
 const CALENDARS_KEY: &str = "projectCalendars";
-const SHORTCUTS_KEY: &str = "customShortcuts";
+pub(super) const SHORTCUTS_KEY: &str = "customShortcuts";
 
 fn toggle_bool_pref(
     session: &mut Session,
@@ -265,6 +265,10 @@ pub(super) fn pref_shortcuts(session: &mut Session, args: &Args) -> Result<Value
                 }
             }
 
+            // 不能留下两个抢同一个键的自定义项。
+            for old in &conflicts {
+                custom.shift_remove(old);
+            }
             custom.insert(cmd.to_string(), json!(keys));
             session.set_preference(SHORTCUTS_KEY, Value::Object(custom))?;
             Ok(json!({
@@ -302,7 +306,7 @@ pub(super) fn pref_shortcuts(session: &mut Session, args: &Args) -> Result<Value
 /// 把键位文本规范化为可比较的 canonical 形态：
 /// `ctrl+alt+cmd+shift+<键名小写>`。符号与文字修饰键等价（⌘=cmd、⌃=ctrl、⌥=alt、⇧=shift），
 /// 顺序无关；键名统一小写。解析失败返回 None。
-fn canonical_shortcut(keys: &str) -> Option<String> {
+pub(super) fn canonical_shortcut(keys: &str) -> Option<String> {
     // 先整体 ASCII 小写化：修饰词全是 ASCII，按字节长度剥离不会切到多字节字符内部；
     // 键名里的多字节字符（如 ⌫）保持原样，反正会在合法性检查中被判为无效。
     let lowered = keys.to_ascii_lowercase();
@@ -404,7 +408,7 @@ fn canonical_shortcut(keys: &str) -> Option<String> {
 /// 修饰键 Cmd/Ctrl/Alt/Shift 或符号 ⌘⌃⌥⇧（可叠加），键名为单字符、F1–F24 或
 /// 命名键（Tab/Enter/Space/Escape/Delete/Backspace/方向键/Home/End/PageUp/PageDown/Insert）。
 /// 解析不出完整键位的录入直接拒绝：存进去也无法分派，只会误导用户。
-fn validate_shortcut_text(keys: &str) -> Result<(), CommandError> {
+pub(super) fn validate_shortcut_text(keys: &str) -> Result<(), CommandError> {
     if canonical_shortcut(keys).is_none() {
         return Err(CommandError::BadArgs(format!(
             "无法解析键位 {keys}：修饰键用 Cmd/Ctrl/Alt/Shift 或 ⌘⌃⌥⇧，键名为单字符、F1–F24 或命名键"

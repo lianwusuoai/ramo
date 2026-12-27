@@ -181,6 +181,8 @@ const ENGINE_ONLY: &[(&str, &str, &str)] = &[
         "查看原文件有没有在别处被改过",
         "Check file on disk",
     ),
+    ("pref.shortcutSets", "快捷键方案", "Shortcut presets"),
+    ("pref.reset", "设置恢复默认", "Reset settings"),
     ("file.reload", "重新载入原文件", "Reload from disk"),
     ("pref.autoSave", "自动存回原文件", "Auto save to file"),
     (
@@ -352,6 +354,8 @@ fn local(id: &str) -> bool {
         "knowledge.",
         "export.mermaid",
         "import.mermaid",
+        "import.csv",
+        "import.excel",
         "project.",
         "topic.path",
         "topic.previewAffixes",

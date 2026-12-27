@@ -50,6 +50,7 @@ mod project;
 mod quick_note;
 mod review;
 pub(crate) mod semantic;
+mod shortcut_sets;
 mod sort;
 mod spelling;
 pub(crate) mod sync;
@@ -94,6 +95,7 @@ mod default_app;
 mod map_link;
 mod media_elements;
 mod notes_ext;
+mod pref_reset;
 mod prefs_ext;
 mod print_ext;
 mod structure_ext;
@@ -264,6 +266,21 @@ impl CommandSpec {
 
 pub fn registry() -> &'static [CommandSpec] {
     REGISTRY
+}
+
+/// 一条命令对应的清单项；和命令同名的优先，都没有时为空。
+pub fn item_for(command: &str) -> Option<&'static str> {
+    use std::collections::HashMap;
+    static IDS: std::sync::LazyLock<HashMap<&str, &str>> = std::sync::LazyLock::new(|| {
+        let mut ids = HashMap::new();
+        for item in mm_catalog::items() {
+            ids.entry(mm_catalog::command_for(item.id))
+                .or_insert(item.id);
+            ids.insert(item.id, item.id);
+        }
+        ids
+    });
+    IDS.get(command).copied()
 }
 
 pub fn find(id: &str) -> Option<&'static CommandSpec> {
@@ -7126,6 +7143,40 @@ static REGISTRY: &[CommandSpec] = &[
             opt("shortcut", ParamKind::Text, "快捷键字符串"),
         ],
         run: prefs_ext::pref_shortcuts,
+    },
+    CommandSpec {
+        id: "pref.reset",
+        title: "偏好设置恢复默认：给 setting 恢复一项，all 恢复全部；都不给就只列出改过的。快捷键、日历、自建风格不受影响",
+        effect: Effect::View,
+        params: &[
+            opt(
+                "setting",
+                ParamKind::Text,
+                "设置的命令名，如 pref.appearance",
+            ),
+            opt("all", ParamKind::Bool, "true 恢复全部"),
+        ],
+        run: pref_reset::reset,
+    },
+    CommandSpec {
+        id: "pref.shortcutSets",
+        title: "整套快捷键：列出、切换、保存当前这套、删除、导出到文件、从文件导入。切换前没存过的键位会自动留一份",
+        effect: Effect::File,
+        params: &[
+            opt(
+                "action",
+                ParamKind::Text,
+                "list（默认）/apply/save/delete/export/import",
+            ),
+            opt(
+                "name",
+                ParamKind::Text,
+                "方案的名字。自带的有 default（默认，Xmind 习惯）、freeplane、mindmanager",
+            ),
+            opt("path", ParamKind::Path, "导出或导入的 .json 文件"),
+            OVERWRITE,
+        ],
+        run: shortcut_sets::shortcut_sets,
     },
     CommandSpec {
         id: "pref.watermark",

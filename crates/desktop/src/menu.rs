@@ -248,6 +248,7 @@ impl Action {
             Action::Find => "edit.findReplace",
             Action::Preferences => "app.preferences",
             Action::KeyAssist => "tools.keyAssist",
+            Action::Shortcuts => "pref.shortcuts",
             Action::About => "app.about",
             Action::Quit => "app.quit",
             Action::Run(id) | Action::RunWith(id, _) => id,
@@ -271,6 +272,16 @@ impl Action {
                 return None;
             }
         })
+    }
+}
+
+/// 改键时用的名字：清单里的写法。例如「折叠」在清单里叫 `view.toggleFold`，
+/// 由 `topic.setFolded` 实现。清单里没有的返回空，不能改键。
+pub(crate) fn shortcut_id(action: &Action) -> Option<&'static str> {
+    match action {
+        Action::AddSibling { before: true } => Some("topic.addSiblingBefore"),
+        Action::AddSibling { before: false } => Some("topic.addSiblingAfter"),
+        other => mm_session::commands::item_for(other.command()?),
     }
 }
 
@@ -319,8 +330,9 @@ impl App {
         let mut used = std::collections::HashSet::new();
         let mut update = |entry: &mut MenuEntry| {
             if let Some(cmd) = entry.action.command()
-                && let Some(binding) = custom.iter().find(|b| b.command == cmd)
+                && let Some(binding) = custom.iter().find(|b| b.is_for(&entry.action))
             {
+                let cmd = shortcut_id(&entry.action).unwrap_or(cmd);
                 entry.shortcut = used
                     .insert(cmd)
                     .then(|| Shortcut::new(binding.modifiers, binding.key));
@@ -731,7 +743,7 @@ impl App {
                         true,
                         false,
                     ),
-                    run("自定义快捷键…", "pref.shortcuts", true),
+                    entry("自定义快捷键…", Action::Shortcuts, None, true, false),
                     run("项目日历…", "pref.calendars", true),
                     entry("检查更新…", Action::CheckUpdates, None, true, true),
                     entry(

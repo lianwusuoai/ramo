@@ -358,11 +358,21 @@ impl Session {
     /// 序列化后检查长度限制，创建父目录并原子写入，
     /// 全部成功才替换内存数据，失败时原内存不变。
     pub(crate) fn set_preference(&mut self, key: &str, value: Value) -> Result<(), CommandError> {
+        self.update_preferences(|prefs| {
+            prefs.insert(key.to_owned(), value);
+        })
+    }
+
+    /// 一条命令的全部偏好修改共用一次原子写入，不能留下半次重置或切换。
+    pub(crate) fn update_preferences(
+        &mut self,
+        change: impl FnOnce(&mut Map<String, Value>),
+    ) -> Result<(), CommandError> {
         let mut new_map = match &self.prefs.path {
             Some(path) => read(path)?,
             None => self.prefs.data.clone(),
         };
-        new_map.insert(key.to_owned(), value);
+        change(&mut new_map);
 
         if let Some(path) = &self.prefs.path {
             let bytes =

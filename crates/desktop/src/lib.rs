@@ -65,6 +65,7 @@ mod review;
 mod rules_window;
 mod save_all;
 mod search;
+mod shortcut_window;
 mod spelling;
 mod system_clipboard;
 mod system_setup;
@@ -251,6 +252,7 @@ pub enum Action {
     GoToCentral,
     Preferences,
     KeyAssist,
+    Shortcuts,
     About,
     Quit,
     /// 直接对应一条引擎命令的入口（见 `command_ui.rs`）：参数从选中对象补，
@@ -633,6 +635,7 @@ pub struct App {
     show_windows: bool,
     default_language: &'static str,
     show_preferences: bool,
+    preference_query: String,
     key_page: String,
     key_query: String,
     show_keys: bool,
@@ -798,6 +801,7 @@ impl App {
             show_windows: false,
             default_language: "zh-CN",
             show_preferences: false,
+            preference_query: String::new(),
             key_page: String::new(),
             key_query: String::new(),
             show_keys: false,
@@ -1091,6 +1095,32 @@ impl App {
             self.show_quick(open, result["draft"].as_str().unwrap_or_default());
             return Ok(result);
         }
+        if id == "pref.reset" {
+            let login = self.session.setting_changed("pref.quickEntryAtLogin")
+                && (args.get("setting").and_then(Value::as_str) == Some("pref.quickEntryAtLogin")
+                    || (args.get("setting").is_none()
+                        && args.get("all") == Some(&Value::Bool(true))));
+            if login {
+                self.dialogs.start_at_login(false)?;
+            }
+            return match self.session.run(id, args) {
+                Ok(value) => {
+                    if value["reset"]
+                        .as_array()
+                        .is_some_and(|list| list.iter().any(|id| id == "pref.floatingToolbar"))
+                    {
+                        self.toolbar_reclicked = false;
+                    }
+                    Ok(value)
+                }
+                Err(e) => {
+                    if login {
+                        self.dialogs.start_at_login(true)?;
+                    }
+                    Err(e)
+                }
+            };
+        }
         if id == "pref.quickEntryAtLogin" {
             let result = self.session.run(id, args)?;
             let on = result["enabled"] == true;
@@ -1318,6 +1348,7 @@ impl App {
 
         if id == "app.preferences" {
             let result = self.session.run(id, args)?;
+            self.preference_query.clear();
             self.show_preferences = true;
             return Ok(result);
         }
@@ -2346,6 +2377,7 @@ impl App {
             Action::Preferences => {
                 self.run("app.preferences", json!({}));
             }
+            Action::Shortcuts => self.open_shortcuts(),
             Action::KeyAssist => {
                 self.run("tools.keyAssist", json!({}));
             }
@@ -3289,7 +3321,7 @@ impl App {
             let entry = menus
                 .iter()
                 .flat_map(|m| m.entries())
-                .find(|e| e.action.command() == Some(binding.command.as_str()))
+                .find(|e| binding.is_for(&e.action))
                 .cloned();
             match entry {
                 Some(entry) if entry.enabled => self.perform(entry.action),
@@ -3314,10 +3346,7 @@ impl App {
             .modifier_shortcuts()
             .into_iter()
             .map(|(shortcut, entry)| {
-                let replaced = entry
-                    .action
-                    .command()
-                    .is_some_and(|c| custom.iter().any(|b| b.command == c));
+                let replaced = custom.iter().any(|b| b.is_for(&entry.action));
                 let action = if replaced {
                     Action::Run("")
                 } else {
@@ -4311,7 +4340,15 @@ impl App {
         // 内容放不下时往下滚，「完成设置」留在外面，窗口多矮都点得到。
         let room = (ctx.content_rect().height() - 150.0).max(80.0);
         let response = egui::Modal::new(egui::Id::unique("prefs")).show(ctx, |ui| {
-            ui.heading(tr("偏好设置"));
+            ui.set_width((ctx.content_rect().width() - 64.0).clamp(240.0, 480.0));
+            ui.horizontal_wrapped(|ui| {
+                ui.heading(tr("偏好设置"));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.preference_query)
+                        .hint_text(tr("搜索设置"))
+                        .desired_width(205.),
+                );
+            });
             ui.add_space(8.0);
             egui::ScrollArea::vertical()
                 .max_height(room)
@@ -4327,82 +4364,158 @@ impl App {
     }
 
     fn preferences_body(&mut self, ui: &mut egui::Ui) {
-        self.language_picker(ui);
-        ui.add_space(4.);
-        ui.label(tr("外观模式"));
-        ui.horizontal_wrapped(|ui| {
-            for (mode, label) in [
-                ("auto", tr("跟随系统")),
-                ("default", tr("浅色")),
-                ("dark", tr("深色")),
-            ] {
-                if ui
-                    .selectable_label(self.session.appearance() == mode, label)
-                    .clicked()
-                {
-                    self.run("pref.appearance", json!({"mode": mode}));
+        let mut found = false;
+        if self.matches_setting("pref.language", &[tr("界面语言"), tr("跟随系统")]) {
+            found = true;
+            ui.horizontal_wrapped(|ui| {
+                self.language_picker(ui);
+                self.reset_button(ui, "pref.language", tr("界面语言"));
+            });
+        }
+        if self.matches_setting(
+            "pref.appearance",
+            &[tr("外观模式"), tr("跟随系统"), tr("浅色"), tr("深色")],
+        ) {
+            found = true;
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.label(tr("外观模式"));
+                self.reset_button(ui, "pref.appearance", tr("外观模式"));
+            });
+            ui.horizontal_wrapped(|ui| {
+                for (mode, label) in [
+                    ("auto", tr("跟随系统")),
+                    ("default", tr("浅色")),
+                    ("dark", tr("深色")),
+                ] {
+                    if ui
+                        .selectable_label(self.session.appearance() == mode, label)
+                        .clicked()
+                    {
+                        self.run("pref.appearance", json!({"mode": mode}));
+                    }
                 }
-            }
-        });
-        ui.add_space(4.0);
-        ui.label(tr("浮动工具栏"));
-        ui.horizontal_wrapped(|ui| {
-            for (mode, label) in [
-                ("always", tr("始终")),
-                ("reclick", tr("再次点击")),
-                ("never", tr("从不")),
-            ] {
-                if ui
-                    .selectable_label(self.session.floating_toolbar_mode() == mode, label)
-                    .clicked()
-                {
-                    self.run("pref.floatingToolbar", json!({"mode": mode}));
+            });
+        }
+        if self.matches_setting(
+            "pref.floatingToolbar",
+            &[tr("浮动工具栏"), tr("始终"), tr("再次点击"), tr("从不")],
+        ) {
+            found = true;
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.label(tr("浮动工具栏"));
+                self.reset_button(ui, "pref.floatingToolbar", tr("浮动工具栏"));
+            });
+            ui.horizontal_wrapped(|ui| {
+                for (mode, label) in [
+                    ("always", tr("始终")),
+                    ("reclick", tr("再次点击")),
+                    ("never", tr("从不")),
+                ] {
+                    if ui
+                        .selectable_label(self.session.floating_toolbar_mode() == mode, label)
+                        .clicked()
+                    {
+                        self.run("pref.floatingToolbar", json!({"mode": mode}));
+                    }
                 }
-            }
-        });
-        ui.add_space(4.0);
-        ui.label(tr("默认缩放"));
-        ui.horizontal_wrapped(|ui| {
-            for z in Session::DEFAULT_ZOOMS {
-                let pct = format!("{}%", z);
-                if ui
-                    .selectable_label(self.session.default_zoom() == z, pct)
-                    .clicked()
-                {
-                    self.run("pref.defaultZoom", json!({"percent": z}));
+            });
+        }
+        if self.matches_setting("pref.defaultZoom", &[tr("默认缩放")]) {
+            found = true;
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.label(tr("默认缩放"));
+                self.reset_button(ui, "pref.defaultZoom", tr("默认缩放"));
+            });
+            ui.horizontal_wrapped(|ui| {
+                for z in Session::DEFAULT_ZOOMS {
+                    let pct = format!("{}%", z);
+                    if ui
+                        .selectable_label(self.session.default_zoom() == z, pct)
+                        .clicked()
+                    {
+                        self.run("pref.defaultZoom", json!({"percent": z}));
+                    }
                 }
-            }
-        });
+            });
+        }
         ui.add_space(4.0);
-        // 设置对话框中两组复选框
-        let mut guide = self.session.always_guideline();
-        if ui.checkbox(&mut guide, tr("始终显示智能辅助线")).changed() {
-            self.run("pref.guideline", json!({"enabled": guide}));
+        for (id, label, value) in [
+            (
+                "pref.guideline",
+                tr("始终显示智能辅助线"),
+                self.session.always_guideline(),
+            ),
+            (
+                "pref.addTopicButton",
+                tr("显示添加主题按钮"),
+                self.session.add_topic_button(),
+            ),
+            (
+                "pref.autoSave",
+                tr("自动保存到原文件（停手几秒后）"),
+                self.session.auto_save(),
+            ),
+            (
+                "pref.updateReminder",
+                tr("自动检查更新（每天最多一次）"),
+                self.session.update_reminder(),
+            ),
+        ] {
+            found |= self.preference_toggle(ui, id, label, value);
         }
-
-        let mut add_topic = self.session.add_topic_button();
-        if ui
-            .checkbox(&mut add_topic, tr("显示添加主题按钮"))
-            .changed()
-        {
-            self.run("pref.addTopicButton", json!({"enabled": add_topic}));
+        found |= quick::preferences(self, ui);
+        if self.matches_setting("pref.shortcuts", &[tr("快捷键"), tr("自定义快捷键…")]) {
+            found = true;
+            if ui.button(tr("自定义快捷键…")).clicked() {
+                self.show_preferences = false;
+                self.open_shortcuts();
+            }
         }
-        let mut auto_save = self.session.auto_save();
-        if ui
-            .checkbox(&mut auto_save, tr("自动保存到原文件（停手几秒后）"))
-            .changed()
-        {
-            self.run("pref.autoSave", json!({"enabled": auto_save}));
+        if !found {
+            ui.label(tr("无匹配结果"));
         }
-        let mut remind = self.session.update_reminder();
-        if ui
-            .checkbox(&mut remind, tr("自动检查更新（每天最多一次）"))
-            .changed()
-        {
-            self.run("pref.updateReminder", json!({"enabled": remind}));
-        }
-        quick::preferences(self, ui);
     }
+
+    fn matches_setting(&self, id: &str, labels: &[&str]) -> bool {
+        let q = self.preference_query.trim().to_lowercase();
+        q.is_empty()
+            || id.to_lowercase().contains(&q)
+            || labels.iter().any(|s| s.to_lowercase().contains(&q))
+    }
+
+    fn reset_button(&mut self, ui: &mut egui::Ui, id: &str, label: &str) {
+        if self.session.setting_changed(id) {
+            let response = ui.small_button(tr("恢复默认"));
+            let spoken = format!("{} {label}", tr("恢复默认"));
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &spoken));
+            if response.clicked() {
+                self.run("pref.reset", json!({"setting":id}));
+            }
+        }
+    }
+
+    fn preference_toggle(
+        &mut self,
+        ui: &mut egui::Ui,
+        id: &str,
+        label: &str,
+        mut value: bool,
+    ) -> bool {
+        if !self.matches_setting(id, &[label]) {
+            return false;
+        }
+        ui.horizontal_wrapped(|ui| {
+            if ui.checkbox(&mut value, label).changed() {
+                self.run(id, json!({"enabled":value}));
+            }
+            self.reset_button(ui, id, label);
+        });
+        true
+    }
+
     fn keys_dialog(&mut self, ctx: &egui::Context) {
         if !self.show_keys {
             return;
