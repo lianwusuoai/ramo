@@ -402,9 +402,17 @@ pub(crate) fn layout(
             }
         };
         // 直线形联系（shape-class 末段 straight）：两个控制点落在端点连线的三分点上，
-        // 曲线退化为直线。
+        // 曲线退化为直线。没拖过控制点时端点取两个中心连线上的，不用绕行曲线的，
+        // 否则会接到主题背面、从主题上穿过去。
         let points = if look.shape_name() == Some("straight") {
-            let [p, _, _, q] = points;
+            let dragged = ["0", "1"]
+                .iter()
+                .any(|i| rel["controlPoints"][i].get("x").is_some());
+            let [p, q] = if dragged {
+                [points[0], points[3]]
+            } else {
+                [edge(a, delta), edge(b, (-delta.0, -delta.1))]
+            };
             let d = diff(q, p);
             [p, offset(p, d, 1. / 3.), offset(p, d, 2. / 3.), q]
         } else {

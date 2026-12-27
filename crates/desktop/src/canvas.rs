@@ -1019,16 +1019,24 @@ impl App {
         });
 
         self.request_images(ui.ctx(), &layout, area);
-        self.paint(ui, &painter, &layout, area, drop);
-        // W8：关系线 + 控制点/手柄 + 拖动预览画在主题节点之上。
-        {
-            let point = |x: f32, y: f32| center + self.view.pan + Vec2::new(x, y) * self.view.zoom;
-            let live_rel = match &self.drag {
+        let lines = crate::relzone_canvas::RelLines {
+            rels: &rz_rels,
+            jumps: match &self.viewport_index.jumps {
+                Some((_, cuts)) if part => Some(cuts),
+                _ => None,
+            },
+            selection: &self.relationships,
+            live: match &self.drag {
                 Some(Drag::RelControl {
                     rel, point, live, ..
                 }) => Some((rel.as_str(), *point, *live)),
                 _ => None,
-            };
+            },
+        };
+        self.paint(ui, &painter, &layout, area, drop, lines);
+        // W8：关系线 + 控制点/手柄 + 拖动预览画在主题节点之上。
+        {
+            let point = |x: f32, y: f32| center + self.view.pan + Vec2::new(x, y) * self.view.zoom;
             let create_preview = match &self.drag {
                 Some(Drag::ZoneCreate { origin, current }) => {
                     let r = crate::relzone_canvas::zone_drag_preview_rect(*origin, *current);
@@ -1058,13 +1066,7 @@ impl App {
                             .boundary_selected
                             .as_ref()
                             .map(|(_, id)| id.as_str()),
-                        rel_selection: &self.relationships,
-                        rels: &rz_rels,
-                        jumps: match &self.viewport_index.jumps {
-                            Some((_, cuts)) if part => Some(cuts),
-                            _ => None,
-                        },
-                        live_rel,
+                        lines,
                         drag_preview: create_preview,
                         resize_preview,
                     },
@@ -1489,6 +1491,7 @@ impl App {
         layout: &SheetLayout,
         area: Rect,
         drop: Option<Drop>,
+        lines: crate::relzone_canvas::RelLines<'_>,
     ) {
         let view = self.view;
         let center = area.center();
@@ -1572,6 +1575,11 @@ impl App {
         crate::topic_text::paint_table_cells(painter, layout, &behind, view.zoom, |r| {
             view.to_screen(center, r)
         });
+
+        // 联系线在分支线和主题下面，与 SVG 导出同序。
+        if zen.is_none() {
+            lines.paint_under(painter, layout, &point, view.zoom);
+        }
 
         // 标注引线和概要均由布局层提供，避免重复画到父主题中心。
         let world = |p| Pos2::ZERO + (p - center - view.pan) / view.zoom;

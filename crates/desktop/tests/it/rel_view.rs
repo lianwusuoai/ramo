@@ -118,9 +118,18 @@ fn end_texts_are_typed_in_a_form_that_shows_the_current_ones() {
 #[test]
 fn hidden_lines_do_not_bend_the_visible_ones() {
     let mut h = harness();
-    let root = root_id(&h);
-    let t: Vec<String> = ["甲", "乙", "丙", "丁"]
-        .map(|n| child(&mut h, &root, n))
+    // 浮动工具栏会盖住交叉点。
+    call(&mut h, "pref.floatingToolbar", json!({"mode": "never"}));
+    // 自由主题排成方阵，两条对角线在空白处交叉。
+    let t: Vec<String> = [(120, 120), (120, 230), (300, 230), (300, 120)]
+        .map(|(x, y)| {
+            let made = call(
+                &mut h,
+                "topic.addFloating",
+                json!({"x": x, "y": y, "title": "点"}),
+            );
+            made["id"].as_str().unwrap().to_string()
+        })
         .to_vec();
     for (a, b, color) in [(0, 2, "#00B050"), (1, 3, "#FF00FF")] {
         let made = call(&mut h, "rel.add", json!({"topic": [t[a], t[b]]}));
@@ -148,4 +157,43 @@ fn hidden_lines_do_not_bend_the_visible_ones() {
     let cut = |h: &Harness<'_, App>| h.state().layout().unwrap().relationships[1].pieces.len();
     ink(&mut h, "gap", "selected");
     assert_eq!(cut(&h), 2, "布局和导出仍按全部联系算");
+}
+
+/// 联系线从主题下面穿过，和导出一样；选中时提到上面来，好看清、好拖。
+#[test]
+fn lines_run_under_topics_like_in_the_export() {
+    let mut h = harness();
+    let root = root_id(&h);
+    let t: Vec<String> = ["甲", "乙", "丙", "丁"]
+        .map(|n| child(&mut h, &root, n))
+        .to_vec();
+    let made = call(&mut h, "rel.add", json!({"topic": [t[0], t[2]]}));
+    let id = &made["id"];
+    let shape = "org.xmind.relationshipShape.straight";
+    call(
+        &mut h,
+        "style.rel.shape",
+        json!({"relationship": id, "value": shape}),
+    );
+    let line = json!({"relationship": id, "color": "#FF00FF", "pattern": "solid", "width": "6"});
+    call(&mut h, "style.rel.line", line);
+    let center = |h: &mut Harness<'_, App>| {
+        let image = h.render().unwrap();
+        let box_ = h.state().topic_screen_rect(&root).unwrap().shrink(3.0);
+        let mut seen = 0;
+        for y in box_.top() as u32..box_.bottom() as u32 {
+            for x in box_.left() as u32..box_.right() as u32 {
+                let p = image.get_pixel(x, y).0;
+                seen += usize::from(p[0] > 200 && p[1] < 60 && p[2] > 200);
+            }
+        }
+        seen
+    };
+    h.state_mut().select(None);
+    h.run();
+    assert!(pixels(&mut h, [255, 0, 255]) > 100, "主题外面看得见");
+    assert_eq!(center(&mut h), 0, "不压在中心主题上");
+    h.state_mut().perform(Action::SelectRelationships);
+    h.run();
+    assert!(center(&mut h) > 100, "选中后提到上面");
 }

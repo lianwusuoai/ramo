@@ -918,6 +918,121 @@ fn paint_dashed_round_rect(painter: &egui::Painter, rect: egui::Rect, radius: f3
     }
 }
 
+/// 画布上要画的联系线。
+#[derive(Clone, Copy)]
+pub struct RelLines<'a> {
+    /// 要画的联系（id 与几何），是布局里的一部分，先后顺序相同。
+    pub rels: &'a [(String, RelGeo)],
+    /// 只显示一部分联系时另算的跳线，和 `rels` 一一对应；`None` 用布局里的。
+    pub jumps: Option<&'a [Vec<mm_layout::Piece>]>,
+    /// 选中的联系：线提到主题上面，一直显示控制点。
+    pub selection: &'a [String],
+    /// 正在拖动的控制点：(联系 id, 控制点 "0"/"1", 指针的文档坐标)。
+    pub live: Option<(&'a str, &'a str, (f32, f32))>,
+}
+
+/// 一条要画的联系和它此刻的样子。
+struct RelLine<'a> {
+    route: &'a mm_layout::Relationship,
+    geo: RelGeo,
+    pieces: Option<&'a [mm_layout::Piece]>,
+    live: bool,
+    /// 选中的或正在拖的，画在主题上面。
+    raised: bool,
+}
+
+impl<'a> RelLines<'a> {
+    fn each(self, layout: &'a SheetLayout) -> impl Iterator<Item = RelLine<'a>> {
+        let mut routes = layout.relationships.iter();
+        self.rels
+            .iter()
+            .enumerate()
+            .map_while(move |(at, (id, geo))| {
+                let route = routes.find(|r| r.id == *id)?;
+                let mut geo = *geo;
+                let live = self.live.filter(|(key, _, _)| key == id);
+                match live {
+                    Some((_, "0", pointer)) => geo.ctrl1 = pointer,
+                    Some((_, _, pointer)) => geo.ctrl2 = pointer,
+                    None => {}
+                }
+                let cut = self.jumps.map_or(Some(&route.pieces), |list| list.get(at));
+                let pieces = cut.filter(|p| !p.is_empty() && live.is_none());
+                Some(RelLine {
+                    route,
+                    geo,
+                    pieces: pieces.map(Vec::as_slice),
+                    live: live.is_some(),
+                    raised: live.is_some() || self.selection.contains(id),
+                })
+            })
+    }
+
+    /// 没选中的联系线：在主题和分支线下面，和导出同序。
+    pub(crate) fn paint_under(
+        self,
+        painter: &egui::Painter,
+        layout: &SheetLayout,
+        point: &impl Fn(f32, f32) -> Pos2,
+        zoom: f32,
+    ) {
+        for line in self.each(layout).filter(|l| !l.raised) {
+            paint_rel_line(painter, &line, point, zoom);
+        }
+    }
+}
+
+/// 线和箭头，不含文字和控制点。
+fn paint_rel_line(
+    painter: &egui::Painter,
+    line: &RelLine<'_>,
+    point: &impl Fn(f32, f32) -> Pos2,
+    zoom: f32,
+) {
+    let RelLine { route, geo: g, .. } = line;
+    let p0 = point(g.end1.0, g.end1.1);
+    let p1 = point(g.ctrl1.0, g.ctrl1.1);
+    let p2 = point(g.ctrl2.0, g.ctrl2.1);
+    let p3 = point(g.end2.0, g.end2.1);
+    let stroke = Stroke::new((g.width * zoom).clamp(0.6, 8.0), c32(g.stroke));
+    let bends = route.bends.as_ref().filter(|_| !line.live);
+    if let Some(pieces) = line.pieces {
+        for piece in pieces {
+            let line: Vec<_> = piece.points.iter().map(|&(x, y)| point(x, y)).collect();
+            if piece.jump || route.pattern == mm_layout::LinePattern::Solid {
+                painter.add(egui::Shape::line(line, stroke));
+            } else {
+                painter.extend(crate::canvas::patterned(&line, route.pattern, stroke));
+            }
+        }
+    } else if bends.is_none() && route.pattern == mm_layout::LinePattern::Solid {
+        painter.add(egui::epaint::CubicBezierShape::from_points_stroke(
+            [p0, p1, p2, p3],
+            false,
+            Color32::TRANSPARENT,
+            stroke,
+        ));
+    } else if route.pattern != mm_layout::LinePattern::None {
+        let points: Vec<_> = match bends {
+            Some(bends) => bends.iter().map(|&(x, y)| point(x, y)).collect(),
+            None => (0..=48)
+                .map(|i| {
+                    let (x, y) = g.point_at(i as f32 / 48.);
+                    point(x, y)
+                })
+                .collect(),
+        };
+        painter.extend(crate::canvas::patterned(&points, route.pattern, stroke));
+    }
+    for part in &route.arrows {
+        painter.add(egui::Shape::convex_polygon(
+            part.iter().map(|&(x, y)| point(x, y)).collect(),
+            c32(g.stroke),
+            Stroke::NONE,
+        ));
+    }
+}
+
 /// 上层绘制里随交互变化的部分：当前选中的专区、要画的关系线、正在拖的控制点和预览框。
 pub struct OverlayState<'a> {
     pub boundaries: &'a [BoundaryGeo],
@@ -925,14 +1040,7 @@ pub struct OverlayState<'a> {
     pub zone_selection: Option<&'a str>,
     /// 选中的外框 id，描一圈强调色。
     pub boundary_selection: Option<&'a str>,
-    /// 选中的关系线，一直显示控制点。
-    pub rel_selection: &'a [String],
-    /// 要画的关系线（id 与几何）。
-    pub rels: &'a [(String, RelGeo)],
-    /// 只显示一部分联系时另算的跳线，和 `rels` 一一对应；`None` 用布局里的。
-    pub jumps: Option<&'a [Vec<mm_layout::Piece>]>,
-    /// 正在拖动的控制点：(关系线 id, 控制点 "0"/"1", 指针的文档坐标)。
-    pub live_rel: Option<(&'a str, &'a str, (f32, f32))>,
+    pub lines: RelLines<'a>,
     /// 正在拖出新专区时的预览框（屏幕坐标）。
     pub drag_preview: Option<egui::Rect>,
     /// 正在缩放专区时的预览 (x, y, w, h)，文档坐标。
@@ -954,74 +1062,20 @@ pub fn paint_overlay(
         boundaries,
         zone_selection,
         boundary_selection,
-        rel_selection,
-        rels,
-        jumps,
-        live_rel,
+        lines,
         drag_preview,
         resize_preview,
     } = *state;
-    // 关系线：三次贝塞尔，颜色宽度来自样式（默认与 SVG 一致）。
-    // `rels` 是布局里的一部分（可能只显示选中主题的），先后顺序相同。
-    let mut routes = layout.relationships.iter();
-    for (at, (id, geo)) in rels.iter().enumerate() {
-        let Some(route) = routes.find(|r| r.id == *id) else {
-            break;
-        };
-        let mut g = *geo;
-        if let Some((live_id, point_key, pointer)) = live_rel
-            && live_id == id
-        {
-            if point_key == "0" {
-                g.ctrl1 = pointer;
-            } else {
-                g.ctrl2 = pointer;
-            }
+    // 联系线本身多半已经画在主题下面；选中的提到上面来。文字和控制点总在最上面。
+    for line in lines.each(layout) {
+        if line.raised {
+            paint_rel_line(painter, &line, &point, zoom);
         }
+        let RelLine { route, geo: g, .. } = &line;
         let p0 = point(g.end1.0, g.end1.1);
         let p1 = point(g.ctrl1.0, g.ctrl1.1);
         let p2 = point(g.ctrl2.0, g.ctrl2.1);
         let p3 = point(g.end2.0, g.end2.1);
-        let stroke = Stroke::new((g.width * zoom).clamp(0.6, 8.0), c32(g.stroke));
-        let live = live_rel.is_some_and(|(key, _, _)| key == id);
-        let bends = route.bends.as_ref().filter(|_| !live);
-        let pieces = jumps.map_or(Some(&route.pieces), |list| list.get(at));
-        let pieces = pieces.filter(|p| !p.is_empty() && !live);
-        if let Some(pieces) = pieces {
-            for piece in pieces {
-                let line: Vec<_> = piece.points.iter().map(|&(x, y)| point(x, y)).collect();
-                if piece.jump || route.pattern == mm_layout::LinePattern::Solid {
-                    painter.add(egui::Shape::line(line, stroke));
-                } else {
-                    painter.extend(crate::canvas::patterned(&line, route.pattern, stroke));
-                }
-            }
-        } else if bends.is_none() && route.pattern == mm_layout::LinePattern::Solid {
-            painter.add(egui::epaint::CubicBezierShape::from_points_stroke(
-                [p0, p1, p2, p3],
-                false,
-                Color32::TRANSPARENT,
-                stroke,
-            ));
-        } else if route.pattern != mm_layout::LinePattern::None {
-            let points: Vec<_> = match bends {
-                Some(bends) => bends.iter().map(|&(x, y)| point(x, y)).collect(),
-                None => (0..=48)
-                    .map(|i| {
-                        let (x, y) = g.point_at(i as f32 / 48.);
-                        point(x, y)
-                    })
-                    .collect(),
-            };
-            painter.extend(crate::canvas::patterned(&points, route.pattern, stroke));
-        }
-        for part in &route.arrows {
-            painter.add(egui::Shape::convex_polygon(
-                part.iter().map(|&(x, y)| point(x, y)).collect(),
-                c32(g.stroke),
-                Stroke::NONE,
-            ));
-        }
         for (title, rect) in route.texts() {
             let at = point(rect.x + rect.w / 2., rect.center_y());
             painter.rect_filled(
@@ -1042,7 +1096,7 @@ pub fn paint_overlay(
             let delta = (p - point(0., 0.)) / zoom;
             g.hit((delta.x, delta.y), 7. / zoom) || p.distance(p1) < 12. || p.distance(p2) < 12.
         });
-        if !hovering && !rel_selection.contains(id) && !live {
+        if !hovering && !line.raised {
             continue;
         }
         for ctrl in [g.ctrl1, g.ctrl2] {

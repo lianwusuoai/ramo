@@ -230,3 +230,31 @@ fn crossing_relationships_jump_over_each_other() {
     ok(&mut s, "rel.jumps", json!({"style": "none"}));
     assert!(s.doc().content_eq(&before));
 }
+
+/// 直线联系没有手动控制点时，两端落在两个主题中心的连线上，不绕到背面；
+/// 拖过控制点的照拖的方向来。
+#[test]
+fn a_straight_relationship_leaves_and_arrives_on_the_facing_sides() {
+    let mut s = Session::blank_seeded(25);
+    let ids = crossing_lines(&mut s);
+    let line = |s: &Session, i: usize| layout0(s).relationships[i].clone();
+    for i in [0, 1] {
+        let r = line(&s, i);
+        let [(ax, ay), (bx, by)] = r.centers;
+        for (x, y) in [r.points[0], r.points[3]] {
+            let off = (bx - ax) * (y - ay) - (by - ay) * (x - ax);
+            assert!(
+                off.abs() / (bx - ax).hypot(by - ay) < 0.1,
+                "端点偏离连线：{r:?}"
+            );
+            assert!(
+                x > ax.min(bx) && x < ax.max(bx),
+                "端点在两个中心之间：{r:?}"
+            );
+        }
+    }
+    let drag = json!({"relationship": ids[0], "point": "0", "x": 0.0, "y": 300.0});
+    ok(&mut s, "rel.dragControlPoint", drag);
+    let r = line(&s, 0);
+    assert!((r.points[0].0 - r.centers[0].0).abs() < 0.1 && r.points[0].1 > r.centers[0].1);
+}
