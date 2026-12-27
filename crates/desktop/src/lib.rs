@@ -619,6 +619,7 @@ pub struct App {
     layout_day: Option<u64>,
     /// 每次换文档加一，因为不同文档的版本号可能相同。
     epoch: u64,
+    bookmark_cache: organize_window::BookmarkCache,
     frames: u64,
     /// 下一帧把这个主题移到画面中间。
     reveal: Option<String>,
@@ -784,6 +785,7 @@ impl App {
             layout_stamp: None,
             layout_day: None,
             epoch: 0,
+            bookmark_cache: Default::default(),
             frames: 0,
             reveal: None,
             center_root: true,
@@ -3166,6 +3168,7 @@ impl App {
             self.relationship_selection(ui);
             self.summary_handles(ui);
             self.collab_bar(ui);
+            self.bookmark_bar(ui);
             self.branch_bar(ui);
             if self.focus_branch.is_none() {
                 self.highlight_bar(ui);

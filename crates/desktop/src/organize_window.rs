@@ -10,6 +10,14 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+/// 只在切换导图、画布或修订号变化时重建，避免每帧重新遍历整张图。
+#[derive(Default)]
+pub(super) struct BookmarkCache {
+    stamp: Option<(u64, u64, usize)>,
+    items: Vec<(String, String, String)>,
+}
+struct DragMark((u64, u64, usize), String);
+
 /// 记多少步。
 const STEPS: usize = 100;
 
@@ -226,6 +234,97 @@ impl App {
         self.jump_to(topic);
     }
 
+    pub(super) fn bookmark_bar(&mut self, ui: &mut egui::Ui) {
+        if !self.session.view().bookmark_bar {
+            self.bookmark_cache = BookmarkCache::default();
+            return;
+        }
+        let stamp = (self.epoch, self.session.doc().revision(), self.sheet);
+        if self.bookmark_cache.stamp != Some(stamp) {
+            self.bookmark_cache.stamp = Some(stamp);
+            self.bookmark_cache.items = self
+                .session
+                .sheet_bookmarks(self.sheet)
+                .iter()
+                .filter_map(|item| {
+                    let name = crate::listed_title(item["name"].as_str()?);
+                    let short = if name.chars().nth(22).is_some() {
+                        format!("{}…", name.chars().take(21).collect::<String>())
+                    } else {
+                        name.clone()
+                    };
+                    Some((item["topic"].as_str()?.to_owned(), short, name))
+                })
+                .collect();
+        }
+        let selected = self.selected_id();
+        let editable = self.editable();
+        let mut go = None;
+        let mut step: Option<Step> = None;
+        egui::Panel::top("bookmark_bar").show(ui, |ui| {
+            ui.horizontal(|ui| {
+                if ui.small_button("×").on_hover_text(tr("关闭")).clicked() {
+                    step = Some(("bookmark.bar", json!({"enabled":false})));
+                }
+                if ui.button(tr("书签")).clicked() {
+                    self.perform(crate::Action::Bookmarks);
+                }
+                ui.separator();
+                egui::ScrollArea::horizontal()
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        for (id, short, name) in &self.bookmark_cache.items {
+                            let mut button = egui::Button::new(short.as_str())
+                                .selected(selected.as_ref() == Some(id));
+                            if editable {
+                                button = button.sense(egui::Sense::click_and_drag());
+                            }
+                            let r = ui.add(button).on_hover_text(name);
+                            if r.clicked() {
+                                go = Some(id.clone());
+                            }
+                            if !editable {
+                                continue;
+                            }
+                            if r.drag_started() {
+                                r.dnd_set_drag_payload(DragMark(stamp, id.clone()));
+                            }
+                            if let Some(drag) = r.dnd_hover_payload::<DragMark>()
+                                && drag.0 == stamp
+                                && &drag.1 != id
+                            {
+                                let after = ui
+                                    .input(|i| i.pointer.hover_pos())
+                                    .is_some_and(|p| p.x >= r.rect.center().x);
+                                let x = if after {
+                                    r.rect.right() + 1.
+                                } else {
+                                    r.rect.left() - 1.
+                                };
+                                ui.painter().vline(
+                                    x,
+                                    r.rect.y_range(),
+                                    egui::Stroke::new(2., ui.visuals().selection.bg_fill),
+                                );
+                                if r.dnd_release_payload::<DragMark>().is_some() {
+                                    step = Some((
+                                        "bookmark.move",
+                                        json!({"topic":drag.1,"target":id,"after":after}),
+                                    ));
+                                }
+                            }
+                        }
+                    });
+            });
+        });
+        if let Some((id, args)) = step {
+            self.run(id, args);
+        }
+        if let Some(id) = go {
+            self.go_topic(&id);
+        }
+    }
+
     fn bookmarks(&mut self, ctx: &egui::Context, renaming: &mut Option<(String, String)>) -> bool {
         let list = self.session.bookmarks();
         let editable = self.editable();
@@ -237,8 +336,12 @@ impl App {
             .id(egui::Id::unique("bookmarks"))
             .default_pos(crate::theme::BELOW_BARS)
             .open(&mut open)
-            .default_width(300.0)
+            .default_width(342.0)
             .show(ctx, |ui| {
+                let mut enabled = self.session.view().bookmark_bar;
+                if ui.checkbox(&mut enabled, tr("常驻书签栏")).changed() {
+                    step = Some(("bookmark.bar", json!({"enabled":enabled})));
+                }
                 let has_home = self.session.home_view(self.sheet).is_some();
                 ui.horizontal_wrapped(|ui| {
                     if ui
@@ -338,6 +441,10 @@ impl App {
             });
         if let Some((id, args)) = step {
             self.run(id, args);
+            // 书签窗口默认在左上，打开书签栏后收起窗口，免得盖住新出现的按钮。
+            if id == "bookmark.bar" && self.session.view().bookmark_bar {
+                return false;
+            }
         }
         if let Some(id) = go {
             self.go_topic(&id);

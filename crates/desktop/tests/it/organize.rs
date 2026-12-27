@@ -790,3 +790,56 @@ fn home_view_buttons_and_agent_restore_the_same_view() {
     press_button(&mut h, "清除主页视图");
     assert!(h.state().session().home_view(0).is_none());
 }
+
+#[test]
+fn bookmark_bar_click_drag_and_undo() {
+    let mut h = harness();
+    let r = root_id(&h);
+    let a = add(&mut h, &r, "前言");
+    let b = add(&mut h, &r, "调查结果");
+    for (id, name) in [(&a, "第一部分"), (&b, "第二部分")] {
+        run(&mut h, "bookmark.set", json!({"topic":id,"name":name}));
+    }
+    open(&mut h, Action::Bookmarks);
+    h.get_by_label("常驻书签栏").click();
+    h.run_steps(5);
+    shot(&mut h, "bar-before");
+    press_button(&mut h, "第一部分");
+    assert_eq!(h.state().selected(), Some(a.as_str()));
+    let from = h
+        .get_by_role_and_label(Role::Button, "第二部分")
+        .rect()
+        .center();
+    let to = h
+        .get_by_role_and_label(Role::Button, "第一部分")
+        .rect()
+        .center()
+        - egui::vec2(10., 0.);
+    drag_canvas(&mut h, from, to, Modifiers::NONE);
+    h.run_steps(5);
+    assert_eq!(h.state().session().bookmarks()[0]["topic"], b);
+    assert!(
+        h.get_by_role_and_label(Role::Button, "第一部分")
+            .rect()
+            .center()
+            .x
+            > from.x - 5.
+    );
+    shot(&mut h, "bookmarks-bar");
+    run(&mut h, "edit.undo", json!({}));
+    h.run_steps(5);
+    assert_eq!(h.state().session().bookmarks()[0]["topic"], a);
+    assert!(
+        h.get_by_role_and_label(Role::Button, "第一部分")
+            .rect()
+            .center()
+            .x
+            < from.x - 5.
+    );
+    run(&mut h, "bookmark.bar", json!({"enabled":false}));
+    h.run_steps(5);
+    assert!(
+        h.query_by_role_and_label(Role::Button, "第一部分")
+            .is_none()
+    );
+}

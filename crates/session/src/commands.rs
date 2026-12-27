@@ -2030,6 +2030,28 @@ static REGISTRY: &[CommandSpec] = &[
         run: bookmark::set,
     },
     CommandSpec {
+        id: "bookmark.bar",
+        title: "显示或隐藏当前标签页的书签栏，不改文件",
+        effect: Effect::View,
+        params: &[ENABLED],
+        run: bookmark::bar,
+    },
+    CommandSpec {
+        id: "bookmark.move",
+        title: "移动同一画布内的书签，不改变主题顺序",
+        effect: Effect::Edit,
+        params: &[
+            TOPIC,
+            req("target", ParamKind::Topic, "参照书签的主题 ID"),
+            opt(
+                "after",
+                ParamKind::Bool,
+                "true 放在参照书签后面，默认放在前面",
+            ),
+        ],
+        run: bookmark::move_mark,
+    },
+    CommandSpec {
         id: "bookmark.setHome",
         title: "将画布位置和缩放存为主页视图，或清除主页",
         effect: Effect::Edit,

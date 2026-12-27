@@ -1135,3 +1135,4 @@ Mermaid (.mmd)…	Mermaid (.mmd)…	Mermaid (.mmd)…
 标题有 {count} 个字，选的范围 {start} 到 {end} 不对	標題有 {count} 個字，選擇的範圍 {start} 到 {end} 不正確	The title has {count} characters. The range from {start} to {end} is invalid
 请提供有效的画布位置和缩放比例	請提供有效的畫布位置和縮放比例	Specify a valid canvas position and zoom level
 这张画布还没有主页视图	這張畫布還沒有首頁檢視	This sheet has no home view
+请选同一张画布里的两个书签	請選同一張畫布裡的兩個書籤	Choose two bookmarks on the same sheet

@@ -1411,3 +1411,71 @@ fn home_view_is_saved_per_sheet_and_clears_without_residue() {
     assert!(run(&mut newer, "bookmark.setHome", json!({"clear":true})).is_err());
     assert!(newer.doc().content_eq(&before));
 }
+
+#[test]
+fn bookmark_bar_order_per_sheet_undo_and_reopen() {
+    let mut s = Session::blank_seeded(1);
+    let r = root(&mut s, 0);
+    let a = add(&mut s, &r, "甲");
+    let b = add(&mut s, &r, "乙");
+    let c = add(&mut s, &r, "丙");
+    ok(&mut s, "sheet.add", json!({}));
+    let second = root(&mut s, 1);
+    for id in [&a, &b, &c, &second] {
+        ok(&mut s, "bookmark.set", json!({"topic":id}));
+    }
+    let initial = s.doc().clone();
+    assert_eq!(ok(&mut s, "bookmark.bar", json!({}))["enabled"], true);
+    assert!(s.doc().content_eq(&initial));
+    for target in [&r, &second] {
+        assert!(run(&mut s, "bookmark.move", json!({"topic":a,"target":target})).is_err());
+    }
+    let order = |s: &Session| {
+        s.bookmarks()
+            .iter()
+            .map(|m| m["topic"].clone())
+            .collect::<Vec<_>>()
+    };
+    let changed = json!({"topic":a,"target":c,"after":true});
+    assert_eq!(
+        ok(&mut s, "bookmark.move", changed.clone())["changed"],
+        true
+    );
+    assert_eq!(ok(&mut s, "bookmark.move", changed)["changed"], false);
+    assert_eq!(
+        order(&s),
+        [b.as_str(), c.as_str(), a.as_str(), second.as_str()]
+    );
+    ok(&mut s, "edit.undo", json!({}));
+    assert!(s.doc().content_eq(&initial));
+    ok(&mut s, "edit.redo", json!({}));
+    let path = folder("bookmark-order").join("test.xmind");
+    ok(&mut s, "file.saveAs", json!({"path":path}));
+    let mut s = Session::open(&path).unwrap();
+    assert_eq!(
+        order(&s),
+        [b.as_str(), c.as_str(), a.as_str(), second.as_str()]
+    );
+    ok(&mut s, "bookmark.move", json!({"topic":a,"target":b}));
+    assert!(s.doc().content_eq(&initial));
+    ok(&mut s, "bookmark.move", json!({"topic":c,"target":b}));
+    ok(&mut s, "bookmark.set", json!({"topic":a,"on":false}));
+    assert_eq!(order(&s), [c.as_str(), b.as_str(), second.as_str()]);
+    let mut newer = from_content(
+        r#"[{"id":"s","class":"sheet","extensions":[{"provider":"ramo.bookmarkOrder","content":{"new":true}}],"rootTopic":{"id":"r","title":"根"}}]"#,
+    );
+    let child = add(&mut newer, "r", "子");
+    for id in ["r", &child] {
+        ok(&mut newer, "bookmark.set", json!({"topic":id}));
+    }
+    let before = newer.doc().clone();
+    assert!(
+        run(
+            &mut newer,
+            "bookmark.move",
+            json!({"topic":child,"target":"r"})
+        )
+        .is_err()
+    );
+    assert!(newer.doc().content_eq(&before));
+}

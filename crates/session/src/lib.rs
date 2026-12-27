@@ -92,6 +92,7 @@ pub struct ViewState {
     pub rel_view: &'static str,
     /// 加粗选中主题到中心的那条路。
     pub path_highlight: bool,
+    pub bookmark_bar: bool,
     pub sheet_bar: bool,
     pub gantt_open: bool,
     /// 打开着的看板按什么分列。
@@ -147,6 +148,7 @@ impl Default for ViewState {
             smart_guideline: true,
             rel_view: "all",
             path_highlight: false,
+            bookmark_bar: false,
             sheet_bar: true,
             gantt_open: false,
             kanban: None,
