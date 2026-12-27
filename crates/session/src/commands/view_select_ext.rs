@@ -1,14 +1,12 @@
 //! 鱼骨图结构、高级选择、视图过滤与侧边/主页资源面板命令（Module 8）：
-//! `structure.fishbone`、`select.boundaries`、`select.equations`、`view.filter`、
+//! `structure.fishbone`、`select.boundaries`、`select.equations`、
 //! `view.formatPanel.pitch`、`view.formatPanel.skeleton`、`view.stickerPanel`、
 //! `view.illustrationPanel`、`home.templates`、`home.library`
 
-use super::{Args, flag, format_panel, id_of, sheet, text, topic};
+use super::{Args, format_panel, id_of, sheet, text, topic};
 use crate::{CanvasSelection, CommandError, Session};
 use mm_model::Op;
 use serde_json::{Value, json};
-
-const VIEW_FILTER_KEY: &str = "viewFilterState";
 
 /// 1. `structure.fishbone`：鱼骨图（头向左/头向右）。
 pub(super) fn structure_fishbone(
@@ -137,92 +135,6 @@ pub(super) fn select_equations(session: &mut Session, args: &Args) -> Result<Val
         "sheetIndex": sheet_idx,
         "count": topics.len(),
         "topics": topics,
-    }))
-}
-
-/// 4. `view.filter`：按标签、标记或任务状态过滤/高亮画布主题。
-pub(super) fn view_filter(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
-    let sheet_idx = sheet(session, args)?;
-    if flag(args, "clear") == Some(true) {
-        let cleared = json!({ "active": false, "criteria": {} });
-        session.set_preference(VIEW_FILTER_KEY, cleared)?;
-        return Ok(json!({
-            "sheetIndex": sheet_idx,
-            "active": false,
-            "count": 0,
-            "topics": [],
-        }));
-    }
-
-    let label = text(args, "label");
-    let marker = text(args, "marker");
-    let task_status = text(args, "taskStatus");
-    if let Some(status) = task_status
-        && !matches!(status, "todo" | "done" | "cancelled" | "any")
-    {
-        return Err(CommandError::BadArgs(format!(
-            "taskStatus 仅支持 todo/done/cancelled/any，收到 {status}"
-        )));
-    }
-    let has_criteria = label.is_some() || marker.is_some() || task_status.is_some();
-
-    let doc = session.doc();
-    let root = doc.sheets()[sheet_idx].root;
-    let mut matched = Vec::new();
-    if has_criteria {
-        for key in doc.walk(root) {
-            let Some(t) = doc.topic(key) else {
-                continue;
-            };
-            let label_ok = label.is_none_or(|wanted| {
-                t.extra
-                    .get("labels")
-                    .and_then(Value::as_array)
-                    .is_some_and(|arr| arr.iter().any(|v| v.as_str() == Some(wanted)))
-            });
-            let marker_ok = marker.is_none_or(|wanted| {
-                t.extra
-                    .get("markers")
-                    .and_then(Value::as_array)
-                    .is_some_and(|arr| {
-                        arr.iter()
-                            .any(|v| v.get("markerId").and_then(Value::as_str) == Some(wanted))
-                    })
-            });
-            let task_ok = task_status.is_none_or(|wanted| {
-                t.extra
-                    .get("extensions")
-                    .and_then(Value::as_array)
-                    .and_then(|exts| {
-                        exts.iter().find(|e| {
-                            e.get("provider").and_then(Value::as_str) == Some("org.xmind.ui.task")
-                        })
-                    })
-                    .and_then(|e| e.pointer("/content/status").and_then(Value::as_str))
-                    .is_some_and(|st| wanted == "any" || st == wanted)
-            });
-            if label_ok && marker_ok && task_ok {
-                matched.push(t.id.clone());
-            }
-        }
-    }
-
-    let criteria = json!({
-        "label": label,
-        "marker": marker,
-        "taskStatus": task_status,
-    });
-    session.set_preference(
-        VIEW_FILTER_KEY,
-        json!({ "active": has_criteria, "criteria": criteria }),
-    )?;
-
-    Ok(json!({
-        "sheetIndex": sheet_idx,
-        "active": has_criteria,
-        "criteria": criteria,
-        "count": matched.len(),
-        "topics": matched,
     }))
 }
 

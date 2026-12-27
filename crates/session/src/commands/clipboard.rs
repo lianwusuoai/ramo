@@ -13,6 +13,9 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+/// 一次粘到多处时，新主题总数的上限。
+const MAX_PASTED: usize = 100_000;
+
 fn snapshot(s: &Session, args: &Args) -> Result<TopicClipboard, CommandError> {
     snapshot_keys(s, super::topic_edit::targets(s, args)?, false)
 }
@@ -267,8 +270,23 @@ pub(crate) fn rewrite_xap_uris(value: &mut Value, uri_map: &HashMap<String, Stri
     }
 }
 
+/// 一次粘到多个主题下面，每处各一份，一次撤销。
 pub(super) fn paste(s: &mut Session, args: &Args) -> Result<Value, CommandError> {
-    let parent = super::required_topic(s, args, "topic")?;
+    let parents = super::topic_edit::targets(s, args)?;
+    let size = s.topic_clipboard.as_ref().map_or(0, |c| c.nodes.len());
+    if parents.len() > 1 && size.saturating_mul(parents.len()) > MAX_PASTED {
+        return Err(CommandError::BadArgs(format!(
+            "一次最多粘贴 {MAX_PASTED} 个主题，请少选几个位置"
+        )));
+    }
+    let mut ids: Vec<String> = Vec::new();
+    for parent in parents {
+        ids.extend(paste_under(s, parent)?);
+    }
+    Ok(json!({ "ids": ids }))
+}
+
+fn paste_under(s: &mut Session, parent: TopicKey) -> Result<Vec<String>, CommandError> {
     let t = s
         .doc()
         .topic(parent)
@@ -308,8 +326,7 @@ pub(super) fn paste(s: &mut Session, args: &Args) -> Result<Value, CommandError>
             index: orig_len + i,
         })?;
     }
-    let json_ids: Vec<String> = ids.iter().map(|k| super::id_of(s, *k)).collect();
-    Ok(json!({"ids": json_ids}))
+    Ok(ids.iter().map(|k| super::id_of(s, *k)).collect())
 }
 
 /// 把快照物化为未接入文档的主题副本。返回根主题键与「旧 ID → 新 ID」重映射表

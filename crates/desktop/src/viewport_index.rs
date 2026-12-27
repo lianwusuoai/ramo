@@ -43,7 +43,7 @@ fn extent(shape: &Connector) -> Rect {
 impl ViewportIndex {
     pub fn build(layout: &SheetLayout) -> Self {
         let mut images = Vec::new();
-        let mut hidden_topics = layout.skipped_aux + layout.zone_hidden;
+        let mut hidden_topics = layout.skipped_aux + layout.zone_hidden + layout.filtered_out;
         let nodes = layout
             .nodes
             .chunks(BLOCK)

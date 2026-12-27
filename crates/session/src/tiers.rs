@@ -139,14 +139,10 @@ const FIELD_ONLY_NOTE: &str = "只写文件字段：原版 Xmind 打开能看到
 
 /// 只把原版认识的字段写进文件、本软件自己还不显示效果的命令。
 const FIELD_ONLY: &[&str] = &[
-    "app.hide",
-    "app.hideOthers",
     "app.quitKeepWindows",
-    "app.showAll",
     "pref.autoOpenAgent",
     "pref.toolbarEffect",
     "pref.watermark",
-    "pref.weekStart",
     "window.tile",
 ];
 

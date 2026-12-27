@@ -7,7 +7,7 @@
 use super::fields::{Owner, set_field};
 use super::{Args, flag, id_of, required_topic, sheet, text, topic, write_export};
 use crate::{CommandError, Session};
-use mm_format_xmind::{DEFAULT_STRUCTURE, root_topic_extra, sheet_extra};
+use mm_format_xmind::sheet_extra;
 use mm_import::{MAX_INPUT_BYTES, Outline};
 use mm_model::{Op, Sheet, Topic, TopicKey};
 use serde_json::{Map, Value, json};
@@ -28,32 +28,16 @@ pub(super) fn read_bounded(path: &Path) -> Result<Vec<u8>, CommandError> {
     Ok(bytes)
 }
 
-fn insert_outline_sheet(
+pub(super) fn insert_outline_sheet(
     session: &mut Session,
     outline: &Outline,
     sheet_title: String,
 ) -> Result<Value, CommandError> {
-    let mut has_children = vec![false; outline.nodes.len()];
-    for node in &outline.nodes {
-        if let Some(f) = node.parent.and_then(|p| has_children.get_mut(p)) {
-            *f = true;
-        }
-    }
+    let has_children = super::outline_build::parents(outline);
     let mut keys: Vec<TopicKey> = Vec::with_capacity(outline.nodes.len());
     for (i, node) in outline.nodes.iter().enumerate() {
-        let mut t = Topic::new(String::new(), Some(node.title.clone()));
-        if i == 0 {
-            t.structure = Some(DEFAULT_STRUCTURE.into());
-            t.extra = root_topic_extra();
-        }
-        t.folded = node.folded && has_children.get(i).copied().unwrap_or(false);
-        if let Some(content) = &node.note {
-            t.extra
-                .insert("notes".into(), json!({ "plain": { "content": content } }));
-        }
-        if let Some(link) = &node.link {
-            t.extra.insert("href".into(), Value::String(link.clone()));
-        }
+        let above = has_children.get(i).copied().unwrap_or(false);
+        let t = super::outline_build::topic_of(node, i == 0, above);
         let key = session.new_detached(t)?;
         if let Some(parent) = node.parent {
             let parent_key = keys
@@ -1283,12 +1267,72 @@ pub(super) fn drag_folder(session: &mut Session, args: &Args) -> Result<Value, C
 }
 
 /// 9. `import.pasteContent`：粘贴外部缩进文本或图片生成主题子树（一步撤销）。
+///
+/// `parent` 可以是一组主题，每个下面各放一份。
 pub(super) fn paste_content(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
-    let parent_key = required_topic(session, args, "parent")?;
+    let mut chosen = Args::new();
+    if let Some(parent) = args.get("parent") {
+        chosen.insert("topic".into(), parent.clone());
+    }
+    let parents = super::topic_edit::targets(session, &chosen)?;
+    let Some((&first, others)) = parents.split_first() else {
+        return Err(CommandError::BadArgs("缺少主题".into()));
+    };
+    let mut result = paste_content_under(session, first, args)?;
+    let mut created = result["created"].as_array().cloned().unwrap_or_default();
+    let mut count = result["count"].as_u64().unwrap_or(0);
+    // 图片只装进文件一次，后面各处引用同一份。
+    let image = created
+        .first()
+        .and_then(Value::as_str)
+        .and_then(|id| session.doc().find(id))
+        .and_then(|k| session.doc().topic(k)?.extra.get("image").cloned())
+        .filter(|_| args.contains_key("image"));
+    let mut again = args.clone();
+    if let Some(src) = image.as_ref().and_then(|i| i.get("src")) {
+        again.insert("image".into(), src.clone());
+    }
+    for &parent in others {
+        let more = paste_content_under(session, parent, &again)?;
+        let more_ids = more["created"].as_array().cloned().unwrap_or_default();
+        let top = more_ids.first().and_then(Value::as_str);
+        if let (Some(image), Some(key)) = (&image, top.and_then(|id| session.doc().find(id))) {
+            set_field(session, Owner::Topic(key), "image", Some(image.clone()))?;
+        }
+        created.extend(more_ids);
+        count += more["count"].as_u64().unwrap_or(0);
+        if created.len() > mm_import::MAX_TOPICS {
+            return Err(CommandError::BadArgs(format!(
+                "一次最多粘贴 {} 个主题，请少选几个位置",
+                mm_import::MAX_TOPICS
+            )));
+        }
+    }
+    result["created"] = json!(created);
+    result["count"] = json!(count);
+    Ok(result)
+}
+
+fn paste_content_under(
+    session: &mut Session,
+    parent_key: TopicKey,
+    args: &Args,
+) -> Result<Value, CommandError> {
     let raw_text = text(args, "text");
     let image_src = text(args, "image");
-    if raw_text.is_none() && image_src.is_none() {
-        return Err(CommandError::BadArgs("text 和 image 至少提供一个".into()));
+    let html = text(args, "html").filter(|h| !h.trim().is_empty());
+    if raw_text.is_none() && image_src.is_none() && html.is_none() {
+        return Err(CommandError::BadArgs(
+            "text、html 和 image 至少提供一个".into(),
+        ));
+    }
+    if let Some(html) = html
+        && image_src.is_none()
+        && text(args, "table").is_none()
+        && raw_text.and_then(super::table::rows).is_none()
+        && let Some(done) = paste_html(session, parent_key, html, raw_text.is_none())?
+    {
+        return Ok(done);
     }
 
     let mut created_ids = Vec::new();
@@ -1429,6 +1473,36 @@ pub(super) fn paste_content(session: &mut Session, args: &Args) -> Result<Value,
         "imageNote": image_note,
         "clipboardNote": "系统剪贴板读取属平台层：桌面应用经 paste-content hook 传内容；引擎侧接受 text/image 参数，headless 环境如实无系统剪贴板",
     }))
+}
+
+/// 按网页格式粘贴。`always` 为假时，网页里没有层级、链接和格式就返回 `None`，
+/// 改按纯文本处理：代码编辑器也会带网页格式，但只有颜色，缩进要看纯文本才知道。
+fn paste_html(
+    session: &mut Session,
+    parent: TopicKey,
+    html: &str,
+    always: bool,
+) -> Result<Option<Value>, CommandError> {
+    let (outline, single) = mm_import::html(html, "")?;
+    let base = usize::from(!single);
+    let richer = outline.nodes.iter().skip(base).any(|n| {
+        n.depth > base
+            || n.link.is_some()
+            || n.note.is_some()
+            || n.todo.is_some()
+            || !n.spans.is_empty()
+    });
+    if outline.nodes.len() <= base || !(richer || always) {
+        return Ok(None);
+    }
+    let (tops, count) = super::outline_build::insert_under(session, parent, &outline, single)?;
+    let created: Vec<String> = tops.iter().map(|&k| id_of(session, k)).collect();
+    Ok(Some(json!({
+        "parent": id_of(session, parent),
+        "created": created,
+        "count": count,
+        "from": "html",
+    })))
 }
 
 /// 10. `export.customTheme`：导出当前画布风格为 `.xtheme` JSON 文件。

@@ -318,7 +318,18 @@ pub(super) fn part(session: &mut Session, args: &Args) -> Result<Value, CommandE
 /// `topic.markdown`：整个标题按 Markdown 写。块级的写法（标题、列表）不解释，照字面显示。
 pub(super) fn markdown(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
     let key = required_topic(session, args, "topic")?;
-    let spans = mm_import::inline(text(args, "markdown").unwrap_or_default());
+    let raw = text(args, "markdown").unwrap_or_default();
+    let source = if super::flag(args, "parseTags") == Some(true) {
+        let Some(source) = super::title_tags::apply(session, args, raw)? else {
+            return Ok(
+                json!({"changed":true,"title":topic_of(session,key)?.title_str(),"markdown":session.title_markdown(key)}),
+            );
+        };
+        source
+    } else {
+        raw
+    };
+    let spans = mm_import::inline(source);
     let title: String = spans.iter().map(|s| s.text.as_str()).collect();
     // 颜色、字号这些 Markdown 写不出的，文字没动过的部分照旧留着。
     let text_changed = topic_of(session, key)?.title_str() != title;
@@ -474,4 +485,40 @@ pub(super) fn toggle_details(s: &mut Session, args: &Args) -> Result<Value, Comm
         Some(Value::Object(o)),
     )?;
     Ok(json!({"changed":changed,"collapsed":collapsed}))
+}
+
+/// 命中范围按原文的字节计算。单次扫描替换，区间外逐字保留原样式及链接。
+pub(super) fn replace_ranges(
+    session: &mut Session,
+    key: TopicKey,
+    edits: &[std::ops::Range<usize>],
+    replacement: &str,
+) -> Result<(), CommandError> {
+    let topic = topic_of(session, key)?;
+    let text = topic.title_str();
+    if let Some(runs) = topic.extra.get("attributedTitle").and_then(Value::as_array)
+        && !runs.is_empty()
+        && !runs
+            .iter()
+            .filter_map(|v| v.get("text")?.as_str())
+            .flat_map(str::chars)
+            .eq(text.chars())
+    {
+        return Err(unknown_shape("attributedTitle"));
+    }
+    let mut rich = Rich::of(topic)?;
+    let mut out = Vec::new();
+    let (mut byte, mut at) = (0, 0);
+    for r in edits {
+        let first = at + text[byte..r.start].chars().count();
+        out.extend_from_slice(&rich.chars[at..first]);
+        let style = rich.chars[first].1;
+        out.extend(replacement.chars().map(|c| (c, style)));
+        at = first + text[r.clone()].chars().count();
+        byte = r.end;
+    }
+    out.extend_from_slice(&rich.chars[at..]);
+    rich.chars = out;
+    rich.save(session, key)?;
+    Ok(())
 }

@@ -116,6 +116,7 @@ impl App {
         egui::Area::new(egui::Id::unique("notices"))
             .anchor(egui::Align2::RIGHT_BOTTOM, [-16.0, -44.0])
             .show(ctx, |ui| {
+                self.damaged_notice(ui);
                 self.changed_file_notice(ui);
                 self.auto_save_offer(ui);
                 self.new_version_notice(ui);

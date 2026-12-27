@@ -170,6 +170,19 @@ pub fn parse_svg(svg: &str) -> Result<usvg::Tree, String> {
         .map_err(|e| format!("SVG 解析失败: {e}"))
 }
 
+/// 仅处理千枝刚生成的 SVG，沿用位图渲染的字体回退。转成轮廓后不能再选中文字。
+pub fn outline_svg(svg: &str) -> Result<String, String> {
+    let tree = parse_svg(svg)?;
+    let outlined = tree.to_string(&usvg::WriteOptions {
+        preserve_text: false,
+        ..Default::default()
+    });
+    if svg.contains("<text") && !outlined.contains("<path") {
+        return Err("没有可用的字体轮廓，请检查系统字体或改用保留文字的 SVG".into());
+    }
+    Ok(outlined)
+}
+
 const MAX_SIDE: u32 = 16_384;
 const MAX_PIXELS: u64 = 32_000_000;
 

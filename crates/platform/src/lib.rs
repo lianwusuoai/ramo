@@ -52,3 +52,42 @@ pub fn reduce_motion() -> bool {
     }
     false
 }
+
+/// 窗口调用一次的系统动作。不能在下次启动时根据历史偏好重新隐藏应用。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Visibility {
+    Hide(bool),
+    Others(bool),
+    ShowAll,
+}
+
+/// 只有正在运行的 Mac 桌面窗口可以分发这些操作。无图形环境时返回未执行。
+pub fn apply_visibility(action: Visibility) -> bool {
+    #[cfg(target_os = "macos")]
+    if objc2::MainThreadMarker::new().is_some()
+        && let Some(class) = objc2::runtime::AnyClass::get(c"NSApplication")
+    {
+        // SAFETY: 仅主线程调用 NSApplication.sharedApplication，单例在下文发送消息时保持存活。
+        let app: objc2::rc::Retained<objc2::runtime::NSObject> =
+            unsafe { objc2::msg_send![class, sharedApplication] };
+        let sender: Option<&objc2::runtime::AnyObject> = None;
+        let _: () = match action {
+            // SAFETY: 主线程的 NSApplication.hide: 接受可空的 sender，返回 void。
+            Visibility::Hide(true) => unsafe { objc2::msg_send![&*app, hide: sender] },
+            // SAFETY: 主线程的 NSApplication.unhide: 接受可空的 sender，返回 void。
+            Visibility::Hide(false) => unsafe { objc2::msg_send![&*app, unhide: sender] },
+            // SAFETY: 主线程的 NSApplication.hideOtherApplications: 接受可空的 sender，返回 void。
+            Visibility::Others(true) => unsafe {
+                objc2::msg_send![&*app, hideOtherApplications: sender]
+            },
+            // SAFETY: 主线程的 NSApplication.unhideAllApplications: 接受可空的 sender，返回 void。
+            Visibility::Others(false) | Visibility::ShowAll => unsafe {
+                objc2::msg_send![&*app, unhideAllApplications: sender]
+            },
+        };
+        return true;
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = action;
+    false
+}

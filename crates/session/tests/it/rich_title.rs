@@ -296,3 +296,21 @@ fn labels_fit_tree_table_cells() {
     check_table_contents("structure.treeTable", "topTitle");
     check_table_contents("structure.treeTable", "leftTitle");
 }
+
+#[test]
+fn markdown_and_title_tags_use_one_undo_step() {
+    let mut s = Session::blank_seeded(9127);
+    let r = root(&mut s, 0);
+    let before = s.doc().clone();
+    ok(
+        &mut s,
+        "topic.markdown",
+        json!({"topic":r,"markdown":"**预算** [附件](https://example.org) @李 #财务","parseTags":true}),
+    );
+    assert_eq!(title(&s, &r), "预算 附件");
+    assert!(markdown(&s, &r).contains("**预算**"));
+    assert!(markdown(&s, &r).contains("https://example.org"));
+    assert_eq!(field(&s, &r, "labels"), Some(json!(["财务"])));
+    ok(&mut s, "edit.undo", json!({}));
+    assert!(s.doc().content_eq(&before));
+}

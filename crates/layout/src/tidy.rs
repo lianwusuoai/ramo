@@ -16,6 +16,8 @@ pub(crate) struct Tree {
     pub skipped_aux: usize,
     /// 因专区折叠（zones[].folded）而隐藏的成员主题及其后代数量。
     pub zone_hidden: usize,
+    /// 过滤时没有留下的主题数量。
+    pub filtered_out: usize,
     /// 有主题填了花费或工时。
     pub summed: bool,
 }
@@ -142,6 +144,7 @@ pub(crate) fn measure(
     metrics: &Metrics,
     styles: &SheetStyles,
     mut nodes: Vec<Placed>,
+    only: Option<crate::Only>,
 ) -> Tree {
     nodes.clear();
     let mut tree = Tree {
@@ -149,10 +152,39 @@ pub(crate) fn measure(
         children: Vec::new(),
         skipped_aux: 0,
         zone_hidden: 0,
+        filtered_out: 0,
         summed: false,
     };
     // 专区折叠：folded 专区的成员 id 集合（02 §7）。命中者整棵子树不排版。
     let folded_zone_items = folded_zone_items(doc, root);
+    // 只预热没有特殊排版的普通标题，折叠或隐藏的分支不参与。
+    if only.is_none() && styles.len() >= 16_384 {
+        let mut pending = vec![root];
+        measurer.prepare_titles(&mut std::iter::from_fn(|| {
+            while let Some(key) = pending.pop() {
+                let Some(topic) = doc.topic(key) else {
+                    continue;
+                };
+                if key != root && folded_zone_items.contains(topic.id.as_str()) {
+                    continue;
+                }
+                if !topic.folded {
+                    pending.extend(topic.children().iter().rev().copied());
+                }
+                if topic.extra.is_empty()
+                    && let Some(style) = styles.topic(key)
+                {
+                    return Some((topic.title_str(), Face::of(style, style.font_size)));
+                }
+            }
+            None
+        }));
+    }
+    // 自定义属性：画布设置决定显示哪些。
+    let fields_shown = doc
+        .sheet_of(root)
+        .map(|i| mm_style::fields::Display::of(&doc.sheets()[i].extra))
+        .unwrap_or_default();
     // 花费和工时：没人填过就不合计。
     let currency = doc
         .sheet_of(root)
@@ -283,6 +315,13 @@ pub(crate) fn measure(
                 Some(own)
             }
         });
+        // 编号先数过再藏，留下的主题编号不变。
+        let kept = |k: TopicKey| only.is_none_or(|o| o.kept.contains(&k));
+        if key != root && !kept(key) {
+            tree.filtered_out += doc.walk(key).count();
+            continue;
+        }
+        let folded = topic.folded && !only.is_some_and(|o| o.open.contains(&key));
         let numbering_size = numbering_text
             .as_ref()
             .map(|t| measurer.measure_face(t, &Face::of(&style, font_size)));
@@ -309,6 +348,10 @@ pub(crate) fn measure(
             (Some(task), Some(numbers)) => Some(format!("{task} · {numbers}")),
             (task, numbers) => task.or(numbers),
         };
+        let task_info = match (task_info, fields_shown.line(&topic.extra)) {
+            (Some(rest), Some(fields)) => Some(format!("{rest} · {fields}")),
+            (rest, fields) => rest.or(fields),
+        };
         let task_info = match (picks.get(&key).map(|mark| mark.line()), task_info) {
             (Some(score), Some(rest)) => Some(format!("{score} · {rest}")),
             (score, rest) => score.or(rest),
@@ -330,6 +373,11 @@ pub(crate) fn measure(
             .filter_map(|m| m.get("markerId")?.as_str())
             .map(str::to_owned)
             .collect();
+        for id in &style.extra_markers {
+            if !ids.contains(id) {
+                ids.push(id.clone());
+            }
+        }
         if tasks_in_topic && topic_task_status(topic).as_deref() == Some("cancelled") {
             ids.push("mm-task-cancelled".into());
         }
@@ -472,11 +520,11 @@ pub(crate) fn measure(
         counters.push(std::collections::HashMap::new());
         full_texts.push(numbering_text.clone());
         // 自由分支不受中心主题折叠影响。先入栈，让它们在主树之后绘制和命中。
-        let mut hidden = if topic.folded {
+        let mut hidden = if folded {
             topic
                 .children()
                 .iter()
-                .map(|&k| doc.walk(k).count())
+                .map(|&k| doc.walk(k).filter(|&k| kept(k)).count())
                 .sum::<usize>()
         } else {
             0
@@ -532,7 +580,7 @@ pub(crate) fn measure(
                     // 已在上面按层序处理。
                     continue;
                 }
-                if (key == root || !topic.folded)
+                if (key == root || !folded)
                     && group.kind == "detached"
                     && doc.topic(*child_key).and_then(floating_position).is_some()
                 {
@@ -541,13 +589,13 @@ pub(crate) fn measure(
                     } else {
                         floating.push((*child_key, None, 0));
                     }
-                } else if matches!(group.kind.as_str(), "summary" | "callout") && !topic.folded {
+                } else if matches!(group.kind.as_str(), "summary" | "callout") && !folded {
                     // 概要与标注参与排版：位置由 engine 的后处理按规则计算
                     //（docs/format/06 §3.3、§3.4），不占父主题的普通子主题位次。
                     stack.push((*child_key, Some(index), depth + 1));
                 } else {
-                    let subtree_count = doc.walk(*child_key).count();
-                    if topic.folded {
+                    let subtree_count = doc.walk(*child_key).filter(|&k| kept(k)).count();
+                    if folded {
                         hidden += subtree_count;
                     } else {
                         tree.skipped_aux += subtree_count;
@@ -645,7 +693,7 @@ pub(crate) fn measure(
         if let Some(parent) = parent {
             tree.children[parent].push(index);
         }
-        if !topic.folded {
+        if !folded {
             // 倒序入栈，出栈时就是文档里的顺序。
             for &child in topic.children().iter().rev() {
                 stack.push((child, Some(index), depth + 1));

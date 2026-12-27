@@ -1127,3 +1127,33 @@ fn sheets_taken_out_of_a_protected_file_stay_protected() {
     let content = opened.package.entry_bytes("content.json").unwrap().unwrap();
     assert!(!String::from_utf8_lossy(&content).contains("ui.password"));
 }
+
+#[test]
+fn work_templates_have_distinct_ids_and_actionable_branches() {
+    let mut s = Session::blank();
+    let all = ok(&mut s, "file.newFromTemplate", json!({"list":true}));
+    let mut seen = std::collections::HashSet::new();
+    for template in all["templates"].as_array().unwrap() {
+        assert!(seen.insert(template["id"].as_str().unwrap()));
+    }
+    assert!(seen.len() > 100);
+    for (id, words) in [
+        (
+            "raci",
+            ["R 执行人", "A 最终负责人", "C 咨询对象", "I 知会对象"],
+        ),
+        ("risk-log", ["发生概率", "影响范围", "检查日期", "负责人"]),
+        ("work-breakdown", ["准备", "执行", "检查", "收尾"]),
+        ("deliverables", ["设计", "开发", "测试", "交付"]),
+    ] {
+        ok(
+            &mut s,
+            "file.newFromTemplate",
+            json!({"template":id,"discardChanges":true}),
+        );
+        let text = tree(&mut s, 0);
+        for label in words {
+            assert!(text.contains(label), "{id}: {label}");
+        }
+    }
+}

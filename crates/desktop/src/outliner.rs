@@ -106,7 +106,7 @@ impl App {
                 ui.push_id(topic.id.as_str(), |ui| {
                     ui.horizontal(|ui| {
                         ui.add_space(depth.min(24) as f32 * 16.0);
-                        if topic.children().is_empty() {
+                        if !self.foldable(key) {
                             ui.add_space(20.0);
                         } else if ui
                             .small_button(if topic.folded { "＋" } else { "−" })

@@ -751,3 +751,61 @@ fn native_ai_complex_request_is_not_an_edit() {
     press_button(&mut h, "采用选中建议");
     assert_eq!(children_of(&h, "中心主题"), ["第一周"]);
 }
+
+#[test]
+fn week_start_reorders_the_calendar_and_days_left_appear_in_list() {
+    let mut h = harness();
+    let root = root_id(&h);
+    let report = add(&mut h, &root, "发报告");
+    let due = (mm_layout::dates::today() as i64 + 2) * 86_400_000;
+    run(&mut h, "insert.task", json!({"topic":report,"due":due}));
+    run(&mut h, "pref.weekStart", json!({"day":"sunday"}));
+    open(&mut h, Action::TaskCalendar);
+    assert!(h.get_by_label("周日").rect().left() < h.get_by_label("周一").rect().left());
+    shot(&mut h, "tasks-sunday");
+    h.get_by_label("清单").click();
+    h.run_steps(5);
+    h.get_by_label("剩余天数 2");
+    shot(&mut h, "tasks-remaining");
+}
+
+#[test]
+fn alt_enter_converts_trailing_tags_while_enter_preserves_them() {
+    let mut h = harness();
+    let root = root_id(&h);
+    h.state_mut().select(Some(&root));
+    press(&mut h, Key::Tab);
+    type_text(&mut h, "会议 @小张 #准备");
+    press(&mut h, Key::Enter);
+    assert_eq!(children_of(&h, "中心主题"), ["会议 @小张 #准备"]);
+    press(&mut h, Key::Enter);
+    type_text(&mut h, "报告 @小张 #起草");
+    h.run_steps(3);
+    shot(&mut h, "tag-entry");
+    press_with(&mut h, Modifiers::ALT, Key::Enter);
+    assert_eq!(children_of(&h, "中心主题"), ["会议 @小张 #准备", "报告"]);
+    let id = id_by_title(&h, "报告");
+    let doc = h.state().session().doc();
+    assert_eq!(
+        doc.topic(doc.find(&id).unwrap()).unwrap().extra["labels"],
+        json!(["起草"])
+    );
+}
+
+#[test]
+fn critical_items_navigate_to_the_critical_task() {
+    let mut h = harness();
+    let root = root_id(&h);
+    let task = add(&mut h, &root, "设计评审");
+    run(&mut h, "insert.task", json!({"topic":task}));
+    run(
+        &mut h,
+        "task.duration",
+        json!({"topic":task,"duration":172_800_000_u64}),
+    );
+    open(&mut h, Action::Workspace("project.criticalPath"));
+    h.get_by_label("0.00 → 2.00");
+    shot(&mut h, "critical-work");
+    press_button(&mut h, "设计评审");
+    assert_eq!(h.state().selected(), Some(task.as_str()));
+}

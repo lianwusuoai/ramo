@@ -54,13 +54,15 @@
 | 画布与附属对象样式（2026-12-20 从「只写字段」转来） | `map.*` 中 13 条（手绘风格、同级主题一样长、纹理、水印、线宽、渐细线、紧凑、自由分支、重叠、自由主题跟随配色、联系跟随主题色、显示外框/联系标题），`style.boundary.*` `style.summary.*` `style.callout.shape` `style.rel.*` `style.zone.*` `style.grid.*` `style.matrix.borders` `style.branchColored` `style.branchEndArrow`，`text.align` `text.transform` `text.colorFollowBranch` | 画布和导出都画出了效果，画法按 docs/format 实现，还没和原版画面逐项对照。`map.uniformLength` 用的字段是千枝自己定的，原版的字段没有查到 |
 | 字体 | `text.fontFamily` `text.cjkFont` `map.globalFont` | 画布和导出都用指定字体（系统装有时），没装就换成默认字体；画面还没和原版逐项对照 |
 
-### 实验 · 只写文件字段（18 条）
+### 开发版的窗口命令
 
-这些命令会把原版认识的字段写进文件（原版打开能看到效果），但**本软件自己还不显示效果**。保留给 Agent 用，说明里写清楚。
+月历会按 `pref.weekStart` 选定的周首日排列。连接 Mac 桌面窗口时，`app.hide`、`app.hideOthers` 和 `app.showAll` 会把操作交给系统。返回的 `applied` 表示是否交给了系统。其他系统与独立会话只记录命令状态。原生菜单的隐藏和显示操作仍由系统处理。
 
-- 画布：`map.flexibleFloating`（原版对布局的影响未查明）
-- 偏好与窗口：`pref.*` 中 7 条、`app.hide` `app.hideOthers` `app.showAll` `app.quitKeepWindows` `window.tile`
-- 其他：`theme.defaultForNew` `theme.themeEditor.preview` `view.formatPanel.skeleton` `view.stickerPanel` `view.illustrationPanel`
+### 只写字段（5 条）
+
+以下命令尚未接入对应的窗口效果，保留给 Agent 使用。
+
+- `app.quitKeepWindows`、`pref.autoOpenAgent`、`pref.toolbarEffect`、`pref.watermark`、`window.tile`
 
 ## 冻结（21 条：内置 AI）
 

@@ -59,71 +59,101 @@ fn combo(
 }
 
 /// 「新建导图」一节。
-pub(crate) fn preferences(app: &mut App, ui: &mut egui::Ui) {
+pub(crate) fn preferences(app: &mut App, ui: &mut egui::Ui) -> bool {
+    let style = tr("新建导图的风格");
+    let font_label = tr("新建导图的中文字体");
+    let changing = tr("换风格时，自己改过的样式");
+    let show_style = app.matches_setting(
+        "pref.lastTheme",
+        &[style, tr("沿用上次的风格"), tr("软件默认")],
+    ) || app.matches_setting(
+        "theme.defaultForNew",
+        &[tr("指定风格"), tr("骨架"), tr("配色")],
+    );
+    let show_font = app.matches_setting("pref.cjkFont", &[font_label, tr("跟随风格")]);
+    let show_action = app.matches_setting(
+        "pref.themeChangeAction",
+        &[changing, tr("每次询问"), tr("保留"), tr("改成新风格")],
+    );
     let pref = |app: &App, key: &str| app.session.preference_value(key).cloned();
-    let on = |v: &Value| v["enabled"] == true;
-    let last = pref(app, "lastTheme") == Some(Value::Bool(true));
-    let fixed = pref(app, "defaultThemeForNew").unwrap_or_default();
-    ui.add_space(4.0);
-    ui.label(tr("新建导图的风格"));
-    let now = if last {
-        "last"
-    } else if on(&fixed) {
-        "fixed"
-    } else {
-        "plain"
-    };
-    ui.horizontal_wrapped(|ui| {
-        for (mode, label) in [
-            ("plain", tr("软件默认")),
-            ("last", tr("沿用上次的风格")),
-            ("fixed", tr("指定风格")),
-        ] {
-            if ui.selectable_label(now == mode, label).clicked() && now != mode {
-                app.run("pref.lastTheme", json!({"enabled": mode == "last"}));
-                app.run("theme.defaultForNew", json!({"enabled": mode == "fixed"}));
+    if show_style {
+        let on = |v: &Value| v["enabled"] == true;
+        let last = pref(app, "lastTheme") == Some(Value::Bool(true));
+        let fixed = pref(app, "defaultThemeForNew").unwrap_or_default();
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(style);
+            app.reset_button(ui, "pref.lastTheme", style);
+        });
+        let now = if last {
+            "last"
+        } else if on(&fixed) {
+            "fixed"
+        } else {
+            "plain"
+        };
+        ui.horizontal_wrapped(|ui| {
+            for (mode, label) in [
+                ("plain", tr("软件默认")),
+                ("last", tr("沿用上次的风格")),
+                ("fixed", tr("指定风格")),
+            ] {
+                if ui.selectable_label(now == mode, label).clicked() && now != mode {
+                    app.run("pref.lastTheme", json!({"enabled": mode == "last"}));
+                    app.run("theme.defaultForNew", json!({"enabled": mode == "fixed"}));
+                }
             }
-        }
-    });
-    if now == "fixed" {
-        let names: Vec<_> = SKELETONS.iter().map(|s| tr_parts(s.name)).collect();
-        let shapes = SKELETONS.iter().zip(&names);
-        let shapes: Vec<_> = shapes.map(|(s, n)| (s.id, n.as_str())).collect();
-        let colors: Vec<_> = PALETTES.iter().map(|p| (p.id, tr(p.name))).collect();
-        for (key, label, list) in [
-            ("skeleton", tr("骨架"), shapes),
-            ("colorTheme", tr("配色"), colors),
-        ] {
-            let current = fixed[key].as_str().unwrap_or_default();
-            if let Some(value) = combo(ui, key, label, current, &list) {
-                app.run("theme.defaultForNew", json!({"enabled": true, key: value}));
+        });
+        if now == "fixed" {
+            let names: Vec<_> = SKELETONS.iter().map(|s| tr_parts(s.name)).collect();
+            let shapes = SKELETONS.iter().zip(&names);
+            let shapes: Vec<_> = shapes.map(|(s, n)| (s.id, n.as_str())).collect();
+            let colors: Vec<_> = PALETTES.iter().map(|p| (p.id, tr(p.name))).collect();
+            for (key, label, list) in [
+                ("skeleton", tr("骨架"), shapes),
+                ("colorTheme", tr("配色"), colors),
+            ] {
+                let current = fixed[key].as_str().unwrap_or_default();
+                if let Some(value) = combo(ui, key, label, current, &list) {
+                    app.run("theme.defaultForNew", json!({"enabled": true, key: value}));
+                }
             }
         }
     }
-    let font = pref(app, "cjkFont");
-    let font = font.as_ref().and_then(Value::as_str).unwrap_or_default();
-    let families = crate::fonts::families();
-    let mut fonts = vec![("", tr("跟随风格"))];
-    fonts.extend(families.iter().map(|f| (f.as_str(), f.as_str())));
-    if let Some(value) = combo(ui, "cjk-font", tr("新建导图的中文字体"), font, &fonts) {
-        app.run("pref.cjkFont", json!({"font": value}));
-    }
-    let action = pref(app, "themeChangeAction");
-    let action = action.as_ref().and_then(Value::as_str);
-    ui.add_space(4.0);
-    ui.label(tr("换风格时，自己改过的样式"));
-    ui.horizontal_wrapped(|ui| {
-        for (mode, label) in [
-            ("keepCustom", tr("保留")),
-            ("overwrite", tr("改成新风格")),
-            ("ask", tr("每次询问")),
-        ] {
-            let current = action.unwrap_or("keepCustom") == mode;
-            if ui.selectable_label(current, label).clicked() {
-                app.run("pref.themeChangeAction", json!({"action": mode}));
-            }
+    if show_font {
+        let font = pref(app, "cjkFont");
+        let font = font.as_ref().and_then(Value::as_str).unwrap_or_default();
+        let families = crate::fonts::families();
+        let mut fonts = vec![("", tr("跟随风格"))];
+        fonts.extend(families.iter().map(|f| (f.as_str(), f.as_str())));
+        if let Some(value) = combo(ui, "cjk-font", tr("新建导图的中文字体"), font, &fonts)
+        {
+            app.run("pref.cjkFont", json!({"font": value}));
         }
-    });
+        app.reset_button(ui, "pref.cjkFont", font_label);
+    }
+    if show_action {
+        let action = pref(app, "themeChangeAction");
+        let action = action.as_ref().and_then(Value::as_str);
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(changing);
+            app.reset_button(ui, "pref.themeChangeAction", changing);
+        });
+        ui.horizontal_wrapped(|ui| {
+            for (mode, label) in [
+                ("keepCustom", tr("保留")),
+                ("overwrite", tr("改成新风格")),
+                ("ask", tr("每次询问")),
+            ] {
+                let current = action.unwrap_or("keepCustom") == mode;
+                if ui.selectable_label(current, label).clicked() {
+                    app.run("pref.themeChangeAction", json!({"action": mode}));
+                }
+            }
+        });
+    }
+    show_action || show_font || show_style
 }
 
 impl App {

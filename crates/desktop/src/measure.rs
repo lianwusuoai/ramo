@@ -55,6 +55,15 @@ impl Dimensions {
         let scale = ctx.pixels_per_point();
         let (options, definitions) = ctx.fonts(|f| (*f.options(), f.definitions().clone()));
         let map_fonts = crate::fonts::installed(ctx);
+        Self::with_fonts(scale, options, definitions, map_fonts)
+    }
+
+    fn with_fonts(
+        scale: f32,
+        options: TextOptions,
+        definitions: egui::FontDefinitions,
+        map_fonts: bool,
+    ) -> Self {
         let mut providers: Vec<Arc<dyn egui::epaint::text::FontProvider>> = vec![Arc::new(
             egui_system_font_provider::SystemFontProvider::new(),
         )];
@@ -79,6 +88,68 @@ impl Dimensions {
     }
 }
 impl TextMeasurer for Dimensions {
+    fn prepare_titles<'a>(&self, titles: &mut dyn Iterator<Item = (&'a str, Face<'a>)>) {
+        // 缓存非空表示已经排过一次。后续增量编辑继续沿用缓存。
+        if self.bytes.get() != 0 {
+            return;
+        }
+        let lanes = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
+        if lanes < 2 {
+            return;
+        }
+        let mut jobs = Vec::new();
+        let mut budget = 16 * 1024 * 1024;
+        for (text, face) in titles {
+            let cost = text.len() + 64;
+            if cost > budget {
+                break;
+            }
+            budget -= cost;
+            jobs.push((text, face));
+        }
+        if jobs.len() < 16_384 {
+            return;
+        }
+        let scale = self.scale;
+        let options = self.options;
+        let map_fonts = self.map_fonts;
+        std::thread::scope(|scope| {
+            let mut chunks = jobs.chunks(jobs.len().div_ceil(lanes));
+            let Some(first) = chunks.next() else { return };
+            let mut workers = Vec::new();
+            for chunk in chunks {
+                let definitions = self.definitions.clone();
+                // 线程创建失败或未返回尺寸时，稍后按原路径逐个量。
+                if let Ok(worker) = std::thread::Builder::new().spawn_scoped(scope, move || {
+                    let local = Self::with_fonts(scale, options, definitions, map_fonts);
+                    for (text, face) in chunk {
+                        local.measure_face(text, face);
+                    }
+                    local.sizes.into_inner()
+                }) {
+                    workers.push(worker);
+                }
+            }
+            for (text, face) in first {
+                self.measure_face(text, face);
+            }
+            let mut sizes = self.sizes.borrow_mut();
+            for worker in workers {
+                if let Ok(batch) = worker.join() {
+                    for (key, entries) in batch {
+                        let dest = sizes.entry(key).or_default();
+                        for (text, size) in entries {
+                            let cost = text.len() + 64;
+                            if dest.insert(text, size).is_none() {
+                                self.bytes.set(self.bytes.get() + cost);
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    }
+
     fn measure(&self, text: &str, font_size: f32) -> Size {
         self.measure_face(text, &Face::plain(font_size))
     }
@@ -124,6 +195,34 @@ mod tests {
     use super::*;
     use crate::App;
     use serde_json::json;
+
+    #[test]
+    fn preparing_large_batches_preserves_exact_text_sizes() {
+        let ctx = egui::Context::default();
+        ctx.add_font_provider(Arc::new(
+            egui_system_font_provider::SystemFontProvider::new(),
+        ));
+        let titles: Vec<_> = (0..16_384).map(|i| format!("预算 AV {i} · 计划")).collect();
+        let mut output = ctx.run_ui(Default::default(), |_| {
+            let batch = Dimensions::new(&ctx);
+            let serial = Dimensions::new(&ctx);
+            let samples = titles
+                .iter()
+                .enumerate()
+                .map(|(i, title)| (title.as_str(), Face::plain(12.0 + (i % 3) as f32)));
+            batch.prepare_titles(&mut samples.clone());
+            for (text, face) in samples
+                .step_by(131)
+                .chain([("新的标题", Face::plain(18.0))])
+            {
+                assert_eq!(
+                    batch.measure_face(text, &face),
+                    serial.measure_face(text, &face)
+                );
+            }
+        });
+        output.textures_delta.clear();
+    }
 
     /// 停下来几帧之后再改一个主题，只该量改过的那一个，不能把全图文字重排一遍。
     #[test]

@@ -55,3 +55,30 @@ fn legacy_file_becomes_an_editable_copy_and_the_original_is_untouched() {
             .is_err()
     );
 }
+
+#[test]
+fn legacy_notes_survive_conversion_save_and_reopen() {
+    let dir = TempDir::new("legacy-notes");
+    let notes = |s: &Session| {
+        let d = s.doc();
+        d.sheets()
+            .iter()
+            .flat_map(|sheet| d.walk(sheet.root))
+            .filter_map(|key| d.topic(key)?.extra.get("notes").cloned())
+            .collect::<Vec<_>>()
+    };
+    for name in [
+        "xmindparser-xmind8-pro-legacy.xmind",
+        "xmind-sdk-javascript-features-legacy.xmind",
+    ] {
+        let mut s = Session::open(&fixture(&format!("../real/{name}"))).unwrap();
+        let before = notes(&s);
+        assert!(!before.is_empty());
+        ok(&mut s, "file.convertLegacy", json!({}));
+        assert_eq!(notes(&s), before);
+        let copy = dir.path(name);
+        ok(&mut s, "file.saveAs", json!({"path":copy}));
+        let again = Session::open(std::path::Path::new(&copy)).unwrap();
+        assert_eq!(notes(&again), before);
+    }
+}

@@ -21,6 +21,8 @@ mod preferences;
 mod preview;
 pub mod recovery;
 pub mod spelling;
+mod stamps;
+pub use stamps::finish_writing;
 mod store;
 pub mod tiers;
 pub use preferences::Launch;
@@ -41,6 +43,7 @@ use ids::IdSource;
 use mm_format_xmind::{DEFAULT_STRUCTURE, Opened, Package, root_topic_extra, sheet_extra};
 use mm_model::{Document, Op, Sheet, Topic, TopicKey};
 use serde_json::Value;
+use stamps::Touched;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -64,6 +67,9 @@ pub fn display_version() -> &'static str {
 pub struct ViewState {
     /// 最近一次「选择」命令写入的可操作画布选区，供桌面联动高亮与后续命令使用。
     pub canvas_selection: Option<CanvasSelection>,
+    /// 正在用的过滤，不改文档。
+    pub filter: Option<commands::Filter>,
+    filter_extra: Vec<TopicKey>,
     pub raster: mm_export::RasterOptions,
     pub pdf: mm_export::PdfOptions,
     branch: Option<TopicKey>,
@@ -122,6 +128,8 @@ impl Default for ViewState {
     fn default() -> Self {
         Self {
             canvas_selection: None,
+            filter: None,
+            filter_extra: Vec::new(),
             branch: None,
             raster: Default::default(),
             pdf: Default::default(),
@@ -189,6 +197,8 @@ pub struct Session {
     // 未手动切换时，仅多页显示。显隐选择属于整个窗口。
     tab_bar: Option<bool>,
     recent: Vec<String>,
+    /// 刚关闭的标签页，最近的在最后。
+    closed: Vec<ClosedTab>,
     prefs: Preferences,
     document_token: Arc<()>,
     preview: preview::PreviewCache,
@@ -208,6 +218,10 @@ pub struct Session {
     diagnostics: Vec<Diagnostic>,
     path: Option<PathBuf>,
     history: History,
+    /// 打开时本机记着的主题时间，用到时才读。
+    stamps: std::sync::OnceLock<stamps::Known>,
+    times_kept: stamps::Kept,
+    filter_cache: std::cell::RefCell<Option<commands::filter::Cached>>,
     saved_state: u64,
     /// 还没有保存位置时，另存对话框里建议的文件名。
     suggested_name: Option<String>,
@@ -313,6 +327,9 @@ impl Session {
             diagnostics: Vec::new(),
             path: None,
             history: History::default(),
+            stamps: Default::default(),
+            times_kept: Default::default(),
+            filter_cache: Default::default(),
             saved_state: 0,
             suggested_name: None,
             ids,
@@ -327,6 +344,7 @@ impl Session {
             active: 0,
             tab_bar: None,
             recent: Vec::new(),
+            closed: Vec::new(),
             prefs: Preferences::default(),
             toolbar_text: false,
             document_token: Arc::new(()),
@@ -421,6 +439,9 @@ impl Session {
             diagnostics,
             path: None,
             history: History::default(),
+            stamps: Default::default(),
+            times_kept: Default::default(),
+            filter_cache: Default::default(),
             saved_state: 0,
             suggested_name: None,
             ids: IdSource::from_clock(),
@@ -435,6 +456,7 @@ impl Session {
             active: 0,
             tab_bar: None,
             recent: Vec::new(),
+            closed: Vec::new(),
             prefs: Preferences::default(),
             toolbar_text: false,
             document_token: Arc::new(()),
@@ -470,6 +492,9 @@ impl Session {
             diagnostics,
             path: None,
             history: History::default(),
+            stamps: Default::default(),
+            times_kept: Default::default(),
+            filter_cache: Default::default(),
             saved_state: 0,
             suggested_name: None,
             ids: IdSource::from_clock(),
@@ -484,6 +509,7 @@ impl Session {
             active: 0,
             tab_bar: None,
             recent: Vec::new(),
+            closed: Vec::new(),
             prefs: Preferences::default(),
             toolbar_text: false,
             document_token: Arc::new(()),
@@ -705,6 +731,7 @@ impl Session {
                         }
                         self.assist.record(id, &txn.changes, self.doc.revision());
                     }
+                    txn.touched = Touched::of(&self.doc, &txn);
                     self.history.push(spec.id, spec.title, origin, txn);
                 }
                 Ok(value)
@@ -744,10 +771,11 @@ impl Session {
     {
         self.txn = Some(Txn::default());
         let res = f(self);
-        let txn = self.txn.take().unwrap_or_default();
+        let mut txn = self.txn.take().unwrap_or_default();
         match res {
             Ok(()) => {
                 if !txn.forward.is_empty() {
+                    txn.touched = Touched::of(&self.doc, &txn);
                     self.history
                         .push("internal.txn", "内部事务", TxnOrigin::User, txn);
                 }
@@ -1026,17 +1054,15 @@ impl Session {
             .cloned()
             .ok_or_else(|| CommandError::ReviewConflict("找不到原改名操作".into()))?;
         let inverse = self.doc.apply(op.clone())?;
-        self.history.push(
-            "ai.agent.review",
-            "撤回独立改名",
-            TxnOrigin::User,
-            Txn {
-                forward: vec![op],
-                backward: vec![inverse],
-                reverses: Some(serial),
-                ..Default::default()
-            },
-        );
+        let mut txn = Txn {
+            forward: vec![op],
+            backward: vec![inverse],
+            reverses: Some(serial),
+            ..Default::default()
+        };
+        txn.touched = Touched::of(&self.doc, &txn);
+        self.history
+            .push("ai.agent.review", "撤回独立改名", TxnOrigin::User, txn);
         Ok(
             serde_json::json!({"decision":"reverted","txnId":id,"revertedCommand":"独立改名","currentState":self.doc_state()}),
         )
@@ -1302,6 +1328,7 @@ impl Session {
         }
         next.view.minimized = self.view.minimized;
         next.recent = std::mem::take(&mut self.recent);
+        next.closed = std::mem::take(&mut self.closed);
         next.prefs = self.prefs.clone();
         next.tab_bar = self.tab_bar;
         next.sheet_clipboard = self.sheet_clipboard.take();
@@ -1324,7 +1351,12 @@ impl Session {
     }
 
     pub(crate) fn add_tab(&mut self) {
-        let tabs = self.take_tabs(self.new_blank());
+        self.push_tab(self.new_blank());
+    }
+
+    /// 在最后加一个标签页并切过去。
+    pub(crate) fn push_tab(&mut self, tab: Session) {
+        let tabs = self.take_tabs(tab);
         self.active = tabs.len();
         self.inactive = tabs;
         self.dress_new();
@@ -1371,6 +1403,15 @@ impl Session {
         self.inactive = tabs;
         self.apply_default_zoom();
         Ok(converted.skipped)
+    }
+
+    /// 当前文档是从坏文件 `from` 里找回来的：还没存过盘，关闭前要提醒；
+    /// 建议另起名字，不盖掉原文件。
+    pub(crate) fn mark_recovered(&mut self, from: &Path) {
+        self.saved_state = u64::MAX;
+        self.suggested_name = from
+            .file_stem()
+            .map(|stem| format!("{}-2.xmind", stem.to_string_lossy()));
     }
 
     /// 还没有保存位置时建议的文件名。
@@ -1654,6 +1695,7 @@ impl Session {
             self.package = reopened.package;
         }
         self.remember_recent(path);
+        self.keep_times(path);
         self.path = Some(path.to_path_buf());
         self.saved_state = self.history.state();
         Ok(true)
@@ -1883,10 +1925,84 @@ impl Session {
         }
         let mut rest = std::mem::take(&mut self.inactive);
         let next = self.active.min(rest.len() - 1);
-        *self = self.inherit_window_settings(rest.remove(next));
+        let next_tab = self.inherit_window_settings(rest.remove(next));
+        let old = std::mem::replace(self, next_tab);
+        self.remember_closed(old);
         self.active = next;
         self.inactive = rest;
         true
+    }
+
+    /// 关掉仅剩的一页，换成空白导图。
+    pub(crate) fn close_last(&mut self) {
+        let blank = self.inherit_window_settings(self.new_blank());
+        let old = std::mem::replace(self, blank);
+        self.apply_default_zoom();
+        self.remember_closed(old);
+    }
+
+    /// 记下刚关闭的一页，供 `file.reopenClosed` 找回。从没动过的空白页不记。
+    fn remember_closed(&mut self, old: Session) {
+        let entry = if old.is_dirty() {
+            ClosedTab::Unsaved(Box::new(old))
+        } else if let Some(path) = old.path {
+            ClosedTab::Saved(path)
+        } else {
+            return;
+        };
+        self.closed.push(entry);
+        // 没保存的整份留在内存里，只留最近 3 份；存过盘的只记路径，一共 20 条。
+        let mut unsaved = 0;
+        let mut kept: Vec<ClosedTab> = std::mem::take(&mut self.closed)
+            .into_iter()
+            .rev()
+            .filter(|c| {
+                unsaved += usize::from(matches!(c, ClosedTab::Unsaved(_)));
+                matches!(c, ClosedTab::Saved(_)) || unsaved <= 3
+            })
+            .take(20)
+            .collect();
+        kept.reverse();
+        self.closed = kept;
+    }
+
+    /// 刚关闭的标签页，最近的在前。
+    pub fn closed_tabs(&self) -> impl Iterator<Item = &ClosedTab> {
+        self.closed.iter().rev()
+    }
+
+    /// 取出第 `at` 个，0 是最近关闭的。
+    pub(crate) fn take_closed_tab(&mut self, at: usize) -> Option<ClosedTab> {
+        let index = self.closed.len().checked_sub(at + 1)?;
+        Some(self.closed.remove(index))
+    }
+}
+
+/// 一个刚关闭的标签页。
+pub enum ClosedTab {
+    /// 存过盘的，再读一遍文件就行。
+    Saved(PathBuf),
+    /// 没保存就关掉的，整份留着，撤销记录也在。
+    Unsaved(Box<Session>),
+}
+
+impl ClosedTab {
+    /// 给人看的名字：文件名，没有文件名的用中心主题。
+    pub fn name(&self) -> String {
+        let path = match self {
+            ClosedTab::Saved(path) => Some(path.as_path()),
+            ClosedTab::Unsaved(tab) => tab.path(),
+        };
+        if let Some(name) = path.and_then(Path::file_name) {
+            return name.to_string_lossy().into_owned();
+        }
+        let ClosedTab::Unsaved(tab) = self else {
+            return String::new();
+        };
+        let root = tab.doc.sheets().first().map(|s| s.root);
+        root.and_then(|k| tab.doc.topic(k))
+            .map(|t| t.title_str().to_string())
+            .unwrap_or_default()
     }
 }
 

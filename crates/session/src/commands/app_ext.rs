@@ -29,7 +29,9 @@ pub(super) fn app_hide(session: &mut Session, args: &Args) -> Result<Value, Comm
         "othersHidden": others_hidden,
     });
     session.set_preference(VISIBILITY_KEY, state.clone())?;
-    Ok(state)
+    let mut result = state;
+    result["applied"] = json!(false);
+    Ok(result)
 }
 
 /// 7. `app.hideOthers`：隐藏其他应用窗口。
@@ -41,7 +43,9 @@ pub(super) fn app_hide_others(session: &mut Session, args: &Args) -> Result<Valu
         "othersHidden": others_hidden,
     });
     session.set_preference(VISIBILITY_KEY, state.clone())?;
-    Ok(state)
+    let mut result = state;
+    result["applied"] = json!(false);
+    Ok(result)
 }
 
 /// 8. `app.showAll`：显示全部窗口并取消隐藏/最小化状态。
@@ -57,7 +61,9 @@ pub(super) fn app_show_all(session: &mut Session, _args: &Args) -> Result<Value,
         VISIBILITY_KEY,
         json!({ "hidden": false, "othersHidden": false }),
     )?;
-    Ok(state)
+    let mut result = state;
+    result["applied"] = json!(false);
+    Ok(result)
 }
 
 /// 9. `app.quitKeepWindows`：退出并保留当前打开窗口状态（下次启动恢复）。
@@ -93,7 +99,7 @@ pub(super) fn app_close_all_windows(
     }
     let total_before = session.tabs().count();
     while session.confirm_close_tab() {}
-    session.replace_with(session.new_blank());
+    session.close_last();
     Ok(json!({
         "closed": true,
         "closedCount": total_before,

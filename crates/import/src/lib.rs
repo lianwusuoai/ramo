@@ -9,7 +9,10 @@
 //! 各格式里本软件不会转换的内容（样式、图标、关系线等）不猜，只在
 //! [`Outline::skipped`] 里按名称计数，交给调用方如实告诉用户。
 
+mod bookmarks;
 mod freemind;
+mod html;
+mod html_token;
 mod inline;
 mod inline_link;
 mod markdown;
@@ -18,19 +21,31 @@ mod mindmanager;
 mod mindnode;
 mod opml;
 mod plist_xml;
+mod table;
+mod table_fill;
+mod table_role;
+mod table_tree;
+mod table_value;
 mod tree_json;
 mod word;
+mod xlsx;
 mod xml;
 
+pub use bookmarks::parse as bookmarks;
 pub use freemind::parse as freemind;
+pub use html::parse as html;
 pub use inline::parse as inline;
 pub use markdown::parse as markdown;
 pub use mermaid::parse as mermaid;
 pub use mindmanager::parse as mindmanager;
 pub use mindnode::parse as mindnode;
 pub use opml::parse as opml;
+pub use table::{Cell, MAX_CELLS, Table, csv};
+pub use table_role::{Plan, Role};
+pub use table_tree::build as table_outline;
 pub use tree_json::parse as tree_json;
 pub use word::{WordOutline, WordParts, parse as word};
+pub use xlsx::{Part, parse as xlsx};
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -53,6 +68,10 @@ pub enum ImportError {
     TooManyTopics {
         limit: usize,
     },
+    /// 表格的格子数，补出来的空格子也算。
+    TooManyCells {
+        limit: usize,
+    },
     /// 输入不是 UTF-8 文本。
     NotUtf8,
     /// XML 语法错误。
@@ -67,6 +86,10 @@ impl fmt::Display for ImportError {
             Self::TooLarge { limit } => write!(f, "文件超过 {limit} 字节的导入上限"),
             Self::TooDeep { limit } => write!(f, "主题嵌套超过 {limit} 层的导入上限"),
             Self::TooManyTopics { limit } => write!(f, "主题数超过 {limit} 个的导入上限"),
+            Self::TooManyCells { limit } => write!(
+                f,
+                "表格超过 {limit} 格的导入上限，请删掉不用的列，或分成几份再导入"
+            ),
             Self::NotUtf8 => write!(f, "文件不是 UTF-8 编码的文本，目前只支持 UTF-8"),
             Self::Xml(e) => write!(f, "XML 解析失败：{e}"),
             Self::Malformed(e) => write!(f, "文件结构不对：{e}"),
@@ -101,10 +124,37 @@ impl Span {
     }
 }
 
+/// 自定义属性的值。
+#[derive(Clone, Debug, PartialEq)]
+pub enum FieldValue {
+    Number(f64),
+    Text(String),
+}
+
+/// 任务信息。日期是毫秒，按 UTC。
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Task {
+    pub start: Option<i64>,
+    pub due: Option<i64>,
+    /// 0 到 1。
+    pub progress: Option<f64>,
+    /// 0 到 9。
+    pub priority: Option<u8>,
+    pub assignees: Vec<String>,
+}
+
 /// 树上的一个主题。
-#[derive(Clone, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Debug, PartialEq, Default)]
 pub struct Node {
     pub title: String,
+    /// 标题带格式时的各段，文字连起来等于 `title`；没有格式时为空。
+    pub spans: Vec<Span>,
+    /// 待办：`Some(true)` 是已完成。
+    pub todo: Option<bool>,
+    pub task: Option<Task>,
+    pub labels: Vec<String>,
+    /// 自定义属性，按顺序。
+    pub fields: Vec<(String, FieldValue)>,
     /// 纯文本备注。
     pub note: Option<String>,
     pub folded: bool,
@@ -116,9 +166,15 @@ pub struct Node {
     pub depth: usize,
 }
 
+impl Node {
+    pub(crate) fn task_mut(&mut self) -> &mut Task {
+        self.task.get_or_insert_default()
+    }
+}
+
 /// 解析结果。`nodes[0]` 是中心主题，其余按先序排列：父主题总在子主题之前，
 /// 同一父主题下的子主题按文件里的顺序出现。
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Outline {
     /// 文件里自带的标题（例如 OPML 的 `head/title`），可用作画布名。
     pub title: Option<String>,
@@ -186,8 +242,53 @@ impl Builder {
         Ok(self.nodes.len() - 1)
     }
 
+    /// 最近加的主题；还没有时为空。
+    pub fn last(&self) -> Option<usize> {
+        self.nodes.len().checked_sub(1).filter(|&i| i > 0)
+    }
+
+    /// 虚拟中心主题下面有几个主题。
+    pub fn top_level(&self) -> usize {
+        self.nodes.iter().filter(|n| n.parent == Some(0)).count()
+    }
+
     pub fn node_mut(&mut self, index: usize) -> Option<&mut Node> {
         self.nodes.get_mut(index)
+    }
+
+    /// 保留每段网址。整段链接仍可作为主题链接；不支持的地址写入备注。
+    pub fn styled_title(&mut self, index: usize, mut spans: Vec<Span>) {
+        let mut more = Vec::new();
+        if let Some(node) = self.nodes.get_mut(index) {
+            node.title = spans.iter().map(|s| s.text.as_str()).collect();
+            for span in &mut spans {
+                if let Some(url) = &span.link {
+                    if is_web_link(url) {
+                        node.link.get_or_insert_with(|| url.clone());
+                    } else {
+                        if !url.is_empty() {
+                            more.push(format!("[{}]({url})", span.text.trim()));
+                        }
+                        span.link = None;
+                    }
+                }
+            }
+            let partial = spans.iter().any(|s| s.link != node.link);
+            if partial || spans.iter().any(Span::is_styled) {
+                for mut span in spans {
+                    if !partial {
+                        span.link = None;
+                    }
+                    match node.spans.last_mut() {
+                        Some(last) if last.same_style(&span) => last.text.push_str(&span.text),
+                        _ => node.spans.push(span),
+                    }
+                }
+            }
+        }
+        for line in more {
+            self.note_line(index, line);
+        }
     }
 
     /// 给主题的备注追加一行。

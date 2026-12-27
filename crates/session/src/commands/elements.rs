@@ -486,6 +486,69 @@ fn refuse_attachment(session: &Session, key: TopicKey) -> Result<(), CommandErro
     Ok(())
 }
 
+/// 只识别带 http(s) 前缀、主机名不为空的完整网址。保留路径中的配对括号。
+fn first_url(title: &str) -> Option<&str> {
+    let lower = title.to_ascii_lowercase();
+    for (i, _) in lower.match_indices("http") {
+        if lower[..i].ends_with(|c: char| {
+            c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '/' | '@' | '=')
+        }) {
+            continue;
+        }
+        let Some(rest) = lower[i..]
+            .strip_prefix("https://")
+            .or_else(|| lower[i..].strip_prefix("http://"))
+        else {
+            continue;
+        };
+        let start = lower.len() - rest.len();
+        let mut balance = 0usize;
+        let path = &title[start..];
+        let mut end = path.len();
+        for (j, c) in path.char_indices() {
+            if c.is_whitespace()
+                || c.is_control()
+                || "<>\"'\\，。！？；、‘’“”（）【】《》".contains(c)
+                || (c == ')' && balance == 0)
+            {
+                end = j;
+                break;
+            }
+            if c == '(' {
+                balance += 1;
+            } else if c == ')' {
+                balance -= 1;
+            }
+        }
+        let value = path[..end].trim_end_matches(['.', ',', ';', '!', ':', '?']);
+        let host = value.split(['/', '?', '#']).next().unwrap_or_default();
+        if host.is_empty() || host.contains('@') || host.starts_with(['.', ':', '-']) {
+            continue;
+        }
+        return Some(&title[i..start + value.len()]);
+    }
+    None
+}
+
+pub(super) fn link_from_title(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
+    let key = required_topic(session, args, "topic")?;
+    if field(session, Owner::Topic(key), "href").is_some() {
+        return Err(CommandError::BadArgs(
+            "主题已有链接或附件，请先确认是否移除".into(),
+        ));
+    }
+    let url = session
+        .doc()
+        .topic(key)
+        .and_then(|t| first_url(t.title_str()))
+        .ok_or_else(|| CommandError::BadArgs("标题里没有找到完整的网页地址".into()))?
+        .to_owned();
+    let mut params = args.clone();
+    params.insert("url".into(), json!(url));
+    insert_web_link(session, &params)?;
+    Ok(json!({"href":url}))
+}
+
 /// 插入网页链接。一个主题只有一个链接（href），已有的网页或主题链接会被替换。
 /// 需要写完整地址（带 scheme）；主题链接、本地文件、附件不走这里。
 pub(super) fn insert_web_link(session: &mut Session, args: &Args) -> Result<Value, CommandError> {

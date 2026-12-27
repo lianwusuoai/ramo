@@ -34,15 +34,26 @@ pub struct Backdrop {
     /// 排版时用的画布底色，主题文字是照它挑的。
     designed: Color,
     patches: Vec<(Rect, Color)>,
+    labels: std::sync::Arc<crate::labels::Book>,
 }
 
 impl Backdrop {
+    /// 画布、导出共用同一套标签颜色，没指定颜色时沿用原来的画法。
+    pub fn label(&self, label: &str, at: (f32, f32)) -> (Option<Color>, Color) {
+        let paint = self.labels.paint(label);
+        (
+            paint.fill,
+            paint.ink().unwrap_or_else(|| self.ink(LABEL_INK, at)),
+        )
+    }
+
     /// `paper` 是真正画出来的底色。
     pub fn new(layout: &SheetLayout, paper: Color) -> Backdrop {
         Backdrop {
             paper: paper.over(Color::WHITE),
             designed: layout.background.over(Color::WHITE),
             patches: Vec::new(),
+            labels: layout.label_book.clone(),
         }
     }
 

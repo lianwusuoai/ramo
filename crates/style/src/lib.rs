@@ -11,19 +11,21 @@
 //! 缩略图上核对过（`cargo xtask compare`），其余尚未逐项核对。
 
 mod color;
+pub mod conditions;
 pub mod dates;
 pub mod decide;
 mod element;
 mod fallback;
+pub mod fields;
 pub mod formula;
+pub mod labels;
 pub mod numbers;
 pub mod rel;
-pub mod title_links;
-
-/// 文件里的一个 JSON 值，给不直接依赖 serde_json 的上层用。
-pub type Json = serde_json::Value;
 pub mod rules;
+pub mod textmatch;
 mod theme;
+pub mod title_links;
+pub type Json = serde_json::Value;
 pub mod variants;
 pub use theme::builtin as builtin_theme;
 
@@ -33,6 +35,7 @@ pub use element::{BOUNDARY_LINE, ElementStyle, Elements};
 use mm_model::{Document, Slot, TopicKey};
 use serde_json::Value;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 /// 主题的外形。不认识的形状归入 [`Shape::Other`]，按圆角矩形画。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -367,6 +370,8 @@ pub struct TopicStyle {
     /// 画布处于紧凑模式（compactLayoutModeLevel 为 "Second"，docs/format/05 §1.3），
     /// 间距和内边距查紧凑表。
     pub compact: bool,
+    /// 规则让主题多显示的标记，不在文件的标记里。
+    pub extra_markers: Vec<String>,
 }
 
 impl TopicStyle {
@@ -386,12 +391,12 @@ pub struct SheetStyles {
     pub background: Color,
     /// 文件没有带 theme，用的是本软件自己的默认外观。
     pub builtin_theme: bool,
-    topics: HashMap<TopicKey, TopicStyle>,
+    topics: HashMap<TopicKey, Arc<TopicStyle>>,
 }
 
 impl SheetStyles {
     pub fn topic(&self, key: TopicKey) -> Option<&TopicStyle> {
-        self.topics.get(&key)
+        self.topics.get(&key).map(Arc::as_ref)
     }
 
     pub fn len(&self) -> usize {
@@ -612,7 +617,7 @@ pub fn resolve_branch(
 
     let rules = rules::Rules::of(doc, sheet);
     let mut picks: HashMap<TopicKey, decide::Mark> = HashMap::new();
-    let mut topics: HashMap<TopicKey, TopicStyle> = HashMap::new();
+    let mut topics: HashMap<TopicKey, Arc<TopicStyle>> = HashMap::new();
     let mut defaults = HashMap::new();
     let mut inks: HashMap<(Color, Color), Color> = HashMap::new();
     let mut stack = vec![Pending {
@@ -628,10 +633,14 @@ pub fn resolve_branch(
             continue;
         };
         let style = {
-            let parent = item.parent.and_then(|key| topics.get(&key));
+            let parent = item
+                .parent
+                .and_then(|key| topics.get(&key))
+                .map(Arc::as_ref);
             // 普通子主题只从父主题继承这三个线条属性。层级参与 levelN 级联，
             // 主分支配色、用户类和显式样式仍走完整解析。
-            let resolve = || compute(&cascade, topic, &item, parent, background);
+            // 大图中同级普通主题复用同一份只读样式，单独着色时再复制。
+            let resolve = || Arc::new(compute(&cascade, topic, &item, parent, background));
             if item.kind == Kind::Sub
                 && item.palette.is_none()
                 && !topic.extra.contains_key("style")
@@ -657,13 +666,13 @@ pub fn resolve_branch(
             rules.paint(item.key, topic, item.depth, &mut style);
         }
         if let Some(mark) = picks.remove(&item.key) {
-            mark.paint(&mut style);
+            mark.paint(Arc::make_mut(&mut style));
         }
         // 默认外观的深色字是照浅色画布配的；画布换成深色、鲜艳的颜色后要跟着调。
         if style.own_text_color && !background.is_pale() {
             let under = style.fill.map_or(background, |f| f.over(background));
             let ink = style.text_color;
-            style.text_color = *inks
+            Arc::make_mut(&mut style).text_color = *inks
                 .entry((ink, under))
                 .or_insert_with(|| ink.legible_on(under));
         }
@@ -976,6 +985,7 @@ fn compute(
                 .or_else(|| cascade.map_value("line-tapered"))
                 .as_deref()
                 == Some("tapered"),
+        extra_markers: Vec::new(),
         compact: cascade.compact,
     }
 }

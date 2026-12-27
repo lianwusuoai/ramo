@@ -250,6 +250,7 @@ impl Growth {
         let pick = |at: &[usize], i: usize| at.get(i).is_some_and(|&n| grown(n));
         SheetLayout {
             texture: full.texture.clone(),
+            label_book: full.label_book.clone(),
             horizontal: Vec::new(),
             structure: full.structure,
             unsupported_structure: full.unsupported_structure.clone(),
@@ -275,6 +276,7 @@ impl Growth {
             builtin_theme: full.builtin_theme,
             skipped_aux: full.skipped_aux,
             zone_hidden: full.zone_hidden,
+            filtered_out: full.filtered_out,
             table_cells: full
                 .table_cells
                 .iter()

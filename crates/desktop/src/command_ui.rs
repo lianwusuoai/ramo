@@ -28,6 +28,9 @@ fn open_filter(id: &str) -> Option<(&'static str, &'static [&'static str])> {
         "import.markdown" => ("Markdown", &["md", "markdown", "txt"]),
         "import.mermaid" => ("Mermaid", &["mmd", "mermaid", "txt"]),
         "import.opml" => ("OPML", &["opml", "xml"]),
+        "import.bookmarks" => ("HTML", &["html", "htm"]),
+        "import.csv" => ("CSV", &["csv", "tsv", "txt"]),
+        "import.excel" => ("Excel", &["xlsx", "xlsm"]),
         "import.freeMind" => ("FreeMind", &["mm"]),
         "import.textBundle" => ("TextBundle", &["textbundle", "textpack"]),
         "import.word" => ("Word", &["docx"]),
@@ -46,7 +49,7 @@ fn open_filter(id: &str) -> Option<(&'static str, &'static [&'static str])> {
 /// 选文件夹的命令和参数名。
 fn folder_param(id: &str) -> Option<&'static str> {
     match id {
-        "insert.folderLink" => Some("path"),
+        "insert.folderLink" | "import.folderTree" => Some("path"),
         "export.image.splitByMainBranch" => Some("directory"),
         _ => None,
     }
@@ -55,7 +58,11 @@ fn folder_param(id: &str) -> Option<&'static str> {
 /// 导出时建议的文件名和扩展名。`format` 是表单里选的格式（有的话）。
 fn save_target(id: &str, format: Option<&str>) -> Option<(String, String)> {
     let ext = match id {
+        "file.export.svg" => "svg".to_string(),
         "export.pdf" => "pdf".to_string(),
+        "export.csv" => "csv".to_string(),
+        "export.org" => "org".to_string(),
+        "export.plain" => "txt".to_string(),
         "export.mermaid" => "mmd".to_string(),
         "export.webPage" => "html".to_string(),
         "export.textBundle" => "textpack".to_string(),
@@ -523,6 +530,15 @@ pub(crate) struct Form {
     dynamic: Vec<(&'static str, Vec<(String, String)>)>,
 }
 
+// 每个导出表单最多保留一个选项，清单之外的参数（尤其是路径、覆盖设置）不记。
+fn export_field(id: &str) -> Option<&'static str> {
+    match id {
+        "export.pdf" => Some("content"),
+        "export.branch" | "export.zone" | "export.image.splitByMainBranch" => Some("format"),
+        _ => None,
+    }
+}
+
 impl Form {
     /// 字段当前的文本（测试和界面都用）。
     fn value(&self, name: &str) -> Option<&str> {
@@ -683,8 +699,11 @@ impl App {
                         args.insert("topic".into(), json!(id));
                     }
                 }
-                ("parent", ParamKind::Topic) => {
-                    if let Some(id) = self.selected_id().or_else(|| self.root_id()) {
+                ("parent", ParamKind::Topic | ParamKind::TopicSelection) => {
+                    let ids = self.multiple_ids();
+                    if param.kind == ParamKind::TopicSelection && ids.len() > 1 {
+                        args.insert("parent".into(), json!(ids));
+                    } else if let Some(id) = self.selected_id().or_else(|| self.root_id()) {
                         args.insert("parent".into(), json!(id));
                     }
                 }
@@ -742,6 +761,9 @@ impl App {
                 }
             } else if let Some((kind, extensions)) = open_filter(id) {
                 match self.dialogs.open_file(kind, extensions) {
+                    Some(path) if matches!(id, "import.csv" | "import.excel") => {
+                        return self.open_table(id, path.display().to_string());
+                    }
                     Some(path) => {
                         args.insert("path".into(), json!(path.display().to_string()));
                     }
@@ -817,8 +839,20 @@ impl App {
             .filter(|p| id != "map.watermark" || p.name != "src")
             .map(|spec| {
                 let text = choices(id, spec.name)
-                    .and_then(|c| c.first())
-                    .filter(|_| spec.required)
+                    .and_then(|items| {
+                        let saved = if export_field(id) == Some(spec.name) {
+                            self.session
+                                .preference_value("exportChoices")
+                                .and_then(|v| v.get(id))
+                                .and_then(Value::as_str)
+                        } else {
+                            None
+                        };
+                        items
+                            .iter()
+                            .find(|(v, _)| Some(*v) == saved)
+                            .or_else(|| items.first().filter(|_| spec.required))
+                    })
                     .map(|(v, _)| (*v).to_string())
                     .or_else(|| self.known_number(id, spec.name))
                     .unwrap_or_default();
@@ -844,7 +878,7 @@ impl App {
     }
 
     /// 执行命令并做界面上的收尾（选中新对象、切画布、提示结果）。成功返回 `true`。
-    fn execute(&mut self, id: &'static str, args: Args) -> bool {
+    pub(crate) fn execute(&mut self, id: &'static str, args: Args) -> bool {
         let path = args
             .get("path")
             .or_else(|| args.get("directory"))
@@ -1120,6 +1154,17 @@ impl App {
         if !done {
             form.error = self.status.clone();
             self.form = Some(form);
+        } else if let Some(name) = export_field(id)
+            && let Some(choice) = form.value(name)
+            && let Err(error) = self.session.run(
+                "pref.exportChoices",
+                &Args::from_iter([
+                    ("command".into(), json!(id)),
+                    ("choice".into(), json!(choice)),
+                ]),
+            )
+        {
+            self.status = Some(message("文件已导出，但没能记住导出选项：{e}", &[&error]));
         }
     }
 
@@ -1148,7 +1193,7 @@ impl App {
     }
 
     /// 把查询结果展开成一行一行的文字，显示在「结果」窗口。
-    fn show_result(&mut self, id: &str, result: &Value) {
+    pub(crate) fn show_result(&mut self, id: &str, result: &Value) {
         let title = self
             .menus()
             .iter()

@@ -6,10 +6,13 @@
 //! - 其他文字（段落、引用、代码块等）原样成为前一个主题的备注，行首空白不保留；
 //!   出现在第一个标题之前的文字成为中心主题的备注；
 //! - 只有一个顶层主题时它就是中心主题，否则用文件名作中心主题；
-//! - 反斜杠转义（`\#`、`\*` 等）还原成字符本身，行内格式（粗体、链接等）不解释、原样保留；
+//! - 反斜杠转义（`\#`、`\*` 等）还原成字符本身；
+//! - 标题里的粗体、斜体、删除线、高亮、行内代码成为富文本，链接成为主题链接；
+//!   备注是纯文本，里面的行内格式和代码块围栏原样保留；
+//! - 标题和列表项开头的 `[ ]`、`[x]` 成为待办；
 //! - 分隔线忽略；不支持用 `===`、`---` 下划线写的标题，它们会当作文字。
 
-use crate::{Builder, ImportError, Outline, decode};
+use crate::{Builder, ImportError, Outline, decode, inline};
 
 pub fn parse(bytes: &[u8], fallback_title: &str) -> Result<Outline, ImportError> {
     let text = decode(bytes)?;
@@ -20,14 +23,16 @@ pub fn parse(bytes: &[u8], fallback_title: &str) -> Result<Outline, ImportError>
     let mut list: Vec<(usize, usize)> = Vec::new();
     let mut current = 0usize;
     // 代码块的围栏字符和长度。
-    let mut fence: Option<(char, usize)> = None;
+    let mut fence: Option<(char, usize, usize)> = None;
 
     for raw in text.split('\n') {
         let line = raw.strip_suffix('\r').unwrap_or(raw);
         let (indent, rest) = split_indent(line);
 
-        if let Some((ch, len)) = fence {
-            b.note_line(current, line.to_string());
+        if let Some((ch, len, inset)) = fence {
+            // 围栏本身缩进几列，里面的内容就去掉几列，其余缩进是内容自己的。
+            let own = line.len() - rest.len();
+            b.note_line(current, line[own.min(inset)..].to_string());
             let run = rest.chars().take_while(|&c| c == ch).count();
             if run >= len && rest[run * ch.len_utf8()..].trim().is_empty() {
                 fence = None;
@@ -38,8 +43,8 @@ pub fn parse(bytes: &[u8], fallback_title: &str) -> Result<Outline, ImportError>
             b.note_line(current, String::new());
             continue;
         }
-        if let Some(open) = fence_open(rest) {
-            fence = Some(open);
+        if let Some((ch, len)) = fence_open(rest) {
+            fence = Some((ch, len, line.len() - rest.len()));
             b.note_line(current, rest.to_string());
             continue;
         }
@@ -50,7 +55,7 @@ pub fn parse(bytes: &[u8], fallback_title: &str) -> Result<Outline, ImportError>
                 headings.pop();
             }
             let parent = headings.last().map_or(0, |&(_, i)| i);
-            current = b.push(parent, unescape(content))?;
+            current = titled(&mut b, parent, content)?;
             headings.push((level, current));
             list.clear();
             continue;
@@ -67,7 +72,7 @@ pub fn parse(bytes: &[u8], fallback_title: &str) -> Result<Outline, ImportError>
                 .last()
                 .or(headings.last())
                 .map_or(0, |&(_, index)| index);
-            current = b.push(parent, unescape(content))?;
+            current = titled(&mut b, parent, content)?;
             list.push((indent, current));
             continue;
         }
@@ -151,6 +156,29 @@ fn list_item(rest: &str) -> Option<&str> {
     } else {
         None
     }
+}
+
+/// 加一个主题，解析标题里的格式和待办。
+fn titled(b: &mut Builder, parent: usize, content: &str) -> Result<usize, ImportError> {
+    let (todo, content) = checkbox(content);
+    let index = b.push(parent, String::new())?;
+    b.styled_title(index, inline::parse(content));
+    if let Some(node) = b.node_mut(index) {
+        node.todo = todo;
+    }
+    Ok(index)
+}
+
+/// 标题和列表项开头的 `[ ]`、`[x]` 是待办。
+fn checkbox(content: &str) -> (Option<bool>, &str) {
+    for (mark, done) in [("[ ]", false), ("[x]", true), ("[X]", true)] {
+        if let Some(rest) = content.strip_prefix(mark)
+            && (rest.is_empty() || rest.starts_with([' ', '\t']))
+        {
+            return (Some(done), rest.trim_start());
+        }
+    }
+    (None, content)
 }
 
 /// 把 `\` 加 ASCII 标点还原成标点本身，其余原样保留。

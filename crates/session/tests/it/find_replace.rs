@@ -173,3 +173,95 @@ fn notes_without_plain_text_are_reported_and_preserved() {
     assert_eq!(tree(&mut s, 0), "售价 $2");
     assert_eq!(field(&s, "r", "notes"), before);
 }
+
+#[test]
+fn scoped_search_and_replace_use_the_same_ranges_and_do_not_widen_a_stale_scope() {
+    let mut s = from_root(
+        r#"{"id":"r","title":"café","children":{"attached":[{"id":"a","title":"cafeteria café Café","children":{"attached":[{"id":"c","title":"东　 京 地图"}]}},{"id":"b","title":"cafe"}]}}"#,
+    );
+    let mut args =
+        json!({"text":"cafe","branch":"a","ignoreAccents":true,"wholeWord":true,"occurrence":1});
+    let hit = ok(&mut s, "doc.search", args.clone());
+    assert_eq!(hit["count"], 2);
+    assert_eq!(hit["match"]["matched"], "Cafe\u{301}");
+    args.as_object_mut().unwrap().remove("occurrence");
+    args["replacement"] = json!("店");
+    args["all"] = json!(true);
+    assert_eq!(ok(&mut s, "edit.findReplace", args.clone())["replaced"], 2);
+    assert_eq!(
+        ok(&mut s, "topic.get", json!({"topic":"a"}))["title"],
+        "cafeteria 店 店"
+    );
+    let hit = ok(
+        &mut s,
+        "doc.search",
+        json!({"branch":"a","text":"东京地图","ignoreCjkSpaces":true,"occurrence":0}),
+    );
+    assert_eq!(hit["match"]["matched"], "东　 京 地图");
+    args["branch"] = json!("deleted");
+    assert!(run(&mut s, "edit.findReplace", args).is_err());
+    ok(&mut s, "edit.undo", json!({}));
+    assert!(!s.can_undo());
+}
+
+#[test]
+fn search_can_include_only_open_tasks() {
+    let mut s = from_root(
+        r#"{"id":"r","title":"T","children":{"attached":[{"id":"a","title":"T","extensions":[{"provider":"org.xmind.ui.task","content":{"progress":0.5}}]},{"id":"b","title":"T","extensions":[{"provider":"org.xmind.ui.task","content":{"status":"cancelled"}}]},{"id":"c","title":"T","extensions":[{"provider":"org.xmind.ui.task","content":{"progress":1.0}}]}]}}"#,
+    );
+    let hits = ok(&mut s, "doc.search", json!({"text":"","unfinished":true}));
+    assert_eq!(hits.as_array().unwrap().len(), 1);
+    assert_eq!(hits[0]["id"], "a");
+    assert_eq!(
+        ok(
+            &mut s,
+            "edit.findReplace",
+            json!({"text":"T","unfinished":true,"all":true,"replacement":"Z"})
+        )["replaced"],
+        1
+    );
+}
+
+#[test]
+fn explicit_rich_replacement_keeps_surrounding_styles_and_links() {
+    let mut s = from_root(
+        r#"{"id":"r","title":"甲乙丙丁甲乙","attributedTitle":[{"text":"甲","fo:color":"red"},{"text":"乙丙丁甲","fo:font-weight":"bold"},{"text":"乙"}],"extensions":[{"provider":"ramo.titleLinks","content":{"links":[{"at":2,"text":"丙丁","url":"https://example.org"}]}}]}"#,
+    );
+    let before = s.doc().clone();
+    let result = ok(
+        &mut s,
+        "edit.findReplace",
+        json!({"text":"甲乙","replacement":"新","all":true,"preserveStyles":true}),
+    );
+    assert_eq!(result["replaced"], 2);
+    assert_eq!(tree(&mut s, 0), "新丙丁新");
+    let runs = field(&s, "r", "attributedTitle").unwrap();
+    assert_eq!(runs[0]["fo:color"], "red");
+    assert_eq!(runs[1]["fo:font-weight"], "bold");
+    assert_eq!(
+        field(&s, "r", "extensions").unwrap()[0]["content"]["links"][0]["at"],
+        1
+    );
+    ok(&mut s, "edit.undo", json!({}));
+    assert!(s.doc().content_eq(&before));
+}
+
+#[test]
+fn search_across_open_tabs_paginates_without_moving_the_user() {
+    let mut s = from_root(r#"{"id":"r","title":"ABC"}"#);
+    ok(&mut s, "file.newTab", json!({}));
+    let before = s.tab_index();
+    let args = json!({"text":"","allTabs":true,"limit":1,"offset":1});
+    let hits = ok(&mut s, "doc.search", args);
+    assert_eq!(hits.as_array().unwrap().len(), 1);
+    assert_eq!(hits[0]["tab"], 1);
+    assert_eq!(s.tab_index(), before);
+    assert!(
+        run(
+            &mut s,
+            "doc.search",
+            json!({"branch":"r","allTabs":true,"text":"ABC"})
+        )
+        .is_err()
+    );
+}

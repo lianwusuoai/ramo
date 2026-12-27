@@ -614,3 +614,16 @@ fn file_save_sheet_as_exports_single_sheet_preserves_resources_and_guards_overwr
         "read-only"
     );
 }
+
+#[test]
+fn map_counts_keep_notes_and_titles_separate_in_folded_branches() {
+    let mut s = from_content(
+        r#"[{"id":"one","rootTopic":{"id":"r","title":"甲","branch":"folded","notes":{"plain":{"content":"Hello 123"}},"children":{"attached":[{"id":"a","title":"乙","notes":{"plain":{"content":"笔记"}}}]}}},{"id":"two","rootTopic":{"id":"b","title":"丙","notes":{"plain":{"content":"别算我"}}}}]"#,
+    );
+    let out = ok(&mut s, "map.topicCount", json!({"sheet":"one"}));
+    assert_eq!(out["words"], 2);
+    assert_eq!(out["characters"], 2);
+    assert_eq!(out["noteWords"], 4);
+    assert_eq!(out["noteCharacters"], 11);
+    assert!(!s.is_dirty());
+}

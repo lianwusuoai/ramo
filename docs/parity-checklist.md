@@ -15,13 +15,13 @@
 
 ## 功能
 
-清单共 **665** 项，来自对原版 Xmind 27.01.05089 的[盘点](inventory/README.md)：一项是一个用户能单独触发的操作，或一个能单独调整的属性。
+清单共 **699** 项，来自对原版 Xmind 27.01.05089 的[盘点](inventory/README.md)：一项是一个用户能单独触发的操作，或一个能单独调整的属性。
 
 | 档位 | 项数 | 说明 |
 |---|---|---|
-| 正式 | 528 | 可以用。**不说明行为和原版一致。** |
+| 正式 | 566 | 可以用。**不说明行为和原版一致。** |
 | 实验 | 60 | 可以用，没验证到位。 |
-| 只写字段 | 9 | 写进文件，本软件不显示效果。 |
+| 只写字段 | 5 | 写进文件，本软件不显示效果。 |
 | 冻结 | 21 | 代码保留，不提供，也不再扩展。 |
 | 不做 | 47 | 要有服务端，或和「免费、离线、开源」冲突。 |
 | 没做完 | 0 | |
@@ -36,17 +36,17 @@
 
 | 原版档位 | 项数 | 正式 | 实验 | 只写字段 | 冻结 | 不做 |
 |---|---:|---:|---:|---:|---:|---:|
-| Free | 364 | 288 | 41 | 7 | 3 | 25 |
+| Free | 364 | 292 | 41 | 3 | 3 | 25 |
 | Free（有限制） | 56 | 27 | 3 | 0 | 17 | 9 |
 | Pro | 78 | 66 | 12 | 0 | 0 | 0 |
 | Pro+ | 28 | 21 | 4 | 0 | 0 | 3 |
-| 不适用 | 139 | 126 | 0 | 2 | 1 | 10 |
+| 不适用 | 173 | 160 | 0 | 2 | 1 | 10 |
 
 ## 按分组
 
 | 分组 | 项数 | 正式 | 实验 | 只写字段 | 冻结 | 不做 |
 |---|---:|---:|---:|---:|---:|---:|
-| 应用 | 15 | 6 | 0 | 4 | 0 | 5 |
+| 应用 | 15 | 9 | 0 | 1 | 0 | 5 |
 | 文件 | 23 | 19 | 3 | 0 | 0 | 1 |
 | 导入 | 11 | 7 | 4 | 0 | 0 | 0 |
 | 导出 | 34 | 28 | 6 | 0 | 0 | 0 |
@@ -73,10 +73,10 @@
 | AI | 22 | 1 | 0 | 0 | 20 | 1 |
 | 窗口 | 11 | 9 | 0 | 1 | 0 | 1 |
 | 帮助与账号 | 10 | 0 | 0 | 0 | 0 | 10 |
-| 设置 | 21 | 14 | 0 | 4 | 0 | 3 |
+| 设置 | 21 | 15 | 0 | 3 | 0 | 3 |
 | 主页 | 5 | 5 | 0 | 0 | 0 | 0 |
 | 脚本与 Agent | 8 | 7 | 0 | 0 | 1 | 0 |
-| Ramo 本机扩展 | 115 | 115 | 0 | 0 | 0 | 0 |
+| Ramo 本机扩展 | 149 | 149 | 0 | 0 | 0 | 0 |
 
 ## 明细
 
@@ -94,9 +94,9 @@
 | 正式 | 检查更新 | `app.checkForUpdates` |  | Free |  |
 | 正式 | 设置 | `app.preferences` |  | Free | ⌘, |
 | 正式 | 打开快捷输入 | `app.openQuickEntry` |  | Free |  |
-| 只写字段 | 隐藏 Xmind | `app.hide` |  | Free | ⌘H |
-| 只写字段 | 隐藏其他 | `app.hideOthers` |  | Free | ⌥⌘H |
-| 只写字段 | 显示全部 | `app.showAll` |  | Free |  |
+| 正式 | 隐藏 Xmind | `app.hide` |  | Free | ⌘H |
+| 正式 | 隐藏其他 | `app.hideOthers` |  | Free | ⌥⌘H |
+| 正式 | 显示全部 | `app.showAll` |  | Free |  |
 | 正式 | 退出 Xmind | `app.quit` |  | Free | ⌘Q |
 | 只写字段 | 退出并保留窗口 | `app.quitKeepWindows` |  | Free | ⌥⌘Q |
 | 正式 | 关闭所有窗口 | `app.closeAllWindows` |  | Free | ⌘Q |
@@ -740,7 +740,7 @@
 | 正式 | 外观：跟随系统/浅色/深色 | `pref.appearance` |  | Free |  |
 | 只写字段 | 工具栏按钮效果：玻璃/模糊 | `pref.toolbarEffect` |  | Free |  |
 | 正式 | 语言（15 种） | `pref.language` |  | Free |  |
-| 只写字段 | 一周开始于（跟随系统/周日…周六） | `pref.weekStart` |  | Free |  |
+| 正式 | 一周开始于（跟随系统/周日…周六） | `pref.weekStart` |  | Free |  |
 | 只写字段 | 打开文件时自动显示 Xmind 智能体 | `pref.autoOpenAgent` |  | Free |  |
 | 正式 | 键入时检查拼写 | `pref.spellCheck` |  | Free |  |
 | 正式 | 进入系统后启动快捷输入 | `pref.quickEntryAtLogin` |  | Free |  |
@@ -787,8 +787,14 @@
 | 状态 | 功能 | 清单项 | 实现 | 原版档位 | 原版快捷键 |
 |---|---|---|---|---|---|
 | 正式 | 本机自动保存历史、差异和副本恢复 | `file.localHistory` |  | 本机扩展 |  |
+| 正式 | 保存全部标签页 | `file.saveAll` |  | 本机扩展 |  |
+| 正式 | 重新打开关闭的标签页 | `file.reopenClosed` |  | 本机扩展 |  |
+| 正式 | 打开所在文件夹 | `file.reveal` |  | 本机扩展 |  |
 | 正式 | 旧版 XML 文件转成可编辑副本 | `file.convertLegacy` |  | 本机扩展 |  |
 | 正式 | 查看原文件有没有在别处被改过 | `file.diskState` |  | 本机扩展 |  |
+| 正式 | 快捷键方案 | `pref.shortcutSets` |  | 本机扩展 |  |
+| 正式 | 记住导出选项 | `pref.exportChoices` |  | 本机扩展 |  |
+| 正式 | 设置恢复默认 | `pref.reset` |  | 本机扩展 |  |
 | 正式 | 重新载入原文件 | `file.reload` |  | 本机扩展 |  |
 | 正式 | 自动存回原文件 | `pref.autoSave` |  | 本机扩展 |  |
 | 正式 | 在所有导图里搜内容 | `home.searchContent` |  | 本机扩展 |  |
@@ -808,12 +814,24 @@
 | 正式 | 同一主题放多处并保持同步 | `sync.clone` |  | 本机扩展 |  |
 | 正式 | 取消同步 | `sync.unlink` |  | 本机扩展 |  |
 | 正式 | 同步主题放在哪几处 | `sync.places` |  | 本机扩展 |  |
+| 正式 | 标签分类和颜色 | `label.configure` |  | 本机扩展 |  |
+| 正式 | 标签分类统计 | `label.report` |  | 本机扩展 |  |
 | 正式 | 填花费和工时 | `numbers.set` |  | 本机扩展 |  |
 | 正式 | 花费工时的显示 | `numbers.display` |  | 本机扩展 |  |
 | 正式 | 花费工时汇总 | `numbers.report` |  | 本机扩展 |  |
+| 正式 | 用标题中的网址创建链接 | `insert.linkFromTitle` |  | 本机扩展 |  |
 | 正式 | 链接到别的导图 | `insert.mapLink` |  | 本机扩展 |  |
+| 正式 | 复制主题地址 | `topic.address` |  | 本机扩展 |  |
+| 正式 | 粘贴主题地址 | `insert.topicAddress` |  | 本机扩展 |  |
 | 正式 | 检查跨图链接 | `link.checkMaps` |  | 本机扩展 |  |
 | 正式 | 谁提到了我 | `link.mentions` |  | 本机扩展 |  |
+| 正式 | 设置自定义属性 | `fields.set` |  | 本机扩展 |  |
+| 正式 | 查看自定义属性 | `fields.list` |  | 本机扩展 |  |
+| 正式 | 选择显示的属性 | `fields.display` |  | 本机扩展 |  |
+| 正式 | 查找属性 | `fields.find` |  | 本机扩展 |  |
+| 正式 | 替换属性值 | `fields.replace` |  | 本机扩展 |  |
+| 正式 | 设置公式别名 | `formula.alias` |  | 本机扩展 |  |
+| 正式 | 追踪公式引用 | `formula.trace` |  | 本机扩展 |  |
 | 正式 | 主题里写公式 | `formula.set` |  | 本机扩展 |  |
 | 正式 | 公式列表 | `formula.list` |  | 本机扩展 |  |
 | 正式 | 主题样式跟回画布风格 | `theme.clearOwnStyles` |  | 本机扩展 |  |
@@ -851,6 +869,13 @@
 | 正式 | 分支历史 | `knowledge.history` |  | 本机扩展 |  |
 | 正式 | 恢复分支副本 | `knowledge.restore` |  | 本机扩展 |  |
 | 正式 | 导出 Mermaid 层级 | `export.mermaid` |  | 本机扩展 |  |
+| 正式 | 导入文件夹结构 | `import.folderTree` |  | 本机扩展 |  |
+| 正式 | 导入浏览器书签 | `import.bookmarks` |  | 本机扩展 |  |
+| 正式 | 导出 CSV | `export.csv` |  | 本机扩展 |  |
+| 正式 | 导出 Org 模式 | `export.org` |  | 本机扩展 |  |
+| 正式 | 导出纯文本 | `export.plain` |  | 本机扩展 |  |
+| 正式 | 导入 CSV 表格 | `import.csv` |  | 本机扩展 |  |
+| 正式 | 导入 Excel 工作表 | `import.excel` |  | 本机扩展 |  |
 | 正式 | 导入 Mermaid 层级 | `import.mermaid` |  | 本机扩展 |  |
 | 正式 | 标签与组合搜索 | `knowledge.index` |  | 本机扩展 |  |
 | 正式 | 自然语言操作 | `assist.intent` |  | 本机扩展 |  |
@@ -863,6 +888,7 @@
 | 正式 | 本地提示词模板 | `assist.recipe` |  | 本机扩展 |  |
 | 正式 | 今日工作台 | `project.today` |  | 本机扩展 |  |
 | 正式 | 甘特图风险 | `project.risks` |  | 本机扩展 |  |
+| 正式 | 关键路径 | `project.criticalPath` |  | 本机扩展 |  |
 | 正式 | 分支进度 | `project.progress` |  | 本机扩展 |  |
 | 正式 | 任务周报 | `project.week` |  | 本机扩展 |  |
 | 正式 | 分支分级编号 | `project.number` |  | 本机扩展 |  |
@@ -898,6 +924,14 @@
 | 正式 | 帮我选：给候选打分 | `decide.score` |  | 本机扩展 |  |
 | 正式 | 帮我选：排名 | `decide.report` |  | 本机扩展 |  |
 | 正式 | 帮我选：清掉 | `decide.clear` |  | 本机扩展 |  |
-| 正式 | 加一条变色规则 | `rules.add` |  | 本机扩展 |  |
-| 正式 | 删变色规则 | `rules.remove` |  | 本机扩展 |  |
-| 正式 | 变色规则列表 | `rules.list` |  | 本机扩展 |  |
+| 正式 | 加一条变样式规则 | `rules.add` |  | 本机扩展 |  |
+| 正式 | 删变样式规则 | `rules.remove` |  | 本机扩展 |  |
+| 正式 | 变样式规则列表 | `rules.list` |  | 本机扩展 |  |
+| 正式 | 过滤面板 | `view.navPanel.filter` |  | 本机扩展 |  |
+| 正式 | 存常用过滤条件 | `filter.save` |  | 本机扩展 |  |
+| 正式 | 常用过滤条件列表 | `filter.list` |  | 本机扩展 |  |
+| 正式 | 删常用过滤条件 | `filter.remove` |  | 本机扩展 |  |
+| 正式 | 选中符合条件的主题 | `select.matching` |  | 本机扩展 |  |
+| 正式 | 批量改符合条件的主题 | `edit.applyToMatching` |  | 本机扩展 |  |
+| 正式 | 主题的创建和修改时间 | `topic.times` |  | 本机扩展 |  |
+| 正式 | 按最近改动列出主题 | `topic.recent` |  | 本机扩展 |  |

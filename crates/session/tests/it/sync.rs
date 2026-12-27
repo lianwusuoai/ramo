@@ -1,4 +1,4 @@
-//! 同步主题、花费工时合计、按条件变色。
+//! 同步主题、花费工时合计、按条件变样式。
 
 use crate::*;
 
@@ -302,6 +302,57 @@ fn rules_color_matching_topics_and_let_go_when_they_stop_matching() {
         json!({"when": "dueWithin", "value": "很快", "fill": "#FF0000"}),
         json!({"when": "done"}),
         json!({"when": "done", "fill": "red;"}),
+    ] {
+        assert!(s.run("rules.add", bad.as_object().unwrap()).is_err());
+    }
+}
+
+/// 规则不只变颜色：组合条件对上以后加粗、换形状、换线条、带标记，对不上就全部变回来。
+#[test]
+fn rules_change_shape_weight_lines_and_markers_with_combined_conditions() {
+    let mut s = Session::blank_seeded(5);
+    let r = root(&mut s, 0);
+    let a = add(&mut s, &r, "供应风险");
+    let b = add(&mut s, &r, "风险很小");
+    ok(
+        &mut s,
+        "insert.label",
+        json!({"topic": b, "label": "已处理"}),
+    );
+    let plain = drawn(&s, &a).style.clone();
+    ok(
+        &mut s,
+        "rules.add",
+        json!({
+            "if": {"all": [
+                {"when": "titleContains", "value": "风险"},
+                {"not": {"when": "label", "value": "已处理"}},
+            ]},
+            "bold": true, "italic": true, "shape": "diamond", "borderWidth": 4,
+            "borderColor": "#112233", "borderPattern": "dash", "marker": "flag-red",
+        }),
+    );
+    let changed = drawn(&s, &a).style.clone();
+    assert!(changed.bold && changed.italic);
+    assert_eq!(changed.shape, mm_layout::Shape::Diamond);
+    assert_eq!(changed.border_width, 4.0);
+    assert_eq!(changed.border_pattern, mm_layout::LinePattern::Dash);
+    assert_eq!(changed.extra_markers, ["flag-red"]);
+    assert_eq!(drawn(&s, &a).markers.len(), 1, "标记画了出来");
+    assert_ne!(drawn(&s, &b).style.shape, mm_layout::Shape::Diamond);
+    assert!(field(&s, &a, "style").is_none(), "不写进主题自己的样式");
+    assert!(field(&s, &a, "markers").is_none(), "也不写进主题自己的标记");
+
+    ok(&mut s, "topic.setTitle", json!({"topic": a, "title": "好"}));
+    assert_eq!(drawn(&s, &a).style, plain);
+    ok(&mut s, "edit.undo", json!({}));
+    assert_eq!(drawn(&s, &a).style, changed);
+    for bad in [
+        json!({"when": "done", "shape": "没有这种"}),
+        json!({"when": "done", "linePattern": "wavy"}),
+        json!({"when": "done", "borderWidth": 99}),
+        json!({"if": {"all": [{"when": "nope"}]}, "bold": true}),
+        json!({"when": "fieldIs", "value": "x", "bold": true}),
     ] {
         assert!(s.run("rules.add", bad.as_object().unwrap()).is_err());
     }

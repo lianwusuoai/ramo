@@ -21,6 +21,8 @@ pub use legend::{LegendDraw, LegendEntry, LegendRow, legend_entries, legend_layo
 mod marker;
 mod marker_set;
 mod numbering;
+mod only;
+pub use only::Only;
 mod table;
 pub(crate) use engine::spacing;
 pub use table::{CellKind, CellStyle, TableCell};
@@ -37,12 +39,12 @@ pub use relationships::{Relationship, cubic_point};
 pub use draw::{Connector, Outline, Seg, outline};
 pub use figure::{Figure, figure, triangulate};
 pub use growth::{Growth, growth_seconds};
-pub use marker::{MarkerArt, Prim, info_art, marker_art};
+pub use marker::{MarkerArt, Prim, info_art, marker_art, topic_info_art};
 use mm_model::{Document, TopicKey};
 pub use mm_style::{
     Align, Color, ElementStyle, FillPattern, Glyph, Kind, LineClass, LinePattern, Shape,
-    SheetStyles, TextCase, TopicStyle, builtin_theme, dates, decide, formula, numbers, resolve,
-    rules, variants,
+    SheetStyles, TextCase, TopicStyle, builtin_theme, conditions, dates, decide, fields, formula,
+    labels, numbers, resolve, rules, textmatch, variants,
 };
 pub use tidy::LABEL_FONT;
 
@@ -94,6 +96,9 @@ impl Rect {
 
 /// 量一段文字占多大。布局只通过它了解字体。
 pub trait TextMeasurer {
+    /// 首次打开大图时可提前量一批普通标题。无需缓存的实现不遍历主题。
+    fn prepare_titles<'a>(&self, _titles: &mut dyn Iterator<Item = (&'a str, Face<'a>)>) {}
+
     fn measure(&self, text: &str, font_size: f32) -> Size;
 
     /// 按指定的字体、字重量字。不区分字体的实现只看字号。
@@ -630,6 +635,7 @@ pub struct PlacedTask {
 pub struct SheetLayout {
     /// 画布背景纹理（org.xmind.ui.background-texture），没有时为 `None`。
     pub texture: Option<Texture>,
+    label_book: std::sync::Arc<labels::Book>,
     horizontal: Vec<engine::Gap>,
     pub structure: Structure,
     /// 文件要求的结构还没实现时，这里是它的名称。
@@ -653,6 +659,8 @@ pub struct SheetLayout {
     /// 因为所属专区折叠（zones[].folded）而没有排版的主题及其后代数量。
     /// 语义见 `tidy`：成员子树整棵隐藏，根主题即使被 items 引用也绝不隐藏。
     pub zone_hidden: usize,
+    /// 过滤时没有留下的主题数量。
+    pub filtered_out: usize,
     /// 表格族（矩阵/树型表格/网格）的格线几何；其他结构为空。
     pub table_cells: Vec<TableCell>,
     /// 有主题填了花费或工时（上级显示合计），或者在「帮我选」：改一处会牵动别处。
@@ -722,6 +730,19 @@ pub fn layout_reusing(
     metrics: &Metrics,
     previous: Option<SheetLayout>,
 ) -> Option<SheetLayout> {
+    layout_only(doc, sheet, branch, measurer, metrics, previous, None)
+}
+
+/// 只排 `only` 里的主题，其余不占地方，数量记在 `filtered_out`。
+pub fn layout_only(
+    doc: &Document,
+    sheet: usize,
+    branch: Option<TopicKey>,
+    measurer: &dyn TextMeasurer,
+    metrics: &Metrics,
+    previous: Option<SheetLayout>,
+    only: Option<Only>,
+) -> Option<SheetLayout> {
     let (nodes, links) = previous.map(|p| (p.nodes, p.links)).unwrap_or_default();
     let root = match branch {
         Some(key) if doc.is_live(key) && doc.sheet_of(key) == Some(sheet) => key,
@@ -731,7 +752,7 @@ pub fn layout_reusing(
     let t = std::time::Instant::now();
     let styles = mm_style::resolve(doc, sheet)?;
     let s = t.elapsed();
-    let mut tree = tidy::measure(doc, root, measurer, metrics, &styles, nodes);
+    let mut tree = tidy::measure(doc, root, measurer, metrics, &styles, nodes, only);
     if tidy::uniform_width(doc, sheet) {
         tidy::equalize_siblings(&mut tree);
     }
@@ -761,6 +782,7 @@ pub fn layout_reusing(
     }
     Some(SheetLayout {
         texture: Texture::of(doc, sheet),
+        label_book: std::sync::Arc::new(labels::Book::of(&doc.sheets()[sheet].extra)),
         horizontal: arranged.horizontal,
         structure: arranged.structure,
         unsupported_structure: arranged.unsupported,
@@ -774,6 +796,7 @@ pub fn layout_reusing(
         builtin_theme: styles.builtin_theme,
         skipped_aux: tree.skipped_aux,
         zone_hidden: tree.zone_hidden,
+        filtered_out: tree.filtered_out,
         table_cells: arranged.table_cells,
         summed: tree.summed,
         reuse: Reusable {
@@ -877,7 +900,7 @@ impl SheetLayout {
         measurer: &dyn TextMeasurer,
     ) -> Option<bool> {
         // 一个主题变宽，兄弟都要跟着变，交回完整布局。
-        // 合计和按条件变色同理，一处改动会影响别的主题。
+        // 合计和按条件变样式同理，一处改动会影响别的主题。
         if tidy::uniform_width(doc, sheet) || self.summed || rules::has_rules(doc, sheet) {
             return None;
         }
@@ -964,6 +987,7 @@ impl SheetLayout {
             || self.nodes.first()?.hidden != 0
             || self.skipped_aux != 0
             || self.zone_hidden != 0
+            || self.filtered_out != 0
             || !self.table_cells.is_empty()
             || doc.sheets()[sheet].extra.contains_key("zones")
         {
@@ -1038,8 +1062,15 @@ impl SheetLayout {
                 return None;
             }
             let styles = mm_style::resolve_branch(doc, sheet, Some(key))?;
-            let mut tree =
-                tidy::measure(doc, key, measurer, &Metrics::default(), &styles, Vec::new());
+            let mut tree = tidy::measure(
+                doc,
+                key,
+                measurer,
+                &Metrics::default(),
+                &styles,
+                Vec::new(),
+                None,
+            );
             if tree.skipped_aux != 0
                 || tree.zone_hidden != 0
                 || tree.nodes.iter().enumerate().any(|(i, n)| {
@@ -1110,6 +1141,7 @@ impl SheetLayout {
             children,
             skipped_aux: self.skipped_aux,
             zone_hidden: self.zone_hidden,
+            filtered_out: self.filtered_out,
             summed: self.summed,
         };
         let arranged = engine::arrange(

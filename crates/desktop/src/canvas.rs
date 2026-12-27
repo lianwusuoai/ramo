@@ -459,8 +459,11 @@ impl App {
             } else {
                 None
             };
-            self.summary_edge_drag = summary;
-            if self.summary_edge_drag.is_some() {
+            if let Some(moved) = &mut self.space {
+                *moved = true;
+                self.drag = Some(Drag::Pan);
+            } else if summary.is_some() {
+                self.summary_edge_drag = summary;
                 self.commit_edit();
             } else if response.drag_started_by(egui::PointerButton::Primary)
                 && ui.input(|i| i.modifiers.shift)
@@ -1413,10 +1416,7 @@ impl App {
     }
 
     fn has_children(&self, node: &Placed) -> bool {
-        self.session
-            .doc()
-            .topic(node.topic)
-            .is_some_and(|topic| !topic.children().is_empty())
+        self.foldable(node.topic)
     }
 
     fn hit_badge(
@@ -1858,7 +1858,7 @@ impl App {
             for marker in node.markers.iter().rev() {
                 let cell = marker.size * view.zoom;
                 let origin = rect.min + Vec2::new(marker.x, marker.y) * view.zoom;
-                match mm_layout::info_art(&marker.id, ink) {
+                match mm_layout::topic_info_art(&marker.id, ink, doc, node.topic) {
                     Some(prims) => paint_prims(painter, origin, cell, prims),
                     None => paint_marker(painter, origin, cell, &marker.id),
                 }
@@ -2077,6 +2077,7 @@ impl App {
         let rect = view.to_screen(center, node.rect);
 
         // 这几个键要赶在输入框之前拿走。Shift+Enter 留给输入框换行。
+        let convert = ui.input_mut(|i| i.consume_key(Modifiers::ALT, Key::Enter));
         let (enter, escape, tab) = ui.input_mut(|i| {
             (
                 i.consume_key(Modifiers::NONE, Key::Enter),
@@ -2183,6 +2184,43 @@ impl App {
                     .to_owned(),
             );
             return;
+        }
+        if !escape && mm_session::commands::title_tags::suffix(&edit.text).is_some() {
+            if convert {
+                let (command, field) = if edit.markdown {
+                    ("topic.markdown", "markdown")
+                } else {
+                    ("topic.setTitle", "title")
+                };
+                if self
+                    .run(
+                        command,
+                        serde_json::json!({"topic":edit.topic,(field):edit.text,"parseTags":true}),
+                    )
+                    .is_none()
+                {
+                    edit.focus = true;
+                    self.editing = Some(edit);
+                }
+                return;
+            }
+            let note = tr("Alt + 回车添加 @负责人 和 #标签");
+            let hint = ui.painter().layout_no_wrap(
+                note.to_owned(),
+                egui::FontId::proportional(12.),
+                color,
+            );
+            let size = hint.size() + Vec2::new(12., 6.);
+            let mut p = response.rect.left_bottom() + Vec2::new(0., 3.);
+            let clip = ui.clip_rect();
+            if p.y + size.y > clip.bottom() {
+                p.y = response.rect.top() - size.y - 3.;
+            }
+            p.x = p.x.min(clip.right() - size.x).max(clip.left());
+            let panel = Rect::from_min_size(p, size);
+            ui.painter()
+                .rect_filled(panel, 3., ui.visuals().window_fill());
+            ui.painter().galley(p + Vec2::new(6., 3.), hint, color);
         }
         self.editing = Some(edit);
 

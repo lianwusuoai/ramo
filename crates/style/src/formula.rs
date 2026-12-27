@@ -2,14 +2,24 @@
 //!
 //! 存在主题扩展 `ramo.formula`：`{"expr": "…"}`，只存算式，得数现算，画在主题下面。
 //! `[名字]` 指同一张画布上标题叫这个名字的主题，先找离得近的。主题的值是它自己公式的得数；
-//! 没有公式时取标题里的数，例如「单价：12.5 元」是 12.5，名字是「单价」。
+//! 没有公式时取标题里的数或日期，例如「单价：12.5 元」是 12.5，名字是「单价」。
+//! 主题可以起固定别名（扩展 `ramo.alias`：`{"name": "单价"}`），`[别名]` 先于标题，改标题也不会断。
+//!
+//! `@价格` 是主题自己的属性，`[主题]@价格` 是别的主题的，`合计(下级@价格)` 是子主题的；
+//! 属性名里有空格时写 `@[含税 单价]`。花费、工时、开始、到期、进度、优先级也能这样取。
+//! 日期可以相减得天数、加减天数：`[验收]@到期 - 今天()`、`日期(2026-12-27) + 7`。
 
-use crate::numbers::{Numbers, extension, plain, totals};
+mod run;
+
+use crate::dates;
+use crate::fields::{self, Worth};
+use crate::numbers::{Numbers, extension, totals};
 use mm_model::{Document, Extra, Topic, TopicKey};
 use serde_json::Value;
 use std::collections::HashMap;
 
 pub const FORMULA: &str = "ramo.formula";
+pub const ALIAS: &str = "ramo.alias";
 pub const MAX_LENGTH: usize = 500;
 
 /// 算不出来的原因。
@@ -24,6 +34,8 @@ pub enum Fault {
     /// 几个公式互相指着，转圈了。
     Cycle,
     DivideByZero,
+    /// 日期只能相减，或者加减天数。
+    Dates,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -40,6 +52,14 @@ enum Func {
 enum Step {
     Number(f64),
     Topic(String),
+    /// 自己的属性。
+    Field(String),
+    /// 别的主题的属性：主题、属性名。
+    TopicField(String, String),
+    /// 子主题的属性，整个交给函数算。
+    CallField(Func, String),
+    Day(i64),
+    Today,
     Cost,
     Hours,
     Negate,
@@ -126,7 +146,16 @@ impl Formula {
                     if name.trim().is_empty() {
                         return Err(Fault::Syntax);
                     }
-                    out.push(Step::Topic(name.trim().to_owned()));
+                    let name = name.trim().to_owned();
+                    skip_spaces(&mut chars);
+                    out.push(if at_sign(&mut chars) {
+                        Step::TopicField(name, field_name(&mut chars)?)
+                    } else {
+                        Step::Topic(name)
+                    });
+                    want_value = false;
+                } else if c == '@' || c == '＠' {
+                    out.push(Step::Field(field_name(&mut chars)?));
                     want_value = false;
                 } else if c == '-' || c == '－' {
                     held.push(Held::Negate);
@@ -144,10 +173,37 @@ impl Formula {
                     while let Some(c) = chars.next_if(|c| c.is_alphanumeric()) {
                         name.extend(c.to_lowercase());
                     }
-                    while chars.next_if(|c| c.is_whitespace()).is_some() {}
+                    skip_spaces(&mut chars);
+                    if matches!(name.as_str(), "children" | "下级" | "下級") && at_sign(&mut chars)
+                    {
+                        let field = field_name(&mut chars)?;
+                        skip_spaces(&mut chars);
+                        // 子主题有好几个，只能整个交给函数。
+                        let closed = chars.next_if(|c| matches!(c, ')' | '）')).is_some();
+                        match held.pop() {
+                            Some(Held::Call(f, 0)) if closed && f != Func::Round => {
+                                out.push(Step::CallField(f, field));
+                            }
+                            _ => return Err(Fault::Syntax),
+                        }
+                        want_value = false;
+                        continue;
+                    }
                     let called = chars.next_if(|c| matches!(c, '(' | '（')).is_some();
                     match (func(&name), called, name.as_str()) {
                         (Some(f), true, _) => held.push(Held::Call(f, 0)),
+                        (None, true, "today" | "今天" | "date" | "日期") => {
+                            let inside = until_closed(&mut chars)?;
+                            let today = matches!(name.as_str(), "today" | "今天");
+                            out.push(match (today, inside.is_empty()) {
+                                (true, true) => Step::Today,
+                                (false, false) => {
+                                    Step::Day(dates::parse_day(&inside).ok_or(Fault::Syntax)?)
+                                }
+                                _ => return Err(Fault::Syntax),
+                            });
+                            want_value = false;
+                        }
                         (None, false, "cost" | "花费" | "花費") => {
                             out.push(Step::Cost);
                             want_value = false;
@@ -211,64 +267,72 @@ impl Formula {
         })
     }
 
+    /// 只取了属性的主题，不用等它的公式。
+    fn field_topics(&self) -> impl Iterator<Item = &str> {
+        self.0.iter().filter_map(|s| match s {
+            Step::TopicField(name, _) => Some(name.as_str()),
+            _ => None,
+        })
+    }
+
     /// 不写参数的函数要用子主题的值。
     fn uses_children(&self) -> bool {
         self.0.iter().any(|s| matches!(s, Step::Call(_, 0)))
     }
 
-    fn run(
-        &self,
-        named: &dyn Fn(&str) -> Result<f64, Fault>,
-        children: &[f64],
-        sum: Numbers,
-    ) -> Result<f64, Fault> {
-        let mut stack: Vec<f64> = Vec::new();
-        for step in &self.0 {
-            let value = match step {
-                Step::Number(v) => *v,
-                Step::Topic(name) => named(name)?,
-                Step::Cost => sum.cost.unwrap_or(0.0),
-                Step::Hours => sum.hours.unwrap_or(0.0),
-                Step::Negate => -stack.pop().ok_or(Fault::Syntax)?,
-                Step::Percent => stack.pop().ok_or(Fault::Syntax)? / 100.0,
-                Step::Binary(op) => {
-                    let b = stack.pop().ok_or(Fault::Syntax)?;
-                    let a = stack.pop().ok_or(Fault::Syntax)?;
-                    match op {
-                        '+' => a + b,
-                        '-' => a - b,
-                        '*' => a * b,
-                        _ if b == 0.0 => return Err(Fault::DivideByZero),
-                        _ => a / b,
-                    }
-                }
-                Step::Call(f, given) => {
-                    let at = stack.len().checked_sub(*given).ok_or(Fault::Syntax)?;
-                    let own = stack.split_off(at);
-                    let values = if *given == 0 { children } else { &own };
-                    match f {
-                        Func::Sum => values.iter().sum(),
-                        Func::Count => values.len() as f64,
-                        // 一个数也没有时没有平均、最大可言。
-                        Func::Average if values.is_empty() => return Err(Fault::DivideByZero),
-                        Func::Average => values.iter().sum::<f64>() / values.len() as f64,
-                        Func::Max => values.iter().copied().reduce(f64::max).unwrap_or(0.0),
-                        Func::Min => values.iter().copied().reduce(f64::min).unwrap_or(0.0),
-                        Func::Round => {
-                            let places = own.get(1).copied().unwrap_or(0.0).clamp(0.0, 9.0) as i32;
-                            let scale = 10f64.powi(places);
-                            (own.first().copied().unwrap_or(0.0) * scale).round() / scale
-                        }
-                    }
-                }
-            };
-            if !value.is_finite() {
-                return Err(Fault::Syntax);
-            }
-            stack.push(value);
-        }
-        stack.pop().ok_or(Fault::Syntax)
+    fn uses_child_fields(&self) -> bool {
+        self.0.iter().any(|s| matches!(s, Step::CallField(..)))
     }
+}
+
+type Letters<'a> = std::iter::Peekable<std::str::Chars<'a>>;
+
+fn skip_spaces(chars: &mut Letters) {
+    while chars.next_if(|c| c.is_whitespace()).is_some() {}
+}
+
+fn at_sign(chars: &mut Letters) -> bool {
+    chars.next_if(|c| matches!(c, '@' | '＠')).is_some()
+}
+
+/// `@` 后面的属性名：连着的字，或者用方括号括起来。
+fn field_name(chars: &mut Letters) -> Result<String, Fault> {
+    let mut name = String::new();
+    if chars.next_if(|c| matches!(c, '[' | '【')).is_some() {
+        loop {
+            match chars.next().ok_or(Fault::Syntax)? {
+                ']' | '】' => break,
+                c => name.push(c),
+            }
+        }
+    } else {
+        while let Some(c) = chars.next_if(|c| c.is_alphanumeric() || *c == '_') {
+            name.push(c);
+        }
+    }
+    let name = name.trim();
+    (!name.is_empty())
+        .then(|| name.to_owned())
+        .ok_or(Fault::Syntax)
+}
+
+/// 日期函数括号里的字，去掉引号和空格，逗号当横线。
+fn until_closed(chars: &mut Letters) -> Result<String, Fault> {
+    let mut text = String::new();
+    loop {
+        match chars.next().ok_or(Fault::Syntax)? {
+            ')' | '）' => return Ok(text),
+            ',' | '，' => text.push('-'),
+            '"' | '“' | '”' => {}
+            c if c.is_whitespace() => {}
+            c => text.push(c),
+        }
+    }
+}
+
+/// 主题的固定别名。
+pub fn alias_of(extra: &Extra) -> Option<&str> {
+    extension(extra, ALIAS)?.get("name")?.as_str()
 }
 
 /// 主题上写的算式。
@@ -290,6 +354,15 @@ pub fn read_title(title: &str) -> (&str, Option<f64>) {
         return (name.trim(), number_in(rest));
     }
     (title, number_in(title))
+}
+
+/// 标题里能算的值：冒号后面整个是日期的算日期，否则取数。
+fn title_worth(title: &str) -> Option<Worth> {
+    let rest = title.split_once([':', '：', '=', '＝']).map(|(_, r)| r);
+    if let Some(day) = rest.and_then(dates::parse_day) {
+        return Some(Worth::Day(day as f64));
+    }
+    read_title(title).1.map(Worth::Number)
 }
 
 /// 文字里最后一个数。认千位分隔、负号和百分号。
@@ -321,29 +394,139 @@ fn number_in(text: &str) -> Option<f64> {
     Some(value)
 }
 
-/// 整张画布的公式得数。
-pub fn results(doc: &Document, root: TopicKey) -> HashMap<TopicKey, Result<f64, Fault>> {
-    let mut done = HashMap::new();
-    if !any(doc, root) {
-        return done;
+/// 一张画布上能被引用的名字。
+struct Names<'a> {
+    doc: &'a Document,
+    aliases: HashMap<String, TopicKey>,
+    titles: HashMap<String, Vec<TopicKey>>,
+}
+
+impl<'a> Names<'a> {
+    fn of(doc: &'a Document, root: TopicKey) -> Self {
+        let mut names = Self {
+            doc,
+            aliases: HashMap::new(),
+            titles: HashMap::new(),
+        };
+        for key in doc.walk(root) {
+            let Some(topic) = doc.topic(key) else {
+                continue;
+            };
+            if let Some(alias) = alias_of(&topic.extra) {
+                // 别名重复时用先出现的。
+                names
+                    .aliases
+                    .entry(alias.trim().to_lowercase())
+                    .or_insert(key);
+            }
+            let name = read_title(topic.title_str()).0.to_lowercase();
+            names.titles.entry(name).or_default().push(key);
+        }
+        names
     }
+
+    fn find(&self, from: TopicKey, name: &str) -> Option<TopicKey> {
+        let name = name.trim().to_lowercase();
+        self.aliases
+            .get(&name)
+            .copied()
+            .or_else(|| nearest(self.doc, self.titles.get(&name)?, from))
+    }
+
+    fn children(&self, key: TopicKey) -> &'a [TopicKey] {
+        self.doc.topic(key).map_or(&[], Topic::children)
+    }
+}
+
+/// 每个公式用到了哪些主题，按写公式的主题在大纲里的先后。
+pub fn uses(doc: &Document, root: TopicKey) -> Vec<(TopicKey, Vec<TopicKey>)> {
+    let names = Names::of(doc, root);
+    doc.walk(root)
+        .filter_map(|key| {
+            let formula = Formula::parse(text_of(&doc.topic(key)?.extra)?).ok()?;
+            let mut used: Vec<TopicKey> = Vec::new();
+            let named = formula.names().chain(formula.field_topics());
+            let children = formula.uses_children() || formula.uses_child_fields();
+            let below = names.children(key).iter().filter(|_| children).copied();
+            for topic in named.filter_map(|n| names.find(key, n)).chain(below) {
+                if !used.contains(&topic) {
+                    used.push(topic);
+                }
+            }
+            Some((key, used))
+        })
+        .collect()
+}
+
+/// 算一个公式时能看到的东西。
+struct Around<'a> {
+    names: &'a Names<'a>,
+    key: TopicKey,
+    done: &'a HashMap<TopicKey, Result<Worth, Fault>>,
+    sums: Numbers,
+}
+
+impl Around<'_> {
+    fn value(&self, key: TopicKey) -> Option<Result<Worth, Fault>> {
+        match self.done.get(&key) {
+            Some(result) => Some(result.clone()),
+            None => title_worth(self.names.doc.topic(key)?.title_str()).map(Ok),
+        }
+    }
+
+    fn named(&self, name: &str) -> Result<TopicKey, Fault> {
+        let found = self.names.find(self.key, name);
+        found.ok_or_else(|| Fault::Missing(name.into()))
+    }
+}
+
+impl run::World for Around<'_> {
+    fn topic(&self, name: &str) -> Result<Worth, Fault> {
+        self.value(self.named(name)?)
+            .unwrap_or_else(|| Err(Fault::NoNumber(name.into())))
+    }
+
+    fn field(&self, topic: Option<&str>, name: &str) -> Result<Worth, Fault> {
+        let key = topic.map_or(Ok(self.key), |t| self.named(t))?;
+        let topic = self.names.doc.topic(key);
+        topic
+            .and_then(|t| fields::worth_of(&t.extra, name))
+            .ok_or_else(|| Fault::NoNumber(format!("@{name}")))
+    }
+
+    fn children(&self) -> Result<Vec<Worth>, Fault> {
+        let below = self.names.children(self.key).iter();
+        below.filter_map(|k| self.value(*k)).collect()
+    }
+
+    fn child_fields(&self, name: &str) -> Vec<Worth> {
+        let below = self.names.children(self.key).iter();
+        below
+            .filter_map(|k| fields::worth_of(&self.names.doc.topic(*k)?.extra, name))
+            .collect()
+    }
+
+    fn sums(&self) -> Numbers {
+        self.sums
+    }
+}
+
+/// 整张画布的公式得数。
+pub fn results(doc: &Document, root: TopicKey) -> HashMap<TopicKey, Result<Worth, Fault>> {
+    let mut done = HashMap::new();
     let mut formulas: HashMap<TopicKey, Result<Formula, Fault>> = HashMap::new();
-    let mut named: HashMap<String, Vec<TopicKey>> = HashMap::new();
     let mut order = Vec::new();
     for key in doc.walk(root) {
-        let Some(topic) = doc.topic(key) else {
-            continue;
-        };
-        if let Some(text) = text_of(&topic.extra) {
+        if let Some(text) = doc.topic(key).and_then(|t| text_of(&t.extra)) {
             formulas.insert(key, Formula::parse(text));
             order.push(key);
         }
-        let name = read_title(topic.title_str()).0.to_lowercase();
-        named.entry(name).or_default().push(key);
     }
+    if order.is_empty() {
+        return done;
+    }
+    let names = Names::of(doc, root);
     let sums = totals(doc, root);
-    let find = |from: TopicKey, name: &str| nearest(doc, named.get(&name.to_lowercase())?, from);
-    let children = |key: TopicKey| doc.topic(key).map_or(&[][..], Topic::children);
     // 先算被用到的。进来时标记正在算，再碰到就是转圈。
     let mut busy: HashMap<TopicKey, bool> = HashMap::new();
     for start in order {
@@ -364,9 +547,10 @@ pub fn results(doc: &Document, root: TopicKey) -> HashMap<TopicKey, Result<f64, 
                     continue;
                 }
             };
-            let mut needs: Vec<TopicKey> = formula.names().filter_map(|n| find(key, n)).collect();
+            let mut needs: Vec<TopicKey> =
+                formula.names().filter_map(|n| names.find(key, n)).collect();
             if formula.uses_children() {
-                needs.extend(children(key));
+                needs.extend(names.children(key));
             }
             needs.retain(|k| formulas.contains_key(k) && !done.contains_key(k));
             if busy.insert(key, true).is_none() && !needs.is_empty() {
@@ -381,25 +565,13 @@ pub fn results(doc: &Document, root: TopicKey) -> HashMap<TopicKey, Result<f64, 
                 done.insert(key, Err(Fault::Cycle));
                 continue;
             }
-            let value_of = |k: TopicKey| match done.get(&k) {
-                Some(result) => Some(result.clone()),
-                None => read_title(doc.topic(k)?.title_str()).1.map(Ok),
+            let around = Around {
+                names: &names,
+                key,
+                done: &done,
+                sums: sums.get(&key).copied().unwrap_or_default(),
             };
-            let result = (|| {
-                let mut own = Vec::new();
-                if formula.uses_children() {
-                    for child in children(key) {
-                        if let Some(value) = value_of(*child) {
-                            own.push(value?);
-                        }
-                    }
-                }
-                let look = |name: &str| {
-                    let topic = find(key, name).ok_or_else(|| Fault::Missing(name.into()))?;
-                    value_of(topic).unwrap_or_else(|| Err(Fault::NoNumber(name.into())))
-                };
-                formula.run(&look, &own, sums.get(&key).copied().unwrap_or_default())
-            })();
+            let result = formula.run(&around);
             done.insert(key, result);
         }
     }
@@ -427,9 +599,9 @@ fn nearest(doc: &Document, all: &[TopicKey], from: TopicKey) -> Option<TopicKey>
 }
 
 /// 主题下面那一行。算不出来时写问号，原因在公式窗口里说。
-pub fn line(result: &Result<f64, Fault>) -> String {
+pub fn line(result: &Result<Worth, Fault>) -> String {
     match result {
-        Ok(value) => format!("= {}", plain(*value)),
+        Ok(value) => format!("= {}", value.text()),
         Err(_) => "= ?".into(),
     }
 }
@@ -443,12 +615,80 @@ pub fn content(expr: &str) -> Value {
 mod tests {
     use super::*;
 
+    struct Fixed;
+
+    impl run::World for Fixed {
+        fn topic(&self, _: &str) -> Result<Worth, Fault> {
+            Ok(Worth::Number(3.0))
+        }
+        fn field(&self, topic: Option<&str>, name: &str) -> Result<Worth, Fault> {
+            Ok(match (topic, name) {
+                (None, "到期") => Worth::Day(20_814.0),
+                (None, _) => Worth::Number(5.0),
+                _ => Worth::Number(7.0),
+            })
+        }
+        fn children(&self) -> Result<Vec<Worth>, Fault> {
+            Ok([1.0, 2.0, 6.0].map(Worth::Number).to_vec())
+        }
+        fn child_fields(&self, name: &str) -> Vec<Worth> {
+            match name {
+                "到期" => vec![Worth::Day(20_000.0), Worth::Day(20_100.0)],
+                _ => vec![Worth::Number(10.0), Worth::Number(20.0)],
+            }
+        }
+        fn sums(&self) -> Numbers {
+            Numbers {
+                cost: Some(200.0),
+                hours: None,
+            }
+        }
+    }
+
+    fn worth(text: &str) -> Result<Worth, Fault> {
+        Formula::parse(text)?.run(&Fixed)
+    }
+
     fn calc(text: &str) -> Result<f64, Fault> {
-        let sum = Numbers {
-            cost: Some(200.0),
-            hours: None,
-        };
-        Formula::parse(text)?.run(&|_| Ok(3.0), &[1.0, 2.0, 6.0], sum)
+        worth(text).map(Worth::number)
+    }
+
+    #[test]
+    fn fields_and_dates_join_in() {
+        for (text, want) in [
+            ("@单价 * 2", "10"),
+            ("[A]@[含税 单价] + 1", "8"),
+            ("合计(下级@单价)", "30"),
+            ("max( children@到期 )", "2025-01-12"),
+            ("日期(2026-12-27) + 7", "2027-01-03"),
+            ("date(\"2027/1/3\") - date(2026, 12, 27)", "7"),
+            ("@到期 - 1", "2026-12-26"),
+            ("今天() - 今天()", "0"),
+            ("个数(下级@到期)", "2"),
+        ] {
+            assert_eq!(worth(text).map(Worth::text).as_deref(), Ok(want), "{text}");
+        }
+        for text in [
+            "@到期 + 今天()",
+            "@到期 * 2",
+            "-@到期",
+            "合计(下级@到期)",
+            "max(@到期, 3)",
+        ] {
+            assert_eq!(calc(text), Err(Fault::Dates), "{text}");
+        }
+        for text in [
+            "下级@单价",
+            "合计(下级@单价 + 1)",
+            "合计(1, 下级@单价)",
+            "@",
+            "[A]@",
+            "日期()",
+            "今天(1)",
+            "日期(2026-13-01)",
+        ] {
+            assert_eq!(calc(text), Err(Fault::Syntax), "{text}");
+        }
     }
 
     #[test]

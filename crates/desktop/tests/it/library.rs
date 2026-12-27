@@ -223,3 +223,54 @@ fn link_check_locates_a_missing_link_without_saving() {
     assert_eq!(h.state().selected(), Some(root.as_str()));
     assert!(h.state().session().is_dirty());
 }
+
+#[test]
+fn copied_topic_address_can_be_linked_in_both_directions_without_saving_other_tabs() {
+    let dir = std::env::temp_dir().join(format!("mm-double-links-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut h = plain();
+    let run = |h: &mut Harness<'static, App>, id: &str, v: serde_json::Value| {
+        h.state_mut()
+            .run_for_agent(id, v.as_object().unwrap())
+            .unwrap()
+    };
+    let original = root_id(&h);
+    let a = dir.join("甲.xmind");
+    let b = dir.join("乙.xmind");
+    run(&mut h, "file.saveAs", json!({"path":a}));
+    let address = run(&mut h, "topic.address", json!({"topic":original}))["address"].clone();
+    h.state_mut().perform(Action::NewTab);
+    h.run_steps(4);
+    let start = root_id(&h);
+    run(&mut h, "file.saveAs", json!({"path":b}));
+    run(
+        &mut h,
+        "insert.topicAddress",
+        json!({"topic":start,"address":address}),
+    );
+    h.state_mut().select(Some(&start));
+    h.state_mut().perform(Action::AddMapBacklink);
+    h.run_steps(6);
+    assert_eq!(h.state().session().path(), Some(a.as_path()));
+    assert_eq!(h.state().selected(), Some(original.as_str()));
+    let disk = Session::open(&a).unwrap();
+    assert!(
+        !disk
+            .doc()
+            .topic(disk.doc().find(&original).unwrap())
+            .unwrap()
+            .extra
+            .contains_key("href")
+    );
+    assert!(h.state().session().is_dirty());
+    h.state_mut().perform(Action::OpenLink);
+    h.run_steps(4);
+    assert_eq!(h.state().session().path(), Some(b.as_path()));
+    assert_eq!(h.state().selected(), Some(start.as_str()));
+    assert!(h.state().session().is_dirty());
+    h.state_mut().perform(Action::OpenLink);
+    h.run_steps(4);
+    h.state_mut().perform(Action::Undo);
+    h.run_steps(3);
+    assert!(!h.state().session().is_dirty());
+}

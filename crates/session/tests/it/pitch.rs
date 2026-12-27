@@ -599,3 +599,37 @@ fn delivery_modes_reveal_items_step_by_step() {
     let on = ok(&mut s, "pitch.next", json!({}));
     assert_eq!(on["index"], 2, "返回上级后接着往下讲");
 }
+
+#[test]
+fn print_outline_only_shows_rows_visible_in_the_outliner() {
+    let mut s = Session::blank_seeded(7);
+    let r = root(&mut s, 0);
+    let id = add(&mut s, &r, "Visible branch");
+    let hidden = add(&mut s, &id, "Hidden child");
+    ok(&mut s, "topic.setFolded", json!({"topic":id,"folded":true}));
+    let dir = TempDir::new("folded-outline");
+    let print = |s: &mut Session, name: &str| {
+        let path = dir.path(name);
+        ok(s, "outline.exportPrint", json!({"path":path}));
+        std::fs::read(&path).unwrap()
+    };
+    let initial = print(&mut s, "initial.pdf");
+    ok(
+        &mut s,
+        "topic.setTitle",
+        json!({"topic":hidden,"title":"different and much longer invisible text"}),
+    );
+    assert!(
+        initial == print(&mut s, "hidden.pdf"),
+        "折叠后的内容不应出现在大纲打印里"
+    );
+    ok(
+        &mut s,
+        "topic.setTitle",
+        json!({"topic":r,"title":"New root title"}),
+    );
+    assert!(
+        initial != print(&mut s, "renamed.pdf"),
+        "大纲的首行是中心主题，必须出现在打印里"
+    );
+}

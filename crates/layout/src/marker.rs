@@ -272,6 +272,73 @@ pub fn info_art(id: &str, ink: Color) -> Option<Vec<Prim>> {
             .collect()
     };
     Some(match id {
+        "mm-email" | "mm-grid-file" | "mm-photo" => {
+            let mut out = path(&[
+                (0.09, 0.18),
+                (0.91, 0.18),
+                (0.91, 0.82),
+                (0.09, 0.82),
+                (0.09, 0.18),
+            ]);
+            match id {
+                "mm-email" => out.extend(path(&[(0.09, 0.2), (0.5, 0.55), (0.91, 0.2)])),
+                "mm-grid-file" => out.extend([
+                    line((0.09, 0.42), (0.91, 0.42)),
+                    line((0.4, 0.42), (0.4, 0.82)),
+                    line((0.09, 0.62), (0.91, 0.62)),
+                ]),
+                _ => {
+                    out.extend(path(&[(0.1, 0.7), (0.36, 0.44), (0.7, 0.8)]));
+                    out.push(Prim::Circle {
+                        center: (0.7, 0.38),
+                        radius: 0.09,
+                        fill: Some(ink),
+                        stroke: None,
+                    });
+                }
+            }
+            out
+        }
+        "mm-web" => {
+            let mut out = vec![
+                Prim::Circle {
+                    center: (0.5, 0.5),
+                    radius: 0.41,
+                    fill: None,
+                    stroke: Some((ink, 0.08)),
+                },
+                line((0.1, 0.5), (0.9, 0.5)),
+            ];
+            for sign in [-1., 1.] {
+                out.extend(path(&[
+                    (0.5, 0.09),
+                    (0.5 + sign * 0.14, 0.29),
+                    (0.5 + sign * 0.16, 0.5),
+                    (0.5 + sign * 0.14, 0.71),
+                    (0.5, 0.91),
+                ]));
+            }
+            out
+        }
+        "mm-document" => {
+            let mut out = path(&[
+                (0.18, 0.09),
+                (0.6, 0.09),
+                (0.82, 0.31),
+                (0.82, 0.91),
+                (0.18, 0.91),
+                (0.18, 0.09),
+            ]);
+            out.extend([
+                line((0.31, 0.47), (0.69, 0.47)),
+                line((0.31, 0.68), (0.6, 0.68)),
+            ]);
+            out
+        }
+        "mm-play" => vec![Prim::Polygon {
+            points: vec![(0.24, 0.1), (0.88, 0.5), (0.24, 0.9)],
+            fill: ink,
+        }],
         // 三行字。
         "mm-note" => vec![
             line((0.12, 0.25), (0.88, 0.25)),
@@ -551,5 +618,78 @@ mod tests {
             }
         }
         assert!(marker_art("no-such-marker").placeholder);
+    }
+}
+
+/// 主题链接只看地址本身，绝不访问文件或网站。保持原来的图标标识和点击范围。
+pub fn topic_info_art(
+    id: &str,
+    ink: Color,
+    doc: &mm_model::Document,
+    key: mm_model::TopicKey,
+) -> Option<Vec<Prim>> {
+    if id != "mm-link" {
+        return info_art(id, ink);
+    }
+    let href = doc
+        .topic(key)
+        .and_then(|t| t.extra.get("href")?.as_str())
+        .unwrap_or_default();
+    info_art(link_symbol(href), ink)
+}
+
+fn link_symbol(href: &str) -> &'static str {
+    let clean = href.trim().split(['?', '#']).next().unwrap_or_default();
+    let (scheme, tail) = clean.split_once(':').unwrap_or(("", clean));
+    if scheme.eq_ignore_ascii_case("mailto") {
+        return "mm-email";
+    }
+    let site = scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http");
+    // 不能把 example.zip 这样的域名当成文件。
+    let path = if site {
+        tail.trim_start_matches('/')
+            .split_once('/')
+            .map_or("", |(_, p)| p)
+    } else {
+        clean
+    };
+    let suffix = path
+        .rsplit(['/', '\\'])
+        .next()
+        .and_then(|v| v.rsplit_once('.'))
+        .map_or("", |(_, s)| s);
+    if suffix.len() <= 8 {
+        match suffix.to_ascii_lowercase().as_str() {
+            "xmind" | "mm" | "mmap" => return "mm-topic-link",
+            "jpg" | "jpeg" | "gif" | "webp" | "png" | "bmp" | "svg" | "heic" => return "mm-photo",
+            "xls" | "xlsx" | "ods" | "csv" | "tsv" => return "mm-grid-file",
+            "pdf" | "doc" | "docx" | "txt" | "md" | "ppt" | "pptx" | "odt" | "rtf" => {
+                return "mm-document";
+            }
+            "mp4" | "mov" | "mp3" | "m4a" | "wav" | "ogg" | "webm" => return "mm-play",
+            _ => {}
+        }
+    }
+    if site { "mm-web" } else { "mm-link" }
+}
+
+#[cfg(test)]
+mod link_symbols {
+    use super::*;
+    #[test]
+    fn link_icons_use_the_path_not_the_query_or_hostname() {
+        for (href, symbol) in [
+            ("https://sample.pdf?next=/dir/image.png", "mm-web"),
+            ("HTTPS://example.org/1.XLSX?download", "mm-grid-file"),
+            ("mailto:a@b.com", "mm-email"),
+            ("file:///tmp/slides.pdf#page=1", "mm-document"),
+            ("C:\\a\\b.PNG", "mm-photo"),
+            ("../files/idea.xmind#topic", "mm-topic-link"),
+            ("music.ogg", "mm-play"),
+            ("custom:unknown", "mm-link"),
+        ] {
+            assert_eq!(link_symbol(href), symbol);
+            assert!(info_art(symbol, Color::rgb(12, 34, 56)).is_some());
+        }
     }
 }

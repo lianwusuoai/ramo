@@ -464,3 +464,71 @@ fn project_saved_baseline_tasks_and_reading_positions_survive_reopen() {
     assert_eq!(paired["nodes"].as_array().unwrap().len(), 4);
     assert_eq!(s.tasks_here(true).len(), 2);
 }
+
+#[test]
+fn unicode_root_directory_in_file_link_is_encoded() {
+    let mut s = Session::blank_seeded(33);
+    let r = root(&mut s, 0);
+    let link = ok(
+        &mut s,
+        "insert.fileLink",
+        json!({"topic":r,"path":"/资料/计划.xmind"}),
+    );
+    assert_eq!(
+        link["href"],
+        "file:///%E8%B5%84%E6%96%99/%E8%AE%A1%E5%88%92.xmind"
+    );
+}
+
+#[test]
+fn topic_addresses_round_trip_between_maps_and_within_their_own_map() {
+    let dir = folder("地址");
+    let path = dir.join("计划 #1.xmind");
+    let mut a = Session::blank_seeded(15);
+    let r = root(&mut a, 0);
+    let target = add(&mut a, &r, "原文");
+    let local = ok(&mut a, "topic.address", json!({"topic":target}));
+    assert_eq!(local["address"], format!("xmind:#{target}"));
+    ok(
+        &mut a,
+        "insert.topicAddress",
+        json!({"topic":r,"address":local["address"]}),
+    );
+    assert_eq!(
+        field(&a, &r, "href"),
+        Some(json!(format!("xmind:#{target}")))
+    );
+    ok(&mut a, "edit.undo", json!({}));
+    save(&mut a, &path);
+    let address = ok(&mut a, "topic.address", json!({"topic":target}))["address"].clone();
+    assert!(address.as_str().unwrap().contains("%20%231.xmind#topic="));
+    assert!(!a.is_dirty());
+    let mut b = Session::blank_seeded(17);
+    let root_b = root(&mut b, 0);
+    for bad in [
+        "file:////server/share/other.xmind#topic=R",
+        "file:///tmp/a.xmind#topic=",
+        "https://example.invalid/a.xmind#topic=R",
+    ] {
+        assert!(
+            run(
+                &mut b,
+                "insert.topicAddress",
+                json!({"topic":root_b,"address":bad})
+            )
+            .is_err()
+        );
+        assert!(!b.is_dirty());
+    }
+    ok(
+        &mut b,
+        "insert.topicAddress",
+        json!({"topic":root_b,"address":address}),
+    );
+    let t = b.doc().topic(b.doc().find(&root_b).unwrap()).unwrap();
+    let link = mm_session::map_link::of(&t.extra, None).unwrap();
+    assert_eq!(link.path, path);
+    assert_eq!(link.topic, Some(target));
+    ok(&mut b, "edit.undo", json!({}));
+    assert!(!b.is_dirty());
+}

@@ -387,7 +387,7 @@ mode 仅支持 link 或 attachment	mode 僅支援 link 或 attachment	mode must 
 {} 是文件不是文件夹；普通文件请用 import.dragFile	{} 是檔案不是資料夾；普通檔案請用 import.dragFile	{} is a file, not a folder. Use import.dragFile for regular files
 文件夹 {} 不存在	資料夾 {} 不存在	Folder {} does not exist
 无法确认文件夹 {}：{e}	無法確認資料夾 {}：{e}	Cannot check folder {}: {e}
-text 和 image 至少提供一个	text 和 image 至少提供一個	Give at least one of text and image
+text、html 和 image 至少提供一个	text、html 和 image 至少提供一個	Give at least one of text, html and image
 图像 data URI 的 base64 无效	影像 data URI 的 base64 無效	The base64 in the image data URI is invalid
 粘贴内容为空，未生成主题	貼上內容為空，未生成主題	The pasted content is empty, so no topics were created
 自定义风格导出路径必须以 .xtheme 结尾	自定義風格匯出路徑必須以 .xtheme 結尾	The custom style export path must end in .xtheme
@@ -1132,4 +1132,143 @@ Mermaid (.mmd)…	Mermaid (.mmd)…	Mermaid (.mmd)…
 请给样式起个名字	請替樣式取個名字	Give the style a name
 这个主题没有自己的样式，先改好颜色、字体或形状再存	這個主題沒有自己的樣式，先改好顏色、字型或形狀再存	This topic has no style of its own. Change its color, font, or shape first
 没有叫「{name}」的样式	沒有叫「{name}」的樣式	There is no style named “{name}”
+文件有密码保护，请用密码打开，不能直接修复	檔案有密碼保護，請用密碼開啟，不能直接修復	The file is password protected. Open it with the password. It cannot be repaired directly
+文件损坏太严重，没有找到可以找回的内容。原文件没有改动	檔案損壞太嚴重，沒有找到可以找回的內容。原檔案沒有改動	The file is too badly damaged and nothing could be recovered. The original file is unchanged
+没有刚关闭的标签页	沒有剛關閉的分頁	There is no recently closed tab
+还没有保存过，没有所在文件夹	還沒有儲存過，沒有所在資料夾	This map has not been saved, so it has no folder yet
+只支持 .xlsx 和 .xlsm；旧的 .xls 请先在表格软件里另存为 .xlsx	只支援 .xlsx 和 .xlsm；舊的 .xls 請先在試算表軟體裡另存為 .xlsx	Only .xlsx and .xlsm are supported. Save old .xls files as .xlsx in a spreadsheet app first
+没有这张工作表；现有：{}	沒有這張工作表；現有：{}	No such worksheet. Available: {}
+表格里没有内容	表格裡沒有內容	The table is empty
+列的用途只能是 {}	欄的用途只能是 {}	A column can only be used as {}
+表格里没有「{key}」这一列	表格裡沒有「{key}」這一欄	The table has no column “{key}”
+这份 CSV 不是 UTF-8 编码，请在表格软件里另存为「CSV UTF-8」或 .xlsx 再导入	這份 CSV 不是 UTF-8 編碼，請在試算表軟體裡另存為「CSV UTF-8」或 .xlsx 再匯入	This CSV is not UTF-8. Save it as “CSV UTF-8” or .xlsx in a spreadsheet app, then import it
+表格超过 {limit} 格的导入上限，请删掉不用的列，或分成几份再导入	表格超過 {limit} 格的匯入上限，請刪掉不用的欄，或分成幾份再匯入	The table exceeds the import limit of {limit} cells. Remove unused columns or split it into parts
+Excel 文件里缺少 {what}	Excel 檔案裡缺少 {what}	The Excel file is missing {what}
+mode 只能是 hide 或 dim	mode 只能是 hide 或 dim	mode must be hide or dim
+{id} 要单独执行	{id} 要單獨執行	{id} must be run on its own
+{id} 不是能用在单个主题上的编辑命令	{id} 不是能用在單個主題上的編輯指令	{id} is not an editing command that works on a single topic
+没有存过叫「{title}」的过滤条件	沒有存過叫「{title}」的過濾條件	There is no saved filter named “{title}”
+请给出条件：when、if 或 saved	請給出條件：when、if 或 saved	Give a condition: when, if or saved
+过滤条件的名字要在 1 到 60 个字之间	過濾條件的名字要在 1 到 60 個字之間	A filter name must be 1 to 60 characters
+请给出条件，或者先开始过滤再存	請給出條件，或者先開始過濾再存	Give a condition, or start filtering before saving
+存的过滤条件太多了，先删掉几个	存的過濾條件太多了，先刪掉幾個	Too many saved filters. Delete some first
+closed 要写成数组	closed 要寫成陣列	closed must be an array
+days 要大于 0	days 要大於 0	days must be greater than 0
 标题有 {count} 个字，选的范围 {start} 到 {end} 不对	標題有 {count} 個字，選擇的範圍 {start} 到 {end} 不正確	The title has {count} characters. The range from {start} to {end} is invalid
+Freeplane、FreeMind 习惯	Freeplane、FreeMind 習慣	Freeplane / FreeMind
+MindManager 习惯	MindManager 習慣	MindManager
+这个键留给打字和编辑，请加上 Ctrl、⌘ 或 Alt	這個鍵用於打字和編輯，請加上 Ctrl、⌘ 或 Alt	Use Ctrl, Cmd or Alt with this key so it stays available for typing
+这个键原来是「{}」的，现在归这一项	這個鍵原來是「{}」的，現在改為這一項	Reassigned this shortcut from “{}”
+切换前的快捷键	切換前的快捷鍵	Previous shortcuts
+setting 和 all 只能给一个	setting 和 all 只能提供一項	Choose either setting or all
+没有这项设置：{id}。可用：{}	沒有這項設定：{id}。可用：{}	Unknown setting {id}. Available settings: {}
+最多保存 {MAX_SETS} 套快捷键	最多儲存 {MAX_SETS} 套快捷鍵	You can save up to {MAX_SETS} shortcut presets
+请给这套快捷键起个名字，最多 60 字	請輸入快捷鍵組合名稱，最多 60 字	Enter a preset name of up to 60 characters
+这个名字是自带的，请换一个	這是內建名稱，請換一個	This name is reserved. Choose another one
+没有叫「{name}」的快捷键方案	沒有叫「{name}」的快捷鍵組合	There is no shortcut preset named “{name}”
+未知动作 {other}，可用：list/apply/save/delete/export/import	未知動作 {other}，可用：list/apply/save/delete/export/import	Unknown action {other}. Choose list, apply, save, delete, export or import
+这不是千枝导出的快捷键文件	這不是千枝匯出的快捷鍵檔案	This is not a valid Ramo shortcut file
+已跳过 {} 项无效快捷键	已跳過 {} 項無效快捷鍵	Skipped {} invalid shortcuts
+请填写属性名，最多 128 个字	請填寫屬性名稱，最多 128 個字	Enter an attribute name of up to 128 characters
+请填属性值（文字或数字），或选择删除	請填屬性值（文字或數字），或選擇刪除	Enter text or a number, or choose Delete
+一个主题最多可添加 512 个属性	一個主題最多可新增 512 個屬性	A topic can have up to 512 attributes
+显示方式请用 all、none 或属性名列表	顯示方式請用 all、none 或屬性名稱清單	Use all, none or a list of attribute names
+请选择要显示的属性	請選擇要顯示的屬性	Choose attributes to show
+别名最多 128 个字，不能含有方括号	別名最多 128 個字，不能含有方括號	Use up to 128 characters without square brackets for the alias
+这张画布上已经有这个别名了	這張畫布上已經有這個別名了	This alias is already in use on this sheet
+请填写要查找的属性值	請填寫要尋找的屬性值	Enter an attribute value to find
+匹配太多，请缩小查找范围	符合項目太多，請縮小搜尋範圍	Too many matches. Narrow your search
+替换结果太长，请缩小查找范围	取代結果太長，請縮小搜尋範圍	Replacement is too long. Narrow your search
+没找到书签，请选择浏览器导出的 HTML 书签文件	找不到書籤，請選取瀏覽器匯出的 HTML 書籤檔案	No bookmarks found. Choose an HTML bookmarks file exported by your browser
+请选择文件夹本身，不要选择链接	請選擇資料夾本身，請勿選擇連結	Select the folder itself instead of a link to it
+目录超过 {MAX_ENTRIES} 项，请选择更小的文件夹	目錄超過 {MAX_ENTRIES} 項，請選擇較小的資料夾	This folder contains over {MAX_ENTRIES} items. Select a smaller one
+请选一个名称有效的子文件夹	請選擇名稱有效的子資料夾	Choose a subfolder with a valid name
+跨导图或分页查找的范围有冲突	跨導圖或分頁查詢的範圍有衝突	Incompatible search scopes or pagination options
+排序请用 name 或 count	排序請用 name 或 count	Sort by name or count
+请填标签文字	請填寫標籤文字	Enter the label text
+标签最多 256 个字	標籤最多 256 個字	Use up to 256 characters for a label
+分类路径最多 128 个字、16 层，层之间用 / 分隔	分類路徑最多 128 個字、16 層，層之間用 / 分隔	Use / to separate up to 16 levels in a group path of up to 128 characters
+一张画布最多 512 个分类	一張畫布最多 512 個分類	A sheet can have up to 512 groups
+颜色请用 #RRGGBB	顏色請用 #RRGGBB	Use #RRGGBB for colors
+请选择标签分类、颜色或排序	請選擇標籤分類、顏色或排序	Choose a label group, color or sort order
+主题已有链接或附件，请先确认是否移除	主題已有連結或附件，請先確認是否移除	This topic already has a link or attachment. Remove it first to add a link.
+标题里没有找到完整的网页地址	標題裡沒有找到完整的網頁位址	No full web address found in the title
+打印预览不能同时保存或打印	列印預覽不能同時儲存或列印	Preview cannot save or print at the same time
+没有这一页	沒有這一頁	No such page
+拖入附件时按住 Alt 或 Option 仅创建链接，移动原文件会使链接失效	拖入附件時按住 Alt 或 Option 只建立連結，移動原始檔案會使連結失效	Hold Alt or Option to link a file instead of attaching it. Moving the original breaks the link.
+仅创建了链接，移动原文件会使链接失效	僅建立了連結，移動原始檔案會使連結失效	Linked file. Moving the original breaks the link.
+千枝无法打开窗口。请确认已登录图形桌面，重试后仍有问题请提供以下错误信息。	千枝無法開啟視窗。請確認已登入圖形桌面，重試後仍有問題請提供以下錯誤資訊。	Ramo could not open a window. Check that you are signed in to a desktop and try again. If the issue persists, include the error below in your report.
+任务依赖有环，无法计算关键路径	任務依賴有環，無法計算關鍵路徑	Task dependencies form a cycle. The critical path cannot be calculated.
+任务工时合计过大	任務工時合計過大	The total task duration is too large.
+RACI 责任分配	RACI 責任分配	RACI Assignment
+风险登记表	風險登記表	Risk Log
+交付物分解	交付物分解	Deliverable Breakdown
+相关方沟通	相關方溝通	Stakeholder Outreach
+项目交接	專案交接	Project Handoff
+变更评审	變更評審	Change Review
+里程碑计划	里程碑計畫	Milestone Plan
+验收清单	驗收清單	Acceptance Checklist
+资源安排	資源安排	Resource Allocation
+项目复盘会	專案回顧會	Project Review
+决策记录	決策記錄	Decision Log
+团队周会	團隊週會	Weekly Team Meeting
+一对一沟通	一對一溝通	One-on-One
+新人入职	新人到職	Onboarding
+招聘安排	招募安排	Hiring Plan
+团队能力盘点	團隊能力盤點	Team Skills
+供应商评估	供應商評估	Vendor Review
+团队约定	團隊約定	Team Charter
+迭代计划	迭代計畫	Sprint Planning
+技术方案评审	技術方案評審	Design Review
+问题复现	問題重現	Bug Report
+故障复盘	故障回顧	Incident Review
+测试计划	測試計畫	Test Plan
+版本发布	版本發佈	Release Plan
+系统迁移	系統遷移	System Migration
+代码评审	程式碼審查	Code Review
+性能测试	效能測試	Performance Test
+技术债清理	技術債清理	Technical Debt
+产品提案	產品提案	Product Brief
+用户访谈	使用者訪談	User Interview
+易用性测试	易用性測試	Usability Test
+功能优先级	功能優先順序	Feature Priorities
+竞品比较	競品比較	Competitor Review
+定价讨论	定價討論	Pricing Review
+反馈分拣	回饋分類	Feedback Triage
+产品实验	產品實驗	Product Experiment
+发布文案	發佈文案	Launch Copy
+短片分镜	短片分鏡	Short Film Storyboard
+播客访谈	Podcast 訪談	Podcast Interview
+拍摄计划	拍攝計畫	Shoot Plan
+通讯选题	電子報選題	Newsletter Plan
+编辑排期	編輯排程	Editorial Calendar
+角色小传	角色小傳	Character Sketch
+提案演讲	提案演講	Pitch Outline
+工作坊安排	工作坊安排	Workshop Plan
+备课提纲	備課提綱	Lesson Plan
+研究计划	研究計畫	Research Plan
+文献对读	文獻對讀	Reading Comparison
+错题分析	錯題分析	Error Review
+词汇复习	詞彙複習	Vocabulary Review
+练习记录	練習記錄	Practice Log
+讲座记录	講座記錄	Talk Notes
+读书会	讀書會	Book Club
+作品集规划	作品集規劃	Portfolio Plan
+季度回顾	季度回顧	Quarterly Review
+个人学习计划	個人學習計畫	Learning Plan
+专注安排	專注安排	Focus Plan
+委托清单	委託清單	Delegation Plan
+活动流程	活動流程	Event Run Sheet
+出行打包	出行打包	Packing List
+搬家安排	搬家安排	Moving Plan
+家庭周末	家庭週末	Family Weekend
+礼物挑选	禮物挑選	Gift Shortlist
+兴趣小组	興趣小組	Hobby Club
+参访计划	參訪計畫	Field Visit
+没有可用的字体轮廓，请检查系统字体或改用保留文字的 SVG	沒有可用的字型外框，請檢查系統字型或改用保留文字的 SVG	No font outlines found. Check installed fonts or export an SVG with editable text.
+请先复制千枝主题地址	請先複製千枝主題地址	Copy a Ramo topic address first
+记住导出选项	記住匯出選項	Remember export choices
+文件已导出，但没能记住导出选项：{e}	檔案已匯出，但無法記住匯出選項：{e}	The file was exported, but the export choice could not be saved: {e}
+不支持的导出选项	不支援的匯出選項	Unsupported export option
+缺少导出选项	缺少匯出選項	Missing export option
+此命令没有可保存的导出选项	此命令沒有可儲存的匯出選項	This command has no export options to remember

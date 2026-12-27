@@ -327,6 +327,24 @@ fn maybe_spool(
     Ok(Some(receipt))
 }
 
+/// 预览只返回指定页，复用打印和导出 PDF 的实际 JPEG 数据，不写文件，也不提交打印队列。
+fn preview(args: &Args, pages: &[PdfImagePage]) -> Result<Option<Value>, CommandError> {
+    if !args.contains_key("previewPage") {
+        return Ok(None);
+    }
+    if args.contains_key("path") || flag(args, "spool") == Some(true) {
+        return Err(CommandError::BadArgs("打印预览不能同时保存或打印".into()));
+    }
+    let n = index(args, "previewPage").unwrap_or_default();
+    let p = n
+        .checked_sub(1)
+        .and_then(|i| pages.get(i))
+        .ok_or_else(|| CommandError::BadArgs("没有这一页".into()))?;
+    Ok(Some(
+        json!({"page":n,"pagesPerCopy":pages.len(),"width":p.width,"height":p.height,"jpeg":mm_export::base64(&p.jpeg)}),
+    ))
+}
+
 fn maybe_write_pdf(
     path_arg: Option<&str>,
     pages: &[PdfImagePage],
@@ -374,6 +392,9 @@ pub(super) fn print_map(session: &mut Session, args: &Args) -> Result<Value, Com
         let (sheet_pages, adornments) = render_sheet_pdf_pages(session, idx, None, &cfg, None)?;
         rendered_relationships += adornments.rendered_relationships;
         pages.extend(sheet_pages);
+    }
+    if let Some(result) = preview(args, &pages)? {
+        return Ok(result);
     }
     let spooled = maybe_spool(args, &cfg, &pages, "思维导图")?;
     let written = maybe_write_pdf(path_arg, &pages, overwrite)?;
@@ -572,6 +593,9 @@ pub(super) fn print_branch(session: &mut Session, args: &Args) -> Result<Value, 
     let topic_count = session.doc().walk(key).count();
     let cfg = load_print_config(session);
     let (pages, _) = render_sheet_pdf_pages(session, sheet_idx, Some(key), &cfg, None)?;
+    if let Some(result) = preview(args, &pages)? {
+        return Ok(result);
+    }
     let spooled = maybe_spool(args, &cfg, &pages, "分支打印")?;
     let overwrite = flag(args, "overwrite") == Some(true);
     let written = maybe_write_pdf(text(args, "path"), &pages, overwrite)?;
@@ -651,6 +675,9 @@ pub(super) fn print_zone(session: &mut Session, args: &Args) -> Result<Value, Co
         )));
     };
     let (pages, _) = render_sheet_pdf_pages(session, sheet_idx, None, &cfg, Some(zone_rect))?;
+    if let Some(result) = preview(args, &pages)? {
+        return Ok(result);
+    }
     let spooled = maybe_spool(args, &cfg, &pages, &format!("专区打印：{title}"))?;
     let overwrite = flag(args, "overwrite") == Some(true);
     let written = maybe_write_pdf(text(args, "path"), &pages, overwrite)?;
@@ -687,6 +714,9 @@ pub(super) fn print_gantt(session: &mut Session, args: &Args) -> Result<Value, C
         height,
     };
     let pages = vec![img];
+    if let Some(result) = preview(args, &pages)? {
+        return Ok(result);
+    }
     let spooled = maybe_spool(args, &cfg, &pages, "甘特图")?;
     let written = if let Some(path_str) = text(args, "path") {
         let path = Path::new(path_str);

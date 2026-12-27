@@ -825,7 +825,7 @@ pub(super) fn close_file(session: &mut Session, args: &Args) -> Result<Value, Co
 
     let closed_tab = session.confirm_close_tab();
     if !closed_tab {
-        session.replace_with(session.new_blank());
+        session.close_last();
     }
     Ok(json!({
         "closed": true,
@@ -862,6 +862,10 @@ pub(super) fn repair_open(session: &mut Session, args: &Args) -> Result<Value, C
             "repairActions": [],
             "losses": [],
         }));
+    }
+
+    if let Some(report) = super::repair::open_fixed(session, &raw, path_str)? {
+        return Ok(report);
     }
 
     let mut issues: Vec<String> = Vec::new();
@@ -1084,6 +1088,7 @@ pub(super) fn repair_open(session: &mut Session, args: &Args) -> Result<Value, C
                 let recovered_sheets = repaired.doc().sheets().len();
                 let recovered_resources = used_resources.len();
                 session.replace_with(repaired);
+                session.mark_recovered(path);
                 return Ok(json!({
                     "path": path_str,
                     "repaired": true,
@@ -1128,6 +1133,11 @@ pub(super) fn repair_open(session: &mut Session, args: &Args) -> Result<Value, C
         }
     }
 
+    if recovered_lines.is_empty() {
+        return Err(CommandError::BadArgs(
+            "文件损坏太严重，没有找到可以找回的内容。原文件没有改动".into(),
+        ));
+    }
     let mut repaired = Session::blank();
     let root = repaired.doc().sheets()[0].root;
     let file_stem = path
@@ -1153,6 +1163,7 @@ pub(super) fn repair_open(session: &mut Session, args: &Args) -> Result<Value, C
     }
     let count = repaired.doc().live_count();
     session.replace_with(repaired);
+    session.mark_recovered(path);
     Ok(json!({
         "path": path_str,
         "repaired": true,

@@ -60,7 +60,7 @@ pub(crate) fn stage(path: &Path, bytes: &[u8]) -> io::Result<StagedFile> {
         // 先收紧权限再写内容，私密文件的内容不会有片刻对别人可读。
         keep_attributes(path, &temp)?;
         file.write_all(bytes)?;
-        file.sync_all()?;
+        sync(&file)?;
         drop(file);
         if fs::read(&temp)? != bytes {
             return Err(io::Error::other("临时文件读回后与写入内容不一致"));
@@ -93,13 +93,55 @@ fn keep_attributes(original: &Path, temp: &Path) -> io::Result<()> {
             }
         }
     }
-    fs::set_permissions(temp, meta.permissions())
+    keep_permissions(&meta, temp, |path, mode| fs::set_permissions(path, mode))
+}
+
+/// 不少网络盘不许改权限，新建的文件由挂载方式定权限。只要临时文件没有比原文件
+/// 更开放，就照常保存；真会让别人多看到内容时才报错。
+#[cfg(unix)]
+fn keep_permissions(
+    original: &fs::Metadata,
+    temp: &Path,
+    set: fn(&Path, fs::Permissions) -> io::Result<()>,
+) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let Err(error) = set(temp, original.permissions()) else {
+        return Ok(());
+    };
+    let got = fs::metadata(temp)?.permissions().mode();
+    match got & 0o077 & !original.permissions().mode() {
+        0 => Ok(()),
+        _ => Err(error),
+    }
 }
 
 /// Windows 的权限由所在目录继承，没有要抄的东西。
 #[cfg(not(unix))]
 fn keep_attributes(_original: &Path, _temp: &Path) -> io::Result<()> {
     Ok(())
+}
+
+/// 要求系统把内容真正写进磁盘。部分网络盘没有这个功能，报「不支持」时继续：
+/// 后面还会读回来逐字节核对。空间不足、断线这类真错误照样报。
+fn sync(file: &fs::File) -> io::Result<()> {
+    match file.sync_all() {
+        Err(e) if sync_unsupported(&e) => Ok(()),
+        other => other,
+    }
+}
+
+/// 同一个错误码在各系统意思不同（102 在 macOS 是「不支持」，在 Linux 是断线），所以分开认。
+fn sync_unsupported(error: &io::Error) -> bool {
+    let code = error.raw_os_error();
+    if cfg!(target_os = "linux") {
+        // ENOTTY、EOPNOTSUPP。
+        matches!(code, Some(25 | 95))
+    } else if cfg!(target_os = "macos") {
+        // ENOTTY、ENOTSUP、EOPNOTSUPP。
+        matches!(code, Some(25 | 45 | 102))
+    } else {
+        error.kind() == io::ErrorKind::Unsupported
+    }
 }
 
 /// 安全写文件：先写到同目录的临时文件并落盘，读回核对无误后再替换目标。
@@ -149,7 +191,7 @@ fn write_and_link(
 ) -> io::Result<()> {
     let mut file = OpenOptions::new().write(true).create_new(true).open(temp)?;
     file.write_all(bytes)?;
-    file.sync_all()?;
+    sync(&file)?;
     drop(file);
     if fs::read(temp)? != bytes {
         return Err(io::Error::other("临时文件读回后与写入内容不一致"));
@@ -174,7 +216,7 @@ fn create_directly(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
     let written = (|| {
         file.write_all(bytes)?;
-        file.sync_all()?;
+        sync(&file)?;
         if fs::read(path)? != bytes {
             return Err(io::Error::other("文件读回后与写入内容不一致"));
         }
@@ -260,6 +302,55 @@ mod tests {
             "不留临时文件"
         );
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// F缺21：网络盘不许改权限时照样能存；会让内容变得更开放时才拒绝。
+    #[cfg(unix)]
+    #[test]
+    fn a_share_that_refuses_permission_changes_can_still_be_saved_to() {
+        use std::os::unix::fs::PermissionsExt;
+        fn refuse(_: &Path, _: fs::Permissions) -> io::Result<()> {
+            Err(io::Error::from(io::ErrorKind::PermissionDenied))
+        }
+        let dir = temp_dir("share");
+        let (old, temp) = (dir.join("a"), dir.join("b"));
+        let make = |path: &Path, mode| {
+            fs::write(path, b"x").expect("写");
+            fs::set_permissions(path, fs::Permissions::from_mode(mode)).expect("设权限");
+        };
+        make(&old, 0o644);
+        make(&temp, 0o644);
+        let meta = fs::metadata(&old).expect("读信息");
+        keep_permissions(&meta, &temp, refuse).expect("权限一样，应当放行");
+        make(&old, 0o600);
+        let meta = fs::metadata(&old).expect("读信息");
+        assert!(keep_permissions(&meta, &temp, refuse).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_missing_flush_support_is_forgiven() {
+        let code = io::Error::from_raw_os_error;
+        #[cfg(target_os = "linux")]
+        {
+            assert!(sync_unsupported(&code(95)));
+            // 102 是网络连接断开，45 是别的错误：照样报错。
+            assert!(!sync_unsupported(&code(102)));
+            assert!(!sync_unsupported(&code(45)));
+        }
+        #[cfg(target_os = "macos")]
+        {
+            assert!(sync_unsupported(&code(45)) && sync_unsupported(&code(102)));
+            assert!(!sync_unsupported(&code(95)));
+        }
+        // 5 在两个系统上都是读写失败，在 Windows 上是拒绝访问。
+        assert!(!sync_unsupported(&code(5)));
+        assert!(!sync_unsupported(&io::Error::from(
+            io::ErrorKind::StorageFull
+        )));
+        assert!(!sync_unsupported(&io::Error::from(
+            io::ErrorKind::PermissionDenied
+        )));
     }
 
     /// 多个线程同时往同一个新路径 write_new：只能有一个成功，其余 AlreadyExists，

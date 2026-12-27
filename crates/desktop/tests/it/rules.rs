@@ -1,4 +1,4 @@
-//! 同步主题、按条件变色、花费工时的窗口入口。
+//! 同步主题、按条件变样式、花费工时的窗口入口。
 
 use super::*;
 use serde_json::json;
@@ -88,4 +88,80 @@ fn a_copied_topic_pastes_as_synced_and_the_menu_jumps_between_places() {
     h.key_press(egui::Key::Escape);
     h.run();
     assert!(h.query_by_label("花费和工时汇总").is_none());
+}
+
+#[test]
+fn topic_attributes_can_be_hidden_traced_and_removed_from_the_window() {
+    let (mut h, a, b) = blank();
+    run(
+        &mut h,
+        "fields.set",
+        json!({"topic":a,"name":"单价","value":17}),
+    );
+    run(&mut h, "formula.alias", json!({"topic":a,"name":"报价"}));
+    run(
+        &mut h,
+        "formula.set",
+        json!({"topic":b,"expr":"[报价]@单价 * 2"}),
+    );
+    h.state_mut().select(Some(&a));
+    h.state_mut().perform(Action::Properties);
+    h.run();
+    h.run();
+    h.get_by_label("单价   17");
+    h.get_by_label("追踪公式引用").click();
+    h.run();
+    h.run();
+    h.get_by_label("被引用 (1)");
+    shot(&mut h, "properties");
+    h.get_by_label("隐藏").click();
+    h.run();
+    h.run();
+    assert!(run(&mut h, "fields.list", json!({"topic":a}))["line"].is_null());
+    h.get_by_label("全部显示").click();
+    h.run();
+    h.run();
+    assert_eq!(
+        run(&mut h, "fields.list", json!({"topic":a}))["line"],
+        "单价 17"
+    );
+    h.get_by_label("删除").click();
+    h.run();
+    h.run();
+    assert_eq!(
+        run(&mut h, "fields.list", json!({"topic":a}))["fields"],
+        json!([])
+    );
+    run(&mut h, "edit.undo", json!({}));
+    assert_eq!(
+        run(&mut h, "fields.list", json!({"topic":a}))["line"],
+        "单价 17"
+    );
+}
+
+#[test]
+fn label_book_lists_groups_and_filters_by_parent() {
+    let (mut h, a, _) = blank();
+    run(&mut h, "insert.label", json!({"topic":a,"label":"设计"}));
+    run(
+        &mut h,
+        "label.configure",
+        json!({"label":"设计","group":"项目/阶段","fill":"#487ECC"}),
+    );
+    h.state_mut().perform(Action::LabelBook);
+    h.run();
+    h.run();
+    h.get_by_label("项目/阶段 · 1");
+    assert!(
+        h.get_by_label("保存").rect().bottom()
+            < h.get_by_label("分类路径，用 / 分层，留空移出分类")
+                .rect()
+                .bottom()
+    );
+    shot(&mut h, "label-book");
+    h.get_by_label("项目 · 1").click();
+    h.run();
+    h.run();
+    assert!(h.state().session().view().filter.is_some());
+    assert_eq!(h.state().layout().unwrap().nodes.len(), 2);
 }

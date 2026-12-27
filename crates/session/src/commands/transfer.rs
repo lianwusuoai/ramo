@@ -10,7 +10,7 @@
 use super::{Args, flag, sheet, text, write_export};
 use crate::{CommandError, Session};
 use mm_export::TextExport;
-use mm_format_xmind::{DEFAULT_STRUCTURE, root_topic_extra, sheet_extra};
+use mm_format_xmind::sheet_extra;
 use mm_import::{ImportError, MAX_INPUT_BYTES, Outline};
 use mm_model::{Document, Op, Sheet, Topic, TopicKey};
 use serde_json::{Value, json};
@@ -47,6 +47,30 @@ pub(super) fn import_mermaid(s: &mut Session, a: &Args) -> Result<Value, Command
         a,
         mm_import::mermaid,
         "只导入 mindmap 缩进层级和标题，基本形状转换为普通主题。",
+    )
+}
+pub(super) fn export_csv(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
+    export_with(
+        session,
+        args,
+        mm_export::csv,
+        "仅导出普通主题标题、层级和纯文本备注，以公式字符开头的内容前加单引号。",
+    )
+}
+pub(super) fn export_org(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
+    export_with(
+        session,
+        args,
+        mm_export::org,
+        "仅导出普通主题标题、层级和纯文本备注。",
+    )
+}
+pub(super) fn export_plain(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
+    export_with(
+        session,
+        args,
+        mm_export::plain,
+        "仅导出普通主题标题、层级和纯文本备注。",
     )
 }
 pub(super) fn export_opml(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
@@ -88,7 +112,7 @@ fn export_with(
 
 // ---- 导入 ----
 
-const MARKDOWN_IMPORT_NOTE: &str = "读法为本软件自定、未经原版确认：标题和列表项成为主题，其他文字成为前一个主题的备注；行内格式原样保留为文字";
+const MARKDOWN_IMPORT_NOTE: &str = "读法为本软件自定、未经原版确认：标题和列表项成为主题，其他文字成为前一个主题的备注；标题里的粗体、斜体、删除线、高亮、行内代码成为富文本，链接成为主题链接，[ ] 和 [x] 成为待办";
 const OPML_IMPORT_NOTE: &str =
     "读法为本软件自定、未经原版确认：outline 的 text 为标题，_note 为备注";
 const FREEMIND_IMPORT_NOTE: &str = "读法为本软件自定、未经原版确认：只转换标题、纯文本备注、折叠和网页链接；样式、图标、连线等见 skipped";
@@ -139,31 +163,11 @@ fn import_with(
         .or_else(|| outline.title.clone())
         .unwrap_or(fallback);
 
-    let mut has_children = vec![false; outline.nodes.len()];
-    for node in &outline.nodes {
-        if let Some(flag) = node.parent.and_then(|p| has_children.get_mut(p)) {
-            *flag = true;
-        }
-    }
+    let has_children = super::outline_build::parents(&outline);
     let mut keys: Vec<TopicKey> = Vec::with_capacity(outline.nodes.len());
     for (i, node) in outline.nodes.iter().enumerate() {
-        let mut topic = Topic::new(String::new(), Some(node.title.clone()));
-        if i == 0 {
-            topic.structure = Some(DEFAULT_STRUCTURE.into());
-            topic.extra = root_topic_extra();
-        }
-        topic.folded = node.folded && has_children.get(i).copied().unwrap_or(false);
-        if let Some(content) = &node.note {
-            // 与 insert.note 写法相同：只写纯文本（docs/format/02 §10）。
-            topic
-                .extra
-                .insert("notes".into(), json!({ "plain": { "content": content } }));
-        }
-        if let Some(link) = &node.link {
-            topic
-                .extra
-                .insert("href".into(), Value::String(link.clone()));
-        }
+        let above = has_children.get(i).copied().unwrap_or(false);
+        let topic = super::outline_build::topic_of(node, i == 0, above);
         let key = session.new_detached(topic)?;
         if let Some(parent) = node.parent {
             let parent = keys

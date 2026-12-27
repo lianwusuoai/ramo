@@ -309,3 +309,35 @@ fn cut_refuses_locked_parent_and_locked_descendant() {
         assert!(!s.can_undo() && !s.is_dirty() && !s.has_copied_topics());
     }
 }
+
+/// M缺36：选几个主题，每个下面各粘一份，一次撤销；外面来的文字也一样。
+#[test]
+fn pasting_onto_several_topics_puts_a_copy_under_each() {
+    let mut s = Session::blank_seeded(5);
+    let r = root(&mut s, 0);
+    let [a, b, c] = ["甲", "乙", "丙"].map(|t| add(&mut s, &r, t));
+    add(&mut s, &c, "下级");
+    let before = tree(&mut s, 0);
+    ok(&mut s, "edit.copy", json!({ "topic": c }));
+    let done = ok(&mut s, "edit.paste", json!({ "topic": [a, b] }));
+    assert_eq!(done["ids"].as_array().unwrap().len(), 2);
+    let [head, _] = before.split_once("  甲").map(|(h, t)| [h, t]).unwrap();
+    let both = format!("{head}  甲\n    丙\n      下级\n  乙\n    丙\n      下级\n  丙\n    下级");
+    assert_eq!(tree(&mut s, 0), both);
+    ok(&mut s, "edit.undo", json!({}));
+    assert_eq!(tree(&mut s, 0), before);
+
+    let png = concat!(
+        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42m",
+        "Nk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+    );
+    let args = json!({ "parent": [a, b], "text": "一\n  二", "image": png });
+    let done = ok(&mut s, "import.pasteContent", args);
+    assert_eq!(done["count"], json!(4));
+    let ids = done["created"].as_array().unwrap();
+    let image = |i: usize| field(&s, ids[i].as_str().unwrap(), "image").unwrap();
+    assert!(image(0)["src"].as_str().unwrap().starts_with("xap:"));
+    assert_eq!(image(0), image(2), "两处用同一份图片，大小也一样");
+    ok(&mut s, "edit.undo", json!({}));
+    assert_eq!(tree(&mut s, 0), before);
+}

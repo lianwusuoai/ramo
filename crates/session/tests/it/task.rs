@@ -987,3 +987,178 @@ fn p1_task_assignee_object_form_with_invitation_status() {
         "撤销后邀请状态还原"
     );
 }
+
+#[test]
+fn clearing_fixed_duration_preserves_the_dates_and_can_be_undone() {
+    let mut s = Session::blank_seeded(614);
+    let r = root(&mut s, 0);
+    let t = add(&mut s, &r, "指定日期");
+    ok(
+        &mut s,
+        "insert.task",
+        json!({"topic":t,"start":1_000_000,"due":4_000_000}),
+    );
+    ok(
+        &mut s,
+        "task.duration",
+        json!({"topic":t,"duration":3_000_000,"mode":"fixed"}),
+    );
+    let before = task_content(&s, &t);
+    ok(
+        &mut s,
+        "task.dates",
+        json!({"topic":t,"clearDuration":true}),
+    );
+    let after = task_content(&s, &t);
+    assert!(after.get("duration").is_none());
+    assert_eq!(after["start"], 1_000_000);
+    assert_eq!(after["due"], 4_000_000);
+    let again = ok(
+        &mut s,
+        "task.dates",
+        json!({"topic":t,"clearDuration":true}),
+    );
+    assert_eq!(again["changed"], false);
+    ok(&mut s, "edit.undo", json!({}));
+    assert_eq!(task_content(&s, &t), before);
+}
+
+#[test]
+fn two_day_task_finishes_on_tuesday_after_weekend_and_monday_holiday() {
+    let mut s = Session::blank_seeded(615);
+    let r = root(&mut s, 0);
+    let pred = add(&mut s, &r, "周四完成");
+    let succ = add(&mut s, &r, "周五开工");
+    let day = 86_400_000_u64;
+    ok(
+        &mut s,
+        "insert.task",
+        json!({"topic":pred,"start":7*day,"due":8*day-1}),
+    );
+    ok(
+        &mut s,
+        "insert.task",
+        json!({"topic":succ,"start":6*day,"due":8*day-1}),
+    );
+    ok(
+        &mut s,
+        "task.duration",
+        json!({"topic":succ,"duration":2*day,"mode":"fixed"}),
+    );
+    ok(
+        &mut s,
+        "task.workingDays",
+        json!({"workingDays":[1,2,3,4,5],"exceptions":[{"date":"1970-01-12","working":false,"repeat":"yearly"}]}),
+    );
+    ok(
+        &mut s,
+        "task.globalSettings",
+        json!({"skipNonWorkingDays":true}),
+    );
+    ok(
+        &mut s,
+        "task.dependency",
+        json!({"topic":succ,"target":pred}),
+    );
+    let scheduled = task_content(&s, &succ);
+    assert_eq!(scheduled["start"], 8 * day);
+    assert_eq!(scheduled["due"], 13 * day - 1);
+}
+
+#[test]
+fn title_tags_are_explicit_deduplicated_and_undo_together() {
+    let mut s = Session::blank_seeded(616);
+    let r = root(&mut s, 0);
+    let t = add(&mut s, &r, "旧标题");
+    let title = "C# me@example.org @李 #设计 @李 #紧急";
+    ok(&mut s, "topic.setTitle", json!({"topic":t,"title":title}));
+    let before = s.doc().clone();
+    ok(
+        &mut s,
+        "topic.setTitle",
+        json!({"topic":t,"title":title,"parseTags":true}),
+    );
+    assert_eq!(
+        s.doc()
+            .topic(s.doc().find(&t).unwrap())
+            .unwrap()
+            .title_str(),
+        "C# me@example.org"
+    );
+    assert_eq!(field(&s, &t, "labels").unwrap(), json!(["设计", "紧急"]));
+    assert_eq!(task_content(&s, &t)["assignees"], json!(["李"]));
+    ok(&mut s, "edit.undo", json!({}));
+    assert!(s.doc().content_eq(&before));
+    ok(
+        &mut s,
+        "topic.setTitle",
+        json!({"topic":t,"title":"#单独","parseTags":true}),
+    );
+    assert_eq!(
+        s.doc()
+            .topic(s.doc().find(&t).unwrap())
+            .unwrap()
+            .title_str(),
+        title
+    );
+    assert_eq!(field(&s, &t, "labels").unwrap(), json!(["单独"]));
+}
+
+#[test]
+fn critical_path_respects_task_groups_and_parallel_forks() {
+    let mut s = Session::blank_seeded(617);
+    let r = root(&mut s, 0);
+    let a = add(&mut s, &r, "甲组");
+    let b = add(&mut s, &r, "乙组");
+    let c = add(&mut s, &a, "甲组任务");
+    let d = add(&mut s, &b, "乙组任务");
+    let day = 86_400_000_u64;
+    for (id, n) in [(&a, 1u64), (&b, 3), (&c, 2), (&d, 1)] {
+        ok(&mut s, "insert.task", json!({"topic":id}));
+        ok(
+            &mut s,
+            "task.duration",
+            json!({"topic":id,"duration":day*n}),
+        );
+    }
+    for (topic, target) in [(&b, &a), (&c, &a), (&d, &b), (&d, &c)] {
+        ok(
+            &mut s,
+            "task.dependency",
+            json!({"topic":topic,"target":target}),
+        );
+    }
+    let before = s.doc().clone();
+    let path = ok(&mut s, "project.criticalPath", json!({}));
+    assert!(s.doc().content_eq(&before));
+    assert_eq!(path["durationMs"], 5 * day);
+    assert_eq!(path["items"].as_array().unwrap().len(), 3);
+    assert_eq!(path["items"][0]["topic"], a);
+    assert_eq!(path["items"][1]["topic"], b);
+    assert_eq!(path["items"][2]["topic"], d);
+    assert_eq!(path["slackMs"][&c], day);
+    ok(&mut s, "task.duration", json!({"topic":c,"duration":day*3}));
+    let equal = ok(&mut s, "project.criticalPath", json!({}));
+    assert_eq!(equal["items"].as_array().unwrap().len(), 4);
+    // 相同起点时乙组可先开工，关键路径只剩甲组、甲组任务、乙组任务。
+    ok(
+        &mut s,
+        "task.dependency",
+        json!({"topic":b,"target":a,"type":"SS"}),
+    );
+    assert_eq!(
+        ok(&mut s, "project.criticalPath", json!({}))["slackMs"][&b],
+        day
+    );
+    for ty in ["FF", "SF"] {
+        ok(
+            &mut s,
+            "task.dependency",
+            json!({"topic":b,"target":a,"type":ty}),
+        );
+        assert_eq!(
+            ok(&mut s, "project.criticalPath", json!({}))["slackMs"][&b],
+            day
+        );
+    }
+}

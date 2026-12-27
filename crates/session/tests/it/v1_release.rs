@@ -17,7 +17,8 @@ fn v1_tier_table_names_only_registered_commands() {
 }
 
 /// 界面上写明「试用」的命令：文件菜单的「更多导入/导出（试用）」，以及联系、外框、专区、
-/// 概要括号的样式面板，画布菜单的「画面效果（试用）」，文件菜单的「隐私打码（试用）」。加进来之前先确认界面上标了「试用」。
+/// 概要括号的样式面板，画布菜单的「画面效果（试用）」，文件菜单的「隐私打码（试用）」，文件打不开时
+/// 提示里的「修复打开（试用）」。加进来之前先确认界面上标了「试用」。
 const TRIAL: &[&str] = &[
     "export.customTheme",
     "export.excel",
@@ -25,6 +26,7 @@ const TRIAL: &[&str] = &[
     "export.taskCalendar",
     "export.taskExcel",
     "export.word",
+    "file.repairOpen",
     "import.customTheme",
     "import.otherMindMap",
     "import.template",

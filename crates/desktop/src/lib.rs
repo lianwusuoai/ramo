@@ -43,9 +43,15 @@ pub fn graphics_options() -> eframe::WgpuConfiguration {
 }
 mod collab;
 mod compare_window;
+mod condition_form;
+mod damaged;
 mod file_guard;
+mod filter_facets;
+mod filter_panel;
+mod filtering;
 pub mod help;
 mod knowledge;
+mod label_window;
 mod look_panel;
 mod menu;
 #[cfg(target_os = "macos")]
@@ -58,20 +64,25 @@ mod pitch;
 mod pitch_slide;
 mod preview_worker;
 mod project;
+mod properties_window;
 pub mod quick;
 mod raster;
 mod recording;
 pub mod relzone_canvas;
 mod review;
 mod rules_window;
+mod save_all;
 mod search;
+mod shortcut_window;
 mod spelling;
 mod style_prefs;
 mod style_window;
 mod system_clipboard;
 mod system_setup;
+mod table_window;
 mod temp_files;
 mod theme;
+mod times;
 mod title_format;
 mod title_window;
 mod todo_window;
@@ -84,7 +95,7 @@ use search::Search;
 
 use eframe::egui;
 use mm_format_xmind::Access;
-use mm_layout::{Metrics, SheetLayout, layout_reusing};
+use mm_layout::{Metrics, Only, SheetLayout, layout_only};
 use mm_model::TopicKey;
 use mm_session::Session;
 use mm_session::commands::Args;
@@ -123,6 +134,8 @@ pub enum Action {
     SplitMap,
     Duplicates,
     CompareMaps,
+    Properties,
+    LabelBook,
     Formula,
     AllTodos,
     TaskCalendar,
@@ -137,6 +150,7 @@ pub enum Action {
     OpenPath(PathBuf),
     Save,
     SaveAs,
+    SaveAll,
     SaveAttachment,
     RemoveAttachment,
     OpenLink,
@@ -209,6 +223,9 @@ pub enum Action {
     ToggleAddTopicButton,
     FocusBranch,
     CopyTopicPath,
+    CopyTopicAddress,
+    PasteTopicAddress,
+    AddMapBacklink,
     TitleAffixes,
     Workspace(&'static str),
     ShowBranchOnly,
@@ -253,6 +270,7 @@ pub enum Action {
     GoToCentral,
     Preferences,
     KeyAssist,
+    Shortcuts,
     About,
     Quit,
     /// 直接对应一条引擎命令的入口（见 `command_ui.rs`）：参数从选中对象补，
@@ -299,6 +317,8 @@ enum Pending {
     CloseTab,
     New,
     Open(Option<PathBuf>),
+    /// 从损坏的文件里找回内容。
+    Repair(PathBuf),
     Quit,
 }
 
@@ -433,6 +453,9 @@ pub(crate) fn menu_items(ui: &mut egui::Ui, items: &[MenuItem], chosen: &mut Opt
 
 /// 文件对话框。测试里换成不弹窗的实现。
 pub trait Dialogs {
+    fn visibility(&mut self, _action: mm_platform::Visibility) -> bool {
+        false
+    }
     fn reveal(&mut self, _path: &std::path::Path) -> std::io::Result<()> {
         Err(std::io::Error::other(tr("无法显示文件位置")))
     }
@@ -472,6 +495,9 @@ pub trait Dialogs {
 pub struct SystemDialogs;
 
 impl Dialogs for SystemDialogs {
+    fn visibility(&mut self, action: mm_platform::Visibility) -> bool {
+        mm_platform::apply_visibility(action)
+    }
     fn launch(&mut self, path: &std::path::Path) -> std::io::Result<()> {
         #[cfg(target_os = "macos")]
         let mut command = std::process::Command::new("/usr/bin/open");
@@ -635,6 +661,7 @@ pub struct App {
     show_windows: bool,
     default_language: &'static str,
     show_preferences: bool,
+    preference_query: String,
     key_page: String,
     key_query: String,
     show_keys: bool,
@@ -645,6 +672,8 @@ pub struct App {
     search: Option<Search>,
     focus_branch: Option<highlight::Branch>,
     highlight: Option<highlight::Highlight>,
+    filtering: filtering::Filtering,
+    times: times::Times,
     /// 只在文档、画布或版本变化时重新统计隐藏分支。
     counts: Option<((u64, usize, u64), String)>,
     /// 右侧格式面板是否展开。
@@ -711,6 +740,10 @@ pub struct App {
         std::sync::mpsc::Receiver<Result<mm_session::commands::FetchedPage, String>>,
     )>,
     guard: file_guard::FileGuard,
+    /// 刚才没能正常打开的文件，等用户决定要不要修复。
+    damaged: Option<PathBuf>,
+    /// 正按着空格；`true` 表示这次已经拖动过画布。
+    space: Option<bool>,
     help: help::Help,
     library: Option<library::LibraryView>,
     growth: Option<growth_window::GrowthView>,
@@ -798,6 +831,7 @@ impl App {
             show_windows: false,
             default_language: "zh-CN",
             show_preferences: false,
+            preference_query: String::new(),
             key_page: String::new(),
             key_query: String::new(),
             show_keys: false,
@@ -808,6 +842,8 @@ impl App {
             search: None,
             focus_branch: None,
             highlight: None,
+            filtering: Default::default(),
+            times: Default::default(),
             counts: None,
             maximized: false,
             pending_maximized: None,
@@ -850,6 +886,8 @@ impl App {
             kanban: None,
             page_fetch: None,
             guard: Default::default(),
+            damaged: None,
+            space: None,
             help: Default::default(),
             library: None,
             growth: None,
@@ -1093,6 +1131,32 @@ impl App {
             self.show_quick(open, result["draft"].as_str().unwrap_or_default());
             return Ok(result);
         }
+        if id == "pref.reset" {
+            let login = self.session.setting_changed("pref.quickEntryAtLogin")
+                && (args.get("setting").and_then(Value::as_str) == Some("pref.quickEntryAtLogin")
+                    || (args.get("setting").is_none()
+                        && args.get("all") == Some(&Value::Bool(true))));
+            if login {
+                self.dialogs.start_at_login(false)?;
+            }
+            return match self.session.run(id, args) {
+                Ok(value) => {
+                    if value["reset"]
+                        .as_array()
+                        .is_some_and(|list| list.iter().any(|id| id == "pref.floatingToolbar"))
+                    {
+                        self.toolbar_reclicked = false;
+                    }
+                    Ok(value)
+                }
+                Err(e) => {
+                    if login {
+                        self.dialogs.start_at_login(true)?;
+                    }
+                    Err(e)
+                }
+            };
+        }
         if id == "pref.quickEntryAtLogin" {
             let result = self.session.run(id, args)?;
             let on = result["enabled"] == true;
@@ -1164,6 +1228,19 @@ impl App {
 
         if id == "file.closeWindow" {
             return self.close_current(args);
+        }
+        if id == "file.reopenClosed" {
+            if self.pending.is_some() || self.is_editing() || self.rename.is_some() {
+                return Err(mm_session::CommandError::BadArgs(tr("请先结束编辑").into()));
+            }
+            return self.change_tab(id, args);
+        }
+        if id == "file.reveal" {
+            let result = self.session.run(id, args)?;
+            if let Some(path) = result["path"].as_str() {
+                self.dialogs.reveal(std::path::Path::new(path))?;
+            }
+            return Ok(result);
         }
         if id == "file.closeFile" {
             if self.pending.is_some() || self.is_editing() {
@@ -1307,6 +1384,7 @@ impl App {
 
         if id == "app.preferences" {
             let result = self.session.run(id, args)?;
+            self.preference_query.clear();
             self.show_preferences = true;
             return Ok(result);
         }
@@ -1315,6 +1393,17 @@ impl App {
             self.show_keys = true;
             self.key_page = result["page"].as_str().unwrap_or("导图").into();
             self.key_query = result["query"].as_str().unwrap_or_default().into();
+            return Ok(result);
+        }
+        if matches!(id, "app.hide" | "app.hideOthers" | "app.showAll") {
+            use mm_platform::Visibility;
+            let mut result = self.session.run(id, args)?;
+            let action = match id {
+                "app.hide" => Visibility::Hide(result["hidden"] == true),
+                "app.hideOthers" => Visibility::Others(result["othersHidden"] == true),
+                _ => Visibility::ShowAll,
+            };
+            result["applied"] = json!(self.dialogs.visibility(action));
             return Ok(result);
         }
         if id == "app.about" {
@@ -1518,6 +1607,9 @@ impl App {
             self.center_root = false;
             return Ok(result);
         }
+        if matches!(id, "topic.delete" | "edit.cut" | "outline.quickDelete") {
+            self.guard_hidden(args)?;
+        }
         if id == "edit.cut" {
             if self.is_typing()
                 || self.editing.is_some()
@@ -1558,7 +1650,8 @@ impl App {
                     | "select.images"
                     | "select.callouts"
                     | "select.boxSelect"
-            ) {
+            ) || (id == "select.matching" && !args.contains_key("branch"))
+            {
                 args.entry("sheet").or_insert(json!(self.sheet));
             }
             let directional = matches!(id, "select.navigate" | "select.extend");
@@ -1588,6 +1681,10 @@ impl App {
                 .filter_map(Value::as_str);
             self.select_one(None);
             self.multiple = ids.filter_map(|id| self.session.doc().find(id)).collect();
+            // 按条件选中的可以是藏起来的，选中后会露出来；其余选择只选看得见的。
+            if id != "select.matching" {
+                self.drop_hidden_selection();
+            }
             if id == "select.relationships" {
                 self.relationships = result["relationships"]
                     .as_array()
@@ -1659,9 +1756,11 @@ impl App {
                     revision == self.session.doc().revision() && sheet == self.sheet
                 })
             });
-            if matches!(id, "structure.unbalancedRightCount" | "map.balance")
-                && !args.contains_key("sheet")
-            {
+            let here = matches!(
+                id,
+                "structure.unbalancedRightCount" | "map.balance" | "view.filter" | "filter.save"
+            ) || (id == "edit.applyToMatching" && !args.contains_key("branch"));
+            if here && !args.contains_key("sheet") {
                 let mut current = args.clone();
                 current.insert("sheet".into(), json!(self.sheet));
                 return self.session.run_with_layout(id, &current, layout);
@@ -1703,7 +1802,7 @@ impl App {
         Ok(result)
     }
 
-    fn multiple_ids(&self) -> Vec<String> {
+    pub(crate) fn multiple_ids(&self) -> Vec<String> {
         // 多选集合没有顺序，按文档顺序收集并把上次焦点放到末尾。
         let doc = self.session.doc();
         let mut ids = Vec::with_capacity(self.multiple.len());
@@ -1971,6 +2070,7 @@ impl App {
             Action::Save => {
                 self.save();
             }
+            Action::SaveAll => self.save_all(),
             Action::SaveAs => {
                 self.save_as();
             }
@@ -2201,6 +2301,33 @@ impl App {
                 self.run("topic.smartGuideline", json!({}));
             }
             Action::CopyTopicPath => self.copy_topic_path(),
+            Action::CopyTopicAddress => {
+                if let Some(id) = self.selected_id()
+                    && let Some(v) = self.run("topic.address", json!({"topic":id}))
+                    && let Some(address) = v["address"].as_str()
+                {
+                    self.copy_text = Some(address.to_owned());
+                    self.status = Some(
+                        tr(if v["local"] == true {
+                            "已复制图内地址"
+                        } else {
+                            "已复制主题地址"
+                        })
+                        .to_owned(),
+                    );
+                }
+            }
+            Action::PasteTopicAddress => {
+                let address = if let Clip::Text(text) = self.dialogs.clipboard() {
+                    text
+                } else {
+                    String::new()
+                };
+                if let Some(id) = self.selected_id() {
+                    self.run("insert.topicAddress", json!({"topic":id,"address":address}));
+                }
+            }
+            Action::AddMapBacklink => self.add_map_backlink(),
             Action::TitleAffixes => self.open_title_form(),
             Action::Workspace(id) => self.workspace(id),
             Action::FocusBranch => {
@@ -2341,6 +2468,7 @@ impl App {
             Action::Preferences => {
                 self.run("app.preferences", json!({}));
             }
+            Action::Shortcuts => self.open_shortcuts(),
             Action::KeyAssist => {
                 self.run("tools.keyAssist", json!({}));
             }
@@ -2385,6 +2513,11 @@ impl App {
                 report: None,
             }),
             Action::CompareMaps => self.open_compare(),
+            Action::Properties => self.open_properties(),
+            Action::LabelBook => {
+                self.commit_edit();
+                self.tool = Some(file_tools::Tool::LabelBook(Box::default()));
+            }
             Action::Formula => self.open_formula(),
             Action::AllTodos | Action::TaskCalendar => {
                 self.open_todo = Some(action == Action::TaskCalendar);
@@ -2544,6 +2677,7 @@ impl App {
     fn edit_new(&mut self, result: &Value) {
         if let Some(id) = result.get("id").and_then(Value::as_str) {
             let id = id.to_string();
+            self.note_fresh(&id);
             self.reveal = Some(id.clone());
             // 新主题带着默认标题。输入框从空开始，打字就是替换，和原版直接打字的效果一样。
             self.start_edit(&id, Some(""));
@@ -2570,7 +2704,13 @@ impl App {
         let doc = self.session.doc();
         let next = doc.topic(key).and_then(|topic| {
             let parent = topic.parent()?;
-            let siblings = doc.topic(parent)?.children();
+            let siblings: Vec<TopicKey> = doc
+                .topic(parent)?
+                .children()
+                .iter()
+                .copied()
+                .filter(|k| self.passes_filter(*k))
+                .collect();
             let at = siblings.iter().position(|k| *k == key)?;
             let neighbour = siblings
                 .get(at + 1)
@@ -2612,6 +2752,7 @@ impl App {
                     "file.open",
                     json!({ "path": path.display().to_string(), "discardChanges": true }),
                 );
+                self.note_damage(path, opened.is_some());
                 if opened.is_some() {
                     self.document_replaced();
                     if let Access::ReadOnly(reason) = self.session.access() {
@@ -2620,6 +2761,7 @@ impl App {
                     }
                 }
             }
+            Pending::Repair(path) => self.repair_open(path),
             Pending::CloseTab => {
                 let old = self.session.tab_index();
                 if self.session.confirm_close_tab() {
@@ -2750,6 +2892,8 @@ impl App {
     }
 
     fn refresh_layout(&mut self, ctx: &egui::Context) {
+        self.refresh_filter();
+        let shown = self.session.hiding(self.sheet);
         let doc = self.session.doc();
         let large = doc.live_count() >= 256;
         // 独立字体引擎同步量字，无需按帧重复预热。屏幕密度或字体变化时重新量。
@@ -2769,6 +2913,7 @@ impl App {
         if self.layout_stamp == Some(stamp) && self.layout.is_some() {
             return;
         }
+        let shown = search::preview(self, shown);
         let direct = measure::EguiMeasurer::new(ctx);
         let measurer: &dyn mm_layout::TextMeasurer = match &self.dimensions {
             Some(m) => m,
@@ -2777,6 +2922,9 @@ impl App {
         let t = std::time::Instant::now();
         if large
             && let Some((revision, sheet, epoch)) = self.layout_stamp
+            // 过滤集合变动已经清掉 layout_stamp。集合没变时，改标题
+            // 可以增量排版，移动分支仍需按过滤结果完整重建。
+            && (shown.is_none() || doc.single_title_since(revision).is_some())
             && sheet == self.sheet
             && epoch == stamp.2
             && let Some(layout) = self.layout.as_mut()
@@ -2787,13 +2935,17 @@ impl App {
                 return;
             }
         } else {
-            self.layout = layout_reusing(
+            self.layout = layout_only(
                 doc,
                 self.sheet,
                 self.session.branch_root(self.sheet),
                 measurer,
                 &Metrics::default(),
                 self.layout.take(),
+                shown.as_deref().map(|s| Only {
+                    kept: &s.kept,
+                    open: &s.open,
+                }),
             );
         }
         let l = t.elapsed();
@@ -2956,6 +3108,19 @@ impl App {
             self.sheet = 0;
         }
 
+        let link_only = ctx.input(|i| i.modifiers.alt);
+        if ctx.input(|i| !i.raw.hovered_files.is_empty()) {
+            egui::Area::new(egui::Id::unique("drag_hint"))
+                .order(egui::Order::Tooltip)
+                .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0., -40.))
+                .show(&ctx, |ui| {
+                    egui::Frame::popup(ui.style()).show(ui, |ui| {
+                        ui.label(tr(
+                            "拖入附件时按住 Alt 或 Option 仅创建链接，移动原文件会使链接失效",
+                        ));
+                    });
+                });
+        }
         for file in ctx.input(|i| i.raw.dropped_files.clone()) {
             let path = file.path().to_path_buf();
             let is_xmind = path
@@ -2974,8 +3139,11 @@ impl App {
                 } else if path.is_file() {
                     self.run(
                         "import.dragFile",
-                        json!({ "parent": parent, "path": path_text, "mode": "attachment" }),
+                        json!({ "parent": parent, "path": path_text, "mode": if link_only {"link"} else {"attachment"} }),
                     );
+                    if link_only && self.status.is_none() {
+                        self.status = Some(tr("仅创建了链接，移动原文件会使链接失效").into());
+                    }
                 }
             }
         }
@@ -3126,6 +3294,7 @@ impl App {
             self.summary_handles(ui);
             self.collab_bar(ui);
             self.branch_bar(ui);
+            self.filter_bar(ui);
             if self.focus_branch.is_none() {
                 self.highlight_bar(ui);
             }
@@ -3163,6 +3332,7 @@ impl App {
                                 ("topic", tr("主题树"), "view.navPanel.topic"),
                                 ("notes", tr("笔记列表"), "view.navPanel.notes"),
                                 ("markers", tr("标签与标记"), "view.navPanel.markers"),
+                                ("filter", tr("过滤"), "view.navPanel.filter"),
                             ] {
                                 if ui.selectable_label(current == name, title).clicked() {
                                     self.run(cmd, json!({}));
@@ -3174,6 +3344,7 @@ impl App {
                             Some("topic") => self.outline(ui),
                             Some("notes") => self.notes_panel(ui),
                             Some("markers") => self.tags_panel(ui),
+                            Some("filter") => self.filter_panel(ui),
                             _ => {}
                         }
                     });
@@ -3249,7 +3420,7 @@ impl App {
             })
         {
             let clip = match self.dialogs.clipboard() {
-                files @ Clip::Files(_) => files,
+                clip @ (Clip::Files(_) | Clip::Rich { .. }) => clip,
                 _ => pasted,
             };
             self.paste_clip(clip);
@@ -3283,7 +3454,7 @@ impl App {
             let entry = menus
                 .iter()
                 .flat_map(|m| m.entries())
-                .find(|e| e.action.command() == Some(binding.command.as_str()))
+                .find(|e| binding.is_for(&e.action))
                 .cloned();
             match entry {
                 Some(entry) if entry.enabled => self.perform(entry.action),
@@ -3308,10 +3479,7 @@ impl App {
             .modifier_shortcuts()
             .into_iter()
             .map(|(shortcut, entry)| {
-                let replaced = entry
-                    .action
-                    .command()
-                    .is_some_and(|c| custom.iter().any(|b| b.command == c));
+                let replaced = custom.iter().any(|b| b.is_for(&entry.action));
                 let action = if replaced {
                     Action::Run("")
                 } else {
@@ -3382,6 +3550,7 @@ impl App {
             }
         }
         if typing || ctx.egui_wants_keyboard_input() || self.pending.is_some() {
+            self.space = None;
             return;
         }
 
@@ -3399,8 +3568,20 @@ impl App {
             (Shortcut::new(none, Key::Delete), Action::Delete),
             (Shortcut::new(none, Key::Backspace), Action::Delete),
             (Shortcut::new(none, Key::F2), Action::StartEdit),
-            (Shortcut::new(none, Key::Space), Action::StartEdit),
         ];
+        // 空格按下先不动：按着拖鼠标是移动画布，松开时没拖过才开始编辑。
+        if ctx.input_mut(|i| i.consume_key(none, Key::Space)) {
+            self.space.get_or_insert(false);
+        }
+        if let Some(moved) = self.space
+            && !ctx.input(|i| i.key_down(Key::Space))
+        {
+            self.space = None;
+            if !moved && ctx.input(|i| i.focused) {
+                self.perform(Action::StartEdit);
+                return;
+            }
+        }
         for (shortcut, action) in plain {
             if ctx.input_mut(|i| i.consume_shortcut(&shortcut)) {
                 self.perform(action);
@@ -3439,6 +3620,10 @@ impl App {
             }
         }
         if ctx.input_mut(|i| i.consume_key(none, Key::Escape)) {
+            if self.search.take().is_some() {
+                self.close_search_preview();
+                return;
+            }
             if self.cancel_link() {
                 return;
             }
@@ -3495,13 +3680,17 @@ impl App {
 
     fn cache_counts(&mut self, result: &Value) {
         self.counts = (result["enabled"] == true).then(|| {
-            (
-                (self.epoch, self.sheet, self.session.doc().revision()),
-                message(
+            ((self.epoch, self.sheet, self.session.doc().revision()), {
+                let mut label = message(
                     "{} 个主题 · {} 字 · {} 字符",
                     &[&result["topics"], &result["words"], &result["characters"]],
-                ),
-            )
+                );
+                if result["noteCharacters"].as_u64().is_some_and(|c| c > 0) {
+                    label.push_str(" · ");
+                    label.push_str(&message("笔记 {} 字", &[&result["noteWords"]]));
+                }
+                label
+            })
         });
     }
 
@@ -3653,6 +3842,9 @@ impl App {
                     && let Some(status) = &self.status
                 {
                     ui.label(egui::RichText::new(status).weak());
+                }
+                if let Some(times) = self.selected_times() {
+                    ui.weak(times);
                 }
                 if let Some(layout) = &self.layout {
                     if self.single_visible_floating() {
@@ -4292,7 +4484,15 @@ impl App {
         // 内容放不下时往下滚，「完成设置」留在外面，窗口多矮都点得到。
         let room = (ctx.content_rect().height() - 150.0).max(80.0);
         let response = egui::Modal::new(egui::Id::unique("prefs")).show(ctx, |ui| {
-            ui.heading(tr("偏好设置"));
+            ui.set_width((ctx.content_rect().width() - 64.0).clamp(240.0, 480.0));
+            ui.horizontal_wrapped(|ui| {
+                ui.heading(tr("偏好设置"));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.preference_query)
+                        .hint_text(tr("搜索设置"))
+                        .desired_width(205.),
+                );
+            });
             ui.add_space(8.0);
             egui::ScrollArea::vertical()
                 .max_height(room)
@@ -4308,82 +4508,158 @@ impl App {
     }
 
     fn preferences_body(&mut self, ui: &mut egui::Ui) {
-        self.language_picker(ui);
-        ui.add_space(4.);
-        ui.label(tr("外观模式"));
-        ui.horizontal_wrapped(|ui| {
-            for (mode, label) in [
-                ("auto", tr("跟随系统")),
-                ("default", tr("浅色")),
-                ("dark", tr("深色")),
-            ] {
-                if ui
-                    .selectable_label(self.session.appearance() == mode, label)
-                    .clicked()
-                {
-                    self.run("pref.appearance", json!({"mode": mode}));
+        let mut found = false;
+        if self.matches_setting("pref.language", &[tr("界面语言"), tr("跟随系统")]) {
+            found = true;
+            ui.horizontal_wrapped(|ui| {
+                self.language_picker(ui);
+                self.reset_button(ui, "pref.language", tr("界面语言"));
+            });
+        }
+        if self.matches_setting(
+            "pref.appearance",
+            &[tr("外观模式"), tr("跟随系统"), tr("浅色"), tr("深色")],
+        ) {
+            found = true;
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.label(tr("外观模式"));
+                self.reset_button(ui, "pref.appearance", tr("外观模式"));
+            });
+            ui.horizontal_wrapped(|ui| {
+                for (mode, label) in [
+                    ("auto", tr("跟随系统")),
+                    ("default", tr("浅色")),
+                    ("dark", tr("深色")),
+                ] {
+                    if ui
+                        .selectable_label(self.session.appearance() == mode, label)
+                        .clicked()
+                    {
+                        self.run("pref.appearance", json!({"mode": mode}));
+                    }
                 }
-            }
-        });
-        ui.add_space(4.0);
-        ui.label(tr("浮动工具栏"));
-        ui.horizontal_wrapped(|ui| {
-            for (mode, label) in [
-                ("always", tr("始终")),
-                ("reclick", tr("再次点击")),
-                ("never", tr("从不")),
-            ] {
-                if ui
-                    .selectable_label(self.session.floating_toolbar_mode() == mode, label)
-                    .clicked()
-                {
-                    self.run("pref.floatingToolbar", json!({"mode": mode}));
+            });
+        }
+        if self.matches_setting(
+            "pref.floatingToolbar",
+            &[tr("浮动工具栏"), tr("始终"), tr("再次点击"), tr("从不")],
+        ) {
+            found = true;
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.label(tr("浮动工具栏"));
+                self.reset_button(ui, "pref.floatingToolbar", tr("浮动工具栏"));
+            });
+            ui.horizontal_wrapped(|ui| {
+                for (mode, label) in [
+                    ("always", tr("始终")),
+                    ("reclick", tr("再次点击")),
+                    ("never", tr("从不")),
+                ] {
+                    if ui
+                        .selectable_label(self.session.floating_toolbar_mode() == mode, label)
+                        .clicked()
+                    {
+                        self.run("pref.floatingToolbar", json!({"mode": mode}));
+                    }
                 }
-            }
-        });
-        ui.add_space(4.0);
-        ui.label(tr("默认缩放"));
-        ui.horizontal_wrapped(|ui| {
-            for z in Session::DEFAULT_ZOOMS {
-                let pct = format!("{}%", z);
-                if ui
-                    .selectable_label(self.session.default_zoom() == z, pct)
-                    .clicked()
-                {
-                    self.run("pref.defaultZoom", json!({"percent": z}));
+            });
+        }
+        if self.matches_setting("pref.defaultZoom", &[tr("默认缩放")]) {
+            found = true;
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.label(tr("默认缩放"));
+                self.reset_button(ui, "pref.defaultZoom", tr("默认缩放"));
+            });
+            ui.horizontal_wrapped(|ui| {
+                for z in Session::DEFAULT_ZOOMS {
+                    let pct = format!("{}%", z);
+                    if ui
+                        .selectable_label(self.session.default_zoom() == z, pct)
+                        .clicked()
+                    {
+                        self.run("pref.defaultZoom", json!({"percent": z}));
+                    }
                 }
-            }
-        });
+            });
+        }
         ui.add_space(4.0);
-        // 设置对话框中两组复选框
-        let mut guide = self.session.always_guideline();
-        if ui.checkbox(&mut guide, tr("始终显示智能辅助线")).changed() {
-            self.run("pref.guideline", json!({"enabled": guide}));
+        for (id, label, value) in [
+            (
+                "pref.guideline",
+                tr("始终显示智能辅助线"),
+                self.session.always_guideline(),
+            ),
+            (
+                "pref.addTopicButton",
+                tr("显示添加主题按钮"),
+                self.session.add_topic_button(),
+            ),
+            (
+                "pref.autoSave",
+                tr("自动保存到原文件（停手几秒后）"),
+                self.session.auto_save(),
+            ),
+            (
+                "pref.updateReminder",
+                tr("自动检查更新（每天最多一次）"),
+                self.session.update_reminder(),
+            ),
+        ] {
+            found |= self.preference_toggle(ui, id, label, value);
         }
-
-        let mut add_topic = self.session.add_topic_button();
-        if ui
-            .checkbox(&mut add_topic, tr("显示添加主题按钮"))
-            .changed()
-        {
-            self.run("pref.addTopicButton", json!({"enabled": add_topic}));
+        found |= quick::preferences(self, ui);
+        if self.matches_setting("pref.shortcuts", &[tr("快捷键"), tr("自定义快捷键…")]) {
+            found = true;
+            if ui.button(tr("自定义快捷键…")).clicked() {
+                self.show_preferences = false;
+                self.open_shortcuts();
+            }
         }
-        let mut auto_save = self.session.auto_save();
-        if ui
-            .checkbox(&mut auto_save, tr("自动保存到原文件（停手几秒后）"))
-            .changed()
-        {
-            self.run("pref.autoSave", json!({"enabled": auto_save}));
+        if !found {
+            ui.label(tr("无匹配结果"));
         }
-        let mut remind = self.session.update_reminder();
-        if ui
-            .checkbox(&mut remind, tr("自动检查更新（每天最多一次）"))
-            .changed()
-        {
-            self.run("pref.updateReminder", json!({"enabled": remind}));
-        }
-        quick::preferences(self, ui);
     }
+
+    fn matches_setting(&self, id: &str, labels: &[&str]) -> bool {
+        let q = self.preference_query.trim().to_lowercase();
+        q.is_empty()
+            || id.to_lowercase().contains(&q)
+            || labels.iter().any(|s| s.to_lowercase().contains(&q))
+    }
+
+    fn reset_button(&mut self, ui: &mut egui::Ui, id: &str, label: &str) {
+        if self.session.setting_changed(id) {
+            let response = ui.small_button(tr("恢复默认"));
+            let spoken = format!("{} {label}", tr("恢复默认"));
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &spoken));
+            if response.clicked() {
+                self.run("pref.reset", json!({"setting":id}));
+            }
+        }
+    }
+
+    fn preference_toggle(
+        &mut self,
+        ui: &mut egui::Ui,
+        id: &str,
+        label: &str,
+        mut value: bool,
+    ) -> bool {
+        if !self.matches_setting(id, &[label]) {
+            return false;
+        }
+        ui.horizontal_wrapped(|ui| {
+            if ui.checkbox(&mut value, label).changed() {
+                self.run(id, json!({"enabled":value}));
+            }
+            self.reset_button(ui, id, label);
+        });
+        true
+    }
+
     fn keys_dialog(&mut self, ctx: &egui::Context) {
         if !self.show_keys {
             return;

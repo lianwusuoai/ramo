@@ -4,7 +4,7 @@
 //! 别的软件可能存的是用户当地的零点（原版怎么存未经确认）。东八区的当地零点按 UTC 读是前一天，
 //! 直接显示会早一天。
 
-use time::{OffsetDateTime, UtcOffset};
+use time::{Date, Duration, Month, OffsetDateTime, UtcOffset};
 
 const DAY_MS: i64 = 86_400_000;
 
@@ -14,6 +14,45 @@ const DAY_MS: i64 = 86_400_000;
 pub fn today() -> u64 {
     let now = OffsetDateTime::now_local().unwrap_or_else(|_| OffsetDateTime::now_utc());
     u64::try_from((now.date() - OffsetDateTime::UNIX_EPOCH.date()).whole_days()).unwrap_or(0)
+}
+
+/// 一段写明年月日的文字是 1970-01-01 起第几天。认 `2026-12-27`、`2026/12/27`、
+/// `2026.12.27` 和 `2026年12月27日`，不存在的日子返回 `None`。
+pub fn parse_day(text: &str) -> Option<i64> {
+    let text = text.trim();
+    let text = text.strip_suffix(['日', '号']).unwrap_or(text);
+    let mut parts = text.split(['-', '/', '.', '年', '月']).map(str::trim);
+    let (y, m, d) = (parts.next()?, parts.next()?, parts.next()?);
+    let digits = |s: &str| matches!(s.len(), 1 | 2) && s.bytes().all(|b| b.is_ascii_digit());
+    let year = y.len() == 4 && y.bytes().all(|b| b.is_ascii_digit());
+    if parts.next().is_some() || !year || !digits(m) || !digits(d) {
+        return None;
+    }
+    let month = Month::try_from(m.parse::<u8>().ok()?).ok()?;
+    let date = Date::from_calendar_date(y.parse().ok()?, month, d.parse().ok()?).ok()?;
+    Some((date - OffsetDateTime::UNIX_EPOCH.date()).whole_days())
+}
+
+/// 1970-01-01 起第几天，写成 `2026-12-27`。超出日历范围的写成空串。
+pub fn day_text(day: i64) -> String {
+    let day = Duration::days(day.clamp(-4_000_000, 4_000_000));
+    let date = OffsetDateTime::UNIX_EPOCH.date().checked_add(day);
+    date.map(|d| format!("{:04}-{:02}-{:02}", d.year(), u8::from(d.month()), d.day()))
+        .unwrap_or_default()
+}
+
+/// 任务时间戳是哪一天，1970-01-01 起的天数。
+pub fn day_of(ms: i64) -> i64 {
+    civil_ms(ms).div_euclid(DAY_MS)
+}
+
+/// 某个真实时刻在用户日历上是哪一天，1970-01-01 起的天数。
+pub fn local_day(ms: i64) -> i64 {
+    let Ok(at) = OffsetDateTime::from_unix_timestamp(ms.div_euclid(1000)) else {
+        return 0;
+    };
+    let offset = UtcOffset::local_offset_at(at).unwrap_or(UtcOffset::UTC);
+    (at.to_offset(offset).date() - OffsetDateTime::UNIX_EPOCH.date()).whole_days()
 }
 
 /// 任务时间戳换成「按 UTC 读就是正确日期」的毫秒数，只用来显示和画图，不写回文件。
@@ -45,9 +84,24 @@ fn on_day_edge(ms: i64) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{DAY_MS, shift};
+    use super::{DAY_MS, day_text, parse_day, shift};
 
     const HOUR: i64 = 3_600_000;
+
+    #[test]
+    fn written_dates_round_trip_and_impossible_ones_are_refused() {
+        for text in ["2026-12-27", "2026/12/27", "2026.12.27", "2026年12月27日"] {
+            let day = parse_day(text).map(day_text);
+            assert_eq!(day.as_deref(), Some("2026-12-27"), "{text}");
+        }
+        assert_eq!(
+            parse_day("2028-2-29").map(day_text).as_deref(),
+            Some("2028-02-29")
+        );
+        for text in ["2027-02-29", "26-12-27", "2026-12", "2026-12-27-1", "1.2.3"] {
+            assert_eq!(parse_day(text), None, "{text}");
+        }
+    }
 
     #[test]
     fn local_day_edges_read_as_the_local_date_and_everything_else_stays() {

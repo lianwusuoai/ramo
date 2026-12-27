@@ -23,12 +23,13 @@ pub use movie::{
     Movie, MovieError, MovieFormat, MovieInput, find_ffmpeg, growth_movie, shrink_image,
 };
 pub use raster::{
-    Raster, RasterFormat, RasterOptions, framed_svg, image_natural_size, parse_svg, preview_png,
-    rasterize, rasterize_full, rasterize_measured, rasterize_zone, svg_preview_png, svg_to_raster,
-    thumbnail_png,
+    Raster, RasterFormat, RasterOptions, framed_svg, image_natural_size, outline_svg, parse_svg,
+    preview_png, rasterize, rasterize_full, rasterize_measured, rasterize_zone, svg_preview_png,
+    svg_to_raster, thumbnail_png,
 };
 pub use video::{PitchSlide, render_pitch_mp4};
 mod markdown;
+mod markdown_title;
 mod mermaid;
 mod office;
 mod opml;
@@ -37,6 +38,7 @@ mod pdf_links;
 mod pitch;
 mod textbundle;
 mod tree;
+mod tree_text;
 mod web;
 
 pub use markdown::{markdown, markdown_with};
@@ -52,6 +54,7 @@ pub use pdf_links::{DrawnSheet, PdfLink, PdfPage, PdfTarget, linked_pages};
 pub use pitch::{PitchPage, pitch_page_svg, pitch_pages, pitch_pages_from};
 pub use textbundle::{TEXTBUNDLE_INFO, textpack, textpack_with_assets};
 pub use tree::TextExport;
+pub use tree_text::{csv, org, plain};
 pub use web::{WebPage, web_page};
 
 use mm_layout::{
@@ -1053,8 +1056,8 @@ fn draw_node(
             rect.y + marker.y,
             marker.size
         );
-        let prims =
-            mm_layout::info_art(&marker.id, ink).unwrap_or_else(|| marker_art(&marker.id).prims);
+        let prims = mm_layout::topic_info_art(&marker.id, ink, doc, node.topic)
+            .unwrap_or_else(|| marker_art(&marker.id).prims);
         for prim in prims {
             draw_prim(out, &prim);
         }
@@ -1064,19 +1067,19 @@ fn draw_node(
     // 「块」模式笔记卡片：矩形卡片 + 折行文本（真实几何来自布局层）。
     for (label, slot) in &node.labels {
         let at = node.absolute(*slot);
+        let (background, ink) = behind.label(label, (at.x + at.w / 2., at.center_y()));
         let _ = write!(
             out,
-            r#"<rect class="topic-label" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="8" fill="none" stroke="{}"/><text x="{:.1}" y="{:.1}" text-anchor="middle" font-size="13" fill="{}">{}</text>"#,
+            r#"<rect class="topic-label" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="8" fill="{}" stroke="{}"/><text x="{:.1}" y="{:.1}" text-anchor="middle" font-size="13" fill="{}">{}</text>"#,
             at.x,
             at.y,
             at.w,
             at.h,
+            background.map_or_else(|| "none".to_owned(), |c| c.to_hex()),
             mm_layout::LABEL_LINE.to_hex(),
             at.x + at.w / 2.,
             at.center_y() + 4.5,
-            behind
-                .ink(mm_layout::LABEL_INK, (at.x + at.w / 2., at.center_y()))
-                .to_hex(),
+            ink.to_hex(),
             escape(label)
         );
     }

@@ -28,6 +28,7 @@ pub use map_format::{
 };
 pub(crate) mod assist;
 mod compose;
+mod condition;
 mod decide;
 mod diff_maps;
 mod duplicates;
@@ -37,6 +38,9 @@ mod export_helpers;
 mod export_words;
 mod fields;
 pub(crate) mod file_ops;
+pub(crate) mod filter;
+pub use filter::{Filter, Shown};
+mod critical;
 mod find_replace;
 mod formula;
 mod gantt;
@@ -44,17 +48,23 @@ pub(crate) mod growth;
 mod import_ext;
 mod kanban;
 pub(crate) mod knowledge;
+mod label_book;
 mod library;
 pub(crate) mod named_style;
 mod numbers;
 mod project;
+mod properties;
 mod quick_note;
 mod review;
 pub(crate) mod semantic;
+mod shortcut_sets;
 mod sort;
+mod sources;
 mod spelling;
 pub(crate) mod sync;
 mod table;
+mod table_import;
+mod tabs;
 mod titles;
 mod variants;
 mod web_page;
@@ -70,10 +80,13 @@ pub(crate) use raster::{render_thumbnail, thumbnail_supported};
 mod rel_lines;
 mod relationship;
 mod removal;
+mod repair;
+mod repair_walk;
 mod resources;
 mod rich_elements;
 mod rich_title;
 pub use resources::{attachment_entry, display_image_bytes, topic_image_entry};
+mod outline_build;
 mod palette;
 pub use art_assets::{art_categories, art_items, art_svg};
 pub use link_fetch::{FetchedPage, fetch_page};
@@ -97,6 +110,7 @@ mod default_app;
 mod map_link;
 mod media_elements;
 mod notes_ext;
+mod pref_reset;
 mod prefs_ext;
 mod print_ext;
 mod structure_ext;
@@ -108,6 +122,8 @@ pub(crate) mod tasks;
 mod templates;
 mod theme_ext;
 mod theme_sample;
+mod times;
+pub mod title_tags;
 mod tools_ext;
 mod topic_edit;
 mod transfer;
@@ -270,6 +286,21 @@ pub fn registry() -> &'static [CommandSpec] {
     REGISTRY
 }
 
+/// 一条命令对应的清单项；和命令同名的优先，都没有时为空。
+pub fn item_for(command: &str) -> Option<&'static str> {
+    use std::collections::HashMap;
+    static IDS: std::sync::LazyLock<HashMap<&str, &str>> = std::sync::LazyLock::new(|| {
+        let mut ids = HashMap::new();
+        for item in mm_catalog::items() {
+            ids.entry(mm_catalog::command_for(item.id))
+                .or_insert(item.id);
+            ids.insert(item.id, item.id);
+        }
+        ids
+    });
+    IDS.get(command).copied()
+}
+
 pub fn find(id: &str) -> Option<&'static CommandSpec> {
     REGISTRY.iter().find(|c| c.id == id)
 }
@@ -324,9 +355,31 @@ const OWN_STYLES: ParamSpec = opt(
     ParamKind::Text,
     "主题自己改过的样式怎么办：keep 保留、overwrite 改成新风格；不填按设置 pref.themeChangeAction",
 );
+/// 条件参数，规则、过滤、一次选中和批量改共用，读法在 `condition.rs`。
+const WHEN: ParamSpec = opt(
+    "when",
+    ParamKind::Text,
+    "条件：titleContains 标题包含、titleIs 标题等于、textContains 标题标签笔记里有、notesContain 笔记里有、label 有标签、labelIn 标签属于某分类、hasLabel、marker 有标记、hasMarker、assignee 负责人是、hasAssignee、hasTask 是任务、done 已完成、notDone 未完成、cancelled 已取消、overdue 已逾期、dueWithin 几天内到期、dueBefore、dueAfter、startBefore、startAfter、progressBelow 进度低于百分之几、priorityAtMost 优先级不低于几、costOver 花费超过、hoursOver 工时超过、level 第几层、levelAtMost 前几层、field 有属性、fieldIs、fieldContains、fieldOver、fieldBelow、fieldBefore、fieldAfter、hasNotes、hasLink、hasImage、leaf 没有下级、changedWithin 几天内改过、createdWithin 几天内新建",
+);
+const CONDITION_VALUE: ParamSpec = opt(
+    "value",
+    ParamKind::Json,
+    "条件要比的文字、数字或日期；日期写 2026-12-27、today、+7、-3",
+);
+const CONDITION_NAME: ParamSpec = opt("name", ParamKind::Text, "field 开头的条件要比哪个属性");
+const CONDITION_NOT: ParamSpec = opt("not", ParamKind::Bool, "反过来，取不符合的");
+const CONDITION_IF: ParamSpec = opt(
+    "if",
+    ParamKind::Json,
+    "组合条件，代替 when：{\"all\":[…]} 都符合、{\"any\":[…]} 符合一个就行、{\"not\":…} 不符合，里面是 {\"when\":…,\"value\":…}，可以套着写",
+);
 const ENABLED: ParamSpec = opt("enabled", ParamKind::Bool, "打开还是关闭，不填则切换");
 const OVERWRITE: ParamSpec = opt("overwrite", ParamKind::Bool, "目标已存在时覆盖");
 /// 导入命令：文件和内容二选一，结果是文档末尾的一张新画布。
+const COLUMNS_DOC: &str = "各列的用途，如 {\"部门\":\"level\",\"3\":\"assignee\"}：键是列名或从 1 开始的列号；用途有 title（标题）、level（从左到右一列一层）、depth（第几层）、parent（上级标题）、note、label、assignee、start、due、progress、priority、status、link、field（自定义属性）、skip（不导入）。不写的列自动判断";
+const HEADER_DOC: &str = "第一行是不是列名，不写就自动判断";
+const PREVIEW_DOC: &str = "只返回各列会变成什么和前几个值，不导入";
+
 const IMPORT_PARAMS: &[ParamSpec] = &[
     opt("path", ParamKind::Path, "要导入的文件，和 text 二选一"),
     opt("text", ParamKind::Text, "要导入的内容本身，和 path 二选一"),
@@ -479,6 +532,13 @@ static REGISTRY: &[CommandSpec] = &[
         effect: Effect::Query,
         params: &[opt("date", ParamKind::Text, "基准日期")],
         run: project::risks,
+    },
+    CommandSpec {
+        id: "project.criticalPath",
+        title: "按工时和依赖计算当前导图关键路径和总时差，不计固定日期及休息日",
+        effect: Effect::Query,
+        params: &[],
+        run: critical::critical_path,
     },
     CommandSpec {
         id: "project.progress",
@@ -1144,6 +1204,20 @@ static REGISTRY: &[CommandSpec] = &[
             }
             Ok(result)
         },
+    },
+    CommandSpec {
+        id: "view.navPanel.filter",
+        title: "显示或隐藏过滤面板。面板里哪几栏收起来会记住",
+        effect: Effect::View,
+        params: &[
+            ENABLED,
+            opt(
+                "closed",
+                ParamKind::Json,
+                "收起来的几栏，数组：labels、markers、assignees、tasks、recent、saved、change",
+            ),
+        ],
+        run: filter::panel,
     },
     CommandSpec {
         id: "view.navPanel.notes",
@@ -1998,6 +2072,84 @@ static REGISTRY: &[CommandSpec] = &[
         run: numbers::report,
     },
     CommandSpec {
+        id: "fields.set",
+        title: "给一个或一组主题新增、修改或删除一个自定义属性，同名不区分大小写",
+        effect: Effect::Edit,
+        params: &[
+            req("topic", ParamKind::TopicSelection, "主题 ID 或一组 ID"),
+            req("name", ParamKind::Text, "属性名，最多 128 个字"),
+            opt(
+                "value",
+                ParamKind::Json,
+                "文字或数字，日期用 YYYY-MM-DD，空串保留属性并清空其值",
+            ),
+            opt("remove", ParamKind::Bool, "删除该属性，不同时传 value"),
+        ],
+        run: properties::set,
+    },
+    CommandSpec {
+        id: "fields.list",
+        title: "查看主题的自定义属性、别名、画布显示设置和实际显示的内容",
+        effect: Effect::Query,
+        params: &[TOPIC],
+        run: properties::list,
+    },
+    CommandSpec {
+        id: "fields.display",
+        title: "选择画布上要显示的属性，最多展示六个，默认隐藏空值",
+        effect: Effect::Edit,
+        params: &[
+            SHEET,
+            opt("show", ParamKind::Json, "all、none 或要显示的属性名数组"),
+            opt("empty", ParamKind::Bool, "同时显示未填的属性"),
+        ],
+        run: properties::display,
+    },
+    CommandSpec {
+        id: "formula.alias",
+        title: "设置公式引用时优先使用的主题别名，同一画布内唯一，改标题时不会改变",
+        effect: Effect::Edit,
+        params: &[
+            TOPIC,
+            req("name", ParamKind::Text, "用 [别名] 引用，传空串清除别名"),
+        ],
+        run: properties::alias,
+    },
+    CommandSpec {
+        id: "formula.trace",
+        title: "列出给定主题公式引用的主题 ID（uses）及引用这个主题的公式所在的主题 ID（usedBy）",
+        effect: Effect::Query,
+        params: &[TOPIC],
+        run: properties::trace,
+    },
+    CommandSpec {
+        id: "fields.find",
+        title: "按属性名和属性值查找当前画布的主题，匹配折叠分支，区分值的大小写",
+        effect: Effect::Query,
+        params: &[
+            SHEET,
+            opt("name", ParamKind::Text, "只查这个属性，留空查全部"),
+            opt(
+                "query",
+                ParamKind::Text,
+                "属性值包含的文字，只按名字查可省略",
+            ),
+        ],
+        run: properties::find,
+    },
+    CommandSpec {
+        id: "fields.replace",
+        title: "在指定画布上替换所有匹配的属性值，一次撤销。用 fields.find 预览",
+        effect: Effect::Edit,
+        params: &[
+            SHEET,
+            opt("name", ParamKind::Text, "只改这个属性，留空查全部"),
+            req("query", ParamKind::Text, "要替换的文字，区分大小写"),
+            req("replace", ParamKind::Text, "替换成的文字，可为空"),
+        ],
+        run: properties::replace,
+    },
+    CommandSpec {
         id: "formula.set",
         title: "主题里写公式，得数显示在主题下面，用到的数变了它跟着变。返回 value，算不出来返回 problem",
         effect: Effect::Edit,
@@ -2006,7 +2158,7 @@ static REGISTRY: &[CommandSpec] = &[
             opt(
                 "expr",
                 ParamKind::Text,
-                "[名字] 取同画布主题的数（标题写成「单价：12」），合计() 平均() 最大() 最小() 个数() 不写参数时算子主题，花费、工时是含下级的合计，支持 + - * / % 括号和 round(数, 位数)；空的去掉公式",
+                "@数量 取本主题属性，[别名]@数量 取指定主题属性，[交货]@日期 + 7 表示延后七天，[名字] 取同画布主题的数（标题写成「单价：12」），合计() 平均() 最大() 最小() 个数() 不写参数时算子主题，花费、工时是含下级的合计，支持 + - * / % 括号和 round(数, 位数)；空的去掉公式",
             ),
         ],
         run: formula::set,
@@ -2272,16 +2424,15 @@ static REGISTRY: &[CommandSpec] = &[
     },
     CommandSpec {
         id: "rules.add",
-        title: "加一条变色规则：条件成立的主题自动变色，不成立就变回来。从上到下，先对上的生效",
+        title: "加一条变样式规则：条件成立的主题自动变颜色、加粗、换形状、换线条或带上标记，不成立就变回来。从上到下，先对上的生效",
         effect: Effect::Edit,
         params: &[
             SHEET,
-            req(
-                "when",
-                ParamKind::Text,
-                "条件：titleContains 标题包含、label 有标签、marker 有标记、done 已完成、notDone 未完成、overdue 已逾期、dueWithin 几天内到期、progressBelow 进度低于百分之几、priorityAtMost 优先级不低于几、costOver 花费超过、hoursOver 工时超过、level 第几层",
-            ),
-            opt("value", ParamKind::Text, "条件要比的文字或数字"),
+            WHEN,
+            CONDITION_NAME,
+            CONDITION_VALUE,
+            CONDITION_NOT,
+            CONDITION_IF,
             opt("fill", ParamKind::Text, "填充色 #RRGGBB"),
             opt(
                 "textColor",
@@ -2289,13 +2440,35 @@ static REGISTRY: &[CommandSpec] = &[
                 "文字颜色，默认按填充色挑看得清的",
             ),
             opt("borderColor", ParamKind::Text, "边框颜色"),
+            opt("lineColor", ParamKind::Text, "分支线颜色"),
+            opt("bold", ParamKind::Bool, "加粗"),
+            opt("italic", ParamKind::Bool, "斜体"),
+            opt("strike", ParamKind::Bool, "删除线"),
+            opt(
+                "shape",
+                ParamKind::Text,
+                "主题形状，取值和 style.set 的形状一样",
+            ),
+            opt("borderWidth", ParamKind::Number, "边框粗细，0 到 20"),
+            opt(
+                "borderPattern",
+                ParamKind::Text,
+                "边框线型：solid、dash、dot 等",
+            ),
+            opt("lineWidth", ParamKind::Number, "分支线粗细，0 到 20"),
+            opt(
+                "linePattern",
+                ParamKind::Text,
+                "分支线线型：solid、dash、dot 等",
+            ),
+            opt("marker", ParamKind::Text, "多画一个标记，填标记 ID"),
             opt("index", ParamKind::Index, "插到第几条，从 0 开始，默认最后"),
         ],
         run: numbers::add_rule,
     },
     CommandSpec {
         id: "rules.remove",
-        title: "删掉变色规则",
+        title: "删掉变样式规则",
         effect: Effect::Edit,
         params: &[
             SHEET,
@@ -2309,7 +2482,7 @@ static REGISTRY: &[CommandSpec] = &[
     },
     CommandSpec {
         id: "rules.list",
-        title: "列出变色规则，和每条现在对上了哪些主题",
+        title: "列出变样式规则，和每条现在对上了哪些主题",
         effect: Effect::Query,
         params: &[SHEET],
         run: numbers::list_rules,
@@ -2638,6 +2811,34 @@ static REGISTRY: &[CommandSpec] = &[
         run: file_save,
     },
     CommandSpec {
+        id: "file.saveAll",
+        title: "保存全部标签页：各存各的，逐份列出已保存、没存成和还没有保存位置的",
+        effect: Effect::File,
+        params: &[],
+        run: tabs::save_all,
+    },
+    CommandSpec {
+        id: "file.reopenClosed",
+        title: "重新打开最近关闭的标签页；没保存就关掉的，内容也还在（本次运行期间）",
+        effect: Effect::File,
+        params: &[
+            opt("list", ParamKind::Bool, "只列出刚关闭的有哪些，不打开"),
+            opt(
+                "index",
+                ParamKind::Index,
+                "打开第几个，0 是最近关闭的（默认）",
+            ),
+        ],
+        run: tabs::reopen_closed,
+    },
+    CommandSpec {
+        id: "file.reveal",
+        title: "当前文件所在的文件夹；窗口版会在文件管理器里打开它",
+        effect: Effect::Query,
+        params: &[],
+        run: tabs::reveal,
+    },
+    CommandSpec {
         id: "file.saveAs",
         title: "另存为",
         effect: Effect::File,
@@ -2919,7 +3120,16 @@ static REGISTRY: &[CommandSpec] = &[
         id: "file.export.svg",
         title: "导出 SVG：关系线、外框、概要、标注、编号与画布水印一并渲染；画不出的对象条数见 skipped* 字段",
         effect: Effect::File,
-        params: &[req("path", ParamKind::Path, "保存位置"), SHEET, OVERWRITE],
+        params: &[
+            req("path", ParamKind::Path, "保存位置"),
+            SHEET,
+            OVERWRITE,
+            opt(
+                "outlineText",
+                ParamKind::Bool,
+                "将文字转为轮廓，不再能框选文字，默认保留文字",
+            ),
+        ],
         run: file_export_svg,
     },
     CommandSpec {
@@ -2985,6 +3195,27 @@ static REGISTRY: &[CommandSpec] = &[
         run: transfer::export_mermaid,
     },
     CommandSpec {
+        id: "export.csv",
+        title: "导出 CSV（普通主题的标题、层级和纯文本备注）",
+        effect: Effect::File,
+        params: &[req("path", ParamKind::Path, "保存位置"), SHEET, OVERWRITE],
+        run: transfer::export_csv,
+    },
+    CommandSpec {
+        id: "export.org",
+        title: "导出 Org 模式（普通主题的标题、层级和纯文本备注）",
+        effect: Effect::File,
+        params: &[req("path", ParamKind::Path, "保存位置"), SHEET, OVERWRITE],
+        run: transfer::export_org,
+    },
+    CommandSpec {
+        id: "export.plain",
+        title: "导出纯文本（普通主题的标题、层级和纯文本备注）",
+        effect: Effect::File,
+        params: &[req("path", ParamKind::Path, "保存位置"), SHEET, OVERWRITE],
+        run: transfer::export_plain,
+    },
+    CommandSpec {
         id: "export.opml",
         title: "导出 OPML",
         effect: Effect::File,
@@ -3032,6 +3263,60 @@ static REGISTRY: &[CommandSpec] = &[
         effect: Effect::Edit,
         params: IMPORT_PARAMS,
         run: transfer::import_markdown,
+    },
+    CommandSpec {
+        id: "import.folderTree",
+        title: "把文件夹的目录结构导入到新画布。只读名称，不读文件内容，忽略点开头的项和符号链接，最多一万项",
+        effect: Effect::Edit,
+        params: &[req("path", ParamKind::Path, "本地文件夹路径")],
+        run: sources::folder,
+    },
+    CommandSpec {
+        id: "import.bookmarks",
+        title: "把浏览器导出的书签 HTML 导入到新画布，保留文件夹和网页链接，不访问网址",
+        effect: Effect::Edit,
+        params: &[req(
+            "path",
+            ParamKind::Path,
+            "浏览器导出的 UTF-8 HTML 书签文件",
+        )],
+        run: sources::bookmarks,
+    },
+    CommandSpec {
+        id: "import.csv",
+        title: "导入 CSV 表格为新画布：一行一个主题，认得的列成为标题、备注、标签、负责人、日期、进度等，其余成为自定义属性",
+        effect: Effect::Edit,
+        params: &[
+            opt("path", ParamKind::Path, "CSV 文件，和 text 二选一"),
+            opt("text", ParamKind::Text, "CSV 内容本身，和 path 二选一"),
+            opt("title", ParamKind::Text, "新画布的名称，默认取文件名"),
+            opt("header", ParamKind::Bool, HEADER_DOC),
+            opt("columns", ParamKind::Json, COLUMNS_DOC),
+            opt("preview", ParamKind::Bool, PREVIEW_DOC),
+        ],
+        run: table_import::import_csv,
+    },
+    CommandSpec {
+        id: "import.excel",
+        title: "导入 Excel（.xlsx）的一张工作表为新画布：一行一个主题，认得的列成为标题、备注、标签、负责人、日期、进度等，其余成为自定义属性",
+        effect: Effect::Edit,
+        params: &[
+            req("path", ParamKind::Path, ".xlsx 或 .xlsm 文件"),
+            opt(
+                "worksheet",
+                ParamKind::Json,
+                "工作表的名字，或从 1 开始的序号，默认第一张",
+            ),
+            opt(
+                "title",
+                ParamKind::Text,
+                "新画布的名称，默认取工作表名或文件名",
+            ),
+            opt("header", ParamKind::Bool, HEADER_DOC),
+            opt("columns", ParamKind::Json, COLUMNS_DOC),
+            opt("preview", ParamKind::Bool, PREVIEW_DOC),
+        ],
+        run: table_import::import_excel,
     },
     CommandSpec {
         id: "import.mermaid",
@@ -3087,6 +3372,28 @@ static REGISTRY: &[CommandSpec] = &[
                 "替换成的文字，可为空。查找文字不能为空",
             ),
             MATCH_CASE,
+            opt(
+                "ignoreAccents",
+                ParamKind::Bool,
+                "忽略拉丁字母重音和组合音标",
+            ),
+            opt(
+                "ignoreCjkSpaces",
+                ParamKind::Bool,
+                "忽略汉字、假名和谚文之间的空白",
+            ),
+            opt("wholeWord", ParamKind::Bool, "按整词匹配，排除单词的一部分"),
+            opt(
+                "branch",
+                ParamKind::Topic,
+                "只搜索此主题和全部下级，包括折叠的下级",
+            ),
+            opt("unfinished", ParamKind::Bool, "只搜索未完成且未取消的任务"),
+            opt(
+                "preserveStyles",
+                ParamKind::Bool,
+                "允许在有局部格式的标题中替换，替换文字沿用命中首字的格式和链接，富文本笔记仍受保护",
+            ),
             EXACT,
             NOTES,
             opt(
@@ -3438,6 +3745,24 @@ static REGISTRY: &[CommandSpec] = &[
         run: titles::apply,
     },
     CommandSpec {
+        id: "topic.times",
+        title: "看一个主题的创建和修改时间。时间只记在本机，不写进文件；不知道时是 null",
+        effect: Effect::Query,
+        params: &[TOPIC],
+        run: times::one,
+    },
+    CommandSpec {
+        id: "topic.recent",
+        title: "按最近改动列出主题，新的在前。时间只记在本机，不写进文件",
+        effect: Effect::Query,
+        params: &[
+            opt("sheet", ParamKind::Sheet, "只看这张画布，默认全部画布"),
+            opt("days", ParamKind::Number, "只看最近几天改过的"),
+            opt("limit", ParamKind::Index, "最多列几个，默认 100"),
+        ],
+        run: times::recent,
+    },
+    CommandSpec {
         id: "topic.details",
         title: "编辑标题下方的说明，支持多行。传空字符串删除，与笔记互不影响。返回 text 和 collapsed",
         effect: Effect::Edit,
@@ -3461,6 +3786,11 @@ static REGISTRY: &[CommandSpec] = &[
         params: &[
             TOPIC,
             req("markdown", ParamKind::Text, "Markdown 文字，可以换行"),
+            opt(
+                "parseTags",
+                ParamKind::Bool,
+                "在解析格式前先提取标题末尾的 @负责人 和 #标签。仅有标签时保留原标题",
+            ),
         ],
         run: rich_title::markdown,
     },
@@ -3496,6 +3826,11 @@ static REGISTRY: &[CommandSpec] = &[
         params: &[
             TOPIC,
             req("title", ParamKind::Text, "新标题"),
+            opt(
+                "parseTags",
+                ParamKind::Bool,
+                "将末尾以空白分隔的 @名字 和 #标签 记入负责人和标签。只有标记时保留原标题",
+            ),
             opt(
                 "omitTitle",
                 ParamKind::Bool,
@@ -3983,6 +4318,35 @@ static REGISTRY: &[CommandSpec] = &[
         run: elements::remove_marker_from_all,
     },
     CommandSpec {
+        id: "label.configure",
+        title: "设置当前画布的标签分类、颜色或排序，不改变主题上的标签文字",
+        effect: Effect::Edit,
+        params: &[
+            SHEET,
+            opt(
+                "label",
+                ParamKind::Text,
+                "要设置的标签文字，单独设置 order 时可省略",
+            ),
+            opt(
+                "group",
+                ParamKind::Text,
+                "用斜杠分层，如 项目/阶段，空串移出分类",
+            ),
+            opt("fill", ParamKind::Text, "背景色 #RRGGBB，空串重置"),
+            opt("text", ParamKind::Text, "文字颜色 #RRGGBB，空串重置"),
+            opt("order", ParamKind::Text, "name 按名称或 count 按使用次数"),
+        ],
+        run: label_book::set,
+    },
+    CommandSpec {
+        id: "label.report",
+        title: "按名称或使用次数查看当前画布的标签、颜色和各层分类计数",
+        effect: Effect::Query,
+        params: &[SHEET],
+        run: label_book::report,
+    },
+    CommandSpec {
         id: "insert.label",
         title: "插入标签",
         effect: Effect::Edit,
@@ -4069,6 +4433,13 @@ static REGISTRY: &[CommandSpec] = &[
         effect: Effect::Edit,
         params: &[TOPIC],
         run: elements::remove_note,
+    },
+    CommandSpec {
+        id: "insert.linkFromTitle",
+        title: "将标题里的第一个完整网页地址设为主题链接，不会替换已有的链接或附件",
+        effect: Effect::Edit,
+        params: &[TOPIC],
+        run: elements::link_from_title,
     },
     CommandSpec {
         id: "insert.webLink",
@@ -4506,6 +4877,23 @@ static REGISTRY: &[CommandSpec] = &[
             ),
         ],
         run: map_link::insert,
+    },
+    CommandSpec {
+        id: "topic.address",
+        title: "复制主题地址，未保存过的导图只提供图内地址",
+        effect: Effect::Query,
+        params: &[TOPIC],
+        run: map_link::address,
+    },
+    CommandSpec {
+        id: "insert.topicAddress",
+        title: "把复制的主题地址设为链接，可跨已保存的导图",
+        effect: Effect::Edit,
+        params: &[
+            TOPIC,
+            req("address", ParamKind::Text, "topic.address 给出的地址"),
+        ],
+        run: map_link::paste_address,
     },
     CommandSpec {
         id: "link.checkMaps",
@@ -5009,8 +5397,8 @@ static REGISTRY: &[CommandSpec] = &[
         effect: Effect::Edit,
         params: &[req(
             "topic",
-            ParamKind::Topic,
-            "接收子树的单个主题 ID，先在本窗口执行 edit.copy 或 edit.cut",
+            ParamKind::TopicSelection,
+            "接收子树的主题 ID，或同一画布上的一组 ID，每个下面各粘一份，一次撤销。先在本窗口执行 edit.copy 或 edit.cut",
         )],
         run: clipboard::paste,
     },
@@ -5323,7 +5711,7 @@ static REGISTRY: &[CommandSpec] = &[
     },
     CommandSpec {
         id: "map.topicCount",
-        title: "统计画布全部主题的标题，含折叠和附属主题。汉字逐字计，其他连续字母或数字计一词，字符数含空白",
+        title: "分别统计画布全部主题的标题和笔记（noteWords、noteCharacters），含折叠和附属主题。汉字逐字计，其他连续字母或数字计一词，字符数含空白",
         effect: Effect::Query,
         params: &[
             opt(
@@ -6264,8 +6652,17 @@ static REGISTRY: &[CommandSpec] = &[
         title: "粘贴外部缩进文本、Excel 表格或图片，在父主题下生成主题子树",
         effect: Effect::Edit,
         params: &[
-            req("parent", ParamKind::Topic, "父主题 ID"),
+            req(
+                "parent",
+                ParamKind::TopicSelection,
+                "父主题 ID，或同一画布上的一组 ID，每个下面各放一份",
+            ),
             opt("text", ParamKind::Text, "多行缩进文本或列表"),
+            opt(
+                "html",
+                ParamKind::Text,
+                "同一份内容的网页格式：标题、列表的层级和链接、粗体等格式会保留；没有这些内容时按 text 处理",
+            ),
             opt("image", ParamKind::Text, "图片资源地址或路径"),
             opt(
                 "table",
@@ -7047,16 +7444,111 @@ static REGISTRY: &[CommandSpec] = &[
     },
     CommandSpec {
         id: "view.filter",
-        title: "按标签、标记或任务状态过滤高亮画布主题，clear=true 清除过滤",
+        title: "只看符合条件的主题：文字、标签、标记、负责人、日期、层级、属性都能当条件，可以组合和反选，折叠起来的也算。不改文档；什么都不给时返回正在用的过滤",
         effect: Effect::View,
         params: &[
             SHEET,
-            opt("label", ParamKind::Text, "标签文字精确匹配"),
-            opt("marker", ParamKind::Text, "标记 ID 精确匹配"),
+            WHEN,
+            CONDITION_NAME,
+            CONDITION_VALUE,
+            CONDITION_NOT,
+            CONDITION_IF,
+            opt(
+                "saved",
+                ParamKind::Text,
+                "用存好的过滤条件，填它的名字；和 when、if 一起给时都要符合",
+            ),
+            opt(
+                "descendants",
+                ParamKind::Bool,
+                "符合的主题连下级一起留着，默认不带",
+            ),
+            opt(
+                "mode",
+                ParamKind::Text,
+                "hide 藏起不符合的（默认），dim 只变淡",
+            ),
+            opt("label", ParamKind::Text, "有这个标签"),
+            opt("marker", ParamKind::Text, "有这个标记 ID"),
             opt("taskStatus", ParamKind::Text, "todo/done/cancelled/any"),
             opt("clear", ParamKind::Bool, "true 清除当前过滤"),
         ],
-        run: view_select_ext::view_filter,
+        run: filter::view,
+    },
+    CommandSpec {
+        id: "filter.save",
+        title: "把过滤条件起个名字存起来，各份导图都能用；不给条件就存正在用的。同名的换成新的",
+        effect: Effect::View,
+        params: &[
+            req("title", ParamKind::Text, "名字"),
+            WHEN,
+            CONDITION_NAME,
+            CONDITION_VALUE,
+            CONDITION_NOT,
+            CONDITION_IF,
+            opt("descendants", ParamKind::Bool, "符合的主题连下级一起留着"),
+        ],
+        run: filter::save,
+    },
+    CommandSpec {
+        id: "filter.list",
+        title: "列出存好的过滤条件",
+        effect: Effect::Query,
+        params: &[],
+        run: filter::list,
+    },
+    CommandSpec {
+        id: "filter.remove",
+        title: "删掉一个存好的过滤条件",
+        effect: Effect::View,
+        params: &[req("title", ParamKind::Text, "名字")],
+        run: filter::remove,
+    },
+    CommandSpec {
+        id: "select.matching",
+        title: "一次选中符合条件的主题，折叠起来的也算，返回主题 ID",
+        effect: Effect::View,
+        params: &[
+            SHEET,
+            WHEN,
+            CONDITION_NAME,
+            CONDITION_VALUE,
+            CONDITION_NOT,
+            CONDITION_IF,
+            opt(
+                "saved",
+                ParamKind::Text,
+                "用存好的过滤条件，填它的名字；和 when、if 一起给时都要符合",
+            ),
+            opt("branch", ParamKind::Topic, "只在这个主题和它的下级里找"),
+        ],
+        run: filter::select,
+    },
+    CommandSpec {
+        id: "edit.applyToMatching",
+        title: "对符合条件的每个主题执行同一条编辑命令，合成一次撤销",
+        effect: Effect::Edit,
+        params: &[
+            req(
+                "command",
+                ParamKind::Text,
+                "编辑命令的 ID，要有 topic 参数，例如 style.fillColor",
+            ),
+            opt("args", ParamKind::Json, "命令的其他参数，不用写 topic"),
+            SHEET,
+            WHEN,
+            CONDITION_NAME,
+            CONDITION_VALUE,
+            CONDITION_NOT,
+            CONDITION_IF,
+            opt(
+                "saved",
+                ParamKind::Text,
+                "用存好的过滤条件，填它的名字；和 when、if 一起给时都要符合",
+            ),
+            opt("branch", ParamKind::Topic, "只在这个主题和它的下级里找"),
+        ],
+        run: filter::apply,
     },
     CommandSpec {
         id: "view.formatPanel.pitch",
@@ -7247,6 +7739,54 @@ static REGISTRY: &[CommandSpec] = &[
         run: prefs_ext::pref_shortcuts,
     },
     CommandSpec {
+        id: "pref.exportChoices",
+        title: "导出表单的上次选择。不传参数读取，传命令和选项保存，传空选项恢复默认",
+        effect: Effect::View,
+        params: &[
+            opt(
+                "command",
+                ParamKind::Text,
+                "export.pdf、export.branch、export.zone、export.image.splitByMainBranch",
+            ),
+            opt("choice", ParamKind::Text, "PDF 内容或分支、专区导出格式"),
+        ],
+        run: prefs_ext::export_choices,
+    },
+    CommandSpec {
+        id: "pref.reset",
+        title: "偏好设置恢复默认：给 setting 恢复一项，all 恢复全部；都不给就只列出改过的。快捷键、日历、自建风格不受影响",
+        effect: Effect::View,
+        params: &[
+            opt(
+                "setting",
+                ParamKind::Text,
+                "设置的命令名，如 pref.appearance",
+            ),
+            opt("all", ParamKind::Bool, "true 恢复全部"),
+        ],
+        run: pref_reset::reset,
+    },
+    CommandSpec {
+        id: "pref.shortcutSets",
+        title: "整套快捷键：列出、切换、保存当前这套、删除、导出到文件、从文件导入。切换前没存过的键位会自动留一份",
+        effect: Effect::File,
+        params: &[
+            opt(
+                "action",
+                ParamKind::Text,
+                "list（默认）/apply/save/delete/export/import",
+            ),
+            opt(
+                "name",
+                ParamKind::Text,
+                "方案的名字。自带的有 default（默认，Xmind 习惯）、freeplane、mindmanager",
+            ),
+            opt("path", ParamKind::Path, "导出或导入的 .json 文件"),
+            OVERWRITE,
+        ],
+        run: shortcut_sets::shortcut_sets,
+    },
+    CommandSpec {
         id: "pref.watermark",
         title: "设置在文件中是否显示水印",
         effect: Effect::View,
@@ -7262,21 +7802,21 @@ static REGISTRY: &[CommandSpec] = &[
     },
     CommandSpec {
         id: "app.hide",
-        title: "隐藏当前应用窗口",
+        title: "隐藏当前应用窗口。连接 Mac 桌面窗口时执行，applied 表示已转交系统，独立会话只保存命令状态",
         effect: Effect::View,
         params: &[ENABLED],
         run: app_ext::app_hide,
     },
     CommandSpec {
         id: "app.hideOthers",
-        title: "隐藏其他应用窗口",
+        title: "隐藏其他应用窗口。连接 Mac 桌面窗口时执行，applied 表示已转交系统，独立会话只保存命令状态",
         effect: Effect::View,
         params: &[ENABLED],
         run: app_ext::app_hide_others,
     },
     CommandSpec {
         id: "app.showAll",
-        title: "显示全部窗口并取消隐藏与最小化状态",
+        title: "在 Mac 桌面显示所有被隐藏的应用，不改变单个窗口的最小化状态。连接 Mac 桌面窗口时执行，applied 表示已转交系统，独立会话只保存命令状态",
         effect: Effect::View,
         params: &[],
         run: app_ext::app_show_all,
@@ -7302,6 +7842,11 @@ static REGISTRY: &[CommandSpec] = &[
         params: &[
             opt("scope", ParamKind::Text, "current（默认）或 all"),
             SHEET,
+            opt(
+                "previewPage",
+                ParamKind::Index,
+                "预览第几页（从 1 开始），返回 jpeg（Base64），不写文件、不提交打印队列",
+            ),
             opt("path", ParamKind::Path, "可选输出 .pdf 路径"),
             OVERWRITE,
             opt(
@@ -7379,6 +7924,11 @@ static REGISTRY: &[CommandSpec] = &[
         effect: Effect::File,
         params: &[
             TOPIC,
+            opt(
+                "previewPage",
+                ParamKind::Index,
+                "预览第几页（从 1 开始），返回 jpeg（Base64），不写文件、不提交打印队列",
+            ),
             opt("path", ParamKind::Path, "可选输出 .pdf 路径"),
             OVERWRITE,
             opt(
@@ -7396,6 +7946,11 @@ static REGISTRY: &[CommandSpec] = &[
         params: &[
             SHEET,
             req("zone", ParamKind::Text, "专区 ID"),
+            opt(
+                "previewPage",
+                ParamKind::Index,
+                "预览第几页（从 1 开始），返回 jpeg（Base64），不写文件、不提交打印队列",
+            ),
             opt("path", ParamKind::Path, "可选输出 .pdf 路径"),
             OVERWRITE,
             opt(
@@ -7412,6 +7967,11 @@ static REGISTRY: &[CommandSpec] = &[
         effect: Effect::File,
         params: &[
             SHEET,
+            opt(
+                "previewPage",
+                ParamKind::Index,
+                "预览第几页（从 1 开始），返回 jpeg（Base64），不写文件、不提交打印队列",
+            ),
             opt("path", ParamKind::Path, "可选输出 .pdf 路径"),
             OVERWRITE,
             opt(
@@ -7650,8 +8210,40 @@ static REGISTRY: &[CommandSpec] = &[
         params: &[
             SEARCH_TEXT,
             MATCH_CASE,
+            opt(
+                "ignoreAccents",
+                ParamKind::Bool,
+                "忽略拉丁字母重音和组合音标",
+            ),
+            opt(
+                "ignoreCjkSpaces",
+                ParamKind::Bool,
+                "忽略汉字、假名和谚文之间的空白",
+            ),
+            opt("wholeWord", ParamKind::Bool, "按整词匹配，排除单词的一部分"),
+            opt(
+                "branch",
+                ParamKind::Topic,
+                "只搜索此主题和全部下级，包括折叠的下级",
+            ),
+            opt("unfinished", ParamKind::Bool, "只搜索未完成且未取消的任务"),
+            opt(
+                "preserveStyles",
+                ParamKind::Bool,
+                "允许在有局部格式的标题中替换，替换文字沿用命中首字的格式和链接，富文本笔记仍受保护",
+            ),
             EXACT,
             NOTES,
+            opt(
+                "allTabs",
+                ParamKind::Bool,
+                "按标签页顺序查所有打开的导图，返回零基 tab 下标、导图与画布名称。不可与 branch 或 occurrence 并用",
+            ),
+            opt(
+                "offset",
+                ParamKind::Index,
+                "跳过多少个结果主题，配合 limit 分页",
+            ),
             opt("limit", ParamKind::Index, "最多返回多少个主题，默认 100"),
             opt(
                 "occurrence",
@@ -8447,6 +9039,11 @@ fn file_export_svg(session: &mut Session, args: &Args) -> Result<Value, CommandE
         } else {
             path.to_path_buf()
         };
+        let image = if flag(args, "outlineText") == Some(true) {
+            mm_export::outline_svg(&image).map_err(CommandError::BadArgs)?
+        } else {
+            image
+        };
         write_export(&target, image.as_bytes(), overwrite)?;
         files.push(json!({
             "path": target.display().to_string(),
@@ -8663,7 +9260,16 @@ fn topic_set_title(session: &mut Session, args: &Args) -> Result<Value, CommandE
             "省略标题字段时 title 必须为空字符串".into(),
         ));
     }
-    match text(args, "title").filter(|_| !omit) {
+    let mut title = text(args, "title").filter(|_| !omit);
+    if flag(args, "parseTags") == Some(true)
+        && let Some(raw) = title
+    {
+        title = title_tags::apply(session, args, raw)?;
+        if title.is_none() {
+            return Ok(Value::Null);
+        }
+    }
+    match title {
         // 有局部格式的标题只改文字时，没动到的部分保留格式。
         Some(title) if session.has_rich_title(key) => rich_title::retitle(session, key, title)?,
         title => {

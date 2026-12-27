@@ -1,4 +1,4 @@
-//! 花费、工时合计，和按条件变色。计算和画法在 `mm-style`，这里只管读写扩展。
+//! 花费、工时合计，和按条件变样式。计算和画法在 `mm-style`，这里只管读写扩展。
 
 use super::fields::{Owner, extension, set_extension};
 use super::topic_edit::targets;
@@ -6,11 +6,37 @@ use super::{Args, flag, id_of, index, sheet, text};
 use crate::{CommandError, Session};
 use mm_layout::Color;
 use mm_layout::numbers::{self, NUMBERS};
-use mm_layout::rules::{CONDITIONS, RULES, Wants};
+use mm_layout::rules::RULES;
 use serde_json::{Map, Value, json};
 
 /// 一张画布最多多少条变色规则。
 const MAX_RULES: usize = 50;
+
+const PATTERNS: [&str; 6] = [
+    "solid",
+    "dash",
+    "dot",
+    "dash-dot",
+    "dash-dot-dot",
+    "round-dot",
+];
+
+/// 规则里管样子的键，一个都没有的规则没有意义。
+const LOOKS: [&str; 13] = [
+    "fill",
+    "text",
+    "border",
+    "line",
+    "bold",
+    "italic",
+    "strike",
+    "shape",
+    "borderPattern",
+    "linePattern",
+    "marker",
+    "borderWidth",
+    "lineWidth",
+];
 
 fn object(value: Option<(usize, Value)>) -> Map<String, Value> {
     match value {
@@ -119,50 +145,53 @@ fn save_rules(
 /// `rules.add`：加一条变色规则。
 pub(super) fn add_rule(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
     let owner = Owner::Sheet(sheet(session, args)?);
-    let when = text(args, "when").unwrap_or_default();
-    let wants = CONDITIONS
-        .iter()
-        .find(|(id, _)| *id == when)
-        .map(|(_, wants)| *wants)
-        .ok_or_else(|| {
-            let known: Vec<&str> = CONDITIONS.iter().map(|(id, _)| *id).collect();
-            CommandError::BadArgs(format!("when 只能是 {}", known.join("、")))
-        })?;
-    let mut rule = Map::new();
-    rule.insert("when".into(), json!(when));
-    let value = text(args, "value").map(str::trim).unwrap_or_default();
-    match wants {
-        Wants::Nothing => {}
-        Wants::Text if value.is_empty() => {
-            return Err(CommandError::BadArgs("请填这个条件要比的文字".into()));
-        }
-        Wants::Text => {
-            rule.insert("value".into(), json!(value));
-        }
-        Wants::Number => {
-            let number: f64 = value
-                .parse()
-                .ok()
-                .filter(|n: &f64| n.is_finite())
-                .ok_or_else(|| CommandError::BadArgs("这个条件要填数字".into()))?;
-            rule.insert("value".into(), json!(number));
-        }
-    }
-    let mut colored = false;
+    let mut rule = super::condition::rule_part(args)?;
     for (arg, field) in [
         ("fill", "fill"),
         ("textColor", "text"),
         ("borderColor", "border"),
+        ("lineColor", "line"),
     ] {
         if let Some(color) = text(args, arg).filter(|c| !c.is_empty()) {
             let color = Color::parse(color)
                 .ok_or_else(|| CommandError::BadArgs("颜色要写成 #RRGGBB".into()))?;
             rule.insert(field.into(), json!(color.to_hex()));
-            colored = true;
         }
     }
-    if !colored {
-        return Err(CommandError::BadArgs("至少选一种颜色".into()));
+    for name in ["bold", "italic", "strike"] {
+        if let Some(on) = flag(args, name) {
+            rule.insert(name.into(), json!(on));
+        }
+    }
+    let written = |name: &str| text(args, name).map(str::trim).filter(|v| !v.is_empty());
+    if let Some(shape) = written("shape") {
+        rule.insert("shape".into(), json!(super::style::topic_shape(shape)?));
+    }
+    for name in ["borderPattern", "linePattern"] {
+        if let Some(pattern) = written(name) {
+            if !PATTERNS.contains(&pattern) {
+                return Err(CommandError::BadArgs(format!(
+                    "线型只能是 {}",
+                    PATTERNS.join("、")
+                )));
+            }
+            rule.insert(name.into(), json!(pattern));
+        }
+    }
+    if let Some(marker) = written("marker") {
+        rule.insert("marker".into(), json!(marker));
+    }
+    for name in ["borderWidth", "lineWidth"] {
+        if let Some(width) = args.get(name) {
+            let width = width
+                .as_f64()
+                .filter(|w| (0.0..=20.0).contains(w))
+                .ok_or_else(|| CommandError::BadArgs("粗细要在 0 到 20 之间".into()))?;
+            rule.insert(name.into(), json!(format!("{width}pt")));
+        }
+    }
+    if !LOOKS.iter().any(|name| rule.contains_key(*name)) {
+        return Err(CommandError::BadArgs("至少选一种颜色或样式".into()));
     }
     let mut list = rules_of(session, owner)?;
     if list.len() >= MAX_RULES {

@@ -250,6 +250,14 @@ pub struct CustomShortcutBinding {
     pub command: String,
 }
 
+impl CustomShortcutBinding {
+    /// 这条改的是不是这个动作。清单里的名字和命令名都认。
+    pub fn is_for(&self, action: &crate::Action) -> bool {
+        crate::menu::shortcut_id(action) == Some(self.command.as_str())
+            || action.command() == Some(self.command.as_str())
+    }
+}
+
 /// 读取偏好存储 `customShortcuts` 的自定义键位映射（`pref.shortcuts` 写入的格式：
 /// `{"bindings": {"<command-id>": "<键位文本>"}}` 或顶层 `{"<command-id>": "<键位文本>"}`）。
 /// 返回 (生效绑定, 跳过条目数)。解析失败、键位为空的条目跳过，绝不让坏配置拖垮分派。

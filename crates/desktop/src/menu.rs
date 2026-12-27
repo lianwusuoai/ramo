@@ -125,6 +125,8 @@ impl Action {
             Action::SplitMap => "topic.splitToMap",
             Action::Duplicates => "tools.duplicates",
             Action::CompareMaps => "tools.compareMaps",
+            Action::Properties => "fields.list",
+            Action::LabelBook => "label.report",
             Action::Formula => "formula.set",
             Action::AllTodos | Action::TaskCalendar => "home.tasks",
             Action::ColorRules => "rules.list",
@@ -138,6 +140,7 @@ impl Action {
             Action::Open | Action::OpenPath(_) => "file.open",
             Action::Save => "file.save",
             Action::SaveAs => "file.saveAs",
+            Action::SaveAll => "file.saveAll",
             Action::OpenLink => "link.open",
             Action::FetchPreview => "link.refresh",
             Action::RemoveAttachment => "attachment.remove",
@@ -206,6 +209,9 @@ impl Action {
             Action::ToggleGuideline => "topic.smartGuideline",
             Action::Workspace(id) => id,
             Action::CopyTopicPath => "topic.path",
+            Action::CopyTopicAddress => "topic.address",
+            Action::PasteTopicAddress => "insert.topicAddress",
+            Action::AddMapBacklink => "insert.mapLink",
             Action::TitleAffixes => "topic.applyAffixes",
             Action::FocusBranch => "view.focusBranch",
             Action::ShowBranchOnly => "view.showBranchOnly",
@@ -248,6 +254,7 @@ impl Action {
             Action::Find => "edit.findReplace",
             Action::Preferences => "app.preferences",
             Action::KeyAssist => "tools.keyAssist",
+            Action::Shortcuts => "pref.shortcuts",
             Action::About => "app.about",
             Action::Quit => "app.quit",
             Action::Run(id) | Action::RunWith(id, _) => id,
@@ -271,6 +278,16 @@ impl Action {
                 return None;
             }
         })
+    }
+}
+
+/// 改键时用的名字：清单里的写法。例如「折叠」在清单里叫 `view.toggleFold`，
+/// 由 `topic.setFolded` 实现。清单里没有的返回空，不能改键。
+pub(crate) fn shortcut_id(action: &Action) -> Option<&'static str> {
+    match action {
+        Action::AddSibling { before: true } => Some("topic.addSiblingBefore"),
+        Action::AddSibling { before: false } => Some("topic.addSiblingAfter"),
+        other => mm_session::commands::item_for(other.command()?),
     }
 }
 
@@ -319,8 +336,9 @@ impl App {
         let mut used = std::collections::HashSet::new();
         let mut update = |entry: &mut MenuEntry| {
             if let Some(cmd) = entry.action.command()
-                && let Some(binding) = custom.iter().find(|b| b.command == cmd)
+                && let Some(binding) = custom.iter().find(|b| b.is_for(&entry.action))
             {
+                let cmd = shortcut_id(&entry.action).unwrap_or(cmd);
                 entry.shortcut = used
                     .insert(cmd)
                     .then(|| Shortcut::new(binding.modifiers, binding.key));
@@ -537,6 +555,7 @@ impl App {
                         true,
                         true,
                     ),
+                    entry("保存全部", Action::SaveAll, None, true, true),
                     run("当前画布另存为…", "file.saveSheetAs", true),
                     entry(
                         "本机保存历史…",
@@ -547,7 +566,19 @@ impl App {
                     ),
                     entry("设置密码…", Action::SetPassword, None, editable, false),
                     run("文件属性…", "file.properties", true),
+                    run(
+                        "打开所在文件夹",
+                        "file.reveal",
+                        self.session.path().is_some(),
+                    ),
                     run("关闭文件", "file.closeFile", true),
+                    entry(
+                        "重新打开关闭的标签页",
+                        Action::Run("file.reopenClosed"),
+                        None,
+                        self.session.closed_tabs().next().is_some(),
+                        true,
+                    ),
                     entry(
                         "关闭所有窗口",
                         Action::Run("app.closeAllWindows"),
@@ -562,6 +593,10 @@ impl App {
                             run("Markdown…", "import.markdown", editable),
                             run("Mermaid (.mmd)…", "import.mermaid", editable),
                             run("OPML…", "import.opml", editable),
+                            run("文件夹结构…", "import.folderTree", editable),
+                            run("浏览器书签…", "import.bookmarks", editable),
+                            run("CSV 表格…", "import.csv", editable),
+                            run("Excel 表格…", "import.excel", editable),
                             run("FreeMind…", "import.freeMind", editable),
                             run("TextBundle…", "import.textBundle", editable),
                             MenuItem::Separator,
@@ -574,6 +609,12 @@ impl App {
                             entry("导出 PNG…", Action::ExportPng, None, true, true),
                             entry("导出 JPEG…", Action::ExportJpeg, None, true, true),
                             entry("导出 SVG…", Action::ExportSvg, None, true, true),
+                            with(
+                                "导出 SVG（文字转轮廓）…",
+                                "file.export.svg",
+                                r#"{"outlineText":true}"#,
+                                true,
+                            ),
                             run("导出 PDF…", "export.pdf", true),
                             entry("导出 Markdown…", Action::ExportMarkdown, None, true, true),
                             entry(
@@ -584,6 +625,9 @@ impl App {
                                 true,
                             ),
                             entry("导出 OPML…", Action::ExportOpml, None, true, true),
+                            run("导出 CSV…", "export.csv", true),
+                            run("导出 Org 模式…", "export.org", true),
+                            run("导出纯文本…", "export.plain", true),
                             run("导出 TextBundle…", "export.textBundle", true),
                             run("导出网页（可展开折叠）…", "export.webPage", true),
                             MenuItem::Separator,
@@ -716,7 +760,7 @@ impl App {
                         true,
                         false,
                     ),
-                    run("自定义快捷键…", "pref.shortcuts", true),
+                    entry("自定义快捷键…", Action::Shortcuts, None, true, false),
                     run("项目日历…", "pref.calendars", true),
                     entry("检查更新…", Action::CheckUpdates, None, true, true),
                     entry(
@@ -766,7 +810,7 @@ impl App {
                         "粘贴",
                         Action::Paste,
                         key(CMD, Key::V),
-                        edit_topic && self.session.has_copied_topics(),
+                        editable && self.selection_count() > 0 && self.session.has_copied_topics(),
                         false,
                     ),
                     run(
@@ -848,6 +892,13 @@ impl App {
                             entry(
                                 "甘特图风险",
                                 Action::Workspace("project.risks"),
+                                None,
+                                true,
+                                false,
+                            ),
+                            entry(
+                                "关键路径",
+                                Action::Workspace("project.criticalPath"),
                                 None,
                                 true,
                                 false,
@@ -979,6 +1030,37 @@ impl App {
                         ],
                     ),
                     entry("复制主题路径", Action::CopyTopicPath, None, selected, false),
+                    entry(
+                        "复制主题地址",
+                        Action::CopyTopicAddress,
+                        None,
+                        selected,
+                        false,
+                    ),
+                    entry(
+                        "粘贴主题地址",
+                        Action::PasteTopicAddress,
+                        None,
+                        edit_topic,
+                        false,
+                    ),
+                    entry(
+                        "打开目标并添加返回链接",
+                        Action::AddMapBacklink,
+                        None,
+                        self.session.path().is_some()
+                            && self.selected_topic().is_some_and(|t| {
+                                mm_layout::numbers::extension(
+                                    &t.extra,
+                                    mm_session::map_link::MAP_LINK,
+                                )
+                                .is_some_and(|note| {
+                                    note.get("href") == t.extra.get("href")
+                                        && note.get("topic").is_some()
+                                })
+                            }),
+                        false,
+                    ),
                     entry(
                         "批量添加标题前后缀…",
                         Action::TitleAffixes,
@@ -1348,6 +1430,7 @@ impl App {
                     MenuItem::Submenu(
                         "链接",
                         vec![
+                            run("用标题中的网址创建链接", "insert.linkFromTitle", edit_topic),
                             run_key("网页链接…", "insert.webLink", key(CMD, Key::K), edit_topic),
                             run("主题链接…", "insert.topicLink", edit_topic),
                             entry("链接到别的导图…", Action::LinkMap, None, edit_topic, false),
@@ -1392,6 +1475,7 @@ impl App {
                         ],
                     ),
                     run("花费和工时…", "numbers.set", edit_topic),
+                    entry("自定义属性…", Action::Properties, None, edit_topic, false),
                     entry("公式…", Action::Formula, None, edit_topic, false),
                     entry("常用分支…", Action::Branches, None, true, false),
                     run_key(
@@ -1726,7 +1810,7 @@ impl App {
                         false,
                     ),
                     MenuItem::Submenu("显示到第几级", levels),
-                    run("过滤…", "view.filter", on_map),
+                    run("过滤…", "view.navPanel.filter", on_map),
                     with("清除过滤", "view.filter", r#"{"clear":true}"#, on_map),
                     run("显示所有笔记", "note.displayAll", editable),
                     run("标记图例", "marker.legend", editable),
@@ -2158,7 +2242,8 @@ impl App {
                     entry("找重复的主题…", Action::Duplicates, None, true, false),
                     entry("检查跨图链接…", Action::CheckMapLinks, None, true, false),
                     entry("和另一份导图对比…", Action::CompareMaps, None, true, false),
-                    entry("按条件变色…", Action::ColorRules, None, editable, false),
+                    entry("标签分类和颜色…", Action::LabelBook, None, editable, false),
+                    entry("按条件变样式…", Action::ColorRules, None, editable, false),
                     entry("花费和工时汇总…", Action::Totals, None, true, false),
                     run("花费和工时的显示…", "numbers.display", editable),
                     // 都是开关：再点一次就关掉。

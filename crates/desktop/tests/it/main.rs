@@ -5391,6 +5391,8 @@ mod contrast;
 mod decide;
 mod entries;
 mod entries_bc;
+mod files_020;
+mod filtering;
 mod growth;
 mod guard;
 mod help;
@@ -5738,4 +5740,111 @@ fn clicking_the_link_icon_opens_it() {
         .unwrap();
     assert!(click_icon(&mut h, &a).is_empty());
     assert_eq!(h.state().selected(), Some(b.as_str()));
+}
+
+#[test]
+fn finding_a_folded_topic_is_temporary_and_keeps_the_original_branch_scope() {
+    let mut h = harness();
+    build_small_tree(&mut h);
+    let a = id_by_title(&h, "A");
+    let child = id_by_title(&h, "A1");
+    h.state_mut().select(Some(&a));
+    h.state_mut().perform(Action::ToggleFold);
+    h.run();
+    let rev = h.state().session().doc().revision();
+    assert!(h.state().topic_screen_rect(&child).is_none());
+    press_with(&mut h, Modifiers::COMMAND, Key::F);
+    type_text(&mut h, "A1");
+    h.get_by_label("更多选项").click();
+    h.run();
+    h.get_by_label("仅当前分支").click();
+    h.run();
+    h.get_by_label("下一个").click();
+    h.run();
+    assert!(h.state().topic_screen_rect(&child).is_some());
+    press(&mut h, Key::Escape);
+    assert!(h.state().topic_screen_rect(&child).is_none());
+    assert_eq!(h.state().session().doc().revision(), rev);
+}
+
+#[test]
+fn replacing_in_all_maps_requires_confirmation_and_undo_is_per_tab() {
+    let mut h = harness();
+    build_small_tree(&mut h);
+    h.state_mut().perform(Action::NewTab);
+    h.run();
+    build_small_tree(&mut h);
+    press_with(&mut h, Modifiers::COMMAND, Key::F);
+    type_text(&mut h, "A1");
+    h.get_by_label("换成").click();
+    h.run();
+    type_text(&mut h, "改后");
+    for label in ["更多选项", "查找结果", "替换所有打开的导图"] {
+        h.get_by_label(label).click();
+        h.run();
+    }
+    assert_eq!(titles(&h), ["中心主题", "A", "A1", "B"]);
+    h.get_by_label("确认").click();
+    h.run();
+    assert_eq!(h.state().session().tab_index(), 1);
+    assert_eq!(titles(&h), ["中心主题", "A", "改后", "B"]);
+    press(&mut h, Key::Escape);
+    h.state_mut().perform(Action::Undo);
+    h.run();
+    assert_eq!(titles(&h), ["中心主题", "A", "A1", "B"]);
+    let first = h.state().session().tabs().next().unwrap().doc();
+    assert!(
+        first
+            .walk(first.sheets()[0].root)
+            .any(|k| first.topic(k).unwrap().title_str() == "改后")
+    );
+}
+
+#[test]
+fn mac_visibility_routes_commands_to_window_without_touching_the_users_desktop() {
+    use mm_platform::Visibility;
+    struct MockVisibility(std::sync::Arc<std::sync::Mutex<Vec<Visibility>>>);
+    impl Dialogs for MockVisibility {
+        fn visibility(&mut self, action: Visibility) -> bool {
+            self.0.lock().unwrap().push(action);
+            true
+        }
+        fn open(&mut self) -> Option<PathBuf> {
+            None
+        }
+        fn save(&mut self, _: &str, _: &str) -> Option<PathBuf> {
+            None
+        }
+    }
+    let calls = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let mut app = App::new(
+        Session::blank_seeded(811),
+        Box::new(MockVisibility(calls.clone())),
+    );
+    let before = app.session().doc().clone();
+    for (id, enabled) in [
+        ("app.hide", Some(true)),
+        ("app.hide", Some(false)),
+        ("app.hideOthers", None),
+        ("app.hideOthers", Some(false)),
+        ("app.showAll", None),
+    ] {
+        let mut args = mm_session::Args::new();
+        if let Some(enabled) = enabled {
+            args.insert("enabled".into(), serde_json::json!(enabled));
+        }
+        let result = app.run_for_agent(id, &args).unwrap();
+        assert_eq!(result["applied"], true);
+    }
+    assert_eq!(
+        *calls.lock().unwrap(),
+        [
+            Visibility::Hide(true),
+            Visibility::Hide(false),
+            Visibility::Others(true),
+            Visibility::Others(false),
+            Visibility::ShowAll
+        ]
+    );
+    assert!(app.session().doc().content_eq(&before));
 }

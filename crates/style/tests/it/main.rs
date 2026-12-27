@@ -1,5 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod conditions;
+
 use mm_model::{Document, Sheet, Slot, Topic, TopicKey};
 use mm_style::{Color, Kind, LineClass, Shape, resolve};
 use serde_json::{Value, json};
@@ -203,4 +205,38 @@ fn a_theme_with_a_color_theme_id_follows_the_branch_color_instead() {
     assert_eq!(styles.topic(b).unwrap().fill, Some(Color::rgb(0, 255, 0)));
     assert_eq!(styles.topic(a).unwrap().text_color, Color::WHITE);
     assert_eq!(styles.topic(a1).unwrap().shape, Shape::Underline);
+}
+
+#[test]
+fn ordinary_siblings_share_styles_but_explicit_overrides_are_isolated() {
+    let mut doc = Document::new();
+    let root = doc.alloc(Topic::new("root", None)).unwrap();
+    let a = doc.alloc(Topic::new("a", None)).unwrap();
+    doc.link(root, Slot::Attached, a).unwrap();
+    let first = doc.alloc(Topic::new("a1", None)).unwrap();
+    doc.link(a, Slot::Attached, first).unwrap();
+    let second = doc.alloc(Topic::new("a2", None)).unwrap();
+    doc.link(a, Slot::Attached, second).unwrap();
+    let mut own = Topic::new("a3", None);
+    own.extra.insert(
+        "style".into(),
+        json!({"properties":{"fo:font-size":"42pt"}}),
+    );
+    let third = doc.alloc(own).unwrap();
+    doc.link(a, Slot::Attached, third).unwrap();
+    doc.push_sheet(Sheet {
+        id: "s".into(),
+        title: None,
+        root,
+        extra: Default::default(),
+    })
+    .unwrap();
+    let full = resolve(&doc, 0).unwrap();
+    let shared = full.topic(first).unwrap();
+    assert!(std::ptr::eq(shared, full.topic(second).unwrap()));
+    assert_ne!(shared.font_size, full.topic(third).unwrap().font_size);
+    let local = mm_style::resolve_branch(&doc, 0, Some(second)).unwrap();
+    assert_eq!(local.topic(second), Some(shared));
+    assert!(local.topic(third).is_none());
+    assert_eq!(full.len(), 5);
 }
