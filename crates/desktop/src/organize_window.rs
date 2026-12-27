@@ -239,6 +239,29 @@ impl App {
             .open(&mut open)
             .default_width(300.0)
             .show(ctx, |ui| {
+                let has_home = self.session.home_view(self.sheet).is_some();
+                ui.horizontal_wrapped(|ui| {
+                    if ui
+                        .add_enabled(editable, egui::Button::new(tr("设为主页视图")))
+                        .clicked()
+                    {
+                        step = Some(("bookmark.setHome", json!({})));
+                    }
+                    if ui
+                        .add_enabled(has_home, egui::Button::new(tr("回到主页视图")))
+                        .clicked()
+                    {
+                        step = Some(("bookmark.goHome", json!({})));
+                    }
+                    if has_home
+                        && ui
+                            .add_enabled(editable, egui::Button::new(tr("清除主页视图")))
+                            .clicked()
+                    {
+                        step = Some(("bookmark.setHome", json!({"clear":true})));
+                    }
+                });
+                ui.separator();
                 if list.is_empty() {
                     ui.label(tr("还没有书签。选中常要回来看的主题，点下面的按钮加上"));
                 }

@@ -253,6 +253,8 @@ const ENGINE_ONLY: &[(&str, &str, &str)] = &[
     ),
     ("text.part", "部分文字的格式", "Format part of title"),
     ("bookmark.set", "书签", "Bookmark topic"),
+    ("bookmark.setHome", "设为主页视图", "Set home view"),
+    ("bookmark.goHome", "回到主页视图", "Go to home view"),
     ("bookmark.list", "书签列表", "List bookmarks"),
     ("assist.selection", "AI 当前选区", "Current selection"),
     ("assist.context", "复制 AI 上下文", "Branch context"),

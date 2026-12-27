@@ -1359,3 +1359,55 @@ fn native_ai_edit_request_rejects_other_branches_and_stale_edits() {
     );
     assert!(!s.proposed());
 }
+
+#[test]
+fn home_view_is_saved_per_sheet_and_clears_without_residue() {
+    let dir = folder("home-view");
+    let mut s = Session::blank_seeded(114);
+    let before = s.doc().clone();
+    assert!(run(&mut s, "bookmark.goHome", json!({})).is_err());
+    for bad in [
+        json!({}),
+        json!({"panX":3,"panY":1,"zoom":8}),
+        json!({"panY":1,"zoom":1}),
+        json!({"panX":1e10,"panY":3,"zoom":1}),
+    ] {
+        assert!(run(&mut s, "bookmark.setHome", bad).is_err());
+    }
+    let home = json!({"panX":-142.5,"panY":160,"zoom":1.5});
+    assert_eq!(
+        ok(&mut s, "bookmark.setHome", home.clone())["changed"],
+        true
+    );
+    assert_eq!(
+        ok(&mut s, "bookmark.setHome", home.clone())["changed"],
+        false
+    );
+    ok(&mut s, "bookmark.setHome", json!({"clear":true}));
+    assert!(s.doc().content_eq(&before));
+    ok(&mut s, "edit.undo", json!({}));
+    ok(&mut s, "sheet.add", json!({}));
+    assert!(run(&mut s, "bookmark.goHome", json!({"sheet":1})).is_err());
+    ok(
+        &mut s,
+        "bookmark.setHome",
+        json!({"sheet":1,"panX":6,"panY":-8,"zoom":2}),
+    );
+    let path = dir.join("map.xmind");
+    ok(&mut s, "file.saveAs", json!({"path":path}));
+    let mut s = Session::open(&path).unwrap();
+    for (i, expected) in [(0, (-142.5, 160., 1.5)), (1, (6., -8., 2.))] {
+        assert_eq!(s.home_view(i), Some(expected));
+        ok(&mut s, "bookmark.goHome", json!({"sheet":i}));
+        assert_eq!(s.zoom(), expected.2);
+        assert!(!s.is_dirty());
+    }
+
+    let mut newer = from_content(
+        r#"[{"id":"s","class":"sheet","extensions":[{"provider":"ramo.homeView","content":{"x":12}}],"rootTopic":{"id":"r","title":"新格式"}}]"#,
+    );
+    let before = newer.doc().clone();
+    assert!(run(&mut newer, "bookmark.setHome", home).is_err());
+    assert!(run(&mut newer, "bookmark.setHome", json!({"clear":true})).is_err());
+    assert!(newer.doc().content_eq(&before));
+}

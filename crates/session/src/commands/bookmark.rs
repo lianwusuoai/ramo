@@ -56,3 +56,60 @@ impl Session {
         out
     }
 }
+
+/// 每张画布一个主页，平移量相对窗口中心，单位为逻辑像素。
+const HOME: &str = "ramo.homeView";
+
+fn coords(args: &Args) -> Option<(f32, f32, f32)> {
+    let x = args.get("panX")?.as_f64()? as f32;
+    let y = args.get("panY")?.as_f64()? as f32;
+    let z = args.get("zoom")?.as_f64()? as f32;
+    (x.abs() <= 1e8 && y.abs() <= 1e8 && (0.1..=4.).contains(&z)).then_some((x, y, z))
+}
+
+impl Session {
+    pub fn home_view(&self, sheet: usize) -> Option<(f32, f32, f32)> {
+        let extra = &self.doc().sheets().get(sheet)?.extra;
+        coords(extension(extra, HOME)?.as_object()?)
+    }
+}
+
+pub(super) fn set_home(s: &mut Session, args: &Args) -> Result<Value, CommandError> {
+    let sheet = super::sheet(s, args)?;
+    let owner = Owner::Sheet(sheet);
+    // 不覆盖新版本可能使用的字段，也不覆盖重复或无法理解的扩展。
+    let mut found = false;
+    for item in super::fields::array_field(s, owner, "extensions")? {
+        if item["provider"] != HOME {
+            continue;
+        }
+        if found
+            || item.as_object().is_none_or(|m| m.len() != 2)
+            || item["content"]
+                .as_object()
+                .is_none_or(|m| m.len() != 3 || coords(m).is_none())
+        {
+            return Err(super::fields::unknown_shape(HOME));
+        }
+        found = true;
+    }
+    let clear = flag(args, "clear").unwrap_or(false);
+    let content = if clear {
+        None
+    } else {
+        let (x, y, z) = coords(args)
+            .ok_or_else(|| CommandError::BadArgs("请提供有效的画布位置和缩放比例".into()))?;
+        Some(json!({"panX":x,"panY":y,"zoom":z}))
+    };
+    let changed = set_extension(s, owner, HOME, content)?;
+    Ok(json!({"sheetIndex":sheet,"changed":changed,"set":!clear}))
+}
+
+pub(super) fn go_home(s: &mut Session, args: &Args) -> Result<Value, CommandError> {
+    let sheet = super::sheet(s, args)?;
+    let (x, y, z) = s
+        .home_view(sheet)
+        .ok_or_else(|| CommandError::BadArgs("这张画布还没有主页视图".into()))?;
+    s.sync_zoom(z);
+    Ok(json!({"sheetIndex":sheet,"panX":x,"panY":y,"zoom":z}))
+}

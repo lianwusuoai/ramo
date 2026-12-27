@@ -1239,6 +1239,47 @@ impl App {
             }
             return Ok(result);
         }
+        if matches!(id, "bookmark.setHome" | "bookmark.goHome") {
+            if self.is_editing() || self.rename.is_some() {
+                return Err(mm_session::CommandError::BadArgs(tr("请先结束编辑").into()));
+            }
+            let mut current = args.clone();
+            current.entry("sheet").or_insert(json!(self.sheet));
+            if id == "bookmark.setHome"
+                && current.get("clear") != Some(&Value::Bool(true))
+                && ["panX", "panY", "zoom"]
+                    .iter()
+                    .all(|k| !args.contains_key(*k))
+                && (current["sheet"] == self.sheet
+                    || self
+                        .session
+                        .doc()
+                        .sheets()
+                        .get(self.sheet)
+                        .is_some_and(|s| current["sheet"] == s.id))
+            {
+                current.insert("panX".into(), json!(self.view.pan.x));
+                current.insert("panY".into(), json!(self.view.pan.y));
+                current.insert("zoom".into(), json!(self.view.zoom));
+            }
+            let result = self.session.run(id, &current)?;
+            if id == "bookmark.goHome"
+                && let Some(index) = result["sheetIndex"].as_u64()
+                && let Some((x, y, zoom)) = self.session.home_view(index as usize)
+            {
+                self.leave_branch();
+                self.switch_sheet(index as usize);
+                self.center_root = false;
+                self.reveal = None;
+                self.view = View {
+                    pan: egui::vec2(x, y),
+                    zoom,
+                    ..Default::default()
+                };
+                self.session.sync_zoom(zoom);
+            }
+            return Ok(result);
+        }
         if id == "view.focusBranch" {
             if self.is_editing() || self.rename.is_some() {
                 return Err(mm_session::CommandError::BadArgs(tr("请先结束编辑").into()));

@@ -751,3 +751,42 @@ fn native_ai_complex_request_is_not_an_edit() {
     press_button(&mut h, "采用选中建议");
     assert_eq!(children_of(&h, "中心主题"), ["第一周"]);
 }
+
+#[test]
+fn home_view_buttons_and_agent_restore_the_same_view() {
+    let mut h = harness();
+    build_small_tree(&mut h);
+    h.state_mut().perform(Action::ZoomIn);
+    h.run();
+    let center = h.state().canvas_rect().center();
+    drag_canvas(
+        &mut h,
+        center + egui::vec2(-85., -145.),
+        center + egui::vec2(5., -110.),
+        Modifiers::NONE,
+    );
+    let home = h.state().view();
+    assert_ne!(home.pan, egui::Vec2::ZERO);
+    open(&mut h, Action::Bookmarks);
+    press_button(&mut h, "设为主页视图");
+    shot(&mut h, "home-view");
+    assert_eq!(
+        h.state().session().home_view(0),
+        Some((home.pan.x, home.pan.y, home.zoom))
+    );
+    h.state_mut().perform(Action::ZoomOut);
+    h.run();
+    assert_ne!(h.state().view(), home);
+    press_button(&mut h, "回到主页视图");
+    assert_eq!(h.state().view(), home);
+
+    h.state_mut().perform(Action::AddSheet);
+    h.run();
+    assert_eq!(h.state().sheet(), 1);
+    run(&mut h, "bookmark.goHome", json!({"sheet":0}));
+    h.run();
+    assert_eq!(h.state().sheet(), 0);
+    assert_eq!(h.state().view(), home);
+    press_button(&mut h, "清除主页视图");
+    assert!(h.state().session().home_view(0).is_none());
+}

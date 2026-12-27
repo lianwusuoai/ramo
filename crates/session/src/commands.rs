@@ -2030,6 +2030,30 @@ static REGISTRY: &[CommandSpec] = &[
         run: bookmark::set,
     },
     CommandSpec {
+        id: "bookmark.setHome",
+        title: "将画布位置和缩放存为主页视图，或清除主页",
+        effect: Effect::Edit,
+        params: &[
+            SHEET,
+            opt("panX", ParamKind::Number, "相对窗口中心的水平偏移"),
+            opt("panY", ParamKind::Number, "相对窗口中心的垂直偏移"),
+            opt(
+                "zoom",
+                ParamKind::Number,
+                "缩放比例 0.1 到 4。窗口内同时省略三个数值时取当前视图",
+            ),
+            opt("clear", ParamKind::Bool, "清除这张画布的主页视图"),
+        ],
+        run: bookmark::set_home,
+    },
+    CommandSpec {
+        id: "bookmark.goHome",
+        title: "回到这张画布的主页视图，返回平移量和缩放比例",
+        effect: Effect::View,
+        params: &[SHEET],
+        run: bookmark::go_home,
+    },
+    CommandSpec {
         id: "bookmark.list",
         title: "列出整份导图的书签",
         effect: Effect::Query,
