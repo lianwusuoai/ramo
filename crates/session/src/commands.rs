@@ -2624,7 +2624,7 @@ static REGISTRY: &[CommandSpec] = &[
     CommandSpec {
         id: "file.reopenClosed",
         title: "重新打开最近关闭的标签页；没保存就关掉的，内容也还在（本次运行期间）",
-        effect: Effect::View,
+        effect: Effect::File,
         params: &[
             opt("list", ParamKind::Bool, "只列出刚关闭的有哪些，不打开"),
             opt(
