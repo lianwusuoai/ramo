@@ -11,6 +11,7 @@ pub use backdrop::{
 };
 mod boundaries;
 pub use boundaries::{Boundary, BoundaryTitle, parse_range};
+pub mod direction;
 mod draw;
 mod engine;
 mod figure;

@@ -862,7 +862,7 @@ fn draw_node(
                         r#"<text class="title-span" x="{:.1}" y="{baseline:.1}" font-size="{:.1}" fill="{fill}"{span_attrs}>{}</text>"#,
                         at.x,
                         span.font_size,
-                        escape(&span.text)
+                        title_line(&span.text)
                     );
                 }
             }
@@ -885,7 +885,7 @@ fn draw_node(
                     out,
                     r#"<tspan x="{x:.1}" y="{:.1}">{}</tspan>"#,
                     first + line_height * i as f32,
-                    escape(line)
+                    title_line(line)
                 );
             }
             out.push_str("</text>");
@@ -1248,6 +1248,16 @@ pub(crate) fn xml_allows(c: char) -> bool {
     !matches!(c, '\u{fffe}' | '\u{ffff}') && (c >= ' ' || matches!(c, '\t' | '\n' | '\r'))
 }
 
+/// SVG 渲染器默认基方向为从左到右。隔离整行，行首尾的方向标记让句末标点
+/// 跟随阿拉伯文或希伯来文；原始标题和内部字母顺序不变。
+fn title_line(text: &str) -> String {
+    if mm_layout::direction::rtl_base(text) {
+        format!("&#x2067;&#x200F;{}&#x200F;&#x2069;", escape(text))
+    } else {
+        escape(text)
+    }
+}
+
 fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
@@ -1446,5 +1456,31 @@ mod tests {
         assert_eq!(base64(b"Ma"), "TWE=");
         assert_eq!(base64(b"M"), "TQ==");
         assert_eq!(base64(b""), "");
+    }
+}
+
+#[cfg(test)]
+mod mixed_direction {
+    use super::*;
+    use mm_layout::{EstimateMeasurer, Metrics, layout_sheet};
+    use mm_model::{Sheet, Topic};
+
+    #[test]
+    fn arabic_sentence_stays_in_logical_order_with_rtl_boundaries() {
+        let mut doc = Document::new();
+        let title = "تقرير (Q3) جاهز.";
+        let root = doc.alloc(Topic::new("r", Some(title.into()))).unwrap();
+        doc.push_sheet(Sheet {
+            id: "s".into(),
+            title: None,
+            root,
+            extra: Default::default(),
+        })
+        .unwrap();
+        let layout = layout_sheet(&doc, 0, &EstimateMeasurer, &Metrics::default()).unwrap();
+        let svg = svg(&doc, &layout);
+        assert!(svg.contains(&format!("&#x200F;{title}&#x200F;")));
+        assert!(svg.contains(&format!("&#x2067;&#x200F;{title}&#x200F;&#x2069;")));
+        assert_eq!(doc.topic(root).unwrap().title_str(), title);
     }
 }

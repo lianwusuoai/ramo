@@ -10,6 +10,8 @@ license.workspace = true
 [dependencies]
 mm-model.workspace = true
 mm-style.workspace = true
+# SVG 排版器 usvg 已使用同一版本，MIT/Apache-2.0，纯 Rust。
+unicode-bidi = "0.3.18"
 
 [lints]
 workspace = true

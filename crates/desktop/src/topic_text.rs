@@ -93,7 +93,14 @@ pub(crate) fn canvas_text(
 ) {
     let scale = zoom_scale(painter.ctx(), font.size);
     let font = FontId::new(font.size / scale, font.family);
-    let galley = painter.layout_no_wrap(text.to_string(), font, color);
+    let text = text.to_string();
+    let galley = if mm_layout::direction::has_rtl(&text) {
+        let mut job = LayoutJob::default();
+        append_directional(&mut job, &text, TextFormat::simple(font, color));
+        painter.layout_job(job)
+    } else {
+        painter.layout_no_wrap(text, font, color)
+    };
     let origin = anchor.anchor_size(at, galley.size() * scale).min;
     add_galley(painter, origin, galley, scale);
 }
@@ -138,6 +145,20 @@ struct Decor {
     strike: bool,
 }
 
+/// 直接放入独立排版段。LayoutJob::append 会把相邻的同样式段合并，
+/// 阿拉伯文里的数字和英文就会再次按阿拉伯文的方向排。
+fn append_directional(job: &mut LayoutJob, text: &str, format: TextFormat) {
+    use egui::epaint::text::{ByteIndex, LayoutSection};
+    mm_layout::direction::for_display(text, |piece| {
+        let start = ByteIndex(job.text.len());
+        job.text.push_str(piece);
+        job.sections.push(LayoutSection::new(
+            start..ByteIndex(job.text.len()),
+            format.clone(),
+        ));
+    });
+}
+
 /// 第一遍画全部文字和装饰线；`bold_pass` 为真时只画粗体段、不画装饰线，供错开加粗。
 fn job(runs: &[Run], bold_pass: bool) -> LayoutJob {
     let mut job = LayoutJob::default();
@@ -159,7 +180,11 @@ fn job(runs: &[Run], bold_pass: bool) -> LayoutJob {
                 format.strikethrough = line;
             }
         }
-        job.append(run.text, 0.0, format);
+        if mm_layout::direction::has_rtl(run.text) {
+            append_directional(&mut job, run.text, format);
+        } else {
+            job.append(run.text, 0.0, format);
+        }
     }
     job
 }
@@ -540,6 +565,40 @@ mod tests {
             let size = i as f32 * 0.1;
             let step = step_up(size);
             assert!(step >= size && step <= size * 1.4143, "{size} → {step}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod mixed_direction {
+    use super::*;
+
+    #[test]
+    fn arabic_with_numbers_and_latin_text_is_shaped_in_separate_runs() {
+        let format = |text| Run {
+            text,
+            size: 16.0,
+            family: egui::FontFamily::Proportional,
+            faux_bold: true,
+            color: Color32::WHITE,
+            decor: Decor::default(),
+        };
+        let pieces = |input: &'static str, bold| {
+            let output = job(&[format(input)], bold);
+            output.debug_sanity_check();
+            output
+                .sections
+                .iter()
+                .map(|s| output.text[s.byte_range.start.0..s.byte_range.end.0].to_string())
+                .collect::<Vec<_>>()
+        };
+        for bold in [false, true] {
+            assert_eq!(pieces("العدد: 12", bold), ["12", "العدد: "]);
+            assert_eq!(
+                pieces("تقرير (Q3) جاهز.", bold),
+                [") جاهز.", "Q3", "تقرير ("]
+            );
+            assert_eq!(pieces("中文 Q3 12", bold), ["中文 Q3 12"]);
         }
     }
 }
