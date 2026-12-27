@@ -129,6 +129,7 @@ impl Action {
             Action::RollupMarkers => "marker.rollup",
             Action::LabelBook => "label.report",
             Action::Formula => "formula.set",
+            Action::Reminders => "task.reminders",
             Action::AllTodos | Action::TaskCalendar => "home.tasks",
             Action::ColorRules => "rules.list",
             Action::SpellCheck => "edit.spellCheck",
@@ -513,6 +514,7 @@ impl App {
                         true,
                     ),
                     entry("所有导图的待办…", Action::AllTodos, None, true, false),
+                    entry("主题提醒", Action::Reminders, None, true, false),
                     entry("任务月历…", Action::TaskCalendar, None, true, false),
                     entry(
                         "打开主页",

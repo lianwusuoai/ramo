@@ -98,6 +98,7 @@ mod media_elements;
 mod notes_ext;
 mod prefs_ext;
 mod print_ext;
+mod reminders;
 mod structure_ext;
 mod style;
 mod task;
@@ -4293,6 +4294,25 @@ static REGISTRY: &[CommandSpec] = &[
             opt("clearDuration", ParamKind::Bool, "true 清除时长"),
         ],
         run: task::task_dates,
+    },
+    CommandSpec {
+        id: "task.reminder",
+        title: "给主题设置到点提醒，打开导图后生效，程序退出时不常驻",
+        effect: Effect::Edit,
+        params: &[
+            TOPIC,
+            opt("at", ParamKind::Index, "Unix 毫秒时间戳"),
+            opt("minutes", ParamKind::Index, "从现在起几分钟，0 为立即"),
+            opt("clear", ParamKind::Bool, "移除提醒"),
+        ],
+        run: reminders::set,
+    },
+    CommandSpec {
+        id: "task.reminders",
+        title: "列出当前导图的提醒，due 表示到点或已错过",
+        effect: Effect::Query,
+        params: &[],
+        run: reminders::list,
     },
     CommandSpec {
         id: "task.duration",

@@ -554,3 +554,41 @@ fn spaced_review_uses_due_cards_and_leaves_the_document_untouched() {
     assert_eq!(ok(&mut s, "review.start", json!({"topic":r}))["total"], 2);
     assert_eq!(s.doc().revision(), before);
 }
+
+#[test]
+fn reminders_survive_reopen_and_dismissal_is_undoable() {
+    let dir = folder("提醒");
+    let path = dir.join("到期.xmind");
+    let mut s = Session::blank_seeded(71);
+    let r = root(&mut s, 0);
+    let item = add(&mut s, &r, "明天");
+    ok(
+        &mut s,
+        "task.reminder",
+        json!({"topic":item,"minutes":1440}),
+    );
+    ok(&mut s, "task.reminder", json!({"topic":r,"at":1000}));
+    assert!(
+        run(
+            &mut s,
+            "task.reminder",
+            json!({"topic":r,"at":1,"clear":true})
+        )
+        .is_err()
+    );
+    save(&mut s, &path);
+    let mut reopened = Session::open(&path).unwrap();
+    let list = ok(&mut reopened, "task.reminders", json!({}));
+    assert_eq!(list["items"][0]["due"], true);
+    assert_eq!(list["items"][1]["due"], false);
+    assert!(!reopened.is_dirty());
+    ok(
+        &mut reopened,
+        "task.reminder",
+        json!({"topic":r,"clear":true}),
+    );
+    assert_eq!(reopened.reminders().len(), 1);
+    ok(&mut reopened, "edit.undo", json!({}));
+    assert_eq!(reopened.reminders().len(), 2);
+    assert!(!reopened.is_dirty());
+}

@@ -40,6 +40,7 @@ pub fn graphics_options() -> eframe::WgpuConfiguration {
     };
     eframe::WgpuConfiguration::default().with_surface_config(surface)
 }
+mod alarms;
 mod collab;
 mod compare_window;
 mod condition_form;
@@ -132,6 +133,7 @@ pub enum Action {
     Formula,
     AllTodos,
     TaskCalendar,
+    Reminders,
     ColorRules,
     QuickNote,
     SpellCheck,
@@ -727,6 +729,7 @@ pub struct App {
     decide: Option<decide_window::DecideForm>,
     variants: Option<variant_window::VariantForm>,
     organize: Option<organize_window::Organize>,
+    alarms: alarms::Alarms,
     title_form: Option<title_window::Form>,
     collab: Option<collab::Panel>,
     knowledge: Option<knowledge::Panel>,
@@ -867,6 +870,7 @@ impl App {
             decide: None,
             variants: None,
             organize: None,
+            alarms: Default::default(),
             title_form: None,
             collab: None,
             knowledge: None,
@@ -2455,6 +2459,9 @@ impl App {
                 self.tool = Some(file_tools::Tool::LabelBook(Box::default()));
             }
             Action::Formula => self.open_formula(),
+            Action::Reminders => {
+                self.alarms.open = true;
+            }
             Action::AllTodos | Action::TaskCalendar => {
                 self.open_todo = Some(action == Action::TaskCalendar);
             }
@@ -3114,6 +3121,7 @@ impl App {
         self.compare_window(&ctx);
         self.check_window(&ctx);
         self.todo_window(&ctx);
+        self.show_alarms(&ctx);
         self.quick_window(&ctx);
         self.spelling_window(&ctx);
         self.receive_updates(&ctx);

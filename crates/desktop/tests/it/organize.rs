@@ -848,3 +848,18 @@ fn marker_rollup_includes_folded_branches_once_and_chinese_formula_titles_wrap()
     h.run_steps(3);
     assert!(h.state().layout().unwrap().nodes[0].markers.is_empty());
 }
+
+#[test]
+fn a_past_reminder_appears_and_can_be_dismissed() {
+    let mut h = harness();
+    let root = root_id(&h);
+    let id = add(&mut h, &root, "交报告");
+    run(&mut h, "task.reminder", json!({"topic":id,"at":1000}));
+    h.run_steps(4);
+    h.get_by_label("已到提醒时间");
+    shot(&mut h, "missed-reminder");
+    press_button(&mut h, "移除");
+    assert!(h.state().session().reminders().is_empty());
+    h.run_steps(2);
+    assert!(h.query_by_label("已到提醒时间").is_none());
+}

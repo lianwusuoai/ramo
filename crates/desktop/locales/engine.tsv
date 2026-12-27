@@ -1160,3 +1160,5 @@ days 要大于 0	days 要大於 0	days must be greater than 0
 今天没有到期的复习主题	今天沒有到期的複習主題	No topics are due for review today
 没有可重放的操作	沒有可重播的操作	No steps to replay
 录制超过 128 步，请取消后分段录制	錄製超過 128 步，請取消後分段錄製	More than 128 steps. Discard this recording and split it into shorter ones.
+提醒时间、分钟数和清除只能选一项	提醒時間、分鐘數和清除只能選一項	Choose one of time, minutes, or clear
+提醒时间超出范围	提醒時間超出範圍	Reminder time is out of range
