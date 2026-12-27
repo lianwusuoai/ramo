@@ -1375,6 +1375,7 @@ impl App {
                     MenuItem::Submenu(
                         "链接",
                         vec![
+                            run("用标题中的网址创建链接", "insert.linkFromTitle", edit_topic),
                             run_key("网页链接…", "insert.webLink", key(CMD, Key::K), edit_topic),
                             run("主题链接…", "insert.topicLink", edit_topic),
                             entry("链接到别的导图…", Action::LinkMap, None, edit_topic, false),

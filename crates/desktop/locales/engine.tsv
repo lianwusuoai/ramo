@@ -1157,3 +1157,10 @@ setting 和 all 只能给一个	setting 和 all 只能提供一項	Choose either
 请选择文件夹本身，不要选择链接	請選擇資料夾本身，請勿選擇連結	Select the folder itself instead of a link to it
 目录超过 {MAX_ENTRIES} 项，请选择更小的文件夹	目錄超過 {MAX_ENTRIES} 項，請選擇較小的資料夾	This folder contains over {MAX_ENTRIES} items. Select a smaller one
 请选一个名称有效的子文件夹	請選擇名稱有效的子資料夾	Choose a subfolder with a valid name
+主题已有链接或附件，请先确认是否移除	主題已有連結或附件，請先確認是否移除	This topic already has a link or attachment. Remove it first to add a link.
+标题里没有找到完整的网页地址	標題裡沒有找到完整的網頁位址	No full web address found in the title
+打印预览不能同时保存或打印	列印預覽不能同時儲存或列印	Preview cannot save or print at the same time
+没有这一页	沒有這一頁	No such page
+拖入附件时按住 Alt 或 Option 仅创建链接，移动原文件会使链接失效	拖入附件時按住 Alt 或 Option 只建立連結，移動原始檔案會使連結失效	Hold Alt or Option to link a file instead of attaching it. Moving the original breaks the link.
+仅创建了链接，移动原文件会使链接失效	僅建立了連結，移動原始檔案會使連結失效	Linked file. Moving the original breaks the link.
+千枝无法打开窗口。请确认已登录图形桌面，重试后仍有问题请提供以下错误信息。	千枝無法開啟視窗。請確認已登入圖形桌面，重試後仍有問題請提供以下錯誤資訊。	Ramo could not open a window. Check that you are signed in to a desktop and try again. If the issue persists, include the error below in your report.

@@ -1415,3 +1415,51 @@ fn p1_error_inputs_rejected_clearly() {
     );
     let _ = r;
 }
+
+#[test]
+fn printer_preview_matches_the_nonblank_pdf_on_every_paper_size() {
+    let mut s = Session::blank_seeded(3);
+    let r = root(&mut s, 0);
+    add(&mut s, &r, "待打印的主题");
+    let dir = TempDir::new("print-preview-sizes");
+    for (name, w, h) in [
+        ("A3", 842, 1191),
+        ("A4", 595, 842),
+        ("A5", 420, 595),
+        ("B5", 499, 709),
+        ("Letter", 612, 792),
+        ("Legal", 612, 1008),
+        ("Tabloid", 792, 1224),
+    ] {
+        ok(
+            &mut s,
+            "print.pageSize",
+            json!({"orientation":"portrait","size":name}),
+        );
+        let path = dir.path(&format!("{name}.pdf"));
+        let p = ok(&mut s, "print.map", json!({"previewPage":1}));
+        assert_eq!(p["pagesPerCopy"], 1);
+        assert_eq!(p["width"], w);
+        assert_eq!(p["height"], h);
+        assert!(!std::path::Path::new(&path).exists());
+        ok(&mut s, "print.map", json!({"path":path}));
+        let pdf = std::fs::read(&path).unwrap();
+        assert!(String::from_utf8_lossy(&pdf).contains(&format!("/MediaBox [0 0 {w} {h}]")));
+        let jpeg = first_embedded_jpeg(&pdf);
+        assert_eq!(p["jpeg"], mm_export::base64(&jpeg));
+        let img = image::load_from_memory(&jpeg).unwrap().into_luma8();
+        assert_eq!(img.dimensions(), (w as u32, h as u32));
+        let paper = img.get_pixel(0, 0);
+        assert!(
+            img.pixels()
+                .filter(|pixel| pixel.0[0].abs_diff(paper.0[0]) > 30)
+                .count()
+                > 100
+        );
+    }
+    let path = dir.path("blocked.pdf");
+    assert!(run(&mut s, "print.map", json!({"previewPage":1,"path":path})).is_err());
+    assert!(!std::path::Path::new(&path).exists());
+    assert!(run(&mut s, "print.map", json!({"previewPage":2})).is_err());
+    assert!(run(&mut s, "print.map", json!({"previewPage":0})).is_err());
+}

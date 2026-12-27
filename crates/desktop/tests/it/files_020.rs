@@ -303,3 +303,112 @@ fn composition_inside_a_new_topic_preserves_neighbors_and_caret() {
     press(&mut h, Key::Enter);
     assert_eq!(titles(&h), ["中心主题", "Café花!", "下一个"]);
 }
+
+#[test]
+fn printer_preview_can_turn_pages_and_return_without_a_pdf_reader() {
+    let mut h = harness();
+    build_small_tree(&mut h);
+    h.state_mut().perform(Action::Print);
+    h.run();
+    h.get_by_label("纵向").click();
+    h.run();
+    h.get_by_label("打印预览").click();
+    h.run();
+    h.get_by_label("1 / 1");
+    shot(&mut h, "print-preview");
+    h.get_by_label("返回设置").click();
+    h.run();
+    h.get_by_label("存为 PDF…");
+    h.get_by_label("取消").click();
+    h.run();
+    assert!(h.query_by_label("打印预览").is_none());
+}
+
+#[test]
+fn alt_drop_links_files_while_normal_drop_embeds_them() {
+    #[derive(Debug)]
+    struct Local(PathBuf);
+    impl egui::DroppedFile for Local {
+        fn path(&self) -> &std::path::Path {
+            &self.0
+        }
+        fn bytes(&self) -> Result<Vec<u8>, String> {
+            std::fs::read(&self.0).map_err(|e| e.to_string())
+        }
+    }
+    let path = temp_path("image.svg");
+    std::fs::write(
+        &path,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="25" height="10"/>"#,
+    )
+    .unwrap();
+    for (alt, scheme) in [(true, "file:"), (false, "xap:")] {
+        let mut h = harness();
+        h.event(egui::Event::ModifiersChanged(if alt {
+            Modifiers::ALT
+        } else {
+            Modifiers::NONE
+        }));
+        h.input_mut()
+            .dropped_files
+            .push(std::sync::Arc::new(Local(path.clone())));
+        h.run();
+        let id = id_by_title(&h, path.file_name().unwrap().to_str().unwrap());
+        let topic = doc(&h).topic(doc(&h).find(&id).unwrap()).unwrap();
+        assert!(topic.extra["href"].as_str().unwrap().starts_with(scheme));
+        h.state_mut().perform(Action::Undo);
+        h.run();
+        assert_eq!(titles(&h), ["中心主题"]);
+    }
+}
+
+#[test]
+fn printer_preview_pages_follow_split_settings() {
+    let mut session = Session::blank_seeded(7);
+    session
+        .run(
+            "print.split",
+            serde_json::json!({"columns":2,"rows":1})
+                .as_object()
+                .unwrap(),
+        )
+        .unwrap();
+    let mut h = harness_with(App::new(session, Box::new(FakeDialogs::default())));
+    build_small_tree(&mut h);
+    h.state_mut().perform(Action::Print);
+    h.run();
+    h.get_by_label("打印预览").click();
+    h.run();
+    h.get_by_label("1 / 2");
+    h.get_by_label("下一页").click();
+    h.run();
+    h.get_by_label("2 / 2");
+    h.get_by_label("上一页").click();
+    h.run();
+    h.get_by_label("1 / 2");
+    press(&mut h, Key::Escape);
+    h.get_by_label("打印预览");
+}
+
+#[test]
+fn opening_print_settings_does_not_invert_color_choices() {
+    let mut session = Session::blank_seeded(13);
+    for (key, enabled) in [("print.background", true), ("print.monochrome", false)] {
+        session
+            .run(
+                key,
+                serde_json::json!({"enabled":enabled}).as_object().unwrap(),
+            )
+            .unwrap();
+    }
+    let mut h = harness_with(App::new(session, Box::new(FakeDialogs::default())));
+    for _ in 0..2 {
+        h.state_mut().perform(Action::Print);
+        h.run();
+        let cfg = h.state().session().preference_value("printConfig").unwrap();
+        assert_eq!(cfg["background"], true);
+        assert_eq!(cfg["monochrome"], false);
+        h.get_by_label("取消").click();
+        h.run();
+    }
+}

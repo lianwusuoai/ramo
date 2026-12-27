@@ -44,7 +44,94 @@ pub(crate) struct Lock {
     error: Option<String>,
 }
 
+struct Preview {
+    command: &'static str,
+    args: Value,
+    page: usize,
+    total: usize,
+    texture: egui::TextureHandle,
+}
+
+impl App {
+    fn print_preview(
+        &mut self,
+        ctx: &egui::Context,
+        command: &'static str,
+        mut args: Value,
+        page: usize,
+    ) -> Option<Box<Preview>> {
+        args["previewPage"] = json!(page);
+        let value = self.run(command, args.clone())?;
+        let bytes = crate::command_ui::base64_decode(value["jpeg"].as_str()?)?;
+        let image = image::load_from_memory_with_format(&bytes, image::ImageFormat::Jpeg)
+            .ok()?
+            .into_rgba8();
+        let raw = egui::ColorImage::from_rgba_unmultiplied(
+            [image.width() as usize, image.height() as usize],
+            image.as_raw(),
+        );
+        let texture = ctx.load_texture(
+            "print-preview",
+            shot_preview(&raw, ctx.input(|i| i.max_texture_side)),
+            Default::default(),
+        );
+        Some(Box::new(Preview {
+            command,
+            args,
+            page,
+            total: value["pagesPerCopy"].as_u64()? as usize,
+            texture,
+        }))
+    }
+    fn preview_window(&mut self, ctx: &egui::Context, mut form: Print) -> Option<Print> {
+        let preview = form.preview.take()?;
+        let mut next = preview.page;
+        let mut close = false;
+        egui::Modal::new(egui::Id::unique("print_preview")).show(ctx, |ui| {
+            let available = ctx.content_rect().size();
+            ui.set_width((available.x - 48.).clamp(190., 820.));
+            ui.horizontal_wrapped(|ui| {
+                ui.heading(tr("打印预览"));
+                if ui
+                    .add_enabled(next > 1, egui::Button::new(tr("上一页")))
+                    .clicked()
+                {
+                    next = next.saturating_sub(1);
+                }
+                ui.label(format!("{} / {}", preview.page, preview.total));
+                if ui
+                    .add_enabled(next < preview.total, egui::Button::new(tr("下一页")))
+                    .clicked()
+                {
+                    next += 1;
+                }
+                close = ui.button(tr("返回设置")).clicked()
+                    || ui.input(|i| i.key_pressed(egui::Key::Escape));
+            });
+            ui.vertical_centered(|ui| {
+                ui.add(
+                    egui::Image::new(&preview.texture)
+                        .fit_to_exact_size(vec2(
+                            ui.available_width(),
+                            (available.y - 144.).max(64.),
+                        ))
+                        .maintain_aspect_ratio(true),
+                );
+            });
+        });
+        if !close {
+            form.preview = if next == preview.page {
+                Some(preview)
+            } else {
+                self.print_preview(ctx, preview.command, preview.args, next)
+            };
+        }
+        Some(form)
+    }
+}
+
 pub(crate) struct Print {
+    preview: Option<Box<Preview>>,
     printers: Vec<String>,
     printer: String,
     copies: u32,
@@ -171,12 +258,6 @@ impl App {
         let Some(page) = self.run("print.pageSize", json!({})) else {
             return;
         };
-        let on = |app: &mut App, id: &str| {
-            app.run(id, json!({}))
-                .is_some_and(|v| v["enabled"].as_bool() == Some(true))
-        };
-        let background = on(self, "print.background");
-        let monochrome = on(self, "print.monochrome");
         // 缩放、分页和水印存在同一份打印设置里，读出来接着上次的用。
         let saved = self
             .session
@@ -184,6 +265,9 @@ impl App {
             .cloned()
             .unwrap_or_default();
         let count = |key: &str, fallback: u64| saved[key].as_u64().unwrap_or(fallback) as u32;
+        // print.background、print.monochrome 不带参数会切换开关，读取时直接用保存的值。
+        let background = saved["background"].as_bool().unwrap_or(true);
+        let monochrome = saved["monochrome"].as_bool().unwrap_or(false);
         let split = saved["splitEnabled"] == true;
         let mut printers = vec!["System Default".to_string()];
         printers.extend(
@@ -201,6 +285,7 @@ impl App {
             "System Default".to_string()
         };
         self.tool = Some(Tool::Print(Print {
+            preview: None,
             printer: chosen,
             printers,
             copies: printer["copies"].as_u64().unwrap_or(1).min(999) as u32,
@@ -420,9 +505,13 @@ impl App {
     }
 
     fn print_window(&mut self, ctx: &egui::Context, mut form: Print) -> Option<Print> {
+        if form.preview.is_some() {
+            return self.preview_window(ctx, form);
+        }
         // 直接打印、存成 PDF、交给系统的 PDF 程序。
         #[derive(Clone, Copy)]
         enum Out {
+            Preview,
             Printer,
             Save,
             Reader,
@@ -556,7 +645,10 @@ impl App {
                 }
             }
             ui.add_space(theme::GRID);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
+                if ui.button(tr("打印预览")).clicked() {
+                    out = Some(Out::Preview);
+                }
                 if cfg!(not(target_os = "windows"))
                     && ui
                         .add_enabled(form.printers.len() > 1, egui::Button::new(tr("打印")))
@@ -634,6 +726,10 @@ impl App {
         };
         let mut file = None;
         match out {
+            Out::Preview => {
+                form.preview = self.print_preview(ctx, command, args, 1);
+                return Some(form);
+            }
             Out::Printer => args["spool"] = json!(true),
             Out::Save => {
                 let Some(path) = self.dialogs.save(tr("导图.pdf"), "pdf") else {

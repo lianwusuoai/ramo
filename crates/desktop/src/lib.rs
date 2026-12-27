@@ -2994,6 +2994,19 @@ impl App {
             self.sheet = 0;
         }
 
+        let link_only = ctx.input(|i| i.modifiers.alt);
+        if ctx.input(|i| !i.raw.hovered_files.is_empty()) {
+            egui::Area::new(egui::Id::unique("drag_hint"))
+                .order(egui::Order::Tooltip)
+                .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0., -40.))
+                .show(&ctx, |ui| {
+                    egui::Frame::popup(ui.style()).show(ui, |ui| {
+                        ui.label(tr(
+                            "拖入附件时按住 Alt 或 Option 仅创建链接，移动原文件会使链接失效",
+                        ));
+                    });
+                });
+        }
         for file in ctx.input(|i| i.raw.dropped_files.clone()) {
             let path = file.path().to_path_buf();
             let is_xmind = path
@@ -3012,8 +3025,11 @@ impl App {
                 } else if path.is_file() {
                     self.run(
                         "import.dragFile",
-                        json!({ "parent": parent, "path": path_text, "mode": "attachment" }),
+                        json!({ "parent": parent, "path": path_text, "mode": if link_only {"link"} else {"attachment"} }),
                     );
+                    if link_only && self.status.is_none() {
+                        self.status = Some(tr("仅创建了链接，移动原文件会使链接失效").into());
+                    }
                 }
             }
         }

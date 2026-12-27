@@ -562,3 +562,37 @@ fn attachment_over_twenty_mib_roundtrips() {
     );
     assert!(std::fs::read(out).unwrap() == bytes);
 }
+
+#[test]
+fn title_address_is_undoable_and_does_not_overwrite_a_link() {
+    let mut s = Session::blank();
+    let r = root(&mut s, 0);
+    let id = add(
+        &mut s,
+        &r,
+        "见（HTTPS://example.org/wiki/A_(B)?x=1&y=2）。链接二 https://second.com/",
+    );
+    let cmd = "insert.linkFromTitle";
+    let args = json!({"topic":id});
+    let before = tree(&mut s, 0);
+    ok(&mut s, cmd, args.clone());
+    assert_eq!(
+        field(&s, &id, "href"),
+        Some(json!("HTTPS://example.org/wiki/A_(B)?x=1&y=2"))
+    );
+    assert_eq!(tree(&mut s, 0), before);
+    assert!(run(&mut s, cmd, args.clone()).is_err());
+    ok(&mut s, "edit.undo", json!({}));
+    assert!(field(&s, &id, "href").is_none());
+    for text in [
+        "nothing",
+        "file:///tmp/test",
+        "https://",
+        "prefixhttp://example.com/",
+        "https://user@example.org/",
+    ] {
+        let bad = add(&mut s, &r, text);
+        assert!(run(&mut s, cmd, json!({"topic":bad})).is_err());
+        assert!(field(&s, &bad, "href").is_none());
+    }
+}

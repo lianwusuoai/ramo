@@ -4083,6 +4083,13 @@ static REGISTRY: &[CommandSpec] = &[
         run: elements::remove_note,
     },
     CommandSpec {
+        id: "insert.linkFromTitle",
+        title: "将标题里的第一个完整网页地址设为主题链接，不会替换已有的链接或附件",
+        effect: Effect::Edit,
+        params: &[TOPIC],
+        run: elements::link_from_title,
+    },
+    CommandSpec {
         id: "insert.webLink",
         title: "插入网页链接",
         effect: Effect::Edit,
@@ -7274,6 +7281,11 @@ static REGISTRY: &[CommandSpec] = &[
         params: &[
             opt("scope", ParamKind::Text, "current（默认）或 all"),
             SHEET,
+            opt(
+                "previewPage",
+                ParamKind::Index,
+                "预览第几页（从 1 开始），返回 jpeg（Base64），不写文件、不提交打印队列",
+            ),
             opt("path", ParamKind::Path, "可选输出 .pdf 路径"),
             OVERWRITE,
             opt(
@@ -7351,6 +7363,11 @@ static REGISTRY: &[CommandSpec] = &[
         effect: Effect::File,
         params: &[
             TOPIC,
+            opt(
+                "previewPage",
+                ParamKind::Index,
+                "预览第几页（从 1 开始），返回 jpeg（Base64），不写文件、不提交打印队列",
+            ),
             opt("path", ParamKind::Path, "可选输出 .pdf 路径"),
             OVERWRITE,
             opt(
@@ -7368,6 +7385,11 @@ static REGISTRY: &[CommandSpec] = &[
         params: &[
             SHEET,
             req("zone", ParamKind::Text, "专区 ID"),
+            opt(
+                "previewPage",
+                ParamKind::Index,
+                "预览第几页（从 1 开始），返回 jpeg（Base64），不写文件、不提交打印队列",
+            ),
             opt("path", ParamKind::Path, "可选输出 .pdf 路径"),
             OVERWRITE,
             opt(
@@ -7384,6 +7406,11 @@ static REGISTRY: &[CommandSpec] = &[
         effect: Effect::File,
         params: &[
             SHEET,
+            opt(
+                "previewPage",
+                ParamKind::Index,
+                "预览第几页（从 1 开始），返回 jpeg（Base64），不写文件、不提交打印队列",
+            ),
             opt("path", ParamKind::Path, "可选输出 .pdf 路径"),
             OVERWRITE,
             opt(

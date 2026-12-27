@@ -132,6 +132,27 @@ impl eframe::App for Shell {
     }
 }
 
+/// 启动窗口失败时，在原生对话框保留诊断信息。命令行工具和 MCP 服务不走这里。
+fn window_failure(error: &eframe::Error) {
+    let mut app = App::default();
+    app.use_system_language();
+    let _language = app.language_scope();
+    let report = format!(
+        "{}\n\n{error}",
+        tr("千枝无法打开窗口。请确认已登录图形桌面，重试后仍有问题请提供以下错误信息。")
+    );
+    eprintln!("{report}");
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("DISPLAY").is_none() && std::env::var_os("WAYLAND_DISPLAY").is_none() {
+        return;
+    }
+    rfd::MessageDialog::new()
+        .set_level(rfd::MessageLevel::Error)
+        .set_title(PRODUCT_NAME)
+        .set_description(report)
+        .show();
+}
+
 fn main() -> ExitCode {
     // 安装包里的 `mm` 是指向本程序的链接：用这个名字启动就是命令行工具，不碰窗口。
     #[cfg(not(windows))]
@@ -141,7 +162,7 @@ fn main() -> ExitCode {
     match window() {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("Error: {e:?}");
+            window_failure(&e);
             ExitCode::FAILURE
         }
     }
