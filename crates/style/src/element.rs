@@ -109,6 +109,9 @@ impl ElementStyle {
     }
 }
 
+/// 外框没有可用的线色时画成这个颜色，标题也垫着它。
+pub const BOUNDARY_LINE: Color = Color::rgb(0x76, 0x7c, 0x88);
+
 fn own(item: &Value, keys: &[&str]) -> Option<String> {
     let props = item.get("style")?.get("properties")?;
     keys.iter()
@@ -152,6 +155,21 @@ impl<'a> Elements<'a> {
                 _ => self.background,
             };
             style.text_color = Some(Color::readable_on(under, &self.cascade.text_candidates));
+        }
+        // 上面挑的（以及默认外观里带的）颜色在深色、鲜艳的画布上可能看不清。
+        let written = own(item, &["fo:color", "textColor"]).is_some_and(|v| v != "inherited")
+            || self
+                .cascade
+                .written(user.split_whitespace().chain([class]), "fo:color");
+        if !written && !self.background.is_pale() {
+            let under = match class {
+                "boundary" => style
+                    .line_color
+                    .unwrap_or(BOUNDARY_LINE)
+                    .over(self.background),
+                _ => self.background,
+            };
+            style.text_color = style.text_color.map(|c| c.legible_on(under));
         }
         style
     }

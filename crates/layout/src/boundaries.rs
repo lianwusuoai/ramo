@@ -277,7 +277,7 @@ pub(crate) fn layout(
                 body,
                 radius,
                 figure,
-                stroke: style.line_color.unwrap_or(Color::rgb(0x76, 0x7c, 0x88)),
+                stroke: style.line_color.unwrap_or(mm_style::BOUNDARY_LINE),
                 width,
                 pattern: style.line_pattern.unwrap_or(LinePattern::Dash),
                 fill: style.fill.map(|c| (c, style.fill_opacity.unwrap_or(0.2))),

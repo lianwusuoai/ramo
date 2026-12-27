@@ -78,8 +78,9 @@ pub struct ZoneDraw {
     pub stroke: Color,
     pub stroke_width: f32,
     pub dashed: bool,
-    /// 标题文本、文字基线起点与颜色。标题框在体上方 TITLE_HEIGHT 高。
-    pub title: Option<(f32, f32, String, Color)>,
+    /// 标题文本、文字基线起点与文件里写明的颜色。标题框在体上方 TITLE_HEIGHT 高。
+    /// 没写颜色时由 `mm_layout::Backdrop::zone_title` 挑。
+    pub title: Option<(f32, f32, String, Option<Color>)>,
     /// 标题框矩形（用于桌面命中：点在标题上也算命中专区）。
     pub title_rect: Option<Rect>,
 }
@@ -303,9 +304,7 @@ fn compute_zones(sheet: &mm_model::Sheet, out: &mut Adornments) {
             Some(text) => {
                 // 标题框：体上方、左边与体差 1、宽按文字估算（下限 44，
                 // 上限不裁——文字如实完整显示，框宽只是背景范围）。
-                let text_color = prop_str(&["fo:color", "textColor"])
-                    .and_then(Color::parse)
-                    .unwrap_or(Color::rgb(0x33, 0x33, 0x33));
+                let text_color = prop_str(&["fo:color", "textColor"]).and_then(Color::parse);
                 let est_w = (text.chars().count() as f32 * 14.0 + 20.0).max(44.0);
                 let tr = Rect {
                     x: x + 1.0,
@@ -589,6 +588,7 @@ fn aux_placed(
         border_color: Some(Color::rgb(0x9a, 0xa0, 0xa6)),
         border_width: 1.0,
         text_color: Color::rgb(0x1f, 0x2a, 0x44),
+        own_text_color: true,
         font_size: FALLBACK_STYLE_FONT,
         bold: false,
         weight: 400,

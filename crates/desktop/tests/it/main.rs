@@ -5366,6 +5366,7 @@ fn zen_popovers_without_selection() {
 }
 
 mod chaos;
+mod contrast;
 mod decide;
 mod entries;
 mod entries_bc;
