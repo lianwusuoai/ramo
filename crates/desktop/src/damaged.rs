@@ -35,7 +35,7 @@ impl App {
                 &[&name],
             ));
             ui.horizontal_wrapped(|ui| {
-                if ui.button(tr("修复打开")).clicked() {
+                if ui.button(tr("修复打开（试用）")).clicked() {
                     choice = Some(true);
                 }
                 if ui.button(tr("先不管")).clicked() {

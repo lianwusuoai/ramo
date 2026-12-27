@@ -29,9 +29,9 @@ fn a_damaged_file_offers_to_recover_its_content() {
     let mut h = harness();
     h.state_mut().perform(Action::OpenPath(path.clone()));
     h.run();
-    h.get_by_label("修复打开").click();
+    h.get_by_label("修复打开（试用）").click();
     h.run();
-    assert!(h.query_by_label("修复打开").is_none());
+    assert!(h.query_by_label("修复打开（试用）").is_none());
     let session = h.state().session();
     assert_eq!(session.access(), &mm_session::Access::Editable);
     assert!(titles(&h).len() > 1, "{:?}", titles(&h));
@@ -43,5 +43,5 @@ fn a_damaged_file_offers_to_recover_its_content() {
     h.state_mut()
         .perform(Action::OpenPath(temp_path("not-there.xmind")));
     h.run();
-    assert!(h.query_by_label("修复打开").is_none());
+    assert!(h.query_by_label("修复打开（试用）").is_none());
 }
