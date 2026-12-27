@@ -10,6 +10,8 @@
 //! [`Outline::skipped`] 里按名称计数，交给调用方如实告诉用户。
 
 mod freemind;
+mod inline;
+mod inline_link;
 mod markdown;
 mod mermaid;
 mod mindmanager;
@@ -21,6 +23,7 @@ mod word;
 mod xml;
 
 pub use freemind::parse as freemind;
+pub use inline::parse as inline;
 pub use markdown::parse as markdown;
 pub use mermaid::parse as mermaid;
 pub use mindmanager::parse as mindmanager;
@@ -72,6 +75,31 @@ impl fmt::Display for ImportError {
 }
 
 impl std::error::Error for ImportError {}
+
+/// 标题里样式相同的一段文字。
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct Span {
+    pub text: String,
+    pub bold: bool,
+    pub italic: bool,
+    pub strike: bool,
+    pub code: bool,
+    /// 高亮。
+    pub mark: bool,
+    pub link: Option<String>,
+}
+
+impl Span {
+    pub(crate) fn same_style(&self, other: &Self) -> bool {
+        let style = |s: &Self| (s.bold, s.italic, s.strike, s.code, s.mark);
+        style(self) == style(other) && self.link == other.link
+    }
+
+    /// 除了链接还有没有别的样式。
+    pub fn is_styled(&self) -> bool {
+        self.bold || self.italic || self.strike || self.code || self.mark
+    }
+}
 
 /// 树上的一个主题。
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
