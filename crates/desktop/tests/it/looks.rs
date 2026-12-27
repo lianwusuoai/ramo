@@ -130,3 +130,45 @@ fn the_style_editor_saves_a_style_and_puts_it_on() {
     assert_eq!(theme["centralTopic"]["properties"]["svg:fill"], "#2E8B57");
     assert!(h.query_by_label("风格编辑器").is_none());
 }
+
+/// 命名样式从菜单存、从菜单套；再存时名字已经填好，改完直接确定就处处更新。
+#[test]
+fn a_named_style_is_saved_applied_and_updated_from_the_menu() {
+    let mut h = harness();
+    let root = root_id(&h);
+    let made = call(&mut h, "topic.addChild", json!({"parent": root}));
+    let child = made["id"].as_str().unwrap().to_string();
+    call(
+        &mut h,
+        "style.fillColor",
+        json!({"topic": root, "value": "#FF0000"}),
+    );
+    h.state_mut().select(Some(&root));
+    h.state_mut().perform(Action::Run("style.named.save"));
+    h.run();
+    let name = h.get_by_label("名称");
+    name.focus();
+    name.type_text("重点");
+    h.run();
+    h.get_by_label("确定").click();
+    h.run();
+    call(
+        &mut h,
+        "style.named.apply",
+        json!({"topic": child, "name": "重点"}),
+    );
+    call(
+        &mut h,
+        "style.fillColor",
+        json!({"topic": root, "value": "#0000FF"}),
+    );
+    h.state_mut().select(Some(&root));
+    h.state_mut().perform(Action::Run("style.named.save"));
+    h.run();
+    assert_eq!(h.get_by_label("名称").value().as_deref(), Some("重点"));
+    h.get_by_label("确定").click();
+    h.run();
+    let doc = h.state().session().doc();
+    let topic = doc.topic(doc.find(&child).unwrap()).unwrap();
+    assert_eq!(topic.extra["style"]["properties"]["svg:fill"], "#0000FF");
+}

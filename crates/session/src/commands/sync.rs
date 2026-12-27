@@ -271,7 +271,7 @@ pub(crate) fn follow(session: &mut Session) -> Result<(), CommandError> {
 }
 
 /// 这次新接进文档的主题。原来就在文档里、只是摘下来又接回去的不算。
-fn new_roots(txn: &Txn) -> Vec<TopicKey> {
+pub(super) fn new_roots(txn: &Txn) -> Vec<TopicKey> {
     let mut moved = HashSet::new();
     let mut out = Vec::new();
     for op in &txn.forward {

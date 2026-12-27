@@ -663,6 +663,7 @@ impl Session {
             _ => (spec.run)(self, args),
         };
         let result = result.and_then(|value| {
+            commands::named_style::dress_new(self, id)?;
             commands::sync::follow(self)?;
             if id != "file.setPassword" {
                 commands::file_ops::keep_password_record(self, password)?;

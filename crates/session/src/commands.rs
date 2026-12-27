@@ -45,6 +45,7 @@ mod import_ext;
 mod kanban;
 pub(crate) mod knowledge;
 mod library;
+pub(crate) mod named_style;
 mod numbers;
 mod project;
 mod quick_note;
@@ -4977,6 +4978,48 @@ static REGISTRY: &[CommandSpec] = &[
             "目标主题 ID 或同一画布内不重复的 ID 数组，整批一次撤销。须先在同一窗口执行 edit.copyStyle",
         )],
         run: style::paste_style,
+    },
+    CommandSpec {
+        id: "style.named.save",
+        title: "把主题自己的样式存成命名样式。名字已有时改掉它，这份导图里用它的主题一起变，另外单独改过的键不动。本机也记一份，别的导图可以选用",
+        effect: Effect::Edit,
+        params: &[TOPIC, req("name", ParamKind::Text, "样式名，最多 40 个字")],
+        run: named_style::save,
+    },
+    CommandSpec {
+        id: "style.named.apply",
+        title: "给主题套上命名样式，换掉主题自己的样式。样式按名字先在这份导图里找，再找别的打开着的导图和本机存过的",
+        effect: Effect::Edit,
+        params: &[
+            req(
+                "topic",
+                ParamKind::TopicSelection,
+                "主题 ID 或同一画布内不重复的 ID 数组",
+            ),
+            opt("name", ParamKind::Text, "样式名；不填则解除，外观保留"),
+        ],
+        run: named_style::apply,
+    },
+    CommandSpec {
+        id: "style.named.forNew",
+        title: "这张画布以后新加的主题都用这个命名样式，不填名字则取消。粘贴和导入进来的主题不受影响",
+        effect: Effect::Edit,
+        params: &[SHEET, opt("name", ParamKind::Text, "样式名")],
+        run: named_style::set_for_new,
+    },
+    CommandSpec {
+        id: "style.named.delete",
+        title: "删掉命名样式，用过它的主题外观不变、不再跟着改",
+        effect: Effect::Edit,
+        params: &[req("name", ParamKind::Text, "样式名")],
+        run: named_style::delete,
+    },
+    CommandSpec {
+        id: "style.named.list",
+        title: "列出能用的命名样式：名字、属性、几个主题在用、从哪来（map 这份导图、openMap 别的打开着的导图、computer 本机），以及新主题用的 forNew",
+        effect: Effect::Query,
+        params: &[SHEET],
+        run: named_style::list,
     },
     CommandSpec {
         id: "style.updateSameLevel",

@@ -115,6 +115,8 @@ fn form_first(id: &str) -> bool {
             | "map.watermark"
             | "numbers.set"
             | "numbers.display"
+            | "style.named.apply"
+            | "style.named.forNew"
             | "rel.endTexts"
             | "text.fontWeight"
             | "style.borderWidth"
@@ -755,6 +757,9 @@ impl App {
 
     /// 花费、工时已经填过的，表单里先写上。
     fn known_number(&self, id: &str, name: &str) -> Option<String> {
+        if (id, name) == ("style.named.save", "name") {
+            return self.session.named_style_of(self.selected_key()?);
+        }
         if id == "rel.endTexts" {
             let rels = self.session.doc().sheets().get(self.sheet)?;
             let rels = rels.extra.get("relationships")?.as_array()?;
@@ -1196,6 +1201,9 @@ impl App {
         match id {
             "file.newFromTemplate" => out.push(("template", listed("home.templates", "templates"))),
             "file.newFromLibrary" => out.push(("item", listed("home.library", "items"))),
+            "style.named.apply" | "style.named.forNew" | "style.named.delete" => {
+                out.push(("name", listed("style.named.list", "styles")))
+            }
             "theme.customList" => out.push(("applyId", listed("theme.customList", "themes"))),
             "theme.colorTheme" | "theme.favoriteColor" => {
                 let mut items: Vec<(String, String)> = mm_session::commands::PALETTES

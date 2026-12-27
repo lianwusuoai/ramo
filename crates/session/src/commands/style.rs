@@ -514,7 +514,7 @@ pub(super) fn reset_style(session: &mut Session, args: &Args) -> Result<Value, C
 }
 
 /// 主题样式可拷贝属性白名单（仅字符串值）
-const COPY_STYLE_PROPS: &[&str] = &[
+pub(super) const COPY_STYLE_PROPS: &[&str] = &[
     "fo:font-family",
     "fo:font-size",
     "fo:font-weight",
@@ -533,11 +533,12 @@ const COPY_STYLE_PROPS: &[&str] = &[
     "border-line-pattern",
     "line-class",
     "line-color",
+    "line-width",
     "line-pattern",
     "arrow-end-class",
 ];
 
-fn copyable(s: &Session, key: TopicKey) -> Result<Map<String, Value>, CommandError> {
+pub(super) fn copyable(s: &Session, key: TopicKey) -> Result<Map<String, Value>, CommandError> {
     let mut out = Map::new();
     let Some(style) = field(s, Owner::Topic(key), "style") else {
         return Ok(out);

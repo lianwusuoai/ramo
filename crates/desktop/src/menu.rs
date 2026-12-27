@@ -1613,6 +1613,19 @@ impl App {
                         false,
                     ),
                     MenuItem::Submenu(
+                        "命名样式",
+                        vec![
+                            run(
+                                "存为命名样式…",
+                                "style.named.save",
+                                edit_topic && self.selection_count() == 1,
+                            ),
+                            run("套用命名样式…", "style.named.apply", edit_topic),
+                            run("新主题用的样式…", "style.named.forNew", editable),
+                            run("删除命名样式…", "style.named.delete", editable),
+                        ],
+                    ),
+                    MenuItem::Submenu(
                         "对齐自由主题",
                         vec![
                             entry("自由主题居左", Action::AlignLeft, None, can_align, false),
@@ -1922,6 +1935,25 @@ impl App {
                             ),
                             MenuItem::Separator,
                             run("标出选中主题到中心的路线", "view.highlightPath", on_map),
+                            MenuItem::Separator,
+                            with(
+                                "联系线交叉处拱起",
+                                "rel.jumps",
+                                r#"{"style":"arc"}"#,
+                                editable,
+                            ),
+                            with(
+                                "联系线交叉处断开",
+                                "rel.jumps",
+                                r#"{"style":"gap"}"#,
+                                editable,
+                            ),
+                            with(
+                                "联系线交叉处照常",
+                                "rel.jumps",
+                                r#"{"style":"none"}"#,
+                                editable,
+                            ),
                         ],
                     ),
                     MenuItem::Submenu(
@@ -2131,24 +2163,6 @@ impl App {
                             run("显示外框标题", "map.showBoundaryTitle", editable),
                             run("显示联系标题", "map.showRelTitle", editable),
                             run("联系线颜色跟随主题", "map.relLineFollowTopic", editable),
-                            with(
-                                "联系线交叉处拱起",
-                                "rel.jumps",
-                                r#"{"style":"arc"}"#,
-                                editable,
-                            ),
-                            with(
-                                "联系线交叉处断开",
-                                "rel.jumps",
-                                r#"{"style":"gap"}"#,
-                                editable,
-                            ),
-                            with(
-                                "联系线交叉处照常",
-                                "rel.jumps",
-                                r#"{"style":"none"}"#,
-                                editable,
-                            ),
                             MenuItem::Separator,
                             with("方格背景", "map.texture", r#"{"style":"grid"}"#, editable),
                             with("圆点背景", "map.texture", r#"{"style":"dots"}"#, editable),
