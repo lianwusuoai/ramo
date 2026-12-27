@@ -1230,3 +1230,8 @@ RACI 责任分配	RACI 責任分配	RACI Assignment
 兴趣小组	興趣小組	Hobby Club
 参访计划	參訪計畫	Field Visit
 没有可用的字体轮廓，请检查系统字体或改用保留文字的 SVG	沒有可用的字型外框，請檢查系統字型或改用保留文字的 SVG	No font outlines found. Check installed fonts or export an SVG with editable text.
+记住导出选项	記住匯出選項	Remember export choices
+文件已导出，但没能记住导出选项：{e}	檔案已匯出，但無法記住匯出選項：{e}	The file was exported, but the export choice could not be saved: {e}
+不支持的导出选项	不支援的匯出選項	Unsupported export option
+缺少导出选项	缺少匯出選項	Missing export option
+此命令没有可保存的导出选项	此命令沒有可儲存的匯出選項	This command has no export options to remember

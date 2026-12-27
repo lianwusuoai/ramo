@@ -182,6 +182,11 @@ const ENGINE_ONLY: &[(&str, &str, &str)] = &[
         "Check file on disk",
     ),
     ("pref.shortcutSets", "快捷键方案", "Shortcut presets"),
+    (
+        "pref.exportChoices",
+        "记住导出选项",
+        "Remember export choices",
+    ),
     ("pref.reset", "设置恢复默认", "Reset settings"),
     ("file.reload", "重新载入原文件", "Reload from disk"),
     ("pref.autoSave", "自动存回原文件", "Auto save to file"),

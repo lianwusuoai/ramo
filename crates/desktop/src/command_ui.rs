@@ -508,6 +508,15 @@ pub(crate) struct Form {
     dynamic: Vec<(&'static str, Vec<(String, String)>)>,
 }
 
+// 每个导出表单最多保留一个选项，清单之外的参数（尤其是路径、覆盖设置）不记。
+fn export_field(id: &str) -> Option<&'static str> {
+    match id {
+        "export.pdf" => Some("content"),
+        "export.branch" | "export.zone" | "export.image.splitByMainBranch" => Some("format"),
+        _ => None,
+    }
+}
+
 impl Form {
     /// 字段当前的文本（测试和界面都用）。
     fn value(&self, name: &str) -> Option<&str> {
@@ -780,8 +789,20 @@ impl App {
             .filter(|p| id != "map.watermark" || p.name != "src")
             .map(|spec| {
                 let text = choices(id, spec.name)
-                    .and_then(|c| c.first())
-                    .filter(|_| spec.required)
+                    .and_then(|items| {
+                        let saved = if export_field(id) == Some(spec.name) {
+                            self.session
+                                .preference_value("exportChoices")
+                                .and_then(|v| v.get(id))
+                                .and_then(Value::as_str)
+                        } else {
+                            None
+                        };
+                        items
+                            .iter()
+                            .find(|(v, _)| Some(*v) == saved)
+                            .or_else(|| items.first().filter(|_| spec.required))
+                    })
                     .map(|(v, _)| (*v).to_string())
                     .or_else(|| self.known_number(id, spec.name))
                     .unwrap_or_default();
@@ -1076,6 +1097,17 @@ impl App {
         if !done {
             form.error = self.status.clone();
             self.form = Some(form);
+        } else if let Some(name) = export_field(id)
+            && let Some(choice) = form.value(name)
+            && let Err(error) = self.session.run(
+                "pref.exportChoices",
+                &Args::from_iter([
+                    ("command".into(), json!(id)),
+                    ("choice".into(), json!(choice)),
+                ]),
+            )
+        {
+            self.status = Some(message("文件已导出，但没能记住导出选项：{e}", &[&error]));
         }
     }
 

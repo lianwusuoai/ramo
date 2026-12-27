@@ -439,6 +439,41 @@ pub(super) fn pref_theme_change_action(
     Ok(json!({ "action": action }))
 }
 
+/// 导出表单只记住格式和内容类型。不能记住文件名、主题、路径或是否允许覆盖。
+pub(super) fn export_choices(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
+    const KEY: &str = "exportChoices";
+    let get = |s: &Session| s.preference(KEY).cloned().unwrap_or_else(|| json!({}));
+    if args.is_empty() {
+        return Ok(get(session));
+    }
+    let command = text(args, "command").unwrap_or_default();
+    let allowed: &[&str] = match command {
+        "export.pdf" => &["map", "outline", "pitch"],
+        "export.branch" => &["png", "jpeg", "svg", "markdown", "opml"],
+        "export.zone" | "export.image.splitByMainBranch" => &["png", "jpeg", "svg"],
+        _ => return Err(CommandError::BadArgs("此命令没有可保存的导出选项".into())),
+    };
+    let choice =
+        text(args, "choice").ok_or_else(|| CommandError::BadArgs("缺少导出选项".into()))?;
+    if !choice.is_empty() && !allowed.contains(&choice) {
+        return Err(CommandError::BadArgs("不支持的导出选项".into()));
+    }
+    session.update_preferences(|prefs| {
+        let mut map = prefs
+            .get(KEY)
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        if choice.is_empty() {
+            map.shift_remove(command);
+        } else {
+            map.insert(command.to_owned(), json!(choice));
+        }
+        prefs.insert(KEY.to_owned(), Value::Object(map));
+    })?;
+    Ok(get(session))
+}
+
 #[cfg(test)]
 mod canonical_tests {
     use super::canonical_shortcut;

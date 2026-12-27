@@ -7201,6 +7201,20 @@ static REGISTRY: &[CommandSpec] = &[
         run: prefs_ext::pref_shortcuts,
     },
     CommandSpec {
+        id: "pref.exportChoices",
+        title: "导出表单的上次选择。不传参数读取，传命令和选项保存，传空选项恢复默认",
+        effect: Effect::View,
+        params: &[
+            opt(
+                "command",
+                ParamKind::Text,
+                "export.pdf、export.branch、export.zone、export.image.splitByMainBranch",
+            ),
+            opt("choice", ParamKind::Text, "PDF 内容或分支、专区导出格式"),
+        ],
+        run: prefs_ext::export_choices,
+    },
+    CommandSpec {
         id: "pref.reset",
         title: "偏好设置恢复默认：给 setting 恢复一项，all 恢复全部；都不给就只列出改过的。快捷键、日历、自建风格不受影响",
         effect: Effect::View,

@@ -435,3 +435,41 @@ fn svg_outline_menu_exports_paths_and_leaves_default_unchanged() {
     h.run();
     assert!(std::fs::read_to_string(path).unwrap().contains("<text"));
 }
+
+#[test]
+fn remember_branch_format_after_success_but_not_cancellation() {
+    let path = temp_path("remember.md");
+    let session = Session::blank_seeded(45);
+    let mut h = harness_with(App::new(
+        session,
+        Box::new(FakeDialogs {
+            open: None,
+            save: Some(path.clone()),
+        }),
+    ));
+    build_small_tree(&mut h);
+    let id = id_by_title(&h, "A");
+    h.state_mut().select(Some(&id));
+    for (i, action) in ["Markdown", "SVG", ""].into_iter().enumerate() {
+        h.state_mut().perform(Action::Run("export.branch"));
+        h.run();
+        if !action.is_empty() {
+            h.get_by_label(action).click();
+            h.run();
+        }
+        if i == 1 {
+            h.get_by_label("取消").click();
+        } else {
+            h.get_by_label("导出…").click();
+        }
+        h.run();
+        assert_eq!(
+            h.state()
+                .session()
+                .preference_value("exportChoices")
+                .unwrap()["export.branch"],
+            "markdown"
+        );
+        assert!(std::fs::read_to_string(&path).unwrap().contains("A1"));
+    }
+}

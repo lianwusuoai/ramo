@@ -102,3 +102,41 @@ fn invalid_set_versions_and_duplicate_keys_cannot_replace_user_bindings() {
         assert_eq!(keys(&mut s, "insert.todo"), json!("F4"));
     }
 }
+
+#[test]
+fn export_choices_persist_independently_without_paths_or_overwrite_flags() {
+    let dir = TempDir::new("export-choices");
+    let path = PathBuf::from(dir.path("settings.json"));
+    let mut s = Session::blank();
+    s.load_preferences(path.clone()).unwrap();
+    let cmd = "pref.exportChoices";
+    ok(
+        &mut s,
+        cmd,
+        json!({"command":"export.pdf","choice":"outline"}),
+    );
+    ok(
+        &mut s,
+        cmd,
+        json!({"command":"export.branch","choice":"markdown"}),
+    );
+    assert!(
+        run(
+            &mut s,
+            cmd,
+            json!({"command":"export.zone","choice":"some/path"})
+        )
+        .is_err()
+    );
+    assert!(run(&mut s, cmd, json!({"command":"file.save","choice":"true"})).is_err());
+    let mut again = Session::blank();
+    again.load_preferences(path).unwrap();
+    assert_eq!(
+        ok(&mut again, cmd, json!({})),
+        json!({"export.pdf":"outline","export.branch":"markdown"})
+    );
+    assert_eq!(
+        ok(&mut again, cmd, json!({"command":"export.pdf","choice":""})),
+        json!({"export.branch":"markdown"})
+    );
+}
