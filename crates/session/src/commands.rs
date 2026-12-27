@@ -52,6 +52,7 @@ mod review;
 pub(crate) mod semantic;
 mod shortcut_sets;
 mod sort;
+mod sources;
 mod spelling;
 pub(crate) mod sync;
 mod table;
@@ -3007,6 +3008,27 @@ static REGISTRY: &[CommandSpec] = &[
         run: transfer::export_mermaid,
     },
     CommandSpec {
+        id: "export.csv",
+        title: "导出 CSV（普通主题的标题、层级和纯文本备注）",
+        effect: Effect::File,
+        params: &[req("path", ParamKind::Path, "保存位置"), SHEET, OVERWRITE],
+        run: transfer::export_csv,
+    },
+    CommandSpec {
+        id: "export.org",
+        title: "导出 Org 模式（普通主题的标题、层级和纯文本备注）",
+        effect: Effect::File,
+        params: &[req("path", ParamKind::Path, "保存位置"), SHEET, OVERWRITE],
+        run: transfer::export_org,
+    },
+    CommandSpec {
+        id: "export.plain",
+        title: "导出纯文本（普通主题的标题、层级和纯文本备注）",
+        effect: Effect::File,
+        params: &[req("path", ParamKind::Path, "保存位置"), SHEET, OVERWRITE],
+        run: transfer::export_plain,
+    },
+    CommandSpec {
         id: "export.opml",
         title: "导出 OPML",
         effect: Effect::File,
@@ -3054,6 +3076,24 @@ static REGISTRY: &[CommandSpec] = &[
         effect: Effect::Edit,
         params: IMPORT_PARAMS,
         run: transfer::import_markdown,
+    },
+    CommandSpec {
+        id: "import.folderTree",
+        title: "把文件夹的目录结构导入到新画布。只读名称，不读文件内容，忽略点开头的项和符号链接，最多一万项",
+        effect: Effect::Edit,
+        params: &[req("path", ParamKind::Path, "本地文件夹路径")],
+        run: sources::folder,
+    },
+    CommandSpec {
+        id: "import.bookmarks",
+        title: "把浏览器导出的书签 HTML 导入到新画布，保留文件夹和网页链接，不访问网址",
+        effect: Effect::Edit,
+        params: &[req(
+            "path",
+            ParamKind::Path,
+            "浏览器导出的 UTF-8 HTML 书签文件",
+        )],
+        run: sources::bookmarks,
     },
     CommandSpec {
         id: "import.csv",

@@ -424,3 +424,141 @@ fn pasting_from_a_web_page_keeps_levels_and_links() {
     );
     assert!(run(&mut s, "import.pasteContent", json!({ "parent": r })).is_err());
 }
+
+#[test]
+fn folder_import_ignores_contents_and_symlinks_and_undoes_in_one_step() {
+    let dir = TempDir::new("import-folder");
+    let path = PathBuf::from(dir.path("素材"));
+    std::fs::create_dir_all(path.join("音频")).unwrap();
+    std::fs::write(path.join("音频").join("a.mp3"), [0xff, 0xff]).unwrap();
+    std::fs::write(path.join("b.png"), "content").unwrap();
+    std::fs::write(path.join(".hidden"), "unused").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&path, path.join("loop")).unwrap();
+    let mut s = Session::blank();
+    let before = tree(&mut s, 0);
+    ok(&mut s, "import.folderTree", json!({"path":path}));
+    assert_eq!(tree(&mut s, 1), "素材\n  音频\n    a.mp3\n  b.png");
+    ok(&mut s, "edit.undo", json!({}));
+    assert_eq!(sheets(&mut s), 1);
+    assert_eq!(tree(&mut s, 0), before);
+    assert!(
+        run(
+            &mut s,
+            "import.folderTree",
+            json!({"path":path.join("b.png")})
+        )
+        .is_err()
+    );
+    assert_eq!(sheets(&mut s), 1);
+}
+
+#[test]
+fn bookmarks_keep_names_and_nesting_but_not_executable_links() {
+    let dir = TempDir::new("import-bookmarks");
+    let path = dir.path("收藏夹.html");
+    std::fs::write(
+        &path,
+        r#"<!DOCTYPE NETSCAPE-Bookmark-file-1>
+    <H1>Bookmarks</H1><DL><p>
+    <DT><H3>Rust &amp; Go</H3><DL><p>
+    <DT><A HREF="https://example.org/?x=1&amp;y=2">A &lt; B</A>
+    <DT><A HREF="javascript:alert(1)">no</A>
+    </DL><p>
+    <DT><A href="https://example.com/">C</A>
+    </DL><p>"#,
+    )
+    .unwrap();
+    let mut s = Session::blank();
+    let r = ok(&mut s, "import.bookmarks", json!({"path":path}));
+    assert_eq!(r["skipped"]["href"], 1);
+    assert_eq!(tree(&mut s, 1), "收藏夹\n  Rust & Go\n    A < B\n  C");
+    let a = id_on(&mut s, 1, "A < B");
+    assert_eq!(
+        field(&s, &a, "href"),
+        Some(json!("https://example.org/?x=1&y=2"))
+    );
+    ok(&mut s, "edit.undo", json!({}));
+    std::fs::write(&path, "<h1>ordinary page</h1>").unwrap();
+    assert!(run(&mut s, "import.bookmarks", json!({"path":path})).is_err());
+    assert_eq!(sheets(&mut s), 1);
+}
+
+#[test]
+fn tree_text_exports_quote_cells_and_preserve_levels_without_running_formulas() {
+    let mut s = Session::blank();
+    let r = root(&mut s, 0);
+    ok(&mut s, "topic.setTitle", json!({"topic":r,"title":"读书"}));
+    let a = add(&mut s, &r, "one,\"two\"");
+    ok(
+        &mut s,
+        "insert.note",
+        json!({"topic":a,"text":"* 注释\n#+STARTUP: odd"}),
+    );
+    add(&mut s, &a, "=1+1");
+    let dir = TempDir::new("tree-text");
+    for (command, expected) in [
+        (
+            "export.csv",
+            "\u{feff}Depth,Title,Note\r\n0,\"读书\",\"\"\r\n1,\"one,\"\"two\"\"\",\"* 注释\n#+STARTUP: odd\"\r\n2,\"'=1+1\",\"\"\r\n",
+        ),
+        (
+            "export.org",
+            "* 读书\n** one,\"two\"\n,* 注释\n,#+STARTUP: odd\n*** =1+1\n",
+        ),
+        (
+            "export.plain",
+            "读书\n\tone,\"two\"\n\t\t| * 注释\n\t\t| #+STARTUP: odd\n\t\t=1+1\n",
+        ),
+    ] {
+        let path = dir.path(command);
+        let report = ok(&mut s, command, json!({"path":path}));
+        assert_eq!(report["topics"], 3);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), expected);
+        assert!(run(&mut s, command, json!({"path":path})).is_err());
+    }
+}
+
+// X缺21、X缺30、X缺17：跨导图粘贴、保存、重开，仍有富文本、备注和子树。
+#[test]
+fn pasted_rich_subtree_keeps_notes_after_save_and_reopen() {
+    let mut s = from_root(
+        r#"{"id":"root","title":"原图","children":{"attached":[{"id":"a","title":"看这里","attributedTitle":[{"text":"看","fo:font-weight":"bold"},{"text":"这里"}],"notes":{"plain":{"content":"注释\n第二行"}},"children":{"attached":[{"id":"b","title":"保留下级"}]}}]}}"#,
+    );
+    let runs = field(&s, "a", "attributedTitle").unwrap();
+    ok(&mut s, "edit.copy", json!({"topic":"a"}));
+    ok(&mut s, "file.newTab", json!({}));
+    let r = root(&mut s, 0);
+    let paste = ok(&mut s, "edit.paste", json!({"topic":r}));
+    let pasted = paste["ids"][0].as_str().unwrap();
+    let dir = TempDir::new("paste-rich-subtree");
+    let path = dir.path("roundtrip.xmind");
+    ok(&mut s, "file.saveAs", json!({"path":path}));
+    let mut again = Session::open(std::path::Path::new(&path)).unwrap();
+    assert_eq!(field(&again, pasted, "attributedTitle"), Some(runs));
+    assert_eq!(note(&again, pasted).as_deref(), Some("注释\n第二行"));
+    assert!(tree(&mut again, 0).ends_with("\n  看这里\n    保留下级"));
+}
+
+// X缺26：超过 20 MiB 的附件仍按字节原样还原。
+#[test]
+fn attachment_over_twenty_mib_roundtrips() {
+    let dir = TempDir::new("attachment-over-twenty");
+    let src = dir.path("input.bin");
+    let out = dir.path("out.bin");
+    let file = dir.path("test.xmind");
+    let bytes: Vec<u8> = (0u8..=255).cycle().take((20 << 20) + 7).collect();
+    std::fs::write(&src, &bytes).unwrap();
+    let mut s = Session::blank();
+    let r = root(&mut s, 0);
+    let a = add(&mut s, &r, "大附件");
+    ok(&mut s, "insert.attachment", json!({"topic":a,"path":src}));
+    ok(&mut s, "file.saveAs", json!({"path":file}));
+    let mut again = Session::open(std::path::Path::new(&file)).unwrap();
+    ok(
+        &mut again,
+        "export.saveAttachment",
+        json!({"topic":a,"path":out}),
+    );
+    assert!(std::fs::read(out).unwrap() == bytes);
+}

@@ -1153,3 +1153,7 @@ setting 和 all 只能给一个	setting 和 all 只能提供一項	Choose either
 未知动作 {other}，可用：list/apply/save/delete/export/import	未知動作 {other}，可用：list/apply/save/delete/export/import	Unknown action {other}. Choose list, apply, save, delete, export or import
 这不是千枝导出的快捷键文件	這不是千枝匯出的快捷鍵檔案	This is not a valid Ramo shortcut file
 已跳过 {} 项无效快捷键	已跳過 {} 項無效快捷鍵	Skipped {} invalid shortcuts
+没找到书签，请选择浏览器导出的 HTML 书签文件	找不到書籤，請選取瀏覽器匯出的 HTML 書籤檔案	No bookmarks found. Choose an HTML bookmarks file exported by your browser
+请选择文件夹本身，不要选择链接	請選擇資料夾本身，請勿選擇連結	Select the folder itself instead of a link to it
+目录超过 {MAX_ENTRIES} 项，请选择更小的文件夹	目錄超過 {MAX_ENTRIES} 項，請選擇較小的資料夾	This folder contains over {MAX_ENTRIES} items. Select a smaller one
+请选一个名称有效的子文件夹	請選擇名稱有效的子資料夾	Choose a subfolder with a valid name

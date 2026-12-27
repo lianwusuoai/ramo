@@ -38,6 +38,7 @@ mod pdf_links;
 mod pitch;
 mod textbundle;
 mod tree;
+mod tree_text;
 mod web;
 
 pub use markdown::{markdown, markdown_with};
@@ -53,6 +54,7 @@ pub use pdf_links::{DrawnSheet, PdfLink, PdfPage, PdfTarget, linked_pages};
 pub use pitch::{PitchPage, pitch_page_svg, pitch_pages, pitch_pages_from};
 pub use textbundle::{TEXTBUNDLE_INFO, textpack, textpack_with_assets};
 pub use tree::TextExport;
+pub use tree_text::{csv, org, plain};
 pub use web::{WebPage, web_page};
 
 use mm_layout::{

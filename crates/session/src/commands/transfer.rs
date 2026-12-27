@@ -49,6 +49,30 @@ pub(super) fn import_mermaid(s: &mut Session, a: &Args) -> Result<Value, Command
         "只导入 mindmap 缩进层级和标题，基本形状转换为普通主题。",
     )
 }
+pub(super) fn export_csv(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
+    export_with(
+        session,
+        args,
+        mm_export::csv,
+        "仅导出普通主题标题、层级和纯文本备注，以公式字符开头的内容前加单引号。",
+    )
+}
+pub(super) fn export_org(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
+    export_with(
+        session,
+        args,
+        mm_export::org,
+        "仅导出普通主题标题、层级和纯文本备注。",
+    )
+}
+pub(super) fn export_plain(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
+    export_with(
+        session,
+        args,
+        mm_export::plain,
+        "仅导出普通主题标题、层级和纯文本备注。",
+    )
+}
 pub(super) fn export_opml(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
     export_with(session, args, mm_export::opml, OPML_EXPORT_NOTE)
 }

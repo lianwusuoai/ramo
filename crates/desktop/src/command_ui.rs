@@ -28,6 +28,7 @@ fn open_filter(id: &str) -> Option<(&'static str, &'static [&'static str])> {
         "import.markdown" => ("Markdown", &["md", "markdown", "txt"]),
         "import.mermaid" => ("Mermaid", &["mmd", "mermaid", "txt"]),
         "import.opml" => ("OPML", &["opml", "xml"]),
+        "import.bookmarks" => ("HTML", &["html", "htm"]),
         "import.csv" => ("CSV", &["csv", "tsv", "txt"]),
         "import.excel" => ("Excel", &["xlsx", "xlsm"]),
         "import.freeMind" => ("FreeMind", &["mm"]),
@@ -48,7 +49,7 @@ fn open_filter(id: &str) -> Option<(&'static str, &'static [&'static str])> {
 /// 选文件夹的命令和参数名。
 fn folder_param(id: &str) -> Option<&'static str> {
     match id {
-        "insert.folderLink" => Some("path"),
+        "insert.folderLink" | "import.folderTree" => Some("path"),
         "export.image.splitByMainBranch" => Some("directory"),
         _ => None,
     }
@@ -58,6 +59,9 @@ fn folder_param(id: &str) -> Option<&'static str> {
 fn save_target(id: &str, format: Option<&str>) -> Option<(String, String)> {
     let ext = match id {
         "export.pdf" => "pdf".to_string(),
+        "export.csv" => "csv".to_string(),
+        "export.org" => "org".to_string(),
+        "export.plain" => "txt".to_string(),
         "export.mermaid" => "mmd".to_string(),
         "export.webPage" => "html".to_string(),
         "export.textBundle" => "textpack".to_string(),

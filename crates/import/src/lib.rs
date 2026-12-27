@@ -9,6 +9,7 @@
 //! 各格式里本软件不会转换的内容（样式、图标、关系线等）不猜，只在
 //! [`Outline::skipped`] 里按名称计数，交给调用方如实告诉用户。
 
+mod bookmarks;
 mod freemind;
 mod html;
 mod html_token;
@@ -30,6 +31,7 @@ mod word;
 mod xlsx;
 mod xml;
 
+pub use bookmarks::parse as bookmarks;
 pub use freemind::parse as freemind;
 pub use html::parse as html;
 pub use inline::parse as inline;

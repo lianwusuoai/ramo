@@ -277,3 +277,29 @@ fn shortcut_preset_reaches_canvas_and_folds_the_selection() {
     press(&mut h, Key::Space);
     assert!(doc(&h).topic(doc(&h).find(&a).unwrap()).unwrap().folded);
 }
+
+// F缺5、F缺38、X缺35、F缺24：新主题里用输入法，接着打字，不应覆盖上一层。
+#[test]
+fn composition_inside_a_new_topic_preserves_neighbors_and_caret() {
+    let mut h = harness();
+    let r = root_id(&h);
+    h.state_mut().select(Some(&r));
+    press(&mut h, Key::Tab);
+    type_text(&mut h, "Caf");
+    for (candidate, confirmed) in [("´", "é"), ("hua", "花")] {
+        h.event(egui::Event::Ime(egui::ImeEvent::Preedit {
+            text: candidate.into(),
+            active_range_chars: None,
+        }));
+        h.run();
+        h.event(egui::Event::Ime(egui::ImeEvent::Commit(confirmed.into())));
+        h.run();
+    }
+    type_text(&mut h, "!");
+    press(&mut h, Key::Enter);
+    assert_eq!(titles(&h), ["中心主题", "Café花!"]);
+    press(&mut h, Key::Enter);
+    type_text(&mut h, "下一个");
+    press(&mut h, Key::Enter);
+    assert_eq!(titles(&h), ["中心主题", "Café花!", "下一个"]);
+}
