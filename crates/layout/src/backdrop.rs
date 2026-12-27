@@ -125,6 +125,10 @@ impl Backdrop {
 
     /// 表格里没有对应主题的表头，`preferred` 是浅色画布上用的颜色。
     pub fn header(&self, layout: &SheetLayout, cell: &TableCell, preferred: Color) -> Color {
+        // 内嵌表格的表头有自己的底色，深浅和画布无关。
+        if let Some((ink, _)) = cell.text_look {
+            return ink.legible_on(self.under(center(cell.rect)));
+        }
         if self.paper.is_pale() {
             return preferred;
         }

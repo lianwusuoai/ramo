@@ -1485,7 +1485,8 @@ pub(crate) fn embed(
             if node != title {
                 spots.push((node, (area.x + w / 2.0, area.center_y())));
                 let style = &mut nodes[node].style;
-                if let Some(under) = base.filter(|_| style.fill.is_none())
+                if style.own_text_color
+                    && let Some(under) = base.filter(|_| style.fill.is_none())
                     && style.text_color.contrast(under) < Color::MIN_TEXT_CONTRAST
                     && style.text_color.contrast(under) < look.text_color.contrast(under)
                 {

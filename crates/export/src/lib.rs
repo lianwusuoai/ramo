@@ -704,6 +704,7 @@ fn draw_table_cells(out: &mut String, layout: &SheetLayout, behind: &Backdrop) {
             continue;
         };
         let r = cell.rect;
+        let font_size = cell.text_look.map_or(font_size, |(_, size)| size);
         let _ = write!(
             out,
             r#"<text class="table-cell-text" x="{:.1}" y="{:.1}" text-anchor="middle" font-size="{font_size:.0}" fill="{}">{}</text>"#,

@@ -792,6 +792,17 @@ fn summary_brace(
     }
 }
 
+/// 主题在嵌在分支里的矩阵中的位置。
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum InGrid {
+    No,
+    /// 表格标题。单元格自己是表格时也记作标题。
+    Title,
+    /// 行标题（按列的矩阵里是列标题）。
+    Row,
+    Cell,
+}
+
 fn callout_offset(doc: &Document, topic: mm_model::TopicKey) -> Option<(f32, f32)> {
     doc.topic(topic)
         .and_then(crate::tidy::floating_position)
@@ -803,6 +814,7 @@ pub(crate) fn arrange(
     tree: &mut Tree,
     mut links: Vec<Link>,
     reuse: Option<Reuse>,
+    measurer: &dyn crate::TextMeasurer,
 ) -> Arranged {
     links.clear();
     let n = tree.nodes.len();
@@ -845,16 +857,39 @@ pub(crate) fn arrange(
     let mut flop = vec![false; n];
     // 表格求解器定位的主题（矩阵主表头与内容、树型表格节点、网格子格）。
     let mut is_table_member = vec![false; n];
+    // 嵌在分支里的矩阵（值为是否按行），以及主题在表格里的位置。
+    let mut embedded: std::collections::HashMap<usize, bool> = Default::default();
+    let mut in_grid = vec![InGrid::No; n];
     let mut matrix_extra = std::collections::HashMap::new();
     for index in 0..n {
         let class = doc
             .topic(tree.nodes[index].topic)
             .and_then(|t| t.structure.as_deref());
-        // 表格求解器目前只处理画布根。非根表格若走 Table 路径，所有
-        // 单元格都没有锚点，会叠在原点。显式报告降级，按继承结构展开内容。
-        let parsed = class
-            .and_then(parse)
-            .filter(|(_, f, _, _)| index == 0 || *f != Family::Table);
+        // 嵌在分支里的表格只会排矩阵。树型表格、网格，以及位置由上级定死的矩阵
+        // 显式报告降级，按继承结构展开内容。
+        let mut parsed = class.and_then(parse);
+        let mut collapsed = false;
+        if index != 0
+            && let Some((kind, Family::Table, _, _)) = parsed
+        {
+            let matrix = matches!(kind, Structure::Matrix | Structure::MatrixColumn);
+            let free = tree.nodes[index].parent.is_none_or(|p| {
+                in_grid[p] != InGrid::Title && family[p].forces(ordinal[index]).is_none()
+            });
+            // 折叠起来只剩标题，本来就没有格子可画，不算降级。
+            collapsed = matrix && tree.nodes[index].hidden > 0;
+            if matrix
+                && !collapsed
+                && free
+                && tree.nodes[index].aux.is_none()
+                && family[0] != Family::Table
+                && crate::table::embeddable(doc, tree, index)
+            {
+                embedded.insert(index, kind == Structure::Matrix);
+            } else {
+                parsed = None;
+            }
+        }
         if index != 0
             && class == Some("org.xmind.ui.spreadsheet")
             && let Some(extra) = crate::table::matrix_balance_extra(doc, &tree.nodes[index])
@@ -868,8 +903,33 @@ pub(crate) fn arrange(
                 branch = parent;
             }
         }
-        if class.is_some() && parsed.is_none() && unsupported.is_none() {
+        if class.is_some() && parsed.is_none() && !collapsed && unsupported.is_none() {
             unsupported = class.map(str::to_string);
+        }
+        let up = tree.nodes[index].parent;
+        let grid_parent = up
+            .filter(|_| tree.nodes[index].aux.is_none())
+            .map_or(InGrid::No, |p| in_grid[p]);
+        if grid_parent == InGrid::Row {
+            // 标签已经写在表头里（docs/format/05 §9.2）。
+            in_grid[index] = InGrid::Cell;
+            tree.nodes[index].labels.clear();
+        }
+        if embedded.contains_key(&index) {
+            // 标题总在最上面：上级上下翻转了，这里就翻回来。
+            family[index] = Family::Table;
+            in_grid[index] = InGrid::Title;
+            let mut at = up;
+            while let Some(p) = at {
+                flop[index] ^= flop[p];
+                at = tree.nodes[p].parent;
+            }
+            continue;
+        }
+        if grid_parent == InGrid::Title {
+            family[index] = Family::Table;
+            in_grid[index] = InGrid::Row;
+            continue;
         }
         match tree.nodes[index].parent {
             None => {
@@ -915,7 +975,7 @@ pub(crate) fn arrange(
                 // 表格族的后代由表格求解器定位：矩阵到孙主题（内容格成员），
                 // 树型表格到全部后代，网格只到一级子格；更深的后代继承普通结构、
                 // 按格内父主题的相对偏移排位（见 crate::table 的简化说明）。
-                if family[parent] == Family::Table {
+                if family[parent] == Family::Table && in_grid[parent] == InGrid::No {
                     let member = match structure {
                         Structure::Matrix | Structure::MatrixColumn => tree.nodes[index].depth <= 2,
                         Structure::TreeTable
@@ -1003,15 +1063,45 @@ pub(crate) fn arrange(
             None,
         ),
     };
+    // 每个内嵌表格的格子，坐标以表格标题的中心为原点。
+    let mut grids: Vec<(usize, Vec<crate::table::TableCell>)> = Vec::new();
     // 上下翻转的结构（鱼骨图下半边）里「底边」换了方向，仍按盒子中线对齐。
     let upright = family[0] != Family::FishHead && !flop.contains(&true);
     for index in (0..n).rev() {
         if redo.as_ref().is_some_and(|r| !r[index]) {
             continue;
         }
+        // 嵌在分支里的表格就地排好，整个表格当作这个主题的分支盒。
+        let grid = embedded.get(&index).map(|&by_row| {
+            let boxes = |cell: usize| {
+                let b = bounds[cell].turned(flip[cell], flop[cell]);
+                Rect {
+                    x: b.l,
+                    y: b.t,
+                    w: b.r - b.l,
+                    h: b.b - b.t,
+                }
+            };
+            let grid = crate::table::embed(doc, tree, index, by_row, measurer, &boxes);
+            for &(k, spot) in &grid.spots {
+                offset[k] = spot;
+            }
+            // 单元格的偏移和别的主题一样，相对它的父主题（行标题）记。
+            for &(k, spot) in &grid.spots {
+                if let Some(row) = tree.nodes[k].parent.filter(|&p| p != index) {
+                    offset[k] = (spot.0 - offset[row].0, spot.1 - offset[row].1);
+                }
+            }
+            grids.push((index, grid.cells));
+            grid.outer
+        });
         let node = &tree.nodes[index];
         let half = (node.rect.w / 2.0, node.rect.h / 2.0);
-        if tree.children[index].is_empty() && node.note.is_none() && node.labels.is_empty() {
+        if grid.is_none()
+            && tree.children[index].is_empty()
+            && node.note.is_none()
+            && node.labels.is_empty()
+        {
             bounds[index] = Bounds {
                 l: -half.0,
                 t: -half.1,
@@ -1024,7 +1114,8 @@ pub(crate) fn arrange(
         let kids: Vec<usize> = tree.children[index]
             .iter()
             .copied()
-            .filter(|&k| tree.nodes[k].aux.is_none())
+            // 表格里的主题已经排好了。
+            .filter(|&k| tree.nodes[k].aux.is_none() && grid.is_none())
             .collect();
         let (table_major, minor) = spacing(&node.style);
         let class = node.style.line_class;
@@ -1364,6 +1455,14 @@ pub(crate) fn arrange(
             own.b = own.b.max(r.bottom() - half.1);
             own.r = own.r.max(r.right() - half.0);
         }
+        if let Some(outer) = grid {
+            own = Bounds {
+                l: outer.x,
+                t: outer.y,
+                r: outer.right(),
+                b: outer.bottom(),
+            };
+        }
         for (c, spot, side) in placed {
             offset[c] = spot;
             placed_on[c] = side;
@@ -1430,16 +1529,24 @@ pub(crate) fn arrange(
     let mut route = vec![Route::Side; n];
     for index in 0..n {
         if let Some(parent) = tree.nodes[index].parent {
-            flipped[index] = flipped[parent] ^ flip[index];
-            flopped[index] = flopped[parent] ^ flop[index];
-            if family[index] != Family::Table {
+            // 内嵌表格里面不跟着外面翻转，列总是从左往右读。
+            let inside = tree.nodes[index].aux.is_none()
+                && matches!(in_grid[parent], InGrid::Title | InGrid::Row);
+            let turn = (!inside && flipped[parent], !inside && flopped[parent]);
+            flipped[index] = turn.0 ^ flip[index];
+            flopped[index] = turn.1 ^ flop[index];
+            if inside {
+                let (dx, dy) = offset[index];
+                anchor[index] = (anchor[parent].0 + dx, anchor[parent].1 + dy);
+                placed_on[index] = Side::Right;
+            } else if family[index] != Family::Table || in_grid[index] == InGrid::Title {
                 let (dx, dy) = offset[index];
                 let dx = if flipped[parent] { -dx } else { dx };
                 let dy = if flopped[parent] { -dy } else { dy };
                 anchor[index] = (anchor[parent].0 + dx, anchor[parent].1 + dy);
             }
             // 表格定位主题没有排位偏移：锚点已由表格求解器直接写好（见上）。
-            tree.nodes[index].side = turned(placed_on[index], flipped[parent], flopped[parent]);
+            tree.nodes[index].side = turned(placed_on[index], turn.0, turn.1);
             route[index] = match family[parent] {
                 Family::Map { .. } => Route::Radial,
                 Family::Logic => Route::Side,
@@ -1592,8 +1699,19 @@ pub(crate) fn arrange(
                     && (tree.nodes[index].grow == Side::Left) != leftward
                 {
                     let axis = anchor[index].0;
+                    // 表格整个平移过去，里面的列不镜像。
+                    let mut table: Option<(usize, f32)> = None;
                     for i in index..end_index {
                         let n = &mut tree.nodes[i];
+                        table = table.filter(|&(depth, _)| n.depth > depth);
+                        if let Some((_, shift)) = table {
+                            anchor[i].0 += shift;
+                            n.rect.x += shift;
+                            continue;
+                        }
+                        if in_grid[i] == InGrid::Title {
+                            table = Some((n.depth, 2. * (axis - anchor[i].0)));
+                        }
                         n.grow = turned(n.grow, true, false);
                         n.side = turned(n.side, true, false);
                         n.horizontal_order = n.horizontal_order.map(|s| turned(s, true, false));
@@ -1842,7 +1960,9 @@ pub(crate) fn arrange(
             continue;
         };
         // 表格内部（两端都由求解器定位）不画连线；格内主题的子树连线保留。
-        if is_table_member[index] && is_table_member[parent] {
+        if (is_table_member[index] && is_table_member[parent])
+            || matches!(in_grid[parent], InGrid::Title | InGrid::Row)
+        {
             continue;
         }
         // 附属主题的引导线/括线由后处理单独生成。
@@ -1911,6 +2031,18 @@ pub(crate) fn arrange(
             pattern,
             shape,
         });
+    }
+
+    // 先画外层的表格，再画单元格里的表格。
+    grids.sort_by_key(|(title, _)| *title);
+    for (title, cells) in grids {
+        let rect = tree.nodes[title].rect;
+        let center = (rect.x + rect.w / 2.0, rect.center_y());
+        table_cells.extend(cells.into_iter().map(|mut cell| {
+            cell.rect.x += center.0;
+            cell.rect.y += center.1;
+            cell
+        }));
     }
 
     Arranged {

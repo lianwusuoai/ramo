@@ -291,11 +291,11 @@ fn both_ways_of_storing_columns_work_in_root_and_embedded_tables() {
     }}]);
     for (way, content) in [("columns", columns), ("matrixData", data)] {
         let t = json!({"id": "t", "title": "表", "structureClass": MATRIX,
-            "extensions": [{"provider": MATRIX, "content": content}],
-            "children": {"attached": [{"id": "r1", "title": "行", "children": {"attached": [
-                {"id": "x", "title": "丙格", "labels": ["丙"]},
-                {"id": "y", "title": "空列里的", "labels": ["空列"]}
-            ]}}]}});
+        "extensions": [{"provider": MATRIX, "content": content}],
+        "children": {"attached": [{"id": "r1", "title": "行", "children": {"attached": [
+            {"id": "x", "title": "丙格", "labels": ["丙"]},
+            {"id": "y", "title": "空列里的", "labels": ["空列"]}
+        ]}}]}});
         let embedded = map_with("org.xmind.ui.org-chart.down", vec![t.clone()]);
         let as_root = from_root(&t.to_string());
         for (place, s) in [("内嵌", embedded), ("中心", as_root)] {
@@ -319,14 +319,14 @@ fn both_ways_of_storing_columns_work_in_root_and_embedded_tables() {
 fn table_on_the_left_side_keeps_columns_left_to_right() {
     let s = from_root(
         &json!({"id": "root", "title": "主图", "structureClass": "org.xmind.ui.map.unbalanced",
-            "extensions": [{"provider": "org.xmind.ui.map.unbalanced",
-                "content": [{"name": "right-number", "content": "1"}]}],
-            "children": {"attached": [
-                plain("a"),
-                {"id": "p", "title": "左支",
-                 "children": {"attached": [table("t", MATRIX), plain("c")]}},
-                plain("b")
-            ]}})
+        "extensions": [{"provider": "org.xmind.ui.map.unbalanced",
+            "content": [{"name": "right-number", "content": "1"}]}],
+        "children": {"attached": [
+            plain("a"),
+            {"id": "p", "title": "左支",
+             "children": {"attached": [table("t", MATRIX), plain("c")]}},
+            plain("b")
+        ]}})
         .to_string(),
     );
     let l = layout(&s);
@@ -335,16 +335,9 @@ fn table_on_the_left_side_keeps_columns_left_to_right() {
     let r = |id: &str| rect(&s, &l, id);
     assert!(whole.right() < r("p").x, "表格在父主题左边");
     assert!(r("t-r1").x < r("t-d1").x && r("t-d1").x < r("t-s1").x);
-    assert!(
-        r("t-s2").right() < r("t-s2a").x,
-        "格内的下级仍向右长"
-    );
+    assert!(r("t-s2").right() < r("t-s2a").x, "格内的下级仍向右长");
     // 从父主题来的线接到表格靠近它的那条边。
-    let link = l
-        .links
-        .iter()
-        .find(|k| k.node == at(&s, &l, "t"))
-        .unwrap();
+    let link = l.links.iter().find(|k| k.node == at(&s, &l, "t")).unwrap();
     let near = link
         .shape
         .flatten()
@@ -607,10 +600,7 @@ fn incremental_layout_matches_full_layout_around_tables() {
         let revision = s.doc().revision();
         ok(&mut s, id, args);
         let measurer = &mm_layout::EstimateMeasurer;
-        if live
-            .refresh_edit(s.doc(), 0, revision, measurer)
-            .is_none()
-        {
+        if live.refresh_edit(s.doc(), 0, revision, measurer).is_none() {
             live = layout(&s);
         }
         assert_eq!(live, layout(&s), "{id}");

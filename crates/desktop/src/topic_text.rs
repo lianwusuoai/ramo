@@ -421,9 +421,12 @@ pub(crate) fn paint_table_cells(
         Color32::from_rgba_unmultiplied(line.r, line.g, line.b, line.a),
     );
     let text = root.style.text_color;
-    let size = root.font_size * zoom;
     for cell in &layout.table_cells {
         let rect = to_screen(cell.rect);
+        if !painter.clip_rect().intersects(rect.expand(4.0)) {
+            continue;
+        }
+        let size = cell.text_look.map_or(root.font_size, |(_, s)| s) * zoom;
         match &cell.style {
             None => {
                 painter.rect_stroke(rect, 0.0, stroke, StrokeKind::Inside);
@@ -441,7 +444,11 @@ pub(crate) fn paint_table_cells(
                         rect,
                         0.0,
                         Stroke::new((look.stroke_width * zoom).max(0.5), c32(c, 1.0)),
-                        StrokeKind::Inside,
+                        if look.shared {
+                            StrokeKind::Middle
+                        } else {
+                            StrokeKind::Inside
+                        },
                     );
                 }
             }
