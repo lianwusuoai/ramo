@@ -52,6 +52,7 @@ mm：无界面的导图工具
       （只增改 mindmap 一项，原文件先备份；带注释或格式不认识的文件不写）
   mm agent instructions             打印给只会跑命令行的 Agent 看的说明（可放进 AGENTS.md）
   mm agent doctor                   检查窗口通道能不能连上、命令能不能执行
+  mm --version                      打印版本号（与桌面应用一致）
 
 示例：
   mm run 计划.xmind --out 新计划.xmind \\
@@ -69,6 +70,10 @@ fn main() -> ExitCode {
         Some("run") => run(&args[1..]),
         Some("mcp") => mcp(&args[1..]),
         Some("agent") => agent(&args[1..]),
+        Some("--version" | "-V") => {
+            println!("mm {}", mm_session::display_version());
+            Ok(true)
+        }
         Some("help" | "--help" | "-h") | None => {
             print!("{USAGE}");
             Ok(true)

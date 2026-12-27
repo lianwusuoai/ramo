@@ -74,29 +74,68 @@ We opened seven public files once each on the same M1 Pro Mac and took the media
 <details>
 <summary><strong>Connect an AI assistant</strong></summary>
 
-Build the `mm` command-line tool as shown below, then add it to an assistant that supports MCP. `mm mcp --attach` controls the open Ramo window. `mm mcp` works on files without a window.
+To let an assistant edit the map you have open, you don’t need the command-line tool. In Ramo, choose **Help → Connect an AI Assistant…** and pick your assistant. It connects to the desktop app itself (the same as `Ramo mcp --attach`), and this works in 0.18 too. On a Mac, drag Ramo to Applications first.
 
-In the open window, restrict access to one branch and ask for suggestions you can review. These controls apply only to the attached session. It will process the contents of your map, so check its privacy terms first. [Setup guide (Chinese)](docs/agents.md)
+To let an assistant work on files without a window, use the `mm` command-line tool described in the next section. Put the full path to `mm` in the `command` field of your MCP settings:
+
+```json
+{
+  "mcpServers": {
+    "mindmap": { "command": "/Applications/Ramo.app/Contents/MacOS/mm", "args": ["mcp"] }
+  }
+}
+```
+
+This is the Mac path. On other systems, use the path from the table in the next section (in JSON, write each Windows `\` as `\\`, and replace `%LOCALAPPDATA%` with the real folder). `["mcp"]` works on files and `["mcp", "--attach"]` controls the open window.
+
+In the open window, you can restrict access to one branch and ask for suggestions you can review. These controls apply only to the attached session. The assistant will process the contents of your map, so check its privacy terms first. [Setup guide (Chinese)](docs/agents.md)
 
 </details>
 
 <details>
-<summary><strong>Process files from the command line</strong></summary>
+<summary><strong>The mm command-line tool</strong></summary>
+
+`mm` comes with the installed app, so you don’t need to build it.
+
+| What you installed | Where `mm` is |
+| --- | --- |
+| Mac (from 0.19) | `/Applications/Ramo.app/Contents/MacOS/mm` |
+| Windows installer | By default `%LOCALAPPDATA%\Programs\Ramo\mm.exe` |
+| Linux DEB | `/usr/lib/ramo/mm` |
+| Linux tar.gz | `ramo/usr/lib/ramo/mm` in the unpacked folder |
+
+**The 0.18 Mac download does not include `mm`.** Neither does the portable Windows EXE.
+
+Run it from a terminal (replace `map.xmind` with your file):
 
 ```bash
-cargo build --release -p mm-cli
-./target/release/mm outline docs/examples/stargazing-en.xmind
-./target/release/mm render docs/examples/stargazing-en.xmind plan.svg
+# Mac
+/Applications/Ramo.app/Contents/MacOS/mm outline map.xmind
+# Linux (DEB)
+/usr/lib/ramo/mm outline map.xmind
 ```
 
-`outline` prints the outline and `render` exports an image. Run `mm --help` for everything else.
+```powershell
+# Windows (PowerShell)
+& "$env:LOCALAPPDATA\Programs\Ramo\mm.exe" outline map.xmind
+```
+
+If you’d rather just type `mm`, you can add it to your PATH (optional):
+
+- Mac: `sudo mkdir -p /usr/local/bin && sudo ln -s /Applications/Ramo.app/Contents/MacOS/mm /usr/local/bin/mm`
+- Linux: `mkdir -p ~/.local/bin && ln -s /usr/lib/ramo/mm ~/.local/bin/mm` (`~/.local/bin` must be on your PATH; if it isn’t, sign in again or add it)
+- Windows: in **Edit environment variables for your account**, add `%LOCALAPPDATA%\Programs\Ramo` to `Path`, then reopen the terminal
+
+If macOS blocks `mm` in the terminal, run `xattr -dr com.apple.quarantine /Applications/Ramo.app`.
+
+`outline` prints the outline and `render map.xmind map.svg` exports an image. Run `mm --help` for everything else.
 
 </details>
 
 <details>
 <summary><strong>Run from source</strong></summary>
 
-Install [Rustup](https://rustup.rs/) and your platform’s build tools. The first build needs an internet connection.
+The downloads already include the app and `mm` (except the 0.18 Mac download and the portable Windows EXE), so you only need to build if you want to change the code or try the latest version. Install [Rustup](https://rustup.rs/) and your platform’s build tools. The first build needs an internet connection.
 
 ```bash
 git clone https://github.com/wang5333/ramo.git
@@ -104,7 +143,7 @@ cd ramo
 cargo run --release -p mm-desktop -- docs/examples/stargazing-en.xmind
 ```
 
-On a Mac, run `cargo xtask bundle` to create `Ramo.app`.
+On a Mac, run `cargo xtask bundle` to create `Ramo.app` with `mm` inside. To build only the command-line tool, run `cargo build --release -p mm-cli`, which produces `target/release/mm`.
 
 </details>
 

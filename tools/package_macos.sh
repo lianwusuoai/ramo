@@ -20,7 +20,7 @@ for key in CFBundleDisplayName CFBundleName CFBundleExecutable; do
     [[ "$(plutil -extract "$key" raw "$app/Contents/Info.plist")" == Ramo ]]
 done
 [[ ! -e "$app/Contents/MacOS/mindmap" ]]
-for binary in "$app/Contents/MacOS/Ramo" "$cli"; do
+for binary in "$app/Contents/MacOS/Ramo" "$app/Contents/MacOS/mm" "$cli"; do
     [[ "$(lipo -archs "$binary")" == arm64 ]]
     codesign --verify --strict "$binary"
 done
@@ -39,13 +39,19 @@ cp "$cli" "$dist/mm-$version-macos-arm64"
 ditto -c -k --sequesterRsrc --keepParent "$app" "$dist/$tag.zip"
 ditto -x -k "$dist/$tag.zip" "$work/unpacked"
 codesign --verify --deep --strict "$work/unpacked/Ramo.app"
-cmp "$app/Contents/MacOS/Ramo" "$work/unpacked/Ramo.app/Contents/MacOS/Ramo"
+for name in Ramo mm; do
+    cmp "$app/Contents/MacOS/$name" "$work/unpacked/Ramo.app/Contents/MacOS/$name"
+done
 hdiutil create -quiet -volname "Ramo $version" -srcfolder "$stage" -format UDZO "$dist/$tag.dmg"
 hdiutil verify "$dist/$tag.dmg"
+# 体积上限；解开的应用里 mm 能运行、版本与应用一致。
+python3 -B tools/check_package.py --arch arm64 "$dist/$tag.zip" "$dist/$tag.dmg" --app "$work/unpacked/Ramo.app"
 hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mount" "$dist/$tag.dmg"
 trap 'hdiutil detach "$mount"' EXIT
 codesign --verify --deep --strict "$mount/Ramo.app"
-cmp "$app/Contents/MacOS/Ramo" "$mount/Ramo.app/Contents/MacOS/Ramo"
+for name in Ramo mm; do
+    cmp "$app/Contents/MacOS/$name" "$mount/Ramo.app/Contents/MacOS/$name"
+done
 [[ "$(readlink "$mount/Applications")" == /Applications ]]
 cmp docs/release-notes-v1.md "$mount/发布说明.md"
 hdiutil detach "$mount"
