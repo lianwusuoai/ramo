@@ -111,6 +111,7 @@ impl App {
             "project.number" => "分支分级编号",
             "project.views" => "阅读位置",
             "project.progress" => "分支进度",
+            "project.criticalPath" => "关键路径",
             "project.risks" => "甘特图风险",
             "project.health" => "导图健康检查",
             _ => "今日工作台",
@@ -235,6 +236,19 @@ impl App {
                         )),
                     );
                 }
+                if p.mode == "project.criticalPath" {
+                    let days = num(&p.data["durationMs"]) / 86_400_000.;
+                    ui.strong(format!("{}  {days:.2}", tr("时长（天）")));
+                    ui.weak(tr(
+                        "按工时和依赖计算，不计固定日期和休息日。缺少工时按一天算。",
+                    ));
+                    if p.data["ignored"] != 0 {
+                        ui.colored_label(
+                            ui.visuals().warn_fg_color,
+                            message("未计入的依赖 {}", &[&p.data["ignored"]]),
+                        );
+                    }
+                }
                 if p.mode == "project.today" || p.mode == "project.risks" {
                     ui.horizontal(|ui| {
                         ui.heading(strval(&p.data["date"]));
@@ -255,6 +269,14 @@ impl App {
                         for (index, row) in rows.iter().enumerate() {
                             ui.push_id(index, |ui| {
                                 ui.horizontal_wrapped(|ui| {
+                                    if p.mode == "project.criticalPath" {
+                                        let days = |k: &str| num(&row[k]) / 86_400_000.;
+                                        ui.monospace(format!(
+                                            "{:.2} → {:.2}",
+                                            days("startMs"),
+                                            days("finishMs")
+                                        ));
+                                    }
                                     if row["late"] == true {
                                         ui.colored_label(ui.visuals().warn_fg_color, tr("逾期"));
                                     }

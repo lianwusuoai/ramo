@@ -270,6 +270,7 @@ const ENGINE_ONLY: &[(&str, &str, &str)] = &[
     ("assist.recipe", "本地提示词模板", "Local prompt presets"),
     ("project.today", "今日工作台", "Today and overdue"),
     ("project.risks", "甘特图风险", "Schedule risks"),
+    ("project.criticalPath", "关键路径", "Critical path"),
     ("project.progress", "分支进度", "Branch progress"),
     ("project.week", "任务周报", "Weekly report"),
     ("project.number", "分支分级编号", "Number descendants"),

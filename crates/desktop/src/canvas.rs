@@ -2027,6 +2027,7 @@ impl App {
         let rect = view.to_screen(center, node.rect);
 
         // 这几个键要赶在输入框之前拿走。Shift+Enter 留给输入框换行。
+        let convert = ui.input_mut(|i| i.consume_key(Modifiers::ALT, Key::Enter));
         let (enter, escape, tab) = ui.input_mut(|i| {
             (
                 i.consume_key(Modifiers::NONE, Key::Enter),
@@ -2107,6 +2108,38 @@ impl App {
                     .to_owned(),
             );
             return;
+        }
+        if !escape && mm_session::commands::title_tags::suffix(&edit.text).is_some() {
+            if convert {
+                if self
+                    .run(
+                        "topic.setTitle",
+                        serde_json::json!({"topic":edit.topic,"title":edit.text,"parseTags":true}),
+                    )
+                    .is_none()
+                {
+                    edit.focus = true;
+                    self.editing = Some(edit);
+                }
+                return;
+            }
+            let note = tr("Alt + 回车添加 @负责人 和 #标签");
+            let hint = ui.painter().layout_no_wrap(
+                note.to_owned(),
+                egui::FontId::proportional(12.),
+                color,
+            );
+            let size = hint.size() + Vec2::new(12., 6.);
+            let mut p = response.rect.left_bottom() + Vec2::new(0., 3.);
+            let clip = ui.clip_rect();
+            if p.y + size.y > clip.bottom() {
+                p.y = response.rect.top() - size.y - 3.;
+            }
+            p.x = p.x.min(clip.right() - size.x).max(clip.left());
+            let panel = Rect::from_min_size(p, size);
+            ui.painter()
+                .rect_filled(panel, 3., ui.visuals().window_fill());
+            ui.painter().galley(p + Vec2::new(6., 3.), hint, color);
         }
         self.editing = Some(edit);
 

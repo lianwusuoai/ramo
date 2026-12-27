@@ -175,35 +175,48 @@ pub(super) fn count_sheet_text(
     for key in doc.walk(root) {
         let Some(node) = doc.topic(key) else { continue };
         topics += 1;
-        let mut in_word = false;
-        for ch in node.title_str().chars() {
-            characters += 1;
-            let han = matches!(
-                ch as u32,
-                0x3400..=0x4dbf
-                    | 0x4e00..=0x9fff
-                    | 0xf900..=0xfaff
-                    | 0x20000..=0x2fa1f
-                    | 0x30000..=0x3347f
-            );
-            let word = !han && ch.is_alphanumeric();
-            if han || (word && !in_word) {
-                words += 1;
-            }
-            in_word = word;
-        }
+        let (w, c) = text_counts(node.title_str());
+        words += w;
+        characters += c;
     }
     (topics, words, characters)
 }
 
-/// 只统计标题，不含笔记和标签。字数按汉字和连续字母数字计，字符按 Unicode 标量值计。
+fn text_counts(text: &str) -> (usize, usize) {
+    let (mut words, mut characters) = (0usize, 0usize);
+    let mut in_word = false;
+    for ch in text.chars() {
+        characters += 1;
+        let han = matches!(
+            ch as u32,
+            0x3400..=0x4dbf
+                | 0x4e00..=0x9fff
+                | 0xf900..=0xfaff
+                | 0x20000..=0x2fa1f
+                | 0x30000..=0x3347f
+        );
+        let word = !han && ch.is_alphanumeric();
+        if han || (word && !in_word) {
+            words += 1;
+        }
+        in_word = word;
+    }
+    (words, characters)
+}
+/// 标题、笔记分开统计，不含标签。字数按汉字和连续字母数字计，字符按 Unicode 标量值计。
 /// docs/observed/01 只有 C 档开关记录，计数规则未经原版确认。
 pub(super) fn topic_count(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
     let index = sheet(session, args)?;
     let doc = session.doc();
-    let (topics, words, characters) = count_sheet_text(doc, doc.sheets()[index].root);
+    let root = doc.sheets()[index].root;
+    let (topics, words, characters) = count_sheet_text(doc, root);
+    let (note_words, note_characters) = doc
+        .walk(root)
+        .filter_map(|k| doc.topic(k))
+        .map(|t| text_counts(mm_layout::conditions::note(t)))
+        .fold((0usize, 0usize), |(w, c), (w1, c1)| (w + w1, c + c1));
     Ok(
-        json!({"sheetIndex":index,"topics":topics,"words":words,"characters":characters,"enabled":flag(args,"enabled").unwrap_or(true)}),
+        json!({"sheetIndex":index,"topics":topics,"words":words,"characters":characters,"noteWords":note_words,"noteCharacters":note_characters,"enabled":flag(args,"enabled").unwrap_or(true)}),
     )
 }
 

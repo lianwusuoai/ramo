@@ -40,6 +40,7 @@ mod fields;
 pub(crate) mod file_ops;
 pub(crate) mod filter;
 pub use filter::{Filter, Shown};
+mod critical;
 mod find_replace;
 mod formula;
 mod gantt;
@@ -105,6 +106,7 @@ pub(crate) mod tasks;
 mod templates;
 mod theme_ext;
 mod times;
+pub mod title_tags;
 mod tools_ext;
 mod topic_edit;
 mod transfer;
@@ -489,6 +491,13 @@ static REGISTRY: &[CommandSpec] = &[
         effect: Effect::Query,
         params: &[opt("date", ParamKind::Text, "基准日期")],
         run: project::risks,
+    },
+    CommandSpec {
+        id: "project.criticalPath",
+        title: "按工时和依赖计算当前导图关键路径和总时差，不计固定日期及休息日",
+        effect: Effect::Query,
+        params: &[],
+        run: critical::critical_path,
     },
     CommandSpec {
         id: "project.progress",
@@ -3534,6 +3543,11 @@ static REGISTRY: &[CommandSpec] = &[
             TOPIC,
             req("title", ParamKind::Text, "新标题"),
             opt(
+                "parseTags",
+                ParamKind::Bool,
+                "将末尾以空白分隔的 @名字 和 #标签 记入负责人和标签。只有标记时保留原标题",
+            ),
+            opt(
                 "omitTitle",
                 ParamKind::Bool,
                 "仅当 title 为空字符串时可用，设为 true 恢复原本缺少标题字段的主题",
@@ -5340,7 +5354,7 @@ static REGISTRY: &[CommandSpec] = &[
     },
     CommandSpec {
         id: "map.topicCount",
-        title: "统计画布全部主题的标题，含折叠和附属主题。汉字逐字计，其他连续字母或数字计一词，字符数含空白",
+        title: "分别统计画布全部主题的标题和笔记（noteWords、noteCharacters），含折叠和附属主题。汉字逐字计，其他连续字母或数字计一词，字符数含空白",
         effect: Effect::Query,
         params: &[
             opt(
@@ -8740,9 +8754,18 @@ fn topic_set_title(session: &mut Session, args: &Args) -> Result<Value, CommandE
             "省略标题字段时 title 必须为空字符串".into(),
         ));
     }
+    let mut title = text(args, "title").filter(|_| !omit);
+    if flag(args, "parseTags") == Some(true)
+        && let Some(raw) = title
+    {
+        title = title_tags::apply(session, args, raw)?;
+        if title.is_none() {
+            return Ok(Value::Null);
+        }
+    }
     session.apply(Op::SetTitle {
         topic: key,
-        title: text(args, "title").filter(|_| !omit).map(str::to_string),
+        title: title.map(str::to_string),
     })?;
     topic_edit::clear_callout_placeholder(session, key)?;
     Ok(Value::Null)

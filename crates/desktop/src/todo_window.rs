@@ -146,7 +146,12 @@ impl App {
                 }
                 theme::hairline(ui);
                 if view.calendar {
-                    calendar(ui, &mut view, &todos, today, editable, &mut act);
+                    let start = self
+                        .session
+                        .preference_value("weekStart")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or("system");
+                    calendar(ui, &mut view, &todos, today, editable, &mut act, start);
                 } else {
                     list(ui, &todos, today, editable, &mut act);
                 }
@@ -223,14 +228,14 @@ fn list(ui: &mut egui::Ui, todos: &[Todo], today: i64, editable: bool, act: &mut
                 theme::section_title(ui, &format!("{name}  {}", these.len()));
                 for todo in these {
                     ui.push_id((&todo.path, &todo.topic), |ui| {
-                        row(ui, todo, at == 0, editable, act);
+                        row(ui, todo, today, editable, act);
                     });
                 }
             }
         });
 }
 
-fn row(ui: &mut egui::Ui, todo: &Todo, late: bool, editable: bool, act: &mut Act) {
+fn row(ui: &mut egui::Ui, todo: &Todo, today: i64, editable: bool, act: &mut Act) {
     let title = crate::listed_title(&todo.title);
     let here = todo.path.as_os_str().is_empty();
     ui.horizontal(|ui| {
@@ -258,11 +263,14 @@ fn row(ui: &mut egui::Ui, todo: &Todo, late: bool, editable: bool, act: &mut Act
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if let Some(due) = todo.due {
                 let text = egui::RichText::new(day_text(due));
-                ui.label(if late {
+                ui.label(if due < today && !todo.done {
                     text.color(ui.visuals().error_fg_color)
                 } else {
                     text.weak()
                 });
+                if !todo.done && due > today {
+                    ui.weak(message("剩余天数 {}", &[&(due - today)]));
+                }
             }
             let width = ui.available_width() * 0.45;
             ui.allocate_ui_with_layout(
@@ -283,6 +291,16 @@ fn row(ui: &mut egui::Ui, todo: &Todo, late: bool, editable: bool, act: &mut Act
     });
 }
 
+const WEEKDAYS: [(&str, &str); 7] = [
+    ("monday", "周一"),
+    ("tuesday", "周二"),
+    ("wednesday", "周三"),
+    ("thursday", "周四"),
+    ("friday", "周五"),
+    ("saturday", "周六"),
+    ("sunday", "周日"),
+];
+
 fn calendar(
     ui: &mut egui::Ui,
     view: &mut TodoView,
@@ -290,9 +308,12 @@ fn calendar(
     today: i64,
     editable: bool,
     act: &mut Act,
+    start: &str,
 ) {
     let t = theme::of(ui);
-    ui.horizontal(|ui| {
+    let index = WEEKDAYS.iter().position(|(id, _)| *id == start);
+    let first_day = index.unwrap_or(0);
+    ui.horizontal_wrapped(|ui| {
         for (label, by) in [(tr("上个月"), -1), (tr("下个月"), 1)] {
             if ui.button(label).clicked() {
                 view.month = month_start(view.month, by);
@@ -305,10 +326,20 @@ fn calendar(
         }
         let text = day_text(view.month);
         ui.strong(text.get(..7).unwrap_or(&text));
+        let current = index.map_or("默认", |i| WEEKDAYS[i].1);
+        egui::ComboBox::from_id_salt("first-weekday")
+            .selected_text(message("每周从 {} 开始", &[&tr(current)]))
+            .show_ui(ui, |ui| {
+                for (id, key) in std::iter::once(("system", "默认")).chain(WEEKDAYS) {
+                    if ui.selectable_label(id == start, tr(key)).clicked() {
+                        act.step = Some(("pref.weekStart", json!({"day":id})));
+                    }
+                }
+            });
     });
     let mut cells = Vec::new();
-    // 1970-01-01 是星期四，周一排第一列。
-    let first = view.month - (view.month + 3).rem_euclid(7);
+    // 1970-01-01 是星期四，按周首日回退到月初所在行的第一格。
+    let first = view.month - (view.month + 3 - first_day as i64).rem_euclid(7);
     let next = month_start(view.month, 1);
     let mut dropped = None;
     let mut chip = |ui: &mut egui::Ui, todo: &Todo, held: &mut Option<String>| {
@@ -354,7 +385,9 @@ fn calendar(
     };
     ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
     ui.horizontal(|ui| {
-        for name in ["周一", "周二", "周三", "周四", "周五", "周六", "周日"] {
+        let mut week = WEEKDAYS;
+        week.rotate_left(first_day);
+        for (_, name) in week {
             ui.add_sized(
                 vec2(CELL.x, 16.0),
                 egui::Label::new(egui::RichText::new(tr(name)).weak()),

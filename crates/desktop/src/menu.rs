@@ -854,6 +854,13 @@ impl App {
                                 false,
                             ),
                             entry(
+                                "关键路径",
+                                Action::Workspace("project.criticalPath"),
+                                None,
+                                true,
+                                false,
+                            ),
+                            entry(
                                 "分支进度",
                                 Action::Workspace("project.progress"),
                                 None,

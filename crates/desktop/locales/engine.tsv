@@ -1154,3 +1154,5 @@ days 要大于 0	days 要大於 0	days must be greater than 0
 一张画布最多 512 个分类	一張畫布最多 512 個分類	A sheet can have up to 512 groups
 颜色请用 #RRGGBB	顏色請用 #RRGGBB	Use #RRGGBB for colors
 请选择标签分类、颜色或排序	請選擇標籤分類、顏色或排序	Choose a label group, color or sort order
+任务依赖有环，无法计算关键路径	任務依賴有環，無法計算關鍵路徑	Task dependencies form a cycle. The critical path cannot be calculated.
+任务工时合计过大	任務工時合計過大	The total task duration is too large.

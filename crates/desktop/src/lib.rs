@@ -3518,13 +3518,17 @@ impl App {
 
     fn cache_counts(&mut self, result: &Value) {
         self.counts = (result["enabled"] == true).then(|| {
-            (
-                (self.epoch, self.sheet, self.session.doc().revision()),
-                message(
+            ((self.epoch, self.sheet, self.session.doc().revision()), {
+                let mut label = message(
                     "{} 个主题 · {} 字 · {} 字符",
                     &[&result["topics"], &result["words"], &result["characters"]],
-                ),
-            )
+                );
+                if result["noteCharacters"].as_u64().is_some_and(|c| c > 0) {
+                    label.push_str(" · ");
+                    label.push_str(&message("笔记 {} 字", &[&result["noteWords"]]));
+                }
+                label
+            })
         });
     }
 
