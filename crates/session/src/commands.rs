@@ -66,6 +66,8 @@ mod raster;
 pub(crate) use raster::{render_thumbnail, thumbnail_supported};
 mod relationship;
 mod removal;
+mod repair;
+mod repair_walk;
 mod resources;
 mod rich_elements;
 pub use resources::{attachment_entry, display_image_bytes, topic_image_entry};

@@ -1365,6 +1365,15 @@ impl Session {
         Ok(converted.skipped)
     }
 
+    /// 当前文档是从坏文件 `from` 里找回来的：还没存过盘，关闭前要提醒；
+    /// 建议另起名字，不盖掉原文件。
+    pub(crate) fn mark_recovered(&mut self, from: &Path) {
+        self.saved_state = u64::MAX;
+        self.suggested_name = from
+            .file_stem()
+            .map(|stem| format!("{}-2.xmind", stem.to_string_lossy()));
+    }
+
     /// 还没有保存位置时建议的文件名。
     pub fn suggested_name(&self) -> Option<&str> {
         self.suggested_name.as_deref()

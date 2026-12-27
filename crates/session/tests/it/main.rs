@@ -36,6 +36,7 @@ mod prefs_ext;
 mod print_ext;
 mod quick_spelling;
 mod relationship;
+mod repair;
 mod resources;
 mod rich_elements;
 mod save_safety;

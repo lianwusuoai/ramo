@@ -38,15 +38,30 @@ pub(crate) fn nesting_depth(bytes: &[u8]) -> usize {
 }
 
 pub(crate) fn parse(bytes: &[u8]) -> Result<Value, FormatError> {
+    parse_located(bytes).map_err(|(e, _)| e)
+}
+
+/// 语法出错时另外给出错在第几个字节。
+pub(crate) fn parse_located(bytes: &[u8]) -> Result<Value, (FormatError, Option<usize>)> {
+    let located = |e: serde_json::Error| {
+        // 没有位置信息时行号是 0。
+        let at = (e.line() > 0).then(|| {
+            let lines = bytes.split_inclusive(|&b| b == b'\n');
+            let before: usize = lines
+                .take(e.line().saturating_sub(1))
+                .map(<[u8]>::len)
+                .sum();
+            before.saturating_add(e.column()).min(bytes.len())
+        });
+        (FormatError::from(e), at)
+    };
     let depth = nesting_depth(bytes);
     if depth > MAX_JSON_DEPTH {
-        return Err(FormatError::TooDeep {
-            depth,
-            max: MAX_JSON_DEPTH,
-        });
+        let max = MAX_JSON_DEPTH;
+        return Err((FormatError::TooDeep { depth, max }, None));
     }
     if depth <= INLINE_DEPTH {
-        return Ok(serde_json::from_slice(bytes)?);
+        return serde_json::from_slice(bytes).map_err(located);
     }
     std::thread::scope(|scope| {
         let worker = std::thread::Builder::new()
@@ -58,10 +73,11 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Value, FormatError> {
                 let value = Value::deserialize(&mut de)?;
                 de.end()?;
                 Ok(value)
-            })?;
+            })
+            .map_err(|e| (FormatError::from(e), None))?;
         match worker.join() {
-            Ok(result) => Ok(result?),
-            Err(_) => Err(FormatError::Json("解析线程异常退出".into())),
+            Ok(result) => result.map_err(located),
+            Err(_) => Err((FormatError::Json("解析线程异常退出".into()), None)),
         }
     })
 }

@@ -1,4 +1,4 @@
-use crate::{FormatError, crypto, json, legacy, read, write};
+use crate::{FormatError, crypto, json, legacy, read, salvage, write};
 use mm_model::Document;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -11,7 +11,7 @@ pub(crate) const CONTENT_JSON: &str = "content.json";
 const CONTENT_XML: &str = "content.xml";
 const MANIFEST_JSON: &str = "manifest.json";
 const THUMBNAIL_PNG: &str = "Thumbnails/thumbnail.png";
-const MAX_ENTRIES: usize = 20_000;
+pub(crate) const MAX_ENTRIES: usize = 20_000;
 const MAX_CONTENT_BYTES: u64 = 1 << 30;
 /// 条目头里写的大小，最多信到这里，先按它准备内存。
 const MAX_TRUSTED_BYTES: u64 = 16 << 20;
@@ -766,21 +766,32 @@ fn update_manifest_bytes(raw: &[u8], staged: &BTreeMap<String, Vec<u8>>) -> Vec<
 }
 
 /// 受损 ZIP 包抢救结果：包含成功解压的条目字节和无法读取的损坏条目说明。
+#[derive(Default)]
 pub struct SalvagedZip {
     pub entries: BTreeMap<String, Vec<u8>>,
+    /// 只读出前面一部分的条目，可能是空的。
+    pub partial: BTreeMap<String, Vec<u8>>,
     pub failed: Vec<String>,
 }
 
 /// 逐条抢救受损 ZIP 包中所有可读条目。
-/// 若连 ZIP 目录都打不开则返回 `FormatError::NotZip`。
+/// 目录坏了就按每个条目自己的头逐个找，一个都找不到时返回 `FormatError::NotZip`。
 pub fn salvage_zip_entries(bytes: &[u8]) -> Result<SalvagedZip, FormatError> {
     salvage_within(bytes, MAX_CONTENT_BYTES)
 }
 
 /// 解出来的内容加起来不超过 `limit`：几兆的压缩包可以膨胀成几百个 1 GB 的条目。
 fn salvage_within(bytes: &[u8], limit: u64) -> Result<SalvagedZip, FormatError> {
-    let mut archive =
-        ZipArchive::new(Cursor::new(bytes)).map_err(|e| FormatError::NotZip(e.to_string()))?;
+    let mut archive = match ZipArchive::new(Cursor::new(bytes)) {
+        Ok(archive) => archive,
+        Err(e) => {
+            let found = salvage::scan(bytes, limit)?;
+            return match found.entries.is_empty() && found.partial.is_empty() {
+                true => Err(FormatError::NotZip(e.to_string())),
+                false => Ok(found),
+            };
+        }
+    };
     if archive.len() > MAX_ENTRIES {
         return Err(FormatError::TooManyEntries(archive.len()));
     }
@@ -812,7 +823,30 @@ fn salvage_within(bytes: &[u8], limit: u64) -> Result<SalvagedZip, FormatError> 
             }
         }
     }
-    Ok(SalvagedZip { entries, failed })
+    let mut partial = BTreeMap::new();
+    if !failed.is_empty() {
+        // 坏掉的条目再按条目头读一遍，留下坏处之前的内容。
+        let rest = salvage::scan(bytes, limit)?;
+        partial.extend(rest.entries.into_iter().chain(rest.partial));
+        partial.retain(|name, _| !entries.contains_key(name));
+    }
+    Ok(SalvagedZip {
+        entries,
+        partial,
+        failed,
+    })
+}
+
+/// 把条目装成一个文件包。
+pub fn pack_entries(entries: &BTreeMap<String, Vec<u8>>) -> Result<Vec<u8>, FormatError> {
+    let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+    for (name, data) in entries {
+        let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        zip.start_file(name.as_str(), options)?;
+        zip.write_all(data)
+            .map_err(|e| FormatError::Io(e.to_string()))?;
+    }
+    Ok(zip.finish()?.into_inner())
 }
 
 #[cfg(test)]
@@ -831,5 +865,30 @@ mod tests {
         let bytes = zip.finish().unwrap().into_inner();
         assert_eq!(salvage_within(&bytes, 5000).unwrap().entries.len(), 5);
         assert!(salvage_within(&bytes, 4999).is_err());
+        // 没有目录、只能逐个找时，上限同样有效。
+        let cut = &bytes[..bytes.len() - 30];
+        assert_eq!(salvage_within(cut, 5000).unwrap().entries.len(), 5);
+        assert!(salvage_within(cut, 4999).is_err());
+    }
+
+    #[test]
+    fn a_package_cut_anywhere_gives_back_what_was_written_before_the_cut() {
+        let data = |step: usize| (0..3000).map(|i| (i * step % 251) as u8).collect();
+        let whole = BTreeMap::from([("a.json".to_string(), data(7)), ("b.bin".into(), data(11))]);
+        let bytes = pack_entries(&whole).unwrap();
+        let mut best = 0;
+        for cut in 0..bytes.len() {
+            let Ok(found) = salvage_zip_entries(&bytes[..cut]) else {
+                continue;
+            };
+            for (name, data) in &found.entries {
+                assert_eq!(data, &whole[name], "说是完整的就必须完整：{cut}");
+            }
+            for (name, data) in &found.partial {
+                assert!(whole[name].starts_with(data), "找回的部分不能走样：{cut}");
+            }
+            best = best.max(found.entries.len());
+        }
+        assert_eq!(best, 2, "只缺目录时两个条目都能找回");
     }
 }
