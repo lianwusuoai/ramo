@@ -2942,7 +2942,16 @@ static REGISTRY: &[CommandSpec] = &[
         id: "file.export.svg",
         title: "导出 SVG：关系线、外框、概要、标注、编号与画布水印一并渲染；画不出的对象条数见 skipped* 字段",
         effect: Effect::File,
-        params: &[req("path", ParamKind::Path, "保存位置"), SHEET, OVERWRITE],
+        params: &[
+            req("path", ParamKind::Path, "保存位置"),
+            SHEET,
+            OVERWRITE,
+            opt(
+                "outlineText",
+                ParamKind::Bool,
+                "将文字转为轮廓，不再能框选文字，默认保留文字",
+            ),
+        ],
         run: file_export_svg,
     },
     CommandSpec {
@@ -8444,6 +8453,11 @@ fn file_export_svg(session: &mut Session, args: &Args) -> Result<Value, CommandE
             path.with_file_name(format!("{stem}-{}.svg", n + 1))
         } else {
             path.to_path_buf()
+        };
+        let image = if flag(args, "outlineText") == Some(true) {
+            mm_export::outline_svg(&image).map_err(CommandError::BadArgs)?
+        } else {
+            image
         };
         write_export(&target, image.as_bytes(), overwrite)?;
         files.push(json!({

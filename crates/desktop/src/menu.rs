@@ -603,6 +603,12 @@ impl App {
                             entry("导出 PNG…", Action::ExportPng, None, true, true),
                             entry("导出 JPEG…", Action::ExportJpeg, None, true, true),
                             entry("导出 SVG…", Action::ExportSvg, None, true, true),
+                            with(
+                                "导出 SVG（文字转轮廓）…",
+                                "file.export.svg",
+                                r#"{"outlineText":true}"#,
+                                true,
+                            ),
                             run("导出 PDF…", "export.pdf", true),
                             entry("导出 Markdown…", Action::ExportMarkdown, None, true, true),
                             entry(

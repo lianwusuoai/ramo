@@ -23,9 +23,9 @@ pub use movie::{
     Movie, MovieError, MovieFormat, MovieInput, find_ffmpeg, growth_movie, shrink_image,
 };
 pub use raster::{
-    Raster, RasterFormat, RasterOptions, framed_svg, image_natural_size, parse_svg, preview_png,
-    rasterize, rasterize_full, rasterize_measured, rasterize_zone, svg_preview_png, svg_to_raster,
-    thumbnail_png,
+    Raster, RasterFormat, RasterOptions, framed_svg, image_natural_size, outline_svg, parse_svg,
+    preview_png, rasterize, rasterize_full, rasterize_measured, rasterize_zone, svg_preview_png,
+    svg_to_raster, thumbnail_png,
 };
 pub use video::{PitchSlide, render_pitch_mp4};
 mod markdown;

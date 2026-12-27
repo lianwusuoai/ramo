@@ -596,3 +596,41 @@ fn title_address_is_undoable_and_does_not_overwrite_a_link() {
         assert!(field(&s, &bad, "href").is_none());
     }
 }
+
+#[test]
+fn svg_outlines_are_optional_and_keep_text_in_place() {
+    let mut s = Session::blank_seeded(9);
+    let r = root(&mut s, 0);
+    add(&mut s, &r, "Ramo 2026 · 新计划");
+    let dir = TempDir::new("svg-outlines");
+    let save = |s: &mut Session, name: &str, outline: Option<bool>| {
+        let path = dir.path(name);
+        let mut args = json!({"path":path});
+        if let Some(on) = outline {
+            args["outlineText"] = json!(on);
+        }
+        ok(s, "file.export.svg", args);
+        std::fs::read_to_string(path).unwrap()
+    };
+    let plain = save(&mut s, "original.svg", None);
+    assert_eq!(plain, save(&mut s, "text.svg", Some(false)));
+    assert!(plain.contains("<text"));
+    let curves = save(&mut s, "curves.svg", Some(true));
+    assert!(!curves.contains("<text"));
+    assert!(curves.matches("<path").count() > plain.matches("<path").count());
+    let raster = |svg: &str| {
+        let (bytes, _, _) = mm_export::svg_to_raster(svg, mm_export::RasterFormat::Png).unwrap();
+        image::load_from_memory(&bytes).unwrap().into_rgba8()
+    };
+    let (a, b) = (raster(&plain), raster(&curves));
+    assert_eq!(a.dimensions(), b.dimensions());
+    let changed = a
+        .pixels()
+        .zip(b.pixels())
+        .filter(|(a, b)| a.0.iter().zip(b.0).any(|(c, d)| c.abs_diff(d) > 20))
+        .count();
+    assert!(
+        changed * 1000 < (a.width() * a.height()) as usize,
+        "{changed} pixels shifted"
+    );
+}

@@ -412,3 +412,26 @@ fn opening_print_settings_does_not_invert_color_choices() {
         h.run();
     }
 }
+
+#[test]
+fn svg_outline_menu_exports_paths_and_leaves_default_unchanged() {
+    let path = temp_path("svg-outlines.svg");
+    let mut h = harness_with(App::new(
+        Session::blank_seeded(7),
+        Box::new(FakeDialogs {
+            open: None,
+            save: Some(path.clone()),
+        }),
+    ));
+    build_small_tree(&mut h);
+    h.state_mut().perform(Action::RunWith(
+        "file.export.svg",
+        r#"{"outlineText":true}"#,
+    ));
+    h.run();
+    let curves = std::fs::read_to_string(&path).unwrap();
+    assert!(curves.contains("<path") && !curves.contains("<text"));
+    h.state_mut().perform(Action::ExportSvg);
+    h.run();
+    assert!(std::fs::read_to_string(path).unwrap().contains("<text"));
+}

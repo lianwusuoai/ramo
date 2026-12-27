@@ -58,6 +58,7 @@ fn folder_param(id: &str) -> Option<&'static str> {
 /// 导出时建议的文件名和扩展名。`format` 是表单里选的格式（有的话）。
 fn save_target(id: &str, format: Option<&str>) -> Option<(String, String)> {
     let ext = match id {
+        "file.export.svg" => "svg".to_string(),
         "export.pdf" => "pdf".to_string(),
         "export.csv" => "csv".to_string(),
         "export.org" => "org".to_string(),
