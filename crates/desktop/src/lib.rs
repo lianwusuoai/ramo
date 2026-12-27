@@ -49,6 +49,7 @@ mod knowledge;
 mod menu;
 #[cfg(target_os = "macos")]
 pub mod native_menu;
+mod note_code;
 mod organize_window;
 mod outliner;
 mod overview;
@@ -4679,8 +4680,9 @@ impl App {
                 } else {
                     &[]
                 };
-                ui.painter()
-                    .layout_job(spelling::job(buffer.as_str(), marks, &font, color, width))
+                let mut job = spelling::job(buffer.as_str(), marks, &font, color, width);
+                note_code::format(&mut job);
+                ui.painter().layout_job(job)
             };
             let shown = egui::TextEdit::multiline(&mut new_text)
                 .id(id)
