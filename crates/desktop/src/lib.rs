@@ -212,6 +212,9 @@ pub enum Action {
     ToggleAddTopicButton,
     FocusBranch,
     CopyTopicPath,
+    CopyTopicAddress,
+    PasteTopicAddress,
+    AddMapBacklink,
     TitleAffixes,
     Workspace(&'static str),
     ShowBranchOnly,
@@ -2203,6 +2206,33 @@ impl App {
                 self.run("topic.smartGuideline", json!({}));
             }
             Action::CopyTopicPath => self.copy_topic_path(),
+            Action::CopyTopicAddress => {
+                if let Some(id) = self.selected_id()
+                    && let Some(v) = self.run("topic.address", json!({"topic":id}))
+                    && let Some(address) = v["address"].as_str()
+                {
+                    self.copy_text = Some(address.to_owned());
+                    self.status = Some(
+                        tr(if v["local"] == true {
+                            "已复制图内地址"
+                        } else {
+                            "已复制主题地址"
+                        })
+                        .to_owned(),
+                    );
+                }
+            }
+            Action::PasteTopicAddress => {
+                let address = if let Clip::Text(text) = self.dialogs.clipboard() {
+                    text
+                } else {
+                    String::new()
+                };
+                if let Some(id) = self.selected_id() {
+                    self.run("insert.topicAddress", json!({"topic":id,"address":address}));
+                }
+            }
+            Action::AddMapBacklink => self.add_map_backlink(),
             Action::TitleAffixes => self.open_title_form(),
             Action::Workspace(id) => self.workspace(id),
             Action::FocusBranch => {

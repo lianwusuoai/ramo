@@ -184,6 +184,46 @@ impl App {
         self.session.path().and_then(Path::parent)
     }
 
+    /// 跳到另一张导图加回链。只改窗口当前文档，保存与撤销各归各的标签页。
+    pub(crate) fn add_map_backlink(&mut self) {
+        let Some(here) = self.session.path().map(Path::to_path_buf) else {
+            return;
+        };
+        let Some(source) = self.selected_topic() else {
+            return;
+        };
+        let id = source.id.clone();
+        let Some(link) = mm_session::map_link::of(&source.extra, here.parent()) else {
+            return;
+        };
+        let Some(target) = link.topic else {
+            return;
+        };
+        if mm_session::map_link::same_file(&link.path, &here) {
+            return;
+        }
+        self.go_to(link.path.clone(), Some(target.clone()));
+        if !self
+            .session
+            .path()
+            .is_some_and(|p| mm_session::map_link::same_file(p, &link.path))
+            || self.selected() != Some(target.as_str())
+        {
+            return;
+        }
+        if self
+            .selected_topic()
+            .is_some_and(|t| t.extra.contains_key("href"))
+        {
+            self.status = Some(tr("目标主题已有链接，已保留").to_owned());
+            return;
+        }
+        self.run(
+            "insert.mapLink",
+            json!({"topic":target,"path":here,"target":id}),
+        );
+    }
+
     /// 打开选中主题的链接或附件。
     pub(crate) fn open_link(&mut self) {
         let Some(topic) = self.selected_topic() else {

@@ -77,7 +77,7 @@ fn validate_embed_dim(name: &str, value: f64) -> Result<f64, CommandError> {
     Ok(value)
 }
 
-fn percent_encode_path(path: &str) -> String {
+pub(super) fn percent_encode_path(path: &str) -> String {
     let bytes = path.as_bytes();
     let mut out = String::with_capacity(path.len());
     let mut i = 0;
@@ -136,7 +136,7 @@ fn has_non_file_scheme(input: &str) -> bool {
     false
 }
 
-fn normalize_file_uri(raw: &str, is_folder: bool) -> Result<String, CommandError> {
+pub(super) fn normalize_file_uri(raw: &str, is_folder: bool) -> Result<String, CommandError> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Err(CommandError::BadArgs("本地路径不能为空".into()));
@@ -147,7 +147,10 @@ fn normalize_file_uri(raw: &str, is_folder: bool) -> Result<String, CommandError
         ));
     }
 
-    let path_part = if trimmed.len() >= 5 && trimmed[..5].eq_ignore_ascii_case("file:") {
+    let path_part = if trimmed
+        .get(..5)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("file:"))
+    {
         let rest_slash = trimmed[5..].replace('\\', "/");
         if let Some(after) = rest_slash.strip_prefix("//localhost/") {
             format!("/{after}")

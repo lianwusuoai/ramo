@@ -207,6 +207,9 @@ impl Action {
             Action::ToggleGuideline => "topic.smartGuideline",
             Action::Workspace(id) => id,
             Action::CopyTopicPath => "topic.path",
+            Action::CopyTopicAddress => "topic.address",
+            Action::PasteTopicAddress => "insert.topicAddress",
+            Action::AddMapBacklink => "insert.mapLink",
             Action::TitleAffixes => "topic.applyAffixes",
             Action::FocusBranch => "view.focusBranch",
             Action::ShowBranchOnly => "view.showBranchOnly",
@@ -987,6 +990,37 @@ impl App {
                         ],
                     ),
                     entry("复制主题路径", Action::CopyTopicPath, None, selected, false),
+                    entry(
+                        "复制主题地址",
+                        Action::CopyTopicAddress,
+                        None,
+                        selected,
+                        false,
+                    ),
+                    entry(
+                        "粘贴主题地址",
+                        Action::PasteTopicAddress,
+                        None,
+                        edit_topic,
+                        false,
+                    ),
+                    entry(
+                        "打开目标并添加返回链接",
+                        Action::AddMapBacklink,
+                        None,
+                        self.session.path().is_some()
+                            && self.selected_topic().is_some_and(|t| {
+                                mm_layout::numbers::extension(
+                                    &t.extra,
+                                    mm_session::map_link::MAP_LINK,
+                                )
+                                .is_some_and(|note| {
+                                    note.get("href") == t.extra.get("href")
+                                        && note.get("topic").is_some()
+                                })
+                            }),
+                        false,
+                    ),
                     entry(
                         "批量添加标题前后缀…",
                         Action::TitleAffixes,

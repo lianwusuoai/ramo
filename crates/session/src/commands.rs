@@ -4588,6 +4588,23 @@ static REGISTRY: &[CommandSpec] = &[
         run: map_link::insert,
     },
     CommandSpec {
+        id: "topic.address",
+        title: "复制主题地址，未保存过的导图只提供图内地址",
+        effect: Effect::Query,
+        params: &[TOPIC],
+        run: map_link::address,
+    },
+    CommandSpec {
+        id: "insert.topicAddress",
+        title: "把复制的主题地址设为链接，可跨已保存的导图",
+        effect: Effect::Edit,
+        params: &[
+            TOPIC,
+            req("address", ParamKind::Text, "topic.address 给出的地址"),
+        ],
+        run: map_link::paste_address,
+    },
+    CommandSpec {
         id: "link.checkMaps",
         title: "只读检查当前图的跨图链接，可另选文件夹检查其中已保存的导图。列出文件缺失、主题缺失和无法核对的项目。",
         effect: Effect::Query,

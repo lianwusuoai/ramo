@@ -160,3 +160,56 @@ impl Session {
         out
     }
 }
+
+/// 没有保存过的主题只能给出图内地址。已有文件路径的主题还可在别的导图中粘贴。
+pub(super) fn address(s: &mut Session, args: &Args) -> Result<Value, CommandError> {
+    let key = required_topic(s, args, "topic")?;
+    let id = id_of(s, key);
+    let local = format!("xmind:#{id}");
+    let Some(path) = s
+        .path()
+        .filter(|p| {
+            p.is_absolute()
+                && p.extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("xmind"))
+        })
+        .and_then(Path::to_str)
+    else {
+        return Ok(json!({"address":local,"local":true}));
+    };
+    let uri = super::link_image::normalize_file_uri(&path.replace('%', "%25"), false)?;
+    let token = super::link_image::percent_encode_path(&id.replace('%', "%25"));
+    Ok(json!({"address":format!("{uri}#topic={token}"),"local":false}))
+}
+
+pub(super) fn paste_address(s: &mut Session, args: &Args) -> Result<Value, CommandError> {
+    let invalid = || CommandError::BadArgs("请先复制千枝主题地址".into());
+    let source = required_topic(s, args, "topic")?;
+    refuse_attachment(s, source)?;
+    let address = text(args, "address").ok_or_else(invalid)?.trim();
+    let mut link = Args::new();
+    link.insert("topic".into(), json!(id_of(s, source)));
+    if let Some(id) = address.strip_prefix("xmind:#") {
+        link.insert("target".into(), json!(id));
+    } else {
+        let (uri, token) = address.split_once("#topic=").ok_or_else(invalid)?;
+        let path = crate::map_link::file_path(uri).ok_or_else(invalid)?;
+        let raw = path.to_string_lossy();
+        if !uri.starts_with("file:///")
+            || !path.is_absolute()
+            || raw.starts_with("//")
+            || raw.starts_with("\\\\")
+            || token.is_empty()
+            || token.contains('#')
+        {
+            return Err(invalid());
+        }
+        let id = crate::map_link::percent_decode(token);
+        link.insert("target".into(), json!(id));
+        if !s.path().is_some_and(|p| same_file(p, &path)) {
+            link.insert("path".into(), json!(path));
+            return insert(s, &link);
+        }
+    }
+    super::link_image::insert_topic_link(s, &link)
+}
