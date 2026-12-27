@@ -412,11 +412,17 @@ fn v1_tiers_hide_unavailable_commands_and_annotate_experimental_ones() {
     let (noted, failed) = call(
         &mut server,
         "mindmap_run",
-        json!({"commands": [{"id": "doc.outline"}, {"id": "map.flexibleFloating", "args": {"enabled": true}}]}),
+        // 灵活自由主题已经参与实际排版，改用仍然只写字段的水印开关守住旧档位。
+        json!({"commands": [
+            {"id": "doc.outline"},
+            {"id": "pref.watermark", "args": {"enabled": true}},
+            {"id": "map.flexibleFloating", "args": {"enabled": true}}
+        ]}),
     );
     assert!(!failed, "{noted}");
     assert!(noted["results"][0].get("tier").is_none());
     assert_eq!(noted["results"][1]["tier"], "fieldOnly");
+    assert_eq!(noted["results"][2]["tier"], "experimental");
 }
 
 fn outline_len<H: Host>(server: &mut Server<H>) -> usize {
