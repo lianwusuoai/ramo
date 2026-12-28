@@ -20,6 +20,17 @@ pub(crate) struct Filtering {
     pub panel: Panel,
 }
 
+impl Filtering {
+    /// 附加视图自己的过滤：条件和结果都由那个视图算好。
+    pub(crate) fn fixed(filter: Option<Filter>, shown: Option<Arc<Shown>>) -> Self {
+        Self {
+            filter,
+            shown,
+            ..Self::default()
+        }
+    }
+}
+
 impl App {
     /// 每帧排版之前调用：算出要留下的主题，有变化才重新排版。
     pub(crate) fn refresh_filter(&mut self) {

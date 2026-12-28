@@ -48,6 +48,7 @@ mod compare_window;
 mod condition_form;
 mod crop_window;
 mod damaged;
+mod extra_view;
 mod file_guard;
 mod filter_facets;
 mod filter_panel;
@@ -777,7 +778,10 @@ pub struct App {
     collab: Option<collab::Panel>,
     knowledge: Option<knowledge::Panel>,
     project: Option<project::Panel>,
-    branch_reader: Option<project::Reader>,
+    /// 各自独立的分支窗口，可以同时开几个。
+    branch_views: Vec<extra_view::ExtraView>,
+    /// 主画布右边的第二个视图。
+    split_view: Option<extra_view::ExtraView>,
     compare_reader: Option<project::Reader>,
     link_check: Option<link_check::Window>,
     compare: Option<compare_window::CompareForm>,
@@ -925,7 +929,8 @@ impl App {
             collab: None,
             knowledge: None,
             project: None,
-            branch_reader: None,
+            branch_views: Vec::new(),
+            split_view: None,
             compare_reader: None,
             link_check: None,
             compare: None,

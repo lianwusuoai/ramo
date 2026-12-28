@@ -55,7 +55,7 @@ impl View {
 
 /// 拖动主题时，松手会落在哪里。
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Drop {
+pub(crate) enum Drop {
     Child(usize),
     Before(usize),
     After(usize),
@@ -229,7 +229,7 @@ fn from32(color: Color32) -> mm_layout::Color {
 
 impl App {
     /// 画面里（含半屏余量）看得见的图片按屏幕尺寸排进后台解码，见 image_loader。
-    fn request_images(&mut self, ctx: &egui::Context, layout: &SheetLayout, area: Rect) {
+    pub(crate) fn request_images(&mut self, ctx: &egui::Context, layout: &SheetLayout, area: Rect) {
         if self.images_epoch != self.epoch {
             self.images.reset();
             self.images_epoch = self.epoch;
@@ -1496,7 +1496,7 @@ impl App {
         self.foldable(node.topic)
     }
 
-    fn hit_badge(
+    pub(crate) fn hit_badge(
         &self,
         layout: &SheetLayout,
         view: View,
@@ -1573,7 +1573,7 @@ impl App {
         }
     }
 
-    fn paint(
+    pub(crate) fn paint(
         &self,
         ui: &egui::Ui,
         painter: &egui::Painter,
@@ -2318,7 +2318,7 @@ impl App {
     }
 }
 
-fn hit_node(layout: &SheetLayout, view: View, center: Pos2, pos: Pos2) -> Option<usize> {
+pub(crate) fn hit_node(layout: &SheetLayout, view: View, center: Pos2, pos: Pos2) -> Option<usize> {
     let world = (pos - center - view.pan) / view.zoom;
     layout.nodes.iter().rposition(|node| {
         let r = node.rect;

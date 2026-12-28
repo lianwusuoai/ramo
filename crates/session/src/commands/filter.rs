@@ -172,6 +172,12 @@ impl Session {
         self.shown(page)
     }
 
+    /// 按另外给的条件过滤一张画布，不影响正在用的过滤。给附加视图用。
+    pub fn filter_with(&self, page: usize, filter: &Filter) -> Option<Shown> {
+        let condition = Condition::parse(&filter.condition).ok()?;
+        self.sift(page, &condition, filter.descendants)
+    }
+
     fn sift(&self, page: usize, condition: &Condition, descendants: bool) -> Option<Shown> {
         let doc = self.doc();
         let root = doc.sheets().get(page)?.root;

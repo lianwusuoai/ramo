@@ -5404,6 +5404,7 @@ mod quick;
 mod rules;
 mod title_format;
 mod variants;
+mod views;
 
 mod pictures;
 mod pitch;

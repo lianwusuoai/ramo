@@ -1,4 +1,4 @@
-//! 工作台与阅读视图。分屏保留左侧原画布，辅助窗口只读。
+//! 工作台，以及和另一份文件的对照。同一份导图的附加视图在 `extra_view.rs`。
 use crate::{
     Action, App,
     i18n::{message, tr},
@@ -25,13 +25,12 @@ pub(super) struct Panel {
     name: String,
     data: Value,
 }
+/// 另一份文件的只读对照。
 pub(super) struct Reader {
     epoch: u64,
-    revision: u64,
     args: Value,
     data: Value,
     geometry: Geometry,
-    split: bool,
     linked: bool,
     pan: Vec2,
     scale: f32,
@@ -54,24 +53,7 @@ impl App {
         let args = json!({"topic":topic});
         let revision = self.session.doc().revision();
         if matches!(mode, "project.split" | "project.window") {
-            if let Some(mut data) = self.run(mode, args.clone()) {
-                let reader = Some(Reader {
-                    epoch: self.epoch,
-                    revision,
-                    args,
-                    geometry: Geometry::extract(&mut data),
-                    split: mode == "project.split",
-                    linked: false,
-                    data,
-                    pan: Vec2::ZERO,
-                    scale: 1.,
-                });
-                if mode == "project.split" {
-                    self.compare_reader = reader
-                } else {
-                    self.branch_reader = reader
-                }
-            }
+            self.open_view(topic, mode == "project.split");
             return;
         }
         let data = match mode {
@@ -99,7 +81,7 @@ impl App {
         });
     }
     pub(super) fn project_window(&mut self, ctx: &egui::Context) {
-        self.reader_window(ctx);
+        self.branch_windows(ctx);
         let Some(mut p) = self.project.take().filter(|p| p.epoch == self.epoch) else {
             return;
         };
@@ -338,25 +320,27 @@ impl App {
         }
         end
     }
-    fn update_reader(&mut self, r: &mut Reader) -> bool {
-        let rev = self.session.doc().revision();
-        if r.revision != rev && r.args["path"].is_null() {
-            let Some(mut v) = self.run("project.split", r.args.clone()) else {
-                return false;
-            };
-            r.geometry = Geometry::extract(&mut v);
-            r.data = v;
-            r.revision = rev;
+    /// 打开另一份文件放在右边对照。
+    pub(super) fn compare_file(&mut self, path: std::path::PathBuf) {
+        let args = json!({"path": path});
+        if let Some(mut data) = self.run("project.split", args.clone()) {
+            self.split_view = None;
+            self.compare_reader = Some(Reader {
+                epoch: self.epoch,
+                args,
+                geometry: Geometry::extract(&mut data),
+                linked: false,
+                data,
+                pan: Vec2::ZERO,
+                scale: 1.,
+            });
         }
-        true
     }
     pub(super) fn compare_panel(&mut self, ui: &mut egui::Ui) {
+        self.split_panel(ui);
         let Some(mut r) = self.compare_reader.take().filter(|r| r.epoch == self.epoch) else {
             return;
         };
-        if !self.update_reader(&mut r) {
-            return;
-        }
         let mut close = false;
         egui::Panel::right("compare-reader")
             .default_size(410.)
@@ -372,48 +356,38 @@ impl App {
                         close = true;
                     }
                 });
-                if let Some(path) = r.args["path"].as_str() {
-                    ui.weak(
-                        std::path::Path::new(path)
-                            .file_name()
-                            .and_then(|v| v.to_str())
-                            .unwrap_or(path),
-                    );
-                    let mut args = r.args.clone();
-                    let count = r.data["sheets"].as_u64().unwrap_or(1);
-                    ui.horizontal_wrapped(|ui| {
-                        if ui.button(tr("重新加载")).clicked() {
-                            self.replace_reader(&mut r, args.clone())
+                let path = strval(&r.args["path"]);
+                ui.weak(
+                    std::path::Path::new(path)
+                        .file_name()
+                        .and_then(|v| v.to_str())
+                        .unwrap_or(path),
+                );
+                let mut args = r.args.clone();
+                let count = r.data["sheets"].as_u64().unwrap_or(1);
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button(tr("重新加载")).clicked() {
+                        self.replace_reader(&mut r, args.clone())
+                    }
+                    if count > 1 {
+                        let mut page = r.data["sheet"].as_u64().unwrap_or_default() + 1;
+                        if ui
+                            .add(egui::DragValue::new(&mut page).range(1..=count))
+                            .changed()
+                        {
+                            args["sheet"] = json!(page - 1);
+                            self.replace_reader(&mut r, args);
                         }
-                        if count > 1 {
-                            let mut page = r.data["sheet"].as_u64().unwrap_or_default() + 1;
-                            if ui
-                                .add(egui::DragValue::new(&mut page).range(1..=count))
-                                .changed()
-                            {
-                                args["sheet"] = json!(page - 1);
-                                self.replace_reader(&mut r, args);
-                            }
-                            ui.label(format!("/ {count}"));
-                        }
-                    });
-                }
+                        ui.label(format!("/ {count}"));
+                    }
+                });
                 ui.checkbox(&mut r.linked, tr("同步缩放"));
                 let linked = r.linked.then_some(self.view.zoom);
-                let response = r.draw(ui, linked);
-                if r.linked && (response.zoom - self.view.zoom).abs() > 0.0001 {
-                    self.view.set_zoom(response.zoom, None);
+                let zoom = r.draw(ui, linked);
+                if r.linked && (zoom - self.view.zoom).abs() > 0.0001 {
+                    self.view.set_zoom(zoom, None);
                     self.view.fit_requested = false;
                     self.session.sync_zoom(self.view.zoom);
-                }
-                if r.args["path"].is_null()
-                    && let Some((id, double)) = response.selected
-                {
-                    self.commit_edit();
-                    self.jump_to(&id);
-                    if double && self.editable() {
-                        self.start_edit(&id, None);
-                    }
                 }
             });
         if !close {
@@ -429,43 +403,8 @@ impl App {
             r.pan = Vec2::ZERO;
         }
     }
-    fn reader_window(&mut self, ctx: &egui::Context) {
-        let Some(mut r) = self.branch_reader.take().filter(|r| r.epoch == self.epoch) else {
-            return;
-        };
-        if !self.update_reader(&mut r) {
-            return;
-        }
-        let mut open = true;
-        let title = tr("分支独立窗口");
-        ctx.show_viewport_immediate(
-            egui::ViewportId::from_hash_of("branch-reader"),
-            egui::ViewportBuilder::default()
-                .with_title(title)
-                .with_inner_size([680., 480.]),
-            |ui, class| {
-                if class == egui::ViewportClass::EmbeddedWindow {
-                    egui::Window::new(title)
-                        .default_size([480., 320.])
-                        .open(&mut open)
-                        .show(ui.ctx(), |ui| r.draw(ui, None));
-                } else {
-                    open = !ui.input(|i| i.viewport().close_requested());
-                    egui::CentralPanel::default().show(ui, |ui| r.draw(ui, None));
-                }
-            },
-        );
-        if open {
-            self.branch_reader = Some(r)
-        }
-    }
-}
-struct ReaderHit {
-    zoom: f32,
-    selected: Option<(String, bool)>,
 }
 struct NodeBox {
-    id: String,
     title: String,
     center: Vec2,
     size: Vec2,
@@ -481,15 +420,15 @@ impl Geometry {
         let nodes = list(&rows)
             .iter()
             .map(|n| NodeBox {
-                id: strval(&n["id"]).to_owned(),
                 title: strval(&n["title"]).to_owned(),
                 center: egui::vec2(num(&n["x"]), num(&n["y"])),
                 size: egui::vec2(num(&n["width"]), num(&n["height"])),
             })
             .collect::<Vec<_>>();
-        let positions = nodes
+        let positions = list(&rows)
             .iter()
-            .map(|n| (n.id.as_str(), n.center))
+            .zip(&nodes)
+            .map(|(row, n)| (strval(&row["id"]), n.center))
             .collect::<HashMap<_, _>>();
         let lines = list(&rows)
             .iter()
@@ -503,7 +442,7 @@ impl Geometry {
     }
 }
 impl Reader {
-    fn draw(&mut self, ui: &mut egui::Ui, linked: Option<f32>) -> ReaderHit {
+    fn draw(&mut self, ui: &mut egui::Ui, linked: Option<f32>) -> f32 {
         let mut fit = false;
         let original = self.scale;
         ui.horizontal_wrapped(|ui| {
@@ -518,11 +457,7 @@ impl Reader {
                 self.scale = 1.;
                 self.pan = Vec2::ZERO;
             }
-            ui.weak(tr(if self.args["path"].is_null() && self.split {
-                "单击定位，双击编辑标题"
-            } else {
-                "只读 · 拖动平移，滚轮缩放"
-            }));
+            ui.weak(tr("只读 · 拖动平移，滚轮缩放"));
         });
         let (area, sense) = ui.allocate_exact_size(
             ui.available_size().max(egui::vec2(80., 80.)),
@@ -562,18 +497,10 @@ impl Reader {
                 painter.line_segment(points, stroke);
             }
         }
-        let mut selected = None;
         for n in &self.geometry.nodes {
             let block = egui::Rect::from_center_size(origin + n.center * zoom, n.size * zoom);
             if !area.intersects(block) {
                 continue;
-            }
-            if sense.clicked()
-                && sense
-                    .interact_pointer_pos()
-                    .is_some_and(|p| block.contains(p))
-            {
-                selected = Some((n.id.clone(), sense.double_clicked()));
             }
             painter.rect_filled(block, 5., ui.visuals().faint_bg_color);
             painter.rect_stroke(
@@ -598,6 +525,6 @@ impl Reader {
                 );
             }
         }
-        ReaderHit { zoom, selected }
+        zoom
     }
 }

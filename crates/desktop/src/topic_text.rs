@@ -21,13 +21,29 @@ fn bold_offset(size: f32) -> f32 {
 const ZOOM_SETTLE: f64 = 0.12;
 
 #[derive(Clone, Copy)]
-struct Zooming {
+pub(crate) struct Zooming {
     zoom: f32,
     until: f64,
 }
 
 fn zooming_id() -> egui::Id {
     egui::Id::unique("canvas-zooming")
+}
+
+/// 换上另一个画布的缩放记录，返回换下来的。几个视图比例不同时各记各的，
+/// 否则轮流画会被当成一直在缩放，字发虚而且停不下来。
+pub(crate) fn swap_zooming(ctx: &egui::Context, next: Option<Zooming>) -> Option<Zooming> {
+    ctx.data_mut(|d| {
+        let id = zooming_id();
+        let before = d.get_temp::<Zooming>(id);
+        match next {
+            Some(next) => {
+                d.insert_temp(id, next);
+            }
+            None => d.remove::<Zooming>(id),
+        }
+        before
+    })
 }
 
 /// 画布每帧画字之前调用，记下比例是不是正在变。
