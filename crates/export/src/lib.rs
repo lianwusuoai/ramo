@@ -484,71 +484,19 @@ fn render_svg(scene: &SceneInput, spec: &SvgFrame) -> String {
         draw_table_cells(&mut out, layout, &behind);
     }
 
-    for link in &layout.links {
-        if link.pattern == mm_layout::LinePattern::None {
-            continue;
-        }
-        let mut d = String::new();
-        let mut join = "miter";
-        match &link.shape {
-            Connector::Curve([a, b, c, e]) => {
-                let _ = write!(
-                    d,
-                    "M{:.1} {:.1} C{:.1} {:.1} {:.1} {:.1} {:.1} {:.1}",
-                    a.0, a.1, b.0, b.1, c.0, c.1, e.0, e.1
-                );
-            }
-            Connector::Polyline { points, rounded } => {
-                if *rounded {
-                    join = "round";
-                }
-                for (i, (x, y)) in points.iter().enumerate() {
-                    let _ = write!(d, "{}{x:.1} {y:.1}", if i == 0 { "M" } else { " L" });
-                }
-            }
-            Connector::Path(segments) => {
-                for segment in segments {
-                    let _ = match segment {
-                        Seg::Move((x, y)) => write!(d, "M{x:.1} {y:.1} "),
-                        Seg::Line((x, y)) => write!(d, "L{x:.1} {y:.1} "),
-                        Seg::Quad((cx, cy), (x, y)) => {
-                            write!(d, "Q{cx:.1} {cy:.1} {x:.1} {y:.1} ")
-                        }
-                    };
-                }
-            }
-        }
-        // 渐细：中心主题发出的实线画成填充多边形（docs/format/05 §1.7）。
-        if let Some(outline) = link.taper_outline(&layout.nodes) {
-            let mut poly = String::new();
-            for (i, (x, y)) in outline.iter().enumerate() {
-                let _ = write!(poly, "{}{x:.1} {y:.1}", if i == 0 { "M" } else { " L" });
-            }
-            let _ = write!(
-                out,
-                r#"<path class="tapered" d="{poly} Z" fill="{}" stroke="none"/>"#,
-                link.color.to_hex()
-            );
-            continue;
-        }
-        if let Some([(x, y), (a, b), (u, v)]) = link.end_arrow(&layout.nodes) {
-            let _ = write!(
-                out,
-                r#"<polygon class="branch-arrow" points="{x:.1},{y:.1} {a:.1},{b:.1} {u:.1},{v:.1}" fill="{}"/>"#,
-                link.color.to_hex()
-            );
-        }
-        let dash = dash_attrs(link.pattern, link.width);
-        let _ = write!(
-            out,
-            r#"<path d="{d}" fill="none" stroke="{}" stroke-width="{:.1}" stroke-linejoin="{join}"{dash}/>"#,
-            link.color.to_hex(),
-            link.width
-        );
-    }
+    draw_all(&mut out, &layout.links, |out, link| {
+        draw_link(out, link, &layout.nodes);
+    });
 
-    for node in &layout.nodes {
-        draw_node(&mut out, doc, node, image, &behind);
+    if layout.nodes.iter().any(|node| node.image.is_some()) {
+        // 图片要从文件包里现取，只能一个个来。
+        for node in &layout.nodes {
+            draw_node(&mut out, doc, node, image, &behind);
+        }
+    } else {
+        draw_all(&mut out, &layout.nodes, |out, node| {
+            draw_node(out, doc, node, &|_| None, &behind);
+        });
     }
 
     if let Some(ads) = adornments {
@@ -676,6 +624,108 @@ fn render_svg(scene: &SceneInput, spec: &SvgFrame) -> String {
     }
     out.push_str("</svg>\n");
     out
+}
+
+fn draw_link(out: &mut String, link: &mm_layout::Link, nodes: &[Placed]) {
+    if link.pattern == mm_layout::LinePattern::None {
+        return;
+    }
+    let mut d = String::new();
+    let mut join = "miter";
+    match &link.shape {
+        Connector::Curve([a, b, c, e]) => {
+            let _ = write!(
+                d,
+                "M{:.1} {:.1} C{:.1} {:.1} {:.1} {:.1} {:.1} {:.1}",
+                a.0, a.1, b.0, b.1, c.0, c.1, e.0, e.1
+            );
+        }
+        Connector::Polyline { points, rounded } => {
+            if *rounded {
+                join = "round";
+            }
+            for (i, (x, y)) in points.iter().enumerate() {
+                let _ = write!(d, "{}{x:.1} {y:.1}", if i == 0 { "M" } else { " L" });
+            }
+        }
+        Connector::Path(segments) => {
+            for segment in segments {
+                let _ = match segment {
+                    Seg::Move((x, y)) => write!(d, "M{x:.1} {y:.1} "),
+                    Seg::Line((x, y)) => write!(d, "L{x:.1} {y:.1} "),
+                    Seg::Quad((cx, cy), (x, y)) => {
+                        write!(d, "Q{cx:.1} {cy:.1} {x:.1} {y:.1} ")
+                    }
+                };
+            }
+        }
+    }
+    // 渐细：中心主题发出的实线画成填充多边形（docs/format/05 §1.7）。
+    if let Some(outline) = link.taper_outline(nodes) {
+        let mut poly = String::new();
+        for (i, (x, y)) in outline.iter().enumerate() {
+            let _ = write!(poly, "{}{x:.1} {y:.1}", if i == 0 { "M" } else { " L" });
+        }
+        let _ = write!(
+            out,
+            r#"<path class="tapered" d="{poly} Z" fill="{}" stroke="none"/>"#,
+            link.color.to_hex()
+        );
+        return;
+    }
+    if let Some([(x, y), (a, b), (u, v)]) = link.end_arrow(nodes) {
+        let _ = write!(
+            out,
+            r#"<polygon class="branch-arrow" points="{x:.1},{y:.1} {a:.1},{b:.1} {u:.1},{v:.1}" fill="{}"/>"#,
+            link.color.to_hex()
+        );
+    }
+    let dash = dash_attrs(link.pattern, link.width);
+    let _ = write!(
+        out,
+        r#"<path d="{d}" fill="none" stroke="{}" stroke-width="{:.1}" stroke-linejoin="{join}"{dash}/>"#,
+        link.color.to_hex(),
+        link.width
+    );
+}
+
+/// 逐个画，条目多时分几段同时画，再按原来的先后接起来，结果和逐个画完全一样。
+fn draw_all<T: Sync>(out: &mut String, items: &[T], draw: impl Fn(&mut String, &T) + Sync) {
+    let lanes = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
+    if items.len() < 8_192 || lanes < 2 {
+        for item in items {
+            draw(out, item);
+        }
+        return;
+    }
+    let part = |items: &[T]| {
+        let mut text = String::with_capacity(items.len() * 128);
+        for item in items {
+            draw(&mut text, item);
+        }
+        text
+    };
+    let part = &part;
+    std::thread::scope(|scope| {
+        let mut chunks = items.chunks(items.len().div_ceil(lanes));
+        let first = chunks.next().unwrap_or_default();
+        let rest: Vec<_> = chunks
+            .map(|chunk| {
+                let worker = std::thread::Builder::new().spawn_scoped(scope, move || part(chunk));
+                (chunk, worker.ok())
+            })
+            .collect();
+        for item in first {
+            draw(out, item);
+        }
+        for (chunk, worker) in rest {
+            // 线程没建起来或中途退出，这一段就在这里画。
+            match worker.and_then(|w| w.join().ok()) {
+                Some(text) => out.push_str(&text),
+                None => out.push_str(&part(chunk)),
+            }
+        }
+    });
 }
 
 /// 线型对应的 SVG 属性，实线为空。
@@ -1571,6 +1621,19 @@ mod tests {
             image.contains(&format!("fill=\"{}\"", layout.background.to_hex())),
             "背景用算出来的画布颜色"
         );
+    }
+
+    #[test]
+    fn drawing_in_parallel_keeps_the_order() {
+        let items: Vec<usize> = (0..20_001).collect();
+        let draw = |out: &mut String, i: &usize| {
+            let _ = write!(out, "{i},");
+        };
+        let mut one_by_one = String::from("头");
+        items.iter().for_each(|i| draw(&mut one_by_one, i));
+        let mut together = String::from("头");
+        draw_all(&mut together, &items, draw);
+        assert!(one_by_one == together);
     }
 
     #[test]

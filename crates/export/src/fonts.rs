@@ -45,8 +45,17 @@ struct Advance {
     width: f32,
 }
 
+/// 上一次问的字体。整张图多半只用一两种，连着问同一种时不必再拼名字去查。
+struct Last {
+    family: Option<String>,
+    cjk: Option<String>,
+    weight: u16,
+    found: Option<fontdb::ID>,
+}
+
 #[derive(Default)]
 struct Cache {
+    last: Option<Last>,
     /// 字体族和字重 → 首选字体。
     faces: HashMap<(String, u16), Option<fontdb::ID>>,
     /// （首选字体，字重，字）→ 步进宽度。
@@ -140,6 +149,24 @@ impl SystemFonts {
 
     /// 首选字体，规则与 [`FontResolver::select_font`](usvg::FontResolver) 一致。
     fn primary(&self, face: &Face) -> Option<fontdb::ID> {
+        if let Some(last) = &self.lock().last
+            && last.weight == face.weight
+            && last.family.as_deref() == face.family
+            && last.cjk.as_deref() == face.cjk
+        {
+            return last.found;
+        }
+        let found = self.look_up(face);
+        self.lock().last = Some(Last {
+            family: face.family.map(str::to_owned),
+            cjk: face.cjk.map(str::to_owned),
+            weight: face.weight,
+            found,
+        });
+        found
+    }
+
+    fn look_up(&self, face: &Face) -> Option<fontdb::ID> {
         let list = crate::family_names(face.family, face.cjk).join(",");
         let key = (list, face.weight);
         if let Some(found) = self.lock().faces.get(&key) {
@@ -246,11 +273,33 @@ impl TextMeasurer for FontMeasurer {
         for line in text.split('\n') {
             let mut width = 0.0;
             let mut tall = base;
-            for c in line.chars() {
-                let a = fonts.char(Some(primary), face.weight, c);
-                width += a.width;
-                if let Some(id) = a.font.filter(|id| *id != primary) {
-                    tall = tall.max(fonts.line_height(id));
+            let mut rest = line;
+            while !rest.is_empty() {
+                // 量过的字一次加锁连着查完；遇到没量过的，放开锁去字体里量，再接着来。
+                let cache = fonts.lock();
+                let mut known = rest.chars();
+                let unknown = loop {
+                    let before = known.as_str();
+                    let Some(c) = known.next() else { break None };
+                    let Some(a) = cache.advances.get(&(Some(primary), face.weight, c)) else {
+                        rest = before;
+                        break Some(c);
+                    };
+                    if let Some(id) = a.font.filter(|id| *id != primary) {
+                        match cache.heights.get(&id) {
+                            Some(h) => tall = tall.max(*h),
+                            None => {
+                                rest = before;
+                                break Some(c);
+                            }
+                        }
+                    }
+                    width += a.width;
+                };
+                drop(cache);
+                let Some(c) = unknown else { break };
+                if let Some(id) = fonts.char(Some(primary), face.weight, c).font {
+                    fonts.line_height(id);
                 }
             }
             w = w.max(width);

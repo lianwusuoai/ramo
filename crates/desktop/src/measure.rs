@@ -93,7 +93,7 @@ impl TextMeasurer for Dimensions {
         if self.bytes.get() != 0 {
             return;
         }
-        let lanes = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
+        let lanes = std::thread::available_parallelism().map_or(1, |n| n.get().min(8));
         if lanes < 2 {
             return;
         }
@@ -113,31 +113,39 @@ impl TextMeasurer for Dimensions {
         let scale = self.scale;
         let options = self.options;
         let map_fonts = self.map_fonts;
+        // 各核快慢不一（性能核、能效核），按小块领活，不平均分。
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let chunks: Vec<_> = jobs.chunks(512).collect();
+        let work = |measurer: &Self| {
+            while let Some(chunk) =
+                chunks.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+            {
+                for (text, face) in *chunk {
+                    measurer.measure_face(text, face);
+                }
+            }
+        };
         std::thread::scope(|scope| {
-            let mut chunks = jobs.chunks(jobs.len().div_ceil(lanes));
-            let Some(first) = chunks.next() else { return };
             let mut workers = Vec::new();
-            for chunk in chunks {
+            for _ in 1..lanes {
                 let definitions = self.definitions.clone();
-                // 线程创建失败或未返回尺寸时，稍后按原路径逐个量。
+                let work = &work;
+                // 线程没建起来时，活由其余线程领走。中途退出的那一块稍后按原路径逐个量。
                 if let Ok(worker) = std::thread::Builder::new().spawn_scoped(scope, move || {
                     let local = Self::with_fonts(scale, options, definitions, map_fonts);
-                    for (text, face) in chunk {
-                        local.measure_face(text, face);
-                    }
+                    work(&local);
                     local.sizes.into_inner()
                 }) {
                     workers.push(worker);
                 }
             }
-            for (text, face) in first {
-                self.measure_face(text, face);
-            }
+            work(self);
             let mut sizes = self.sizes.borrow_mut();
             for worker in workers {
                 if let Ok(batch) = worker.join() {
                     for (key, entries) in batch {
                         let dest = sizes.entry(key).or_default();
+                        dest.reserve(entries.len());
                         for (text, size) in entries {
                             let cost = text.len() + 64;
                             if dest.insert(text, size).is_none() {

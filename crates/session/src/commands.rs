@@ -9372,6 +9372,8 @@ fn file_export_svg(session: &mut Session, args: &Args) -> Result<Value, CommandE
         vec![sheet_idx]
     };
     let mut files = Vec::new();
+    // 整张图已经排过时顺便记下，不为一句提示再排一遍。
+    let mut unsupported = None;
     for (n, &idx) in targets.iter().enumerate() {
         let (layout, adornments) = match branch {
             Some(k) if idx == sheet_idx => {
@@ -9379,6 +9381,9 @@ fn file_export_svg(session: &mut Session, args: &Args) -> Result<Value, CommandE
             }
             _ => export_helpers::layout_with_adornments(session, idx)?,
         };
+        if idx == sheet_idx && branch.is_none() {
+            unsupported = Some(layout.unsupported_structure.clone());
+        }
         let overlays = export_helpers::export_overlays(session, idx, false);
         let image = {
             let package = session.package();
@@ -9419,6 +9424,11 @@ fn file_export_svg(session: &mut Session, args: &Args) -> Result<Value, CommandE
     }
     let single = targets.len() == 1;
     let first = files.first().cloned().unwrap_or_else(|| json!({}));
+    let unsupported = unsupported.unwrap_or_else(|| {
+        export_helpers::layout_with_adornments(session, sheet_idx)
+            .ok()
+            .and_then(|(l, _)| l.unsupported_structure)
+    });
     Ok(json!({
         "path": if single { json!(path_str) } else { Value::Null },
         "files": files,
@@ -9428,7 +9438,7 @@ fn file_export_svg(session: &mut Session, args: &Args) -> Result<Value, CommandE
         "width": first.get("width").cloned().unwrap_or(json!(0)),
         "height": first.get("height").cloned().unwrap_or(json!(0)),
         // 以下两项不为空时，画面和原版会有出入。
-        "unsupportedStructure": export_helpers::layout_with_adornments(session, sheet_idx).ok().and_then(|(l, _)| l.unsupported_structure),
+        "unsupportedStructure": unsupported,
         "skippedTopics": first.get("skippedTopics").cloned().unwrap_or(json!(0)),
         "renderedRelationships": first.get("renderedRelationships").cloned().unwrap_or(json!(0)),
         "renderedRelationshipTitles": first.get("renderedRelationshipTitles").cloned().unwrap_or(json!(0)),
