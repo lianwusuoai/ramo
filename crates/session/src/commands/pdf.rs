@@ -292,7 +292,7 @@ fn outline_page(session: &Session, index: usize) -> Result<String, CommandError>
 
 /// 演说版式页面：先序遍历、每主题一页，套用统一幻灯片版式（标题/面包屑/列表/缩略图）。
 /// 与 `export.powerpoint` 共用 `mm_export::pitch_pages` 序列。
-fn pitch_pages(session: &Session, index: usize) -> Result<Vec<String>, CommandError> {
+pub(super) fn pitch_pages(session: &Session, index: usize) -> Result<Vec<String>, CommandError> {
     let slides = mm_export::pitch_pages(session.doc(), index);
     if slides.is_empty() {
         return Err(CommandError::BadArgs("找不到这张画布".into()));

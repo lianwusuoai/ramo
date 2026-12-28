@@ -1,7 +1,7 @@
 use crate::{FormatError, crypto, json, legacy, read, salvage, write};
 use mm_model::Document;
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Cursor, Read, Write};
 use std::sync::Arc;
 use zip::write::SimpleFileOptions;
@@ -415,6 +415,32 @@ impl Package {
         Ok(())
     }
 
+    /// 保存之后接上 `before` 里没写进文件的资源，撤销加密时还要用。
+    pub fn keep_withheld(&mut self, before: &Package, doc: &Document) -> Result<(), FormatError> {
+        let sealed = Sealed::of(doc, &[]);
+        if sealed.hidden.is_empty() {
+            return Ok(());
+        }
+        let names = before.entries.iter().map(|e| &e.name);
+        let names: BTreeSet<&String> = names.chain(before.staged.keys()).collect();
+        for name in names {
+            let known =
+                self.staged.contains_key(name) || self.entries.iter().any(|e| e.name == *name);
+            if !known
+                && sealed.withholds(name)
+                && let Some(bytes) = before.entry_bytes(name)?
+            {
+                self.staged.insert(name.clone(), bytes);
+            }
+        }
+        Ok(())
+    }
+
+    /// 还没落盘的资源叫什么。
+    pub fn staged_names(&self) -> impl Iterator<Item = &str> {
+        self.staged.keys().map(String::as_str)
+    }
+
     /// 是否存在尚未落盘的暂存资源条目。
     pub fn has_staged(&self) -> bool {
         !self.staged.is_empty()
@@ -509,6 +535,8 @@ impl Package {
             return Err(FormatError::ReadOnly(reason.clone()));
         }
         let content = write::content_json(doc)?;
+        let sealed = Sealed::of(doc, &content);
+        let staged = &sealed.kept(&self.staged);
         let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
         let mut out = ZipWriter::new(Cursor::new(Vec::new()));
         if self.encrypted_source {
@@ -532,7 +560,8 @@ impl Package {
                 if name == CONTENT_JSON
                     || name == "metadata.json"
                     || name == MANIFEST_JSON
-                    || self.staged.contains_key(name)
+                    || staged.contains_key(name)
+                    || sealed.withholds(name)
                 {
                     continue;
                 }
@@ -541,17 +570,20 @@ impl Package {
                 written_entries.push(name.clone());
             }
             for (name, bytes) in self.unencrypted_entries()? {
-                if !written_entries.contains(&name) && !self.staged.contains_key(&name) {
+                if !written_entries.contains(&name)
+                    && !staged.contains_key(&name)
+                    && !sealed.withholds(&name)
+                {
                     out.start_file(&name, options)?;
                     out.write_all(&bytes)?;
                     written_entries.push(name);
                 }
             }
-            for (name, bytes) in &self.staged {
+            for (name, bytes) in staged {
                 out.start_file(name, options)?;
                 out.write_all(bytes)?;
             }
-            let manifest = build_manifest_bytes(&written_entries, &self.staged);
+            let manifest = build_manifest_bytes(&written_entries, staged);
             out.start_file(MANIFEST_JSON, options)?;
             out.write_all(&manifest)?;
             return Ok(out.finish()?.into_inner());
@@ -564,6 +596,12 @@ impl Package {
                 for i in 0..archive.len() {
                     let file = archive.by_index_raw(i)?;
                     let name = file.name().to_string();
+                    // 旧预览图上可能还画着加密之前的内容。
+                    if sealed.withholds(&name)
+                        || (name == THUMBNAIL_PNG && preview.is_none() && !sealed.hidden.is_empty())
+                    {
+                        continue;
+                    }
                     existing_names.push(name.clone());
                     if name == CONTENT_JSON {
                         drop(file);
@@ -576,27 +614,27 @@ impl Package {
                         out.write_all(bytes)?;
                     } else if name == MANIFEST_JSON {
                         saw_manifest = true;
-                        if self.staged.is_empty() {
+                        if staged.is_empty() && sealed.hidden.is_empty() {
                             out.raw_copy_file(file)?;
                         } else {
                             drop(file);
                             let raw_manifest = read_entry(&mut archive, MANIFEST_JSON)?;
-                            let updated = update_manifest_bytes(&raw_manifest, &self.staged);
+                            let updated = update_manifest_bytes(&raw_manifest, staged, &sealed);
                             out.start_file(MANIFEST_JSON, options)?;
                             out.write_all(&updated)?;
                         }
-                    } else if self.staged.contains_key(&name) {
+                    } else if staged.contains_key(&name) {
                         drop(file);
                     } else {
                         out.raw_copy_file(file)?;
                     }
                 }
-                for (name, bytes) in &self.staged {
+                for (name, bytes) in staged {
                     out.start_file(name, options)?;
                     out.write_all(bytes)?;
                 }
-                if !saw_manifest && !self.staged.is_empty() {
-                    let manifest = build_manifest_bytes(&existing_names, &self.staged);
+                if !saw_manifest && !staged.is_empty() {
+                    let manifest = build_manifest_bytes(&existing_names, staged);
                     out.start_file(MANIFEST_JSON, options)?;
                     out.write_all(&manifest)?;
                 }
@@ -612,12 +650,12 @@ impl Package {
                     )
                     .as_bytes(),
                 )?;
-                for (name, bytes) in &self.staged {
+                for (name, bytes) in staged {
                     out.start_file(name, options)?;
                     out.write_all(bytes)?;
                 }
                 let base = [CONTENT_JSON.to_string(), "metadata.json".to_string()];
-                let manifest = build_manifest_bytes(&base, &self.staged);
+                let manifest = build_manifest_bytes(&base, staged);
                 out.start_file(MANIFEST_JSON, options)?;
                 out.write_all(&manifest)?;
             }
@@ -656,6 +694,7 @@ impl Package {
             return Err(FormatError::Crypto("加密密码不能为空".into()));
         }
         let content = write::content_json(doc)?;
+        let sealed = Sealed::of(doc, &content);
         let mut plain_entries: BTreeMap<String, Vec<u8>> = BTreeMap::new();
 
         // 普通文件里的每个条目都要加密，包括旧格式的 content.xml：它可能带着全部内容。
@@ -691,6 +730,7 @@ impl Package {
         for (name, bytes) in &self.staged {
             plain_entries.insert(name.clone(), bytes.clone());
         }
+        plain_entries.retain(|name, _| !sealed.withholds(name));
 
         let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
         let mut out = ZipWriter::new(Cursor::new(Vec::new()));
@@ -707,7 +747,10 @@ impl Package {
         }
         // 加密包里本来就没加密的条目，原样留着。
         for (name, raw) in self.unencrypted_entries()? {
-            if name != THUMBNAIL_PNG && !plain_entries.contains_key(&name) {
+            if name != THUMBNAIL_PNG
+                && !plain_entries.contains_key(&name)
+                && !sealed.withholds(&name)
+            {
                 out.start_file(&name, options)?;
                 out.write_all(&raw)?;
                 file_entries.insert(name, serde_json::json!({}));
@@ -726,6 +769,53 @@ impl Package {
         out.start_file(MANIFEST_JSON, options)?;
         out.write_all(&manifest_bytes)?;
         Ok(out.finish()?.into_inner())
+    }
+}
+
+/// 单独加密的分支（扩展 `ramo.locked`）带走的包内文件：内容里 `hidden` 记着它们名字的
+/// SHA-256。别处不再用到的就不写进文件，不然图片和附件还是谁都能翻出来。
+#[derive(Default)]
+struct Sealed {
+    hidden: BTreeSet<String>,
+    content: String,
+}
+
+impl Sealed {
+    fn of(doc: &Document, content: &[u8]) -> Self {
+        let hidden: BTreeSet<String> = doc
+            .sheets()
+            .iter()
+            .flat_map(|sheet| doc.walk(sheet.root))
+            .filter_map(|key| doc.topic(key)?.extra.get("extensions")?.as_array())
+            .flatten()
+            .filter(|e| e.get("provider").and_then(|p| p.as_str()) == Some("ramo.locked"))
+            .filter_map(|e| e.get("content")?.get("hidden")?.as_array())
+            .flatten()
+            .filter_map(|h| h.as_str().map(str::to_owned))
+            .collect();
+        if hidden.is_empty() {
+            return Self::default();
+        }
+        Self {
+            hidden,
+            content: String::from_utf8_lossy(content).into_owned(),
+        }
+    }
+
+    fn withholds(&self, name: &str) -> bool {
+        if !name.starts_with("resources/")
+            || !self.hidden.contains(&crate::sha256_hex(name.as_bytes()))
+        {
+            return false;
+        }
+        let written = serde_json::Value::from(format!("xap:{name}")).to_string();
+        !self.content.contains(&written)
+    }
+
+    fn kept(&self, staged: &BTreeMap<String, Vec<u8>>) -> BTreeMap<String, Vec<u8>> {
+        let mut out = staged.clone();
+        out.retain(|name, _| !self.withholds(name));
+        out
     }
 }
 
@@ -761,7 +851,11 @@ fn build_manifest_bytes(existing: &[String], staged: &BTreeMap<String, Vec<u8>>)
         .unwrap_or_else(|_| br#"{"file-entries":{"content.json":{},"metadata.json":{}}}"#.to_vec())
 }
 
-fn update_manifest_bytes(raw: &[u8], staged: &BTreeMap<String, Vec<u8>>) -> Vec<u8> {
+fn update_manifest_bytes(
+    raw: &[u8],
+    staged: &BTreeMap<String, Vec<u8>>,
+    sealed: &Sealed,
+) -> Vec<u8> {
     let mut root = serde_json::from_slice::<serde_json::Value>(raw)
         .ok()
         .and_then(|v| v.as_object().cloned())
@@ -771,6 +865,7 @@ fn update_manifest_bytes(raw: &[u8], staged: &BTreeMap<String, Vec<u8>>) -> Vec<
         .and_then(serde_json::Value::as_object)
         .cloned()
         .unwrap_or_default();
+    file_entries.retain(|name, _| !sealed.withholds(name));
     for name in staged.keys() {
         file_entries
             .entry(name.clone())

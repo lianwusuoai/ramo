@@ -100,7 +100,10 @@ pub use image_crop::{ImageCrop, image_crop};
 pub use resources::{
     attachment_entry, attachment_name, display_image_at, display_image_bytes, topic_image_entry,
 };
+mod diagram;
+pub(crate) mod outer_look;
 mod outline_build;
+pub mod outside;
 mod palette;
 mod palette_table;
 pub use art_assets::{art_categories, art_items, art_svg};
@@ -1735,6 +1738,13 @@ static REGISTRY: &[CommandSpec] = &[
         run: pitch::layout,
     },
     CommandSpec {
+        id: "pitch.slideLevels",
+        title: "定主题自己那一页放几层下级：0 只有标题，1 是直接下级，2 再带上下一层；不给 levels 就恢复默认。跟着主题一起复制",
+        effect: Effect::Edit,
+        params: &[TOPIC, opt("levels", ParamKind::Index, "0 到 9")],
+        run: pitch::slide_levels,
+    },
+    CommandSpec {
         id: "pitch.summarySlide",
         title: "开启或关闭演说结尾总结页，省略 enabled 则切换",
         effect: Effect::View,
@@ -2627,7 +2637,7 @@ static REGISTRY: &[CommandSpec] = &[
     },
     CommandSpec {
         id: "kanban.open",
-        title: "打开或关闭看板：把画布上的任务按状态、优先级或标签分列，返回各列的卡片",
+        title: "打开或关闭看板：把画布上的任务按状态、优先级、标签或标记分列，返回各列的卡片",
         effect: Effect::View,
         params: &[
             SHEET,
@@ -2635,31 +2645,31 @@ static REGISTRY: &[CommandSpec] = &[
             opt(
                 "by",
                 ParamKind::Text,
-                "分列方式：status 状态、priority 优先级、label 标签，默认沿用上次或 status",
+                "分列方式：status 状态、priority 优先级、label 标签、marker 标记，默认沿用上次或 status",
             ),
         ],
         run: kanban::open,
     },
     CommandSpec {
         id: "kanban.move",
-        title: "把任务移到看板的另一列，也就是改它的状态、优先级或标签",
+        title: "把任务移到看板的另一列，也就是改它的状态、优先级、标签或标记",
         effect: Effect::Edit,
         params: &[
             TOPIC,
             req(
                 "column",
                 ParamKind::Text,
-                "状态 todo/doing/done/cancelled，优先级 1-9 或 none，或标签名",
+                "状态 todo/doing/done/cancelled，优先级 1-9 或 none，标签名，或标记的 ID",
             ),
             opt(
                 "by",
                 ParamKind::Text,
-                "status/priority/label，默认当前看板的分列方式",
+                "status/priority/label/marker，默认当前看板的分列方式",
             ),
             opt(
                 "from",
                 ParamKind::Text,
-                "按标签分列时，原来那一列的标签，会被换掉",
+                "按标签或标记分列时，原来那一列的标签或标记，会被换掉",
             ),
         ],
         run: kanban::shift,
@@ -2672,7 +2682,7 @@ static REGISTRY: &[CommandSpec] = &[
             SHEET,
             req("title", ParamKind::Text, "任务名称"),
             opt("column", ParamKind::Text, "放进哪一列，写法同 kanban.move"),
-            opt("by", ParamKind::Text, "status/priority/label"),
+            opt("by", ParamKind::Text, "status/priority/label/marker"),
             opt("parent", ParamKind::Topic, "挂在哪个主题下面"),
         ],
         run: kanban::add,
@@ -4321,6 +4331,118 @@ static REGISTRY: &[CommandSpec] = &[
         effect: Effect::Edit,
         params: &[TOPIC],
         run: filter::show_next,
+    },
+    CommandSpec {
+        id: "look.fromMap",
+        title: "从另一份导图拿画布风格和全部命名样式；keepOwn 为 true 时自己有的都不动，只补没有的",
+        effect: Effect::Edit,
+        params: &[
+            req("path", ParamKind::Path, "另一份 .xmind 的完整路径"),
+            opt("keepOwn", ParamKind::Bool, "只补自己没有的"),
+            SHEET,
+        ],
+        run: outer_look::from_map,
+    },
+    CommandSpec {
+        id: "look.follow",
+        title: "让画布一直跟着另一份导图的样子：马上更新，以后每次打开再更新。enabled 为 false 不再跟；不给 path 就按原来那份再更新一次",
+        effect: Effect::Edit,
+        params: &[
+            opt("path", ParamKind::Path, "另一份 .xmind 的完整路径"),
+            ENABLED,
+            SHEET,
+        ],
+        run: outer_look::follow,
+    },
+    CommandSpec {
+        id: "insert.diagram",
+        title: "用主题的下级画一张图放在主题上：venn 维恩图、onion 洋葱图、funnel 漏斗图、pyramid 金字塔。下级改了再运行一次就更新；kind 不给时沿用原来的",
+        effect: Effect::Edit,
+        params: &[
+            TOPIC,
+            opt("kind", ParamKind::Text, "venn、onion、funnel 或 pyramid"),
+        ],
+        run: diagram::insert,
+    },
+    CommandSpec {
+        id: "file.openUrl",
+        title: "从网址打开一份导图，另开一个标签页。下载来的当作没保存过的新导图，不会执行里面的任何东西",
+        effect: Effect::File,
+        params: &[req(
+            "url",
+            ParamKind::Text,
+            "http 或 https 网址，直接指向 .xmind 文件",
+        )],
+        run: outside::open_url,
+    },
+    CommandSpec {
+        id: "formula.outsideNames",
+        title: "列出另一份导图里能被公式引用的数：带数的主题、公式得数和主题属性",
+        effect: Effect::Query,
+        params: &[req("path", ParamKind::Path, "另一份 .xmind 的完整路径")],
+        run: outside::names,
+    },
+    CommandSpec {
+        id: "formula.outside",
+        title: "让这张画布的公式能用另一份导图里的一个数。数存进这份导图，那边改了要用 formula.refresh 更新；返回算式里的写法",
+        effect: Effect::Edit,
+        params: &[
+            req("path", ParamKind::Path, "另一份 .xmind 的完整路径"),
+            req(
+                "name",
+                ParamKind::Text,
+                "那边主题的名字，取属性写成 主题@属性",
+            ),
+            SHEET,
+        ],
+        run: outside::refer,
+    },
+    CommandSpec {
+        id: "formula.refresh",
+        title: "重新读取公式引用的别的导图，更新这张画布里的数；找不到的文件保留原来的数",
+        effect: Effect::Edit,
+        params: &[SHEET],
+        run: outside::refresh,
+    },
+    CommandSpec {
+        id: "insert.mapBranch",
+        title: "把另一份导图里的一支嵌进来，记住来源，以后能更新",
+        effect: Effect::Edit,
+        params: &[
+            TOPIC,
+            req("path", ParamKind::Path, "另一份 .xmind 的完整路径"),
+            opt(
+                "target",
+                ParamKind::Text,
+                "那边主题的 ID，默认第一张画布的中心主题",
+            ),
+        ],
+        run: outside::embed,
+    },
+    CommandSpec {
+        id: "branch.refreshEmbedded",
+        title: "把嵌进来的分支换成来源导图现在的样子，在这边改过的会被换掉；来源不在时不动",
+        effect: Effect::Edit,
+        params: &[opt("topic", ParamKind::Topic, "嵌进来的那个主题，默认全部")],
+        run: outside::refresh_embedded,
+    },
+    CommandSpec {
+        id: "topic.lock",
+        title: "给一个主题和它下面的全部内容单独加密码，只留标题看得见。忘了密码找不回来；以前存的版本和备份里还有没加密的内容",
+        effect: Effect::Edit,
+        params: &[
+            TOPIC,
+            req("password", ParamKind::Text, "密码"),
+            opt("hint", ParamKind::Text, "密码提示，别人也看得见"),
+        ],
+        run: outside::lock,
+    },
+    CommandSpec {
+        id: "topic.unlock",
+        title: "输入密码，把单独加密的主题放回来",
+        effect: Effect::Edit,
+        params: &[TOPIC, req("password", ParamKind::Text, "密码")],
+        run: outside::unlock,
     },
     CommandSpec {
         id: "view.foldToLevel",
@@ -6291,6 +6413,43 @@ static REGISTRY: &[CommandSpec] = &[
         run: element_style::map_compact,
     },
     CommandSpec {
+        id: "map.inlineMath",
+        title: "标题里用 $…$ 写的简单数学式显示成上下标、分数和符号，标题本身不改；默认关",
+        effect: Effect::Edit,
+        params: &[SHEET, ENABLED],
+        run: element_style::inline_math,
+    },
+    CommandSpec {
+        id: "topic.moveInfo",
+        title: "把主题上的一样信息移到另一个主题：标签、标记、笔记、链接、图片、任务或说明；copy 为 true 时留着原来的",
+        effect: Effect::Edit,
+        params: &[
+            TOPIC,
+            req("target", ParamKind::Topic, "移到哪个主题"),
+            req(
+                "what",
+                ParamKind::Text,
+                "labels、markers、note、link、image、task 或 details",
+            ),
+            opt("copy", ParamKind::Bool, "留着原来的"),
+        ],
+        run: element_style::move_info,
+    },
+    CommandSpec {
+        id: "note.background",
+        title: "给笔记设底色，写笔记和看笔记时都看得到；不给 value 就去掉",
+        effect: Effect::Edit,
+        params: &[TOPIC, opt("value", ParamKind::Text, "#RRGGBB")],
+        run: notes_ext::background,
+    },
+    CommandSpec {
+        id: "app.tutorial",
+        title: "打开或关闭分步教程：每一步在自己的导图里动手做，做对了自动进到下一步",
+        effect: Effect::View,
+        params: &[ENABLED],
+        run: window_pref_ext::tutorial,
+    },
+    CommandSpec {
         id: "map.texture",
         title: "设置或清除画布背景纹理（org.xmind.ui.background-texture：grid/dots/none）",
         effect: Effect::Edit,
@@ -7557,7 +7716,7 @@ static REGISTRY: &[CommandSpec] = &[
     },
     CommandSpec {
         id: "pitch.video",
-        title: "导出演说视频分镜包到指定路径",
+        title: "把演说录成视频：每页停几秒，画面和演说版 PDF 一样；.json 则写出分镜脚本",
         effect: Effect::File,
         params: &[
             req("path", ParamKind::Path, "输出文件路径"),
@@ -7568,6 +7727,11 @@ static REGISTRY: &[CommandSpec] = &[
                 "每页停留秒数 1–60，默认 4",
             ),
             opt("fps", ParamKind::Index, "帧率 1–60，默认 30"),
+            opt(
+                "h264",
+                ParamKind::Bool,
+                "电脑上有 ffmpeg 时编成 H.264，手机和网站都认；没有就用自带的封装",
+            ),
             OVERWRITE,
         ],
         run: tools_ext::pitch_video,
@@ -8148,7 +8312,7 @@ static REGISTRY: &[CommandSpec] = &[
     },
     CommandSpec {
         id: "window.tile",
-        title: "设置系统窗口填充/居中/平铺布局模式",
+        title: "把窗口摆到屏幕的一半、四分之一或正中间；reset 恢复默认大小",
         effect: Effect::View,
         params: &[opt(
             "mode",
@@ -9336,7 +9500,9 @@ fn file_open(session: &mut Session, args: &Args) -> Result<Value, CommandError> 
         return Err(CommandError::Unsaved);
     }
     let path = text(args, "path").unwrap_or_default();
-    session.replace_with(Session::open(Path::new(path))?);
+    let mut opened = Session::open(Path::new(path))?;
+    outer_look::refresh_opened(&mut opened);
+    session.replace_with(opened);
     session.remember_recent(Path::new(path));
     doc_stats(session, &Args::new())
 }

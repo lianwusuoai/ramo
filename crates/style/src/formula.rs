@@ -20,6 +20,8 @@ use std::collections::HashMap;
 
 pub const FORMULA: &str = "ramo.formula";
 pub const ALIAS: &str = "ramo.alias";
+/// 画布上记着的、从别的导图读来的数。`[预算!单价]` 在这里找。
+pub const OUTSIDE: &str = "ramo.outside";
 pub const MAX_LENGTH: usize = 500;
 
 /// 算不出来的原因。
@@ -437,6 +439,8 @@ struct Names<'a> {
     doc: &'a Document,
     aliases: HashMap<String, TopicKey>,
     titles: HashMap<String, Vec<TopicKey>>,
+    /// 别的导图里的数，名字小写。属性写成 `预算!单价@价格`。
+    outside: HashMap<String, Worth>,
 }
 
 impl<'a> Names<'a> {
@@ -445,6 +449,7 @@ impl<'a> Names<'a> {
             doc,
             aliases: HashMap::new(),
             titles: HashMap::new(),
+            outside: outside(doc, root),
         };
         for key in doc.walk(root) {
             let Some(topic) = doc.topic(key) else {
@@ -474,6 +479,89 @@ impl<'a> Names<'a> {
     fn children(&self, key: TopicKey) -> &'a [TopicKey] {
         self.doc.topic(key).map_or(&[], Topic::children)
     }
+}
+
+fn outside(doc: &Document, root: TopicKey) -> HashMap<String, Worth> {
+    let sheet = doc.sheet_of(root).and_then(|i| doc.sheets().get(i));
+    let content = sheet.and_then(|s| extension(&s.extra, OUTSIDE));
+    let values = content
+        .and_then(|c| c.get("values"))
+        .and_then(Value::as_array);
+    let one = |v: &Value| {
+        let number = |key: &str| v.get(key).and_then(Value::as_f64);
+        let worth = number("number")
+            .map(Worth::Number)
+            .or_else(|| number("day").map(Worth::Day))?;
+        Some((v.get("name")?.as_str()?.to_lowercase(), worth))
+    };
+    values.into_iter().flatten().filter_map(one).collect()
+}
+
+/// 标题里的名字和数：`单价：12` 是「单价」和 12，没有数时整个是名字。
+pub fn titled(title: &str) -> (&str, Option<f64>) {
+    let (name, _) = read_title(title);
+    match title_worth(title) {
+        Some(Worth::Number(n)) if !name.is_empty() => (name, Some(n)),
+        _ => (title, None),
+    }
+}
+
+/// 一份导图里能被别处引用的数：带数的主题、有公式的主题和主题的属性，每个名字取第一个。
+pub fn offers(doc: &Document, limit: usize) -> Vec<(String, Worth)> {
+    let mut out: Vec<(String, Worth)> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for sheet in doc.sheets() {
+        let done = results(doc, sheet.root);
+        for key in doc.walk(sheet.root) {
+            let Some(topic) = doc.topic(key) else {
+                continue;
+            };
+            let name = alias_of(&topic.extra).unwrap_or(read_title(topic.title_str()).0);
+            if name.is_empty() || name.contains(['[', ']', '【', '】', '@', '!', '！']) {
+                continue;
+            }
+            let own = match done.get(&key) {
+                Some(result) => result.clone().ok(),
+                None => title_worth(topic.title_str()),
+            };
+            let own = own.map(|w| (name.to_owned(), w));
+            let fields = fields::list(&topic.extra)
+                .filter_map(|(field, v)| Some((format!("{name}@{field}"), fields::worth(v)?)));
+            for (name, worth) in own.into_iter().chain(fields) {
+                if out.len() >= limit {
+                    return out;
+                }
+                if seen.insert(name.to_lowercase()) {
+                    out.push((name, worth));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// 按名字找 [`offers`] 里的一个数。公式算不出来时返回原因。
+pub fn look_up(doc: &Document, name: &str) -> Option<Result<Worth, Fault>> {
+    let (topic, field) = match name.split_once('@') {
+        Some((topic, field)) => (topic.trim(), Some(field.trim())),
+        None => (name.trim(), None),
+    };
+    doc.sheets().iter().find_map(|sheet| {
+        let names = Names::of(doc, sheet.root);
+        let wanted = topic.to_lowercase();
+        let own = names.aliases.get(&wanted).copied();
+        let mut all = own
+            .into_iter()
+            .chain(names.titles.get(&wanted).into_iter().flatten().copied());
+        if let Some(field) = field {
+            return all.find_map(|k| fields::worth_of(&doc.topic(k)?.extra, field).map(Ok));
+        }
+        let done = results(doc, sheet.root);
+        all.find_map(|k| match done.get(&k) {
+            Some(result) => Some(result.clone()),
+            None => title_worth(doc.topic(k)?.title_str()).map(Ok),
+        })
+    })
 }
 
 /// 在 `from` 的算式里写 `[name]`，指的是哪个主题。
@@ -528,11 +616,20 @@ impl Around<'_> {
 
 impl run::World for Around<'_> {
     fn topic(&self, name: &str) -> Result<Worth, Fault> {
+        if let Some(worth) = self.names.outside.get(&name.to_lowercase()) {
+            return Ok(*worth);
+        }
         self.value(self.named(name)?)
             .unwrap_or_else(|| Err(Fault::NoNumber(name.into())))
     }
 
     fn field(&self, topic: Option<&str>, name: &str) -> Result<Worth, Fault> {
+        if let Some(topic) = topic {
+            let outside = format!("{topic}@{name}").to_lowercase();
+            if let Some(worth) = self.names.outside.get(&outside) {
+                return Ok(*worth);
+            }
+        }
         let key = topic.map_or(Ok(self.key), |t| self.named(t))?;
         let topic = self.names.doc.topic(key);
         topic

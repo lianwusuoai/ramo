@@ -45,7 +45,7 @@ impl App {
             egui::Id::unique("label-drag"),
             egui::PopupAnchor::Pointer,
         )
-        .show(|ui| ui.label(text));
+        .show(|ui| ui.add(egui::Label::new(text).extend()));
         if ui.input(|i| i.pointer.any_released())
             && let Some(id) = target.map(|t| t.id.clone())
         {

@@ -222,7 +222,11 @@ fn marker_id(item: &Value) -> Option<&str> {
 }
 
 /// 给主题加一个内置标记；同组已有的标记被替换，位置不变。已经有这个标记时不变。
-fn put_marker(session: &mut Session, key: TopicKey, marker: &str) -> Result<bool, CommandError> {
+pub(super) fn put_marker(
+    session: &mut Session,
+    key: TopicKey,
+    marker: &str,
+) -> Result<bool, CommandError> {
     let group = known_marker(marker)?;
     let owner = Owner::Topic(key);
     let mut items = array_field(session, owner, "markers")?;
@@ -241,7 +245,7 @@ fn put_marker(session: &mut Session, key: TopicKey, marker: &str) -> Result<bool
     set_array(session, owner, "markers", items)
 }
 
-fn drop_markers(
+pub(super) fn drop_markers(
     session: &mut Session,
     key: TopicKey,
     which: impl Fn(&str) -> bool,

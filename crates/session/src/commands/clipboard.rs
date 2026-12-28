@@ -281,12 +281,48 @@ pub(super) fn paste(s: &mut Session, args: &Args) -> Result<Value, CommandError>
     }
     let mut ids: Vec<String> = Vec::new();
     for parent in parents {
-        ids.extend(paste_under(s, parent)?);
+        let new = paste_under(s, parent, None)?;
+        ids.extend(new.iter().map(|k| super::id_of(s, *k)));
     }
     Ok(json!({ "ids": ids }))
 }
 
-fn paste_under(s: &mut Session, parent: TopicKey) -> Result<Vec<String>, CommandError> {
+/// 从另一份导图拿一支过来，不动剪贴板。`strict` 时，指向这一支外面的链接算错误；
+/// 否则去掉这些链接，它们在这边没有意义。
+pub(super) fn bring(
+    s: &mut Session,
+    other: &Session,
+    source: TopicKey,
+    parent: TopicKey,
+    index: Option<usize>,
+    strict: bool,
+) -> Result<TopicKey, CommandError> {
+    let mut clip = snapshot_keys(other, vec![source], false)?;
+    if !strict {
+        for (_, topic) in &mut clip.nodes {
+            let target = topic.extra.get("href").and_then(Value::as_str);
+            let target = target.and_then(|h| h.strip_prefix("xmind:#"));
+            if target.is_some_and(|id| clip.external.contains(id)) {
+                topic.extra.shift_remove("href");
+            }
+        }
+        clip.external.clear();
+    }
+    let kept = s.topic_clipboard.replace(Arc::new(clip));
+    let done = paste_under(s, parent, index);
+    s.topic_clipboard = kept;
+    done?
+        .first()
+        .copied()
+        .ok_or_else(|| mm_model::ModelError::NoSuchTopic.into())
+}
+
+/// `index` 不给时放在最后。
+fn paste_under(
+    s: &mut Session,
+    parent: TopicKey,
+    index: Option<usize>,
+) -> Result<Vec<TopicKey>, CommandError> {
     let t = s
         .doc()
         .topic(parent)
@@ -299,7 +335,7 @@ fn paste_under(s: &mut Session, parent: TopicKey) -> Result<Vec<String>, Command
     if matches!(t.slot(),Slot::Aux(k) if k!="detached") {
         return Err(CommandError::BadArgs("不能向该附属主题粘贴".into()));
     }
-    let orig_len = t.children().len();
+    let at = index.unwrap_or(t.children().len());
     let was_folded = t.folded;
     let clip = s
         .topic_clipboard
@@ -323,10 +359,10 @@ fn paste_under(s: &mut Session, parent: TopicKey) -> Result<Vec<String>, Command
         s.apply(Op::Attach {
             topic: *key,
             parent,
-            index: orig_len + i,
+            index: at + i,
         })?;
     }
-    Ok(ids.iter().map(|k| super::id_of(s, *k)).collect())
+    Ok(ids)
 }
 
 /// 把快照物化为未接入文档的主题副本。返回根主题键与「旧 ID → 新 ID」重映射表

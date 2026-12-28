@@ -26,6 +26,8 @@ pub(crate) enum Purpose {
         topic: String,
         epoch: u64,
         revision: u64,
+        /// 不是链接，而是把那一支嵌进来。
+        embed: bool,
     },
     /// 看谁链接到了这个主题。
     Mentions { topic: String, title: String },
@@ -186,6 +188,9 @@ impl App {
             ui.set_width(560.0);
             let hint = match &view.purpose {
                 Purpose::Search => tr("在所有导图里搜标题、笔记、标签"),
+                Purpose::Link { embed: true, .. } => {
+                    tr("搜别的导图里的主题，选中就把它和下级嵌进来")
+                }
                 Purpose::Link { .. } => tr("搜要链接到的主题，选中就连上"),
                 Purpose::Mentions { .. } => "",
             };
@@ -354,6 +359,13 @@ impl App {
         }
         if let Some(hit) = chosen {
             match &view.purpose {
+                Purpose::Link {
+                    topic, embed: true, ..
+                } => {
+                    let path = hit.path.display().to_string();
+                    let args = json!({"topic": topic, "path": path, "target": hit.topic});
+                    self.run("insert.mapBranch", args);
+                }
                 Purpose::Link { topic, .. } => self.link_to_hit(topic, &hit),
                 _ if hit.path.as_os_str().is_empty() => {
                     self.unfold_to(&hit.topic);
@@ -418,10 +430,19 @@ impl App {
                 topic: id,
                 epoch: self.epoch,
                 revision: self.session.doc().revision(),
+                embed: false,
             }
         } else {
             Purpose::Mentions { topic: id, title }
         });
+    }
+
+    /// 挑别的导图里的一支，嵌到选中的主题下面。
+    pub(crate) fn open_embed(&mut self) {
+        self.open_map_links(true);
+        if let Some(Purpose::Link { embed, .. }) = &mut self.open_library {
+            *embed = true;
+        }
     }
 
     /// 把主题链接到选中的那一处：同一份导图里用主题链接，别的导图用导图链接。

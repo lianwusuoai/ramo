@@ -1359,3 +1359,27 @@ SVG 超过 1 MB，请换一个简单些的图形	SVG 超過 1 MB，請換一個�
 附件重名：{}	附件重名：{}	Duplicate attachment name: {}
 fonts 只能是 embed 或 outline，收到 {other}	fonts 只能是 embed 或 outline，收到 {other}	fonts must be embed or outline, got {other}
 这个主题没有收起的下级	這個主題沒有收起的下級	This topic has no folded subtopics
+请选另一个主题	請選另一個主題	Please choose a different topic
+这个主题上没有这样信息	這個主題上沒有這樣資訊	This topic has no such information
+那个主题已经有了，请先去掉那边的	那個主題已經有了，請先去掉那邊的	The other topic already has one. Remove it there first
+what 只能是 labels、markers、note、link、image、task 或 details	what 只能是 labels、markers、note、link、image、task 或 details	what must be labels, markers, note, link, image, task or details
+底色请写成 #RRGGBB	底色請寫成 #RRGGBB	Write the background colour as #RRGGBB
+levels 只能是 0 到 9	levels 只能是 0 到 9	levels must be 0 to 9
+kind 只能是 venn、onion、funnel 或 pyramid	kind 只能是 venn、onion、funnel 或 pyramid	kind must be venn, onion, funnel or pyramid
+这个主题已经有图片了，请先去掉图片，或换一个主题	這個主題已經有圖片了，請先去掉圖片，或換一個主題	This topic already has an image. Remove it or use another topic
+这种图要 {least} 到 {most} 个下级主题，现在有 {} 个	這種圖要 {least} 到 {most} 個下級主題，現在有 {} 個	This diagram needs {least} to {most} subtopics; there are {}
+没有在跟随，或者那份导图不在了	沒有在跟隨，或者那份導圖不在了	Not following a map, or that map is gone
+这就是当前的导图	這就是目前的導圖	This is the current map
+那份导图太大，读不了	那份導圖太大，讀不了	That map is too large to read
+那份导图加了密码，读不了	那份導圖加了密碼，讀不了	That map is password protected
+那份导图里没有叫「{item}」的数	那份導圖裡沒有叫「{item}」的數	That map has no value named “{item}”
+没有从别的导图嵌进来的分支	沒有從其他導圖嵌進來的分支	There are no branches embedded from other maps
+请先填密码	請先填密碼	Enter a password first
+这一支已经加密了	這一支已經加密了	This branch is already locked
+这个主题没有单独加密	這個主題沒有單獨加密	This topic is not locked
+加密的内容坏了，解不开	加密的內容壞了，解不開	The locked content is damaged and cannot be opened
+只有普通主题能单独加密，中心主题请用整份文件的密码	只有普通主題能單獨加密，中心主題請用整份檔案的密碼	Only ordinary topics can be locked. For the central topic, use a file password
+网站返回 {}，没有下载到文件	網站返回 {}，沒有下載到檔案	The site returned {}; no file was downloaded
+那份文件太大，打不开	那份檔案太大，打不開	That file is too large to open
+这个网址给的不是 .xmind 文件。请用能直接下载文件的网址	這個網址給的不是 .xmind 檔案。請用能直接下載檔案的網址	This address does not return an .xmind file. Use a direct download address
+这份导图加了密码，请先下载再打开	這份導圖加了密碼，請先下載再打開	This map is password protected. Download it first, then open it

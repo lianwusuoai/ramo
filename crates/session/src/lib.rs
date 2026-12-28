@@ -97,6 +97,8 @@ pub struct ViewState {
     focus: focus::FocusClock,
     pub status_bar: bool,
     pub beginner_mode: bool,
+    /// 分步教程开着。
+    pub tutorial: bool,
     pub overview: bool,
     pub smart_guideline: bool,
     /// 画布上显示哪些联系线：`all`、`selected`、`in`、`out`。
@@ -174,6 +176,7 @@ impl Default for ViewState {
             focus: focus::FocusClock::default(),
             status_bar: true,
             beginner_mode: false,
+            tutorial: false,
             overview: false,
             smart_guideline: true,
             rel_view: "all",
@@ -1400,6 +1403,7 @@ impl Session {
 
     pub(crate) fn add_tab(&mut self) {
         self.push_tab(self.new_blank());
+        self.dress_new();
     }
 
     /// 在最后加一个标签页并切过去。
@@ -1407,7 +1411,6 @@ impl Session {
         let tabs = self.take_tabs(tab);
         self.active = tabs.len();
         self.inactive = tabs;
-        self.dress_new();
         self.apply_default_zoom();
     }
 
@@ -1632,8 +1635,9 @@ impl Session {
         }
 
         // 阶段 3：全部落盘成功后统一更新内存状态。
-        for (index, path, package) in finalized {
+        for (index, path, mut package) in finalized {
             if let Some(tab) = self.tab_mut(index) {
+                package.keep_withheld(&tab.package, &tab.doc)?;
                 tab.package = package;
                 tab.remember_recent(&path);
                 tab.path = Some(path);
@@ -1652,6 +1656,11 @@ impl Session {
         } else {
             self.inactive.get_mut(index - 1)
         }
+    }
+
+    /// 整份导图写成带密码的文件内容，不落盘。
+    pub(crate) fn sealed(&self, password: &str) -> Result<Vec<u8>, CommandError> {
+        Ok(self.package.write_encrypted(&self.doc, password, None)?)
     }
 
     /// 保存到 `path`。返回是否真的写了磁盘。
@@ -1740,7 +1749,9 @@ impl Session {
                 return Err(CommandError::VerifyFailed);
             }
             commit(&bytes)?;
-            self.package = reopened.package;
+            let mut package = reopened.package;
+            package.keep_withheld(&self.package, &self.doc)?;
+            self.package = package;
         }
         self.remember_recent(path);
         self.keep_times(path);

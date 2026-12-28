@@ -166,6 +166,10 @@ fn linux(root: &Path) -> Result<()> {
         root.join("packaging/ramo.xml"),
         "usr/share/mime/packages/ramo.xml",
     )?;
+    put(
+        root.join("packaging/ramo.thumbnailer"),
+        "usr/share/thumbnailers/ramo.thumbnailer",
+    )?;
     put(root.join("LICENSE-MIT"), "usr/share/doc/ramo/copyright")?;
     for size in [32, 64, 128, 256, 512] {
         put(
@@ -306,6 +310,9 @@ mod tests {
         let kind = "application/vnd.xmind.workbook";
         assert!(desktop.contains(&format!("MimeType={kind};")));
         assert!(types.contains(kind) && app.contains(kind));
+        let small = include_str!("../../packaging/ramo.thumbnailer");
+        assert!(small.contains(&format!("MimeType={kind};")));
+        assert!(small.contains("/usr/lib/ramo/mm thumbnail"));
         assert!(deb_control("0.17", "amd64").ends_with('\n'));
     }
 

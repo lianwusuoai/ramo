@@ -11,6 +11,7 @@ const ACCENT: &str = "#4A86E8";
 /// 一页幻灯片。
 #[derive(Clone, Debug)]
 pub struct PitchPage {
+    pub topic: TopicKey,
     /// 是否封面（中心主题页）。
     pub cover: bool,
     /// 大标题（主题标题）。
@@ -19,6 +20,15 @@ pub struct PitchPage {
     pub breadcrumb: String,
     /// 子主题列表：`(层级, 标题)`，层级从 0 起。
     pub bullets: Vec<(usize, String)>,
+}
+
+/// 主题自己那一页放几层下级，存在这个扩展里：`{"levels": 0..=9}`。
+pub const SLIDE: &str = "ramo.slide";
+
+/// 单独定过这一页放几层下级时的层数，0 是只有标题。
+pub fn slide_levels(extra: &mm_model::Extra) -> Option<usize> {
+    let levels = mm_layout::numbers::extension(extra, SLIDE)?.get("levels")?;
+    levels.as_u64().map(|n| n.min(9) as usize)
 }
 
 /// 演说序列：先序遍历所有主题（含根），每主题一页。
@@ -36,9 +46,15 @@ pub fn pitch_pages_from(doc: &Document, root: TopicKey, sheet_root: TopicKey) ->
     let mut stack: Vec<(TopicKey, Vec<String>)> = vec![(root, Vec::new())];
     while let Some((key, ancestors)) = stack.pop() {
         let Some(t) = doc.topic(key) else { continue };
-        let bullets = collect_bullets(doc, key, 8);
+        // 一层对应 `max_depth` 为 0。
+        let bullets = match slide_levels(&t.extra) {
+            Some(0) => Vec::new(),
+            Some(n) => collect_bullets(doc, key, n - 1),
+            None => collect_bullets(doc, key, 8),
+        };
         let cover = key == sheet_root;
         slides.push(PitchPage {
+            topic: key,
             cover,
             title: t.title_str().to_string(),
             breadcrumb: if cover {
@@ -121,7 +137,7 @@ fn text_el(
 
 /// 一张幻灯片的 SVG（1280×720）。
 /// `background` 为画布背景色十六进制；`thumb_svg` 为导图缩略 SVG，
-/// 嵌入右半部分（外层 `<svg>` 会被剥壳成 group）。
+/// 缩放后放在右边的卡片里。
 pub fn pitch_page_svg(slide: &PitchPage, background: &str, thumb_svg: Option<&str>) -> String {
     const W: f32 = 1280.0;
     const H: f32 = 720.0;
@@ -205,31 +221,60 @@ pub fn pitch_page_svg(slide: &PitchPage, background: &str, thumb_svg: Option<&st
         }
     }
 
-    // 缩略图：把导图 SVG 嵌进来（剥掉外层 <svg> 声明，缩放到右半）。
+    // 缩略图：整张导图放进右边的卡片，太大就缩小，居中。
     if let Some(thumb) = thumb_svg
         && !slide.cover
+        && let Some(inner) = fit_svg(thumb, (720.0, 130.0), (500.0, 480.0))
     {
-        let inner = strip_svg_shell(thumb);
-        if !inner.is_empty() {
-            out.push_str(&format!(
-                "<g transform=\"translate(700,110)\"><rect x=\"0\" y=\"0\" width=\"540\" height=\"520\" rx=\"8\" fill=\"#FFFFFF\" stroke=\"#E1E3E6\" stroke-width=\"1\"/><g transform=\"translate(20,20) scale(0.30)\">{inner}</g></g>"
-            ));
-        }
+        out.push_str(&format!(
+            "<rect x=\"700\" y=\"110\" width=\"540\" height=\"520\" rx=\"8\" fill=\"#FFFFFF\" stroke=\"#E1E3E6\" stroke-width=\"1\"/>{inner}"
+        ));
     }
     out.push_str("</svg>");
     out
 }
 
-/// 剥掉 `<svg ...>` / `</svg>` 外壳与 XML 声明，取内容片段。
-fn strip_svg_shell(svg: &str) -> String {
-    let mut body = svg;
-    if let Some(start) = body.find("<svg")
-        && let Some(open_end) = body[start..].find('>')
-    {
-        body = &body[start + open_end + 1..];
+/// 把一张 SVG 放进 `at` 起、`room` 大的地方：只缩小不放大，居中，字体等属性照旧。
+fn fit_svg(svg: &str, at: (f32, f32), room: (f32, f32)) -> Option<String> {
+    let start = svg.find("<svg")?;
+    let end = start + svg[start..].find('>')?;
+    let (tag, rest) = (&svg[start..end], &svg[end..]);
+    let attr = |name: &str| {
+        let from = tag.find(&format!(" {name}=\""))? + name.len() + 3;
+        tag[from..].split('"').next()
+    };
+    let view = attr("viewBox")?;
+    let mut sides = view.split_whitespace().skip(2).map(str::parse::<f32>);
+    let (w, h) = (sides.next()?.ok()?, sides.next()?.ok()?);
+    if !(w > 0.0 && h > 0.0) {
+        return None;
     }
-    if let Some(end) = body.rfind("</svg>") {
-        body = &body[..end];
+    let scale = (room.0 / w).min(room.1 / h).min(1.0);
+    let (wide, tall) = (w * scale, h * scale);
+    let (x, y) = (at.0 + (room.0 - wide) / 2.0, at.1 + (room.1 - tall) / 2.0);
+    let font = attr("font-family").map_or(String::new(), |f| format!(" font-family=\"{f}\""));
+    Some(format!(
+        "<svg x=\"{x:.1}\" y=\"{y:.1}\" width=\"{wide:.1}\" height=\"{tall:.1}\" viewBox=\"{view}\"{font}{rest}"
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fit_svg;
+
+    #[test]
+    fn the_map_fills_its_card_whatever_its_size() {
+        let fit = |w: u32, h: u32| {
+            let map =
+                format!("<svg width=\"1\" viewBox=\"0 0 {w} {h}\" font-family=\"a\"><g/></svg>");
+            fit_svg(&map, (720.0, 130.0), (500.0, 480.0)).unwrap()
+        };
+        assert_eq!(
+            fit(5000, 1000),
+            "<svg x=\"720.0\" y=\"320.0\" width=\"500.0\" height=\"100.0\" \
+             viewBox=\"0 0 5000 1000\" font-family=\"a\"><g/></svg>"
+        );
+        assert!(fit(100, 80).starts_with("<svg x=\"920.0\" y=\"330.0\" width=\"100.0\""));
+        assert!(fit_svg("不是图", (0.0, 0.0), (1.0, 1.0)).is_none());
     }
-    body.trim().to_string()
 }

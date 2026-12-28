@@ -127,10 +127,6 @@ const EXPERIMENTAL: &[(&str, &str)] = &[
         "实验：抓取网页需要联网；画面上显示预览图，网页和视频用浏览器打开，不在画布里播放",
     ),
     ("audio.", "实验：点录音图标用系统播放器播放，窗口里不能录音"),
-    (
-        "pitch.video",
-        "实验：只验证过文件结构，没有生成可播放的视频画面",
-    ),
     ("tools.mergeFiles", "实验：有实现，规则覆盖面有限"),
     ("tools.dataMasking", "实验：有实现，规则覆盖面有限"),
 ];
@@ -143,7 +139,6 @@ const FIELD_ONLY: &[&str] = &[
     "pref.autoOpenAgent",
     "pref.toolbarEffect",
     "pref.watermark",
-    "window.tile",
 ];
 
 /// 命令的档位和给用户看的说明；正式命令的说明为空。

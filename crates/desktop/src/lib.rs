@@ -28,6 +28,7 @@ mod library;
 mod link_check;
 mod links;
 mod measure;
+mod tutorial;
 mod variant_window;
 pub use measure::EguiMeasurer;
 pub use recording::Stop;
@@ -132,6 +133,7 @@ pub enum Action {
     OpenRecent,
     SearchMaps,
     LinkMap,
+    EmbedBranch,
     CheckMapLinks,
     Mentions,
     StartReview,
@@ -800,6 +802,9 @@ pub struct App {
     trail: organize_window::Trail,
     growth_export: growth_window::GrowthExport,
     open_library: Option<library::Purpose>,
+    tutorial: tutorial::Tutorial,
+    /// 等着照做的窗口摆法。
+    tile: Option<String>,
     /// 文件打开后要跳到的主题。
     after_open: Option<(PathBuf, String)>,
     updates: Option<system_setup::UpdateCheck>,
@@ -820,6 +825,15 @@ pub struct App {
 impl Default for App {
     fn default() -> Self {
         Self::new(Session::blank(), Box::new(SystemDialogs))
+    }
+}
+
+/// 底色上看得清的字色。
+fn readable_on(c: mm_layout::Color) -> egui::Color32 {
+    let light = u32::from(c.r) * 299 + u32::from(c.g) * 587 + u32::from(c.b) * 114;
+    match light > 140_000 {
+        true => egui::Color32::from_gray(25),
+        false => egui::Color32::from_gray(245),
     }
 }
 
@@ -949,6 +963,8 @@ impl App {
             trail: Default::default(),
             growth_export: Default::default(),
             open_library: None,
+            tutorial: Default::default(),
+            tile: None,
             after_open: None,
             updates: None,
             new_version: None,
@@ -1271,7 +1287,7 @@ impl App {
         if id == "file.closeWindow" {
             return self.close_current(args);
         }
-        if id == "file.reopenClosed" {
+        if matches!(id, "file.reopenClosed" | "file.openUrl") {
             if self.pending.is_some() || self.is_editing() || self.rename.is_some() {
                 return Err(mm_session::CommandError::BadArgs(tr("请先结束编辑").into()));
             }
@@ -2604,6 +2620,7 @@ impl App {
             Action::CheckUpdates => self.check_updates(),
             Action::SearchMaps => self.open_library = Some(library::Purpose::Search),
             Action::CheckMapLinks => self.start_check(None),
+            Action::EmbedBranch => self.open_embed(),
             Action::LinkMap | Action::Mentions => self.open_map_links(action == Action::LinkMap),
             Action::StartReview | Action::SpacedReview => {
                 self.start_review(action == Action::SpacedReview)
@@ -3140,6 +3157,11 @@ impl App {
         self.session.set_agent_origin(true);
         let run_res = self.run_window(id, args);
         self.session.set_agent_origin(false);
+        if id == "window.tile" {
+            let done = self.session.run(id, args)?;
+            self.tile = done["mode"].as_str().map(str::to_owned);
+            return Ok(done);
+        }
         if id == "ai.agent.review" {
             self.review = None;
         }
@@ -3331,6 +3353,8 @@ impl App {
         self.spelling_window(&ctx);
         self.receive_updates(&ctx);
         self.help_window(&ctx);
+        self.tutorial_window(&ctx);
+        self.place_window(&ctx);
         self.receive_growth_export();
         self.finish_jump();
         self.library_window(&ctx);
@@ -4258,6 +4282,52 @@ impl App {
             self.select_one(chosen);
         }
     }
+    /// `window.tile` 选好的摆法，照着摆一次窗口。
+    fn place_window(&mut self, ctx: &egui::Context) {
+        let Some(mode) = self.tile.take() else {
+            return;
+        };
+        if mode.starts_with("fullScreen") {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
+            return;
+        }
+        let screen = ctx.input(|i| i.viewport().monitor_size);
+        let Some(screen) = screen.filter(|s| s.x > 200.0 && s.y > 200.0) else {
+            self.status = Some(tr("系统没有告诉屏幕多大，请自己拖窗口").into());
+            return;
+        };
+        ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+        if mode == "fill" {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
+            return;
+        }
+        let half = |on: bool| if on { 0.5 } else { 1.0 };
+        let (w, h) = match mode.as_str() {
+            "center" | "reset" => (0.7, 0.8),
+            m => (
+                half(m.to_lowercase().contains("left") || m.to_lowercase().contains("right")),
+                half(m.starts_with("top") || m.starts_with("bottom")),
+            ),
+        };
+        let size = egui::vec2(screen.x * w, screen.y * h);
+        let room = screen - size;
+        let lower = mode.to_lowercase();
+        let at = match mode.as_str() {
+            "center" | "reset" => room * 0.5,
+            _ => egui::vec2(
+                if lower.contains("right") { room.x } else { 0.0 },
+                if lower.starts_with("bottom") {
+                    room.y
+                } else {
+                    0.0
+                },
+            ),
+        };
+        ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(false));
+        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+        ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(at.to_pos2()));
+    }
+
     fn notes_panel(&mut self, ui: &mut egui::Ui) {
         ui.heading(tr("笔记"));
         let mut filter = self.session.view().note_filter.clone();
@@ -4284,6 +4354,14 @@ impl App {
                     listed_title(r.topic.title_str()),
                     r.content.unwrap_or(tr("该笔记没有纯文本预览"))
                 );
+                let key = self.session.doc().find(&r.topic.id);
+                let color = key.and_then(|k| self.session.note_color(k));
+                let label = match color {
+                    Some(c) => egui::RichText::new(label)
+                        .background_color(egui::Color32::from_rgb(c.r, c.g, c.b))
+                        .color(readable_on(c)),
+                    None => egui::RichText::new(label),
+                };
                 if ui
                     .selectable_label(self.selected.as_deref() == Some(&r.topic.id), label)
                     .clicked()
@@ -4915,9 +4993,36 @@ impl App {
         };
         let mut save = false;
         let mut cancel = false;
+        let (mut paper, mut ground) = (None, None);
 
         egui::Modal::new(egui::Id::unique("note_draft")).show(ctx, |ui| {
             let heading_resp = ui.heading(tr("主题笔记"));
+            // 每次改一处：样式和底色都只看当前光标在哪一行。
+            let mut styled = None;
+            ui.horizontal(|ui| {
+                for (name, style) in note_code::STYLES {
+                    if ui.small_button(tr(name)).clicked() {
+                        styled = Some(*style);
+                    }
+                }
+                ui.separator();
+                let key = self.session.doc().find(&topic);
+                let now = key.and_then(|k| self.session.note_color(k));
+                let label = ui.label(tr("底色"));
+                let mut rgb = now.map_or([255, 255, 255], |c| [c.r, c.g, c.b]);
+                if ui
+                    .color_edit_button_srgb(&mut rgb)
+                    .labelled_by(label.id)
+                    .changed()
+                {
+                    let [r, g, b] = rgb;
+                    paper = Some(json!(format!("#{r:02x}{g:02x}{b:02x}")));
+                }
+                if now.is_some() && ui.small_button(tr("去掉底色")).clicked() {
+                    paper = Some(serde_json::Value::Null);
+                }
+                ground = now;
+            });
             if let Some(msg) = &self.status {
                 ui.label(msg);
             }
@@ -4927,7 +5032,13 @@ impl App {
                 .map(|r| r.primary.index.0);
             let wrong = self.spelling.wrong(&self.session, &new_text, caret);
             let font = egui::TextStyle::Body.resolve(ui.style());
-            let color = ui.visuals().widgets.inactive.text_color();
+            let color = match ground {
+                Some(c) => readable_on(c),
+                None => ui.visuals().widgets.inactive.text_color(),
+            };
+            if let Some(style) = styled {
+                note_code::put(&mut new_text, caret, style);
+            }
             let mut layouter = |ui: &egui::Ui, buffer: &dyn egui::TextBuffer, width: f32| {
                 // 这一帧刚打的字还没查过，位置可能对不上，先按没有错字排。
                 let marks = if spelling::fits(buffer.as_str(), &wrong) {
@@ -4939,12 +5050,16 @@ impl App {
                 note_code::format(&mut job);
                 ui.painter().layout_job(job)
             };
-            let shown = egui::TextEdit::multiline(&mut new_text)
+            let edit = egui::TextEdit::multiline(&mut new_text)
                 .id(id)
                 .desired_rows(6)
                 .desired_width(400.0)
-                .layouter(&mut layouter)
-                .show(ui);
+                .layouter(&mut layouter);
+            let edit = match ground {
+                Some(c) => edit.background_color(egui::Color32::from_rgb(c.r, c.g, c.b)),
+                None => edit,
+            };
+            let shown = edit.show(ui);
             let response = shown.response.response.labelled_by(heading_resp.id);
             if let Some(picked) = self.spelling.menu(
                 &self.session,
@@ -4975,6 +5090,13 @@ impl App {
             });
         });
 
+        if let Some(value) = paper {
+            let mut args = json!({ "topic": topic });
+            if value.is_string() {
+                args["value"] = value;
+            }
+            self.run("note.background", args);
+        }
         // Esc 取消
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             cancel = true;

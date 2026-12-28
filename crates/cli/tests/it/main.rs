@@ -578,3 +578,26 @@ fn version_flag_prints_the_same_version_as_the_app() {
         );
     }
 }
+
+#[test]
+fn a_file_manager_gets_a_thumbnail() {
+    let dir = TempDir::new("thumbnail");
+    let map = dir.path("a.xmind");
+    write_document(&map, "根", "下级");
+    let out = dir.path("a.png");
+    let done = mm(&["thumbnail", &map, &out]);
+    assert!(done.status.success(), "{done:?}");
+    assert!(std::fs::read(&out).unwrap().starts_with(b"\x89PNG"));
+    assert!(!mm(&["thumbnail", &map, &out]).status.success());
+    assert!(
+        mm(&["thumbnail", &map, &out, "--overwrite"])
+            .status
+            .success()
+    );
+    std::fs::write(&map, "不是导图").unwrap();
+    assert!(
+        !mm(&["thumbnail", &map, &out, "--overwrite"])
+            .status
+            .success()
+    );
+}

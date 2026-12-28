@@ -27,6 +27,8 @@ mod only;
 pub use grid::{GridLine, PlacedGrid};
 pub use mm_style::grid::{GRID, Grid, MAX_COLUMNS, MAX_ROWS};
 pub use only::Only;
+/// 单独加了密码的一支，内容见 `topic.lock`。
+pub const LOCKED: &str = "ramo.locked";
 mod table;
 pub(crate) use engine::spacing;
 pub use table::{CellKind, CellStyle, TableCell};
@@ -50,7 +52,8 @@ use mm_model::{Document, TopicKey};
 pub use mm_style::{
     Align, Color, ElementStyle, FillPattern, Glyph, Kind, LineClass, LinePattern, Shape,
     SheetStyles, TextCase, TopicStyle, builtin_theme, compact, conditions, custom_shape, dates,
-    decide, fields, formula, labels, levels, numbers, resolve, rules, textmatch, variants,
+    decide, fields, formula, inline_math, labels, levels, numbers, resolve, rules, textmatch,
+    variants,
 };
 pub use tidy::LABEL_FONT;
 

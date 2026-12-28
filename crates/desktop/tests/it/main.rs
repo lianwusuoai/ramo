@@ -5407,6 +5407,7 @@ mod title_format;
 mod variants;
 mod views;
 
+mod outside;
 mod pictures;
 mod pitch;
 

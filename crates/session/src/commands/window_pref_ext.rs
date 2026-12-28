@@ -39,6 +39,13 @@ const WEEK_STARTS: &[&str] = &[
     "saturday",
 ];
 
+/// `app.tutorial`：分步教程开着没有。
+pub(super) fn tutorial(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
+    let enabled = flag(args, "enabled").unwrap_or(!session.view.tutorial);
+    session.view.tutorial = enabled;
+    Ok(json!({ "enabled": enabled }))
+}
+
 /// 1. `window.tile`：设置系统窗口平铺/居中/填充布局模式。
 pub(super) fn window_tile(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
     let mode = text(args, "mode").unwrap_or("fill");

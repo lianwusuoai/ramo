@@ -188,6 +188,13 @@ pub(crate) fn measure(
         .sheet_of(root)
         .map(|i| mm_style::fields::Display::of(&doc.sheets()[i].extra))
         .unwrap_or_default();
+    let math = doc.sheet_of(root).is_some_and(|i| {
+        let on = mm_style::numbers::extension(
+            &doc.sheets()[i].extra,
+            mm_style::inline_math::INLINE_MATH,
+        );
+        on.and_then(|c| c.get("on")?.as_bool()) == Some(true)
+    });
     // 花费和工时：没人填过就不合计。
     let currency = doc
         .sheet_of(root)
@@ -319,7 +326,14 @@ pub(crate) fn measure(
             None => mm_style::numbers::width_range(&topic.extra),
         };
         // 富文本：attributedTitle 段数组，逐段量字，段自己写的字体样式优先。
-        let spans_in = title_spans(topic, &style);
+        let mut spans_in = title_spans(topic, &style);
+        if math {
+            for span in &mut spans_in {
+                if let Some(shown) = mm_style::inline_math::render(&span.text) {
+                    span.text = shown;
+                }
+            }
+        }
         // 编号：父主题的 attached 子主题按 pattern 分开计数（05 §12）。
         // 节点只有 parent 存在时才可能是 attached 子主题（自由分支 parent 为 None）。
         let numbering_text = parent.and_then(|p| {
@@ -382,6 +396,16 @@ pub(crate) fn measure(
             (Some(answer), Some(rest)) => Some(format!("{answer} · {rest}")),
             (answer, rest) => answer.or(rest),
         };
+        // 单独加密的一支只看得见标题，这里说明里面还有几个主题。
+        let locked = mm_style::numbers::extension(&topic.extra, crate::LOCKED);
+        let task_info = locked
+            .map(|c| {
+                format!(
+                    "•••• {}",
+                    c.get("topics").and_then(|n| n.as_u64()).unwrap_or(1)
+                )
+            })
+            .or(task_info);
         let task_info = match (mm_style::variants::line(&topic.extra), task_info) {
             (Some(variant), Some(rest)) => Some(format!("{variant} · {rest}")),
             (variant, rest) => variant.or(rest),
@@ -475,7 +499,13 @@ pub(crate) fn measure(
             crate::Size { w: 0., h: 0. }
         } else if spans_in.is_empty() {
             // 大小写变换只改显示：变换后的文字作为显示文字参与量宽和绘制。
-            let cased = style.text_case.apply(topic.title_str());
+            let shown = math
+                .then(|| mm_style::inline_math::render(topic.title_str()))
+                .flatten();
+            let cased = match shown {
+                Some(shown) => style.text_case.apply(&shown).into_owned().into(),
+                None => style.text_case.apply(topic.title_str()),
+            };
             if let std::borrow::Cow::Owned(display) = &cased {
                 wrapped_title = Some(display.clone());
             }

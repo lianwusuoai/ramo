@@ -1,0 +1,4 @@
+[Thumbnailer Entry]
+TryExec=/usr/lib/ramo/mm
+Exec=/usr/lib/ramo/mm thumbnail %i %o --overwrite
+MimeType=application/vnd.xmind.workbook;

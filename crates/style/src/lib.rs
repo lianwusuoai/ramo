@@ -21,6 +21,7 @@ mod fallback;
 pub mod fields;
 pub mod formula;
 pub mod grid;
+pub mod inline_math;
 pub mod labels;
 pub mod levels;
 pub mod numbers;

@@ -25,6 +25,7 @@ fn column_name(by: &str, id: &str) -> String {
         ("status", _) => tr("已取消").into(),
         ("priority", "none") => tr("没有优先级").into(),
         ("priority", n) => message("优先级 {}", &[&n]),
+        ("marker", "none") => tr("没有标记").into(),
         (_, "none") => tr("没有标签").into(),
         (_, label) => label.to_owned(),
     }
@@ -77,6 +78,7 @@ impl App {
                         ("status", tr("状态")),
                         ("priority", tr("优先级")),
                         ("label", tr("标签")),
+                        ("marker", tr("标记")),
                     ];
                     regroup = theme::segmented(ui, Some(by), &choices);
                     ui.weak(tr("拖动卡片换列，双击在导图里找到它"));
@@ -116,7 +118,15 @@ impl App {
                             );
                             let ui = &mut inside;
                             ui.horizontal(|ui| {
-                                ui.strong(&name);
+                                if by == "marker" && id != "none" {
+                                    // 标记没有名字，直接画出来。
+                                    let (at, seen) =
+                                        ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
+                                    crate::canvas::paint_marker(ui.painter(), at.min, 20.0, id);
+                                    seen.on_hover_text(id);
+                                } else {
+                                    ui.strong(&name);
+                                }
                                 ui.weak(cards.len().to_string());
                                 if !editable {
                                     return;

@@ -24,6 +24,7 @@ fn open_filter(id: &str) -> Option<(&'static str, &'static [&'static str])> {
             (tr("图片"), &["png", "jpg", "jpeg", "svg", "gif", "webp"])
         }
         "style.shapeSvg" => ("SVG", &["svg"]),
+        "look.fromMap" | "look.follow" => ("Xmind", &["xmind"]),
         "insert.audioNote" => (tr("音频"), &["m4a", "mp3", "wav", "aac", "ogg", "webm"]),
         "insert.attachment" | "insert.fileLink" => (tr("任意文件"), &[]),
         "file.previewMarkdown" => ("Markdown", &["md", "markdown"]),
@@ -62,6 +63,7 @@ fn save_target(id: &str, format: Option<&str>) -> Option<(String, String)> {
     let ext = match id {
         "file.export.svg" => "svg".to_string(),
         "export.pdf" => "pdf".to_string(),
+        "pitch.video" => "mp4".to_string(),
         "export.csv" => "csv".to_string(),
         "export.org" => "org".to_string(),
         "export.plain" => "txt".to_string(),
@@ -122,6 +124,7 @@ fn form_first(id: &str) -> bool {
             | "file.securityPrompt"
             | "view.filter"
             | "map.watermark"
+            | "insert.diagram"
             | "export.embedCode"
             | "numbers.set"
             | "numbers.display"
@@ -275,6 +278,21 @@ fn choices(id: &str, param: &str) -> Option<&'static [(&'static str, &'static st
         ("map.watermark", "density") => {
             &[("sparse", "稀疏"), ("normal", "普通"), ("dense", "密集")]
         }
+        ("topic.moveInfo", "what") => &[
+            ("labels", "标签"),
+            ("markers", "标记"),
+            ("note", "笔记"),
+            ("link", "链接"),
+            ("image", "图片"),
+            ("task", "任务"),
+            ("details", "说明"),
+        ],
+        ("insert.diagram", "kind") => &[
+            ("venn", "维恩图"),
+            ("onion", "洋葱图"),
+            ("funnel", "漏斗图"),
+            ("pyramid", "金字塔"),
+        ],
         ("map.backgroundImage", "fit") => &[
             ("cover", "铺满"),
             ("contain", "整张显示"),
@@ -513,6 +531,13 @@ fn field_name(param: &ParamSpec) -> &'static str {
         "rotation" => tr("旋转角度"),
         "density" => tr("疏密"),
         "words" => tr("盖住的词"),
+        "what" => tr("移哪一样"),
+        "copy" => tr("留着原来的"),
+        "keepOwn" => tr("自己有的都不动，只补没有的"),
+        "h264" => tr("用 ffmpeg 编成手机也能放的格式"),
+        "secondsPerSlide" => tr("每页停几秒"),
+        "password" => tr("密码"),
+        "hint" => tr("密码提示"),
         "fonts" => tr("文字"),
         "attachments" => tr("装进附件"),
         "discardFormatting" => tr("丢掉格式"),
@@ -1581,6 +1606,7 @@ impl App {
                                 egui::TextEdit::multiline(&mut field.text).desired_rows(3)
                             } else {
                                 egui::TextEdit::singleline(&mut field.text)
+                                    .password(field.spec.name == "password")
                             };
                             ui.add(
                                 edit.hint_text(if crate::i18n::source_language() {

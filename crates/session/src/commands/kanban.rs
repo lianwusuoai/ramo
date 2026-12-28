@@ -1,4 +1,4 @@
-//! 看板：把一张画布上的任务按状态、优先级或标签分成几列，拖一下就改。
+//! 看板：把一张画布上的任务按状态、优先级、标签或标记分成几列，拖一下就改。
 //!
 //! 看板不存任何自己的数据，列是从任务和标签现算的，所以在 Xmind 里打开也是同一份任务。
 
@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 
 /// 没有优先级、没有标签的那一列。
 const NONE: &str = "none";
-const GROUPS: &[&str] = &["status", "priority", "label"];
+const GROUPS: &[&str] = &["status", "priority", "label", "marker"];
 
 fn group(session: &Session, args: &Args) -> Result<&'static str, CommandError> {
     let Some(by) = text(args, "by") else {
@@ -57,6 +57,13 @@ fn labels(session: &Session, key: TopicKey) -> Vec<String> {
         .collect()
 }
 
+fn markers(session: &Session, key: TopicKey) -> Vec<String> {
+    let topic = session.doc().topic(key);
+    let list = topic.and_then(|t| t.extra.get("markers")?.as_array());
+    let ids = list.into_iter().flatten().filter_map(|m| m.get("markerId"));
+    ids.filter_map(Value::as_str).map(str::to_owned).collect()
+}
+
 /// `kanban.open`：打开或关闭看板，返回各列和卡片。
 pub(super) fn open(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
     let page = sheet(session, args)?;
@@ -80,8 +87,11 @@ pub(super) fn open(session: &mut Session, args: &Args) -> Result<Value, CommandE
         };
         // 写法不认识的任务不显示，也就不会被改到。
         let task = read_task_content(session, key).ok().flatten();
-        let own = labels(session, key);
-        if task.is_none() && (by != "label" || own.is_empty()) {
+        let own = match by {
+            "marker" => markers(session, key),
+            _ => labels(session, key),
+        };
+        if task.is_none() && (!matches!(by, "label" | "marker") || own.is_empty()) {
             continue;
         }
         let task = task.unwrap_or_default();
@@ -135,7 +145,7 @@ pub(super) fn open(session: &mut Session, args: &Args) -> Result<Value, CommandE
     }))
 }
 
-/// 把主题放进某一列。`from` 是原来的标签，只在按标签分列时用。
+/// 把主题放进某一列。`from` 是原来的标签，只在按标签或标记分列时用。
 fn place(
     session: &mut Session,
     key: TopicKey,
@@ -143,6 +153,18 @@ fn place(
     column: &str,
     from: Option<&str>,
 ) -> Result<(), CommandError> {
+    if by == "marker" {
+        use super::elements::{drop_markers, put_marker};
+        if let Some(from) = from {
+            drop_markers(session, key, |id| id == from)?;
+        } else if column == NONE {
+            drop_markers(session, key, |_| true)?;
+        }
+        if column != NONE {
+            put_marker(session, key, column)?;
+        }
+        return Ok(());
+    }
     if by == "label" {
         let mut list = array_field(session, Owner::Topic(key), "labels")?;
         if let Some(from) = from {

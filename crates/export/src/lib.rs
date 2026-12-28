@@ -6,6 +6,7 @@
 
 mod adorn;
 mod bg_remove;
+mod diagram;
 mod fonts;
 mod gantt;
 mod gantt_web;
@@ -15,6 +16,7 @@ mod vector_pdf;
 mod video;
 pub use adorn::{Adornments, adorn_sheet};
 pub use bg_remove::{ImageInfo, decode_image_info, remove_image_background};
+pub use diagram::{DiagramKind, DiagramPart, diagram_svg};
 pub use fonts::FontMeasurer;
 pub use gantt::{
     GanttScale, GanttTask, GanttWords, gantt_civil_from_days, render_gantt_svg, resolve_gantt_scale,
@@ -23,6 +25,7 @@ pub use gantt_web::gantt_web_page;
 pub use mm_layout::{LegendDraw, LegendEntry, LegendRow, legend_entries};
 pub use movie::{
     Movie, MovieError, MovieFormat, MovieInput, find_ffmpeg, growth_movie, shrink_image,
+    slides_movie,
 };
 pub use raster::{
     Raster, RasterFormat, RasterOptions, framed_svg, image_natural_size, outline_svg, parse_svg,
@@ -56,7 +59,7 @@ pub use pdf::{
 };
 pub use pdf_links::{DrawnSheet, PdfLink, PdfPage, PdfTarget, linked_pages};
 pub use picture::{Cropped, crop_image, image_tone};
-pub use pitch::{PitchPage, pitch_page_svg, pitch_pages, pitch_pages_from};
+pub use pitch::{PitchPage, SLIDE, pitch_page_svg, pitch_pages, pitch_pages_from, slide_levels};
 pub use svg_shape::svg_shape;
 pub use textbundle::{TEXTBUNDLE_INFO, textpack, textpack_with_assets};
 pub use tree::TextExport;

@@ -29,6 +29,7 @@ mm：无界面的导图工具
   mm outline <文件> [--sheet N]     打印大纲
   mm roundtrip <文件>               检查重写之后内容是否完全保留
   mm render <文件> <输出.svg> [--sheet N] [--overwrite]
+  mm thumbnail <文件> <输出.png> [--overwrite]   导图的缩略图，Linux 的文件管理器用它
   mm commands [--json]              列出全部命令
   mm run [<文件>] [选项] -c '<命令> <JSON 参数>' ...
       不给文件时从空白文档开始。
@@ -110,6 +111,7 @@ pub fn main() -> ExitCode {
         Some("outline") => outline(&args[1..]),
         Some("roundtrip") => roundtrip(&args[1..]),
         Some("render") => render(&args[1..]),
+        Some("thumbnail") => thumbnail(&args[1..]),
         Some("commands") => list_commands(&args[1..]),
         Some("run") => run(&args[1..]),
         Some("mcp") => mcp(&args[1..]),
@@ -397,6 +399,21 @@ fn render(args: &[String]) -> Result<bool, String> {
             result["skippedTopics"]
         );
     }
+    Ok(true)
+}
+
+/// 文件管理器给每个文件都调一次，画不出来就报错，由它换成普通图标。
+fn thumbnail(args: &[String]) -> Result<bool, String> {
+    let (positional, options) = split_args(args, &[])?;
+    let [path, output] = positional.as_slice() else {
+        return Err("用法：mm thumbnail <文件> <输出.png> [--overwrite]".into());
+    };
+    if Path::new(output).exists() && !has(&options, "--overwrite") {
+        return Err(format!("{output} 已存在；确认覆盖请加 --overwrite"));
+    }
+    let picture = commands::map_cover(Path::new(path))
+        .ok_or("这份文件画不出缩略图：可能加了密码、太大，或者不是导图")?;
+    std::fs::write(output, picture).map_err(|e| format!("{output}：{e}"))?;
     Ok(true)
 }
 

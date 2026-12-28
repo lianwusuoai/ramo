@@ -96,13 +96,22 @@ fn parse_url(url: &str) -> Result<(bool, String, u16, String), CommandError> {
 
 /// 真实 HTTP GET，最多跟随 `MAX_REDIRECTS` 次 3xx 重定向。
 pub(crate) fn http_get(url: &str, timeout_ms: u64) -> Result<HttpResponse, CommandError> {
+    http_get_up_to(url, timeout_ms, MAX_TOTAL_BYTES)
+}
+
+/// 同上，自己定最多收多少字节。
+pub(crate) fn http_get_up_to(
+    url: &str,
+    timeout_ms: u64,
+    limit: usize,
+) -> Result<HttpResponse, CommandError> {
     let mut current = url.to_string();
     for redirect in 0..=MAX_REDIRECTS {
         let (https, host, port, path) = parse_url(&current)?;
         let mut resp = if https {
-            https_get_curl(&current, timeout_ms)?
+            https_get_curl(&current, timeout_ms, limit)?
         } else {
-            plain_http_get(&host, port, &path, &current, timeout_ms)?
+            plain_http_get(&host, port, &path, &current, (timeout_ms, limit))?
         };
         if matches!(resp.status, 301 | 302 | 303 | 307 | 308)
             && let Some(loc) = resp.header("location")
@@ -126,7 +135,7 @@ fn plain_http_get(
     port: u16,
     path: &str,
     url: &str,
-    timeout_ms: u64,
+    (timeout_ms, limit): (u64, usize),
 ) -> Result<HttpResponse, CommandError> {
     let timeout = Duration::from_millis(timeout_ms.max(500));
     let addr = (host, port)
@@ -164,7 +173,7 @@ fn plain_http_get(
             Ok(0) => break,
             Ok(n) => {
                 raw.extend_from_slice(&buf[..n]);
-                if raw.len() > MAX_TOTAL_BYTES {
+                if raw.len() > limit {
                     return Err(CommandError::Io("HTTP 响应超过大小上限，已中止读取".into()));
                 }
             }
@@ -253,7 +262,7 @@ fn decode_chunked(mut data: &[u8]) -> Result<Vec<u8>, CommandError> {
 }
 
 /// HTTPS GET 经系统 curl（不经 shell）。正文与状态行用固定分隔标记切开。
-fn https_get_curl(url: &str, timeout_ms: u64) -> Result<HttpResponse, CommandError> {
+fn https_get_curl(url: &str, timeout_ms: u64, limit: usize) -> Result<HttpResponse, CommandError> {
     const MARKER: &str = "\n__MM_HTTP_META__";
     let max_time_secs = timeout_ms.max(500).div_ceil(1000).max(1);
     let writeout = format!("{MARKER}%{{http_code}}\n%{{content_type}}\n%{{redirect_url}}");
@@ -274,7 +283,7 @@ fn https_get_curl(url: &str, timeout_ms: u64) -> Result<HttpResponse, CommandErr
             "-w",
             &writeout,
             "--max-filesize",
-            &MAX_TOTAL_BYTES.to_string(),
+            &limit.to_string(),
             url,
         ])
         .stdout(Stdio::piped())

@@ -159,11 +159,7 @@ impl Pitch {
                 title: topic.title_str().to_string(),
                 depth,
                 parent: parent_idx,
-                items: topic
-                    .children()
-                    .iter()
-                    .filter_map(|k| Some(s.doc().topic(*k)?.title_str().to_owned()))
-                    .collect(),
+                items: items(s, topic),
                 image: topic
                     .extra
                     .get("image")
@@ -445,6 +441,53 @@ pub(super) fn layout(s: &mut Session, args: &Args) -> Result<Value, CommandError
         s.remember_pitch()?;
         Ok(json!({ "topic": null, "layout": matched }))
     }
+}
+
+/// 一页里列出的每一条。放两层以上时，下面的内容写在同一条的第二行。
+fn items(s: &Session, topic: &mm_model::Topic) -> Vec<String> {
+    let levels = mm_export::slide_levels(&topic.extra).unwrap_or(1);
+    if levels == 0 {
+        return Vec::new();
+    }
+    let doc = s.doc();
+    let one = |k: &mm_model::TopicKey| {
+        let item = doc.topic(*k)?;
+        let mut line = item.title_str().to_owned();
+        let mut below: Vec<&str> = Vec::new();
+        let mut next: Vec<_> = item.children().iter().rev().map(|k| (*k, 2)).collect();
+        while let Some((key, level)) = next.pop() {
+            let Some(t) = doc.topic(key).filter(|_| level <= levels) else {
+                continue;
+            };
+            below.push(t.title_str());
+            next.extend(t.children().iter().rev().map(|k| (*k, level + 1)));
+        }
+        if !below.is_empty() {
+            line = format!("{line}\n{}", below.join(" · "));
+        }
+        Some(line)
+    };
+    topic.children().iter().filter_map(one).collect()
+}
+
+impl Session {
+    /// 主题自己那一页单独定过放几层下级时的层数。
+    pub fn slide_levels(&self, topic: mm_model::TopicKey) -> Option<usize> {
+        mm_export::slide_levels(&self.doc().topic(topic)?.extra)
+    }
+}
+
+/// `pitch.slideLevels`：这一页放几层下级。
+pub(super) fn slide_levels(s: &mut Session, args: &Args) -> Result<Value, CommandError> {
+    let key = required_topic(s, args, "topic")?;
+    let levels = super::index(args, "levels");
+    if levels.is_some_and(|n| n > 9) {
+        return Err(CommandError::BadArgs("levels 只能是 0 到 9".into()));
+    }
+    let content = levels.map(|n| json!({ "levels": n }));
+    let owner = super::fields::Owner::Topic(key);
+    super::fields::set_extension(s, owner, mm_export::SLIDE, content)?;
+    Ok(json!({"topic": super::id_of(s, key), "levels": levels}))
 }
 
 pub(super) fn summary_slide(s: &mut Session, args: &Args) -> Result<Value, CommandError> {

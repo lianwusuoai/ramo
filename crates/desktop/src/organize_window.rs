@@ -60,10 +60,56 @@ pub(crate) enum Organize {
         all: Option<(u64, Value)>,
         /// 刚在画布上点中的主题，和是不是已经填进算式。
         picked: Option<(String, bool)>,
+        /// 正在挑别的导图里的数：文件、能用的名字和值。
+        outside: Option<Outside>,
     },
 }
 
 type Step = (&'static str, Value);
+
+/// 别的导图里能引用的数。
+pub(crate) struct Outside {
+    path: String,
+    names: Value,
+    find: String,
+}
+
+impl Outside {
+    fn show(&mut self, ui: &mut egui::Ui, refer: &mut Option<(String, String)>) {
+        let file = std::path::Path::new(&self.path).file_name();
+        ui.weak(file.map(|f| f.to_string_lossy()).unwrap_or_default());
+        let rows = self.names["names"]
+            .as_array()
+            .map_or(&[][..], Vec::as_slice);
+        if rows.is_empty() {
+            ui.label(tr("那份导图里没有带数的主题"));
+            return;
+        }
+        ui.add(
+            egui::TextEdit::singleline(&mut self.find)
+                .hint_text(tr("搜索"))
+                .desired_width(f32::INFINITY),
+        );
+        let wanted = self.find.trim().to_lowercase();
+        egui::ScrollArea::vertical()
+            .id_salt("outside")
+            .max_height(140.0)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                for row in rows {
+                    let name = row["name"].as_str().unwrap_or_default();
+                    if !name.to_lowercase().contains(&wanted) {
+                        continue;
+                    }
+                    let value = row["value"].as_str().unwrap_or_default();
+                    let line = egui::Button::selectable(false, format!("{name}  {value}"));
+                    if ui.add(line.truncate()).clicked() {
+                        *refer = Some((self.path.clone(), name.to_owned()));
+                    }
+                }
+            });
+    }
+}
 
 impl App {
     fn here(&self) -> Option<Place> {
@@ -174,6 +220,7 @@ impl App {
             answer: None,
             all: None,
             picked: None,
+            outside: None,
         });
     }
 
@@ -233,10 +280,11 @@ impl App {
                 answer,
                 all,
                 picked,
+                outside,
             } => {
                 *epoch == self.epoch
                     && self.session.doc().find(topic).is_some()
-                    && self.formula(ctx, topic, (text, picked), answer, all)
+                    && self.formula(ctx, topic, (text, picked, outside), answer, all)
             }
         };
         // 跳转、运行命令时可能又打开了别的，以新的为准。
@@ -677,7 +725,11 @@ impl App {
         &mut self,
         ctx: &egui::Context,
         topic: &str,
-        (text, picked): (&mut String, &mut Option<(String, bool)>),
+        (text, picked, outside): (
+            &mut String,
+            &mut Option<(String, bool)>,
+            &mut Option<Outside>,
+        ),
         answer: &mut Option<Result<String, String>>,
         all: &mut Option<(u64, Value)>,
     ) -> bool {
@@ -753,6 +805,7 @@ impl App {
             }
         }
         let (mut save, mut go) = (None, None);
+        let (mut browse, mut refer) = (false, None);
         let mut open = true;
         egui::Window::new(tr("公式"))
             .id(egui::Id::unique("formula"))
@@ -821,6 +874,11 @@ impl App {
                     "主题标题写成「单价：12」，算式里就能用 [单价]。数变了，得数跟着变",
                 ));
                 ui.weak(tr("在画布上点别的主题，就把它填进算式"));
+                if let Some(found) = outside {
+                    found.show(ui, &mut refer);
+                } else if editable && ui.button(tr("引用别的导图里的数…")).clicked() {
+                    browse = true;
+                }
                 match answer {
                     Some(Ok(value)) => {
                         ui.strong(format!("= {value}"));
@@ -883,6 +941,30 @@ impl App {
                         }
                     });
             });
+        if browse && let Some(path) = self.dialogs.open_file("Xmind", &["xmind"]) {
+            let path = path.display().to_string();
+            let found = self.run("formula.outsideNames", json!({"path": path}));
+            *outside = found.map(|names| Outside {
+                path,
+                names,
+                find: String::new(),
+            });
+        }
+        if let Some((path, name)) = refer
+            && let Some(done) = self.run(
+                "formula.outside",
+                json!({"path": path, "name": name, "sheet": self.sheet}),
+            )
+        {
+            type_in(
+                ctx,
+                field_id,
+                text,
+                done["reference"].as_str().unwrap_or_default(),
+            );
+            *answer = None;
+            *outside = None;
+        }
         if let Some(expr) = save {
             let args = json!({"topic": topic, "expr": expr});
             let args = args.as_object().cloned().unwrap_or_default();

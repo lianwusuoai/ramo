@@ -114,6 +114,7 @@ impl Action {
             Action::OpenRecent => "file.openRecent",
             Action::SearchMaps => "home.searchContent",
             Action::LinkMap => "insert.mapLink",
+            Action::EmbedBranch => "insert.mapBranch",
             Action::CheckMapLinks => "link.checkMaps",
             Action::Mentions => "link.mentions",
             Action::StartReview | Action::SpacedReview => "review.start",
@@ -524,6 +525,12 @@ impl App {
         })
         .collect();
 
+        let follows = self.session.doc().sheets().get(self.sheet);
+        let follows = follows
+            .is_some_and(|s| mm_layout::numbers::extension(&s.extra, "ramo.followLook").is_some());
+        let locked = self
+            .selected_key()
+            .is_some_and(|k| mm_session::commands::outside::is_locked(&self.session, k));
         vec![
             Menu {
                 title: "文件",
@@ -533,6 +540,7 @@ impl App {
                     run("从模板新建…", "file.newFromTemplate", true),
                     run("从图库新建…", "file.newFromLibrary", true),
                     entry("打开…", Action::Open, key(CMD, Key::O), true, true),
+                    run("从网址打开…", "file.openUrl", true),
                     entry("最近打开…", Action::OpenRecent, None, true, false),
                     entry(
                         "搜索所有导图…",
@@ -584,6 +592,8 @@ impl App {
                         true,
                     ),
                     entry("设置密码…", Action::SetPassword, None, editable, false),
+                    run("给选中的分支加密码…", "topic.lock", edit_topic && !locked),
+                    run("打开加密的分支…", "topic.unlock", edit_topic && locked),
                     run("文件属性…", "file.properties", true),
                     run(
                         "打开所在文件夹",
@@ -1507,6 +1517,14 @@ impl App {
                             run("点一下执行功能的链接…", "insert.commandLink", edit_topic),
                             run("主题链接…", "insert.topicLink", edit_topic),
                             entry("链接到别的导图…", Action::LinkMap, None, edit_topic, false),
+                            entry(
+                                "嵌入别的导图的分支…",
+                                Action::EmbedBranch,
+                                None,
+                                edit_topic,
+                                false,
+                            ),
+                            run("更新嵌入的分支", "branch.refreshEmbedded", editable),
                             run("本地文件链接…", "insert.fileLink", edit_topic),
                             run("本地文件夹链接…", "insert.folderLink", edit_topic),
                             MenuItem::Separator,
@@ -1550,7 +1568,10 @@ impl App {
                     run("花费和工时…", "numbers.set", edit_topic),
                     entry("自定义属性…", Action::Properties, None, edit_topic, false),
                     entry("管理属性名和可选值…", Action::FieldNames, None, true, false),
+                    run("把信息移到另一个主题…", "topic.moveInfo", edit_topic),
+                    run("用下级画维恩图、漏斗图…", "insert.diagram", edit_topic),
                     entry("公式…", Action::Formula, None, edit_topic, false),
+                    run("更新公式引用的数", "formula.refresh", editable),
                     entry("常用分支…", Action::Branches, None, true, false),
                     run_key(
                         "待办",
@@ -1839,6 +1860,15 @@ impl App {
                             MenuItem::Separator,
                             run("新建自定义风格…", "theme.customTheme", editable),
                             run("从当前画布创建风格…", "theme.createFromCurrent", true),
+                            MenuItem::Separator,
+                            run("从别的导图拿样式…", "look.fromMap", editable),
+                            run("跟着别的导图的样式…", "look.follow", editable),
+                            with(
+                                "不再跟着别的导图",
+                                "look.follow",
+                                r#"{"enabled":false}"#,
+                                editable && follows,
+                            ),
                             run("我的风格…", "theme.customList", editable),
                             entry("风格编辑器…", Action::StyleEditor, None, editable, false),
                             MenuItem::Separator,
@@ -2131,6 +2161,17 @@ impl App {
                                 true,
                             ),
                             entry("画布概览", Action::ToggleOverview, None, true, true),
+                            MenuItem::Submenu(
+                                "窗口位置",
+                                vec![
+                                    with("左半边", "window.tile", r#"{"mode":"left"}"#, true),
+                                    with("右半边", "window.tile", r#"{"mode":"right"}"#, true),
+                                    with("上半边", "window.tile", r#"{"mode":"top"}"#, true),
+                                    with("下半边", "window.tile", r#"{"mode":"bottom"}"#, true),
+                                    with("居中", "window.tile", r#"{"mode":"center"}"#, true),
+                                    with("占满屏幕", "window.tile", r#"{"mode":"fill"}"#, true),
+                                ],
+                            ),
                             entry("快速入门", Action::ToggleBeginner, None, true, true),
                             MenuItem::Separator,
                             entry(
@@ -2181,6 +2222,7 @@ impl App {
                                 true,
                             ),
                             run("幻灯片预览", "pitch.preview", true),
+                            with("录成视频…", "pitch.video", r#"{"h264":true}"#, true),
                             run("演说者视图", "pitch.presenterView", true),
                             run("结尾总结页", "pitch.summarySlide", true),
                             run("此主题单独成页", "pitch.topicSlide", selected),
@@ -2456,6 +2498,7 @@ impl App {
                     entry("按条件变样式…", Action::ColorRules, None, editable, false),
                     entry("花费和工时汇总…", Action::Totals, None, true, false),
                     run("花费和工时的显示…", "numbers.display", editable),
+                    run("标题里显示 $数学式$", "map.inlineMath", editable),
                     MenuItem::Submenu(
                         "背景图片",
                         vec![
@@ -2548,6 +2591,7 @@ impl App {
                         true,
                     ),
                     MenuItem::Separator,
+                    run("分步教程", "app.tutorial", true),
                     entry("入门导图", Action::Welcome, None, true, true),
                     entry("从 Xmind 换过来", Action::FromXmind, None, true, true),
                     entry("更新说明", Action::ReleaseNotes, None, true, true),

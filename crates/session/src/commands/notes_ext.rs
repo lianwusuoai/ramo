@@ -483,3 +483,32 @@ pub(super) fn notes_display_all(session: &mut Session, args: &Args) -> Result<Va
         "sheetChanged": sheet_changed,
     }))
 }
+
+/// 笔记的底色：`{"color": "#RRGGBB"}`。
+const NOTE_COLOR: &str = "ramo.noteColor";
+
+impl Session {
+    /// 笔记单独设过的底色。
+    pub fn note_color(&self, topic: TopicKey) -> Option<mm_layout::Color> {
+        let extra = &self.doc().topic(topic)?.extra;
+        let color = mm_layout::numbers::extension(extra, NOTE_COLOR)?.get("color")?;
+        mm_layout::Color::parse(color.as_str()?)
+    }
+}
+
+/// `note.background`：设置或去掉笔记底色。
+pub(super) fn background(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
+    let key = required_topic(session, args, "topic")?;
+    let value = text(args, "value").map(str::trim).filter(|v| !v.is_empty());
+    let color = match value {
+        None => None,
+        Some(v) => Some(
+            mm_layout::Color::parse(v)
+                .ok_or_else(|| CommandError::BadArgs("底色请写成 #RRGGBB".into()))?
+                .to_hex(),
+        ),
+    };
+    let content = color.as_ref().map(|c| json!({ "color": c }));
+    super::fields::set_extension(session, Owner::Topic(key), NOTE_COLOR, content)?;
+    Ok(json!({ "color": color }))
+}

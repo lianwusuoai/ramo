@@ -133,6 +133,60 @@ pub fn growth_movie(
     })
 }
 
+/// 演说的每一页停几秒，录成视频。`pages` 是 16:9 的页面 SVG，画面比例不同时居中留边。
+pub fn slides_movie(
+    pages: &[String],
+    background: (u8, u8, u8),
+    (width, height): (u32, u32),
+    (seconds, fps): (u32, u32),
+    ffmpeg: Option<&Path>,
+) -> Result<Movie, String> {
+    let draw = |page: &String| -> Result<tiny_skia::Pixmap, String> {
+        let tree = parse_svg(page)?;
+        let mut pixmap = tiny_skia::Pixmap::new(width, height)
+            .ok_or_else(|| format!("画布创建失败: {width}x{height}"))?;
+        let (r, g, b) = background;
+        pixmap.fill(tiny_skia::Color::from_rgba8(r, g, b, 255));
+        let size = tree.size();
+        let scale = (width as f32 / size.width()).min(height as f32 / size.height());
+        let at = |all: u32, own: f32| (all as f32 - own * scale) / 2.0;
+        let place = tiny_skia::Transform::from_scale(scale, scale)
+            .post_translate(at(width, size.width()), at(height, size.height()));
+        resvg::render(&tree, place, &mut pixmap.as_mut());
+        Ok(pixmap)
+    };
+    let (seconds, fps) = (seconds.max(1), fps.clamp(1, 60));
+    if let Some(ffmpeg) = ffmpeg {
+        let done = encode_h264(
+            ffmpeg,
+            (width, height),
+            (&format!("1/{seconds}"), Some(fps)),
+            &mut |write| {
+                for page in pages {
+                    write(draw(page)?.take())?;
+                }
+                Ok(())
+            },
+        );
+        if let Ok(bytes) = done {
+            return Ok(Movie {
+                bytes,
+                codec: "h264",
+                frames: pages.len(),
+            });
+        }
+    }
+    let frames = pages
+        .iter()
+        .map(|page| RasterFormat::Jpeg.encode(&draw(page)?))
+        .collect::<Result<Vec<_>, String>>()?;
+    Ok(Movie {
+        bytes: mux_mjpeg_mp4(&frames, width, height, fps, seconds.saturating_mul(fps))?,
+        codec: "mjpeg",
+        frames: pages.len(),
+    })
+}
+
 struct Recorder<'a> {
     input: &'a MovieInput<'a>,
     /// 按完整的图算好的附加物，每一帧从里面挑。
@@ -251,53 +305,72 @@ impl<'a> Recorder<'a> {
         ffmpeg: &Path,
         progress: &dyn Fn(usize, usize) -> bool,
     ) -> Result<Vec<u8>, MovieError> {
-        let encoder = h264_encoder(ffmpeg).ok_or("这份 ffmpeg 不会编 H.264".to_string())?;
-        let (width, height) = self.input.size;
-        let stamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos());
-        let out = Leftover(
-            std::env::temp_dir().join(format!("ramo-growth-{}-{stamp}.mp4", std::process::id())),
-        );
-        let mut command = quiet(ffmpeg);
-        command
-            .args(["-loglevel", "error", "-y", "-f", "rawvideo"])
-            .args(["-pix_fmt", "rgba", "-s", &format!("{width}x{height}")])
-            .args(["-r", &self.input.fps.to_string(), "-i", "pipe:0"])
-            .args([
-                "-vf",
-                "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p",
-            ])
-            .args(["-colorspace", "bt709", "-color_primaries", "bt709"])
-            .args(["-color_trc", "bt709", "-c:v", encoder]);
-        match encoder {
-            "libx264" => command.args(["-crf", "18", "-preset", "medium"]),
-            _ => command.args(["-b:v", "8M"]),
-        };
-        let mut child = command
-            .args(["-movflags", "+faststart"])
-            .arg(&out.0)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|e| e.to_string())?;
-        let fed = match child.stdin.take() {
-            Some(mut pipe) => self.each(progress, &|p| Ok(p.data().to_vec()), &mut |data| {
-                pipe.write_all(&data).map_err(|e| e.to_string())
-            }),
-            None => Err(MovieError::Failed("ffmpeg 没有接上".into())),
-        };
-        if fed.is_err() {
-            let _ = child.kill();
-        }
-        let status = child.wait().map_err(|e| e.to_string())?;
-        fed?;
-        if !status.success() {
-            return Err(MovieError::Failed(format!("ffmpeg 没有编成：{status}")));
-        }
-        Ok(std::fs::read(&out.0).map_err(|e| e.to_string())?)
+        encode_h264(
+            ffmpeg,
+            self.input.size,
+            (&self.input.fps.to_string(), None),
+            &mut |write| self.each(progress, &|p| Ok(p.data().to_vec()), write),
+        )
     }
+}
+
+/// 逐帧交出 RGBA 画面。
+type Feed<'a> =
+    dyn FnMut(&mut dyn FnMut(Vec<u8>) -> Result<(), String>) -> Result<(), MovieError> + 'a;
+
+/// `rates` 是交来的画面每秒几帧，和成片每秒几帧（不给就一样）。
+fn encode_h264(
+    ffmpeg: &Path,
+    (width, height): (u32, u32),
+    rates: (&str, Option<u32>),
+    feed: &mut Feed,
+) -> Result<Vec<u8>, MovieError> {
+    let encoder = h264_encoder(ffmpeg).ok_or("这份 ffmpeg 不会编 H.264".to_string())?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let out = Leftover(
+        std::env::temp_dir().join(format!("ramo-growth-{}-{stamp}.mp4", std::process::id())),
+    );
+    let mut command = quiet(ffmpeg);
+    command
+        .args(["-loglevel", "error", "-y", "-f", "rawvideo"])
+        .args(["-pix_fmt", "rgba", "-s", &format!("{width}x{height}")])
+        .args(["-r", rates.0, "-i", "pipe:0"])
+        .args([
+            "-vf",
+            "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p",
+        ])
+        .args(["-colorspace", "bt709", "-color_primaries", "bt709"])
+        .args(["-color_trc", "bt709", "-c:v", encoder]);
+    match encoder {
+        "libx264" => command.args(["-crf", "18", "-preset", "medium"]),
+        _ => command.args(["-b:v", "8M"]),
+    };
+    if let Some(out) = rates.1 {
+        command.args(["-r", &out.to_string()]);
+    }
+    let mut child = command
+        .args(["-movflags", "+faststart"])
+        .arg(&out.0)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    let fed = match child.stdin.take() {
+        Some(mut pipe) => feed(&mut |data| pipe.write_all(&data).map_err(|e| e.to_string())),
+        None => Err(MovieError::Failed("ffmpeg 没有接上".into())),
+    };
+    if fed.is_err() {
+        let _ = child.kill();
+    }
+    let status = child.wait().map_err(|e| e.to_string())?;
+    fed?;
+    if !status.success() {
+        return Err(MovieError::Failed(format!("ffmpeg 没有编成：{status}")));
+    }
+    Ok(std::fs::read(&out.0).map_err(|e| e.to_string())?)
 }
 
 /// 用完就删的临时文件。

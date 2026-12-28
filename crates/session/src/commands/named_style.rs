@@ -236,6 +236,41 @@ fn bring(session: &mut Session, index: usize, name: &str) -> Result<Props, Comma
     Ok(props)
 }
 
+/// 把另一份导图里的命名样式都拿过来，用着同名样式的主题一起变；`keep` 时同名的不动。
+/// 返回新拿的和改了的名字。
+pub(super) fn adopt(
+    session: &mut Session,
+    index: usize,
+    other: &Session,
+    keep: bool,
+) -> Result<Vec<String>, CommandError> {
+    let mut theirs: Vec<(String, Props)> = Vec::new();
+    for page in sheets(other) {
+        for (name, props) in listed(on_sheet(other, page)) {
+            if !theirs.iter().any(|(n, _)| n == name) {
+                theirs.push((name.to_owned(), props.clone()));
+            }
+        }
+    }
+    let mut taken = Vec::new();
+    for (name, props) in theirs {
+        let old = lookup(on_sheet(session, index), &name);
+        if old.as_ref() == Some(&props) || (keep && old.is_some()) {
+            continue;
+        }
+        if let Some(old) = old {
+            for user in users(session, index, &name) {
+                restyle(session, user, &old, &props)?;
+            }
+        }
+        let list = with_entry(on_sheet(session, index), &name, Some(&props));
+        let fresh = for_new(session, index);
+        write_sheet(session, index, list, fresh.as_deref())?;
+        taken.push(name);
+    }
+    Ok(taken)
+}
+
 /// `style.named.apply`：套上一个命名样式；不给名字就解除，外观留着。
 pub(super) fn apply(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
     let keys = targets(session, args)?;

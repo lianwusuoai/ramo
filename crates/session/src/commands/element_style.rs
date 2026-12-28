@@ -586,3 +586,90 @@ pub(super) fn map_texture(session: &mut Session, args: &Args) -> Result<Value, C
         "texture": next,
     }))
 }
+
+/// `map.inlineMath`：标题里的 `$…$` 要不要显示成数学式。
+pub(super) fn inline_math(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
+    use mm_layout::inline_math::INLINE_MATH;
+    let page = sheet(session, args)?;
+    let extra = session.doc().sheets().get(page).map(|s| &s.extra);
+    let on = extra
+        .and_then(|e| {
+            mm_layout::numbers::extension(e, INLINE_MATH)?
+                .get("on")?
+                .as_bool()
+        })
+        .unwrap_or(false);
+    let enabled = flag(args, "enabled").unwrap_or(!on);
+    let content = enabled.then(|| json!({ "on": true }));
+    super::fields::set_extension(session, Owner::Sheet(page), INLINE_MATH, content)?;
+    Ok(json!({ "enabled": enabled }))
+}
+
+/// `topic.moveInfo`：把一样信息从一个主题挪到另一个。
+pub(super) fn move_info(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
+    use super::fields::{array_field, extension, set_array, set_extension};
+    let from = super::required_topic(session, args, "topic")?;
+    let to = super::required_topic(session, args, "target")?;
+    if from == to {
+        return Err(CommandError::BadArgs("请选另一个主题".into()));
+    }
+    let what = text(args, "what").unwrap_or_default();
+    let (from, to) = (Owner::Topic(from), Owner::Topic(to));
+    let copy = flag(args, "copy") == Some(true);
+    let nothing = || CommandError::BadArgs("这个主题上没有这样信息".into());
+    let taken = || CommandError::BadArgs("那个主题已经有了，请先去掉那边的".into());
+    match what {
+        // 能有好几个的，和那边的合在一起。
+        "labels" | "markers" => {
+            let own = array_field(session, from, what)?;
+            if own.is_empty() {
+                return Err(nothing());
+            }
+            let mut there = array_field(session, to, what)?;
+            for item in own {
+                if !there.contains(&item) {
+                    there.push(item);
+                }
+            }
+            set_array(session, to, what, there)?;
+            if !copy {
+                set_field(session, from, what, None)?;
+            }
+        }
+        "note" | "link" | "image" => {
+            let key = match what {
+                "note" => "notes",
+                "link" => "href",
+                _ => "image",
+            };
+            let own = field(session, from, key).cloned().ok_or_else(nothing)?;
+            if field(session, to, key).is_some() {
+                return Err(taken());
+            }
+            set_field(session, to, key, Some(own))?;
+            if !copy {
+                set_field(session, from, key, None)?;
+            }
+        }
+        "task" | "details" => {
+            let provider = match what {
+                "task" => super::task::TASK_PROVIDER,
+                _ => mm_layout::DETAILS,
+            };
+            let (_, own) = extension(session, from, provider)?.ok_or_else(nothing)?;
+            if extension(session, to, provider)?.is_some() {
+                return Err(taken());
+            }
+            set_extension(session, to, provider, Some(own))?;
+            if !copy {
+                set_extension(session, from, provider, None)?;
+            }
+        }
+        _ => {
+            return Err(CommandError::BadArgs(
+                "what 只能是 labels、markers、note、link、image、task 或 details".into(),
+            ));
+        }
+    }
+    Ok(json!({"what": what, "copied": copy}))
+}

@@ -62,6 +62,13 @@ struct Look {
     accents: &'static [u32],
 }
 
+const LEVELS: &[(&str, &str)] = &[
+    ("默认", "auto"),
+    ("只有标题", "0"),
+    ("一层", "1"),
+    ("两层", "2"),
+];
+
 const fn rgb(hex: u32) -> Color32 {
     Color32::from_rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
 }
@@ -623,6 +630,22 @@ impl App {
                 if let Some(value) = row(ui, label, current, choices, choices[0].0) {
                     pick = Some((command, json!({"topic": topic, param: value})));
                 }
+            }
+            let levels = self
+                .selected_key()
+                .and_then(|k| self.session.slide_levels(k));
+            let current = match levels {
+                None => "auto",
+                Some(0) => "0",
+                Some(1) => "1",
+                Some(_) => "2",
+            };
+            if let Some(value) = row(ui, tr("放几层下级"), current, LEVELS, LEVELS[0].0) {
+                let mut args = json!({"topic": topic});
+                if let Ok(n) = value.parse::<u8>() {
+                    args["levels"] = json!(n);
+                }
+                pick = Some(("pitch.slideLevels", args));
             }
             let mut shown = !options.hidden_topics.contains(&topic);
             let is_root = self.selected_topic().is_some_and(|t| t.parent().is_none());

@@ -297,7 +297,7 @@ pub(super) fn security_prompt(session: &mut Session, args: &Args) -> Result<Valu
 }
 
 /// 标准 base64 解码（pasteContent 的 data URI 图像解包用；零依赖本文件私有）。
-fn decode_base64(input: &str) -> Option<Vec<u8>> {
+pub(super) fn decode_base64(input: &str) -> Option<Vec<u8>> {
     let table = |c: u8| -> Option<u8> {
         match c {
             b'A'..=b'Z' => Some(c - b'A'),

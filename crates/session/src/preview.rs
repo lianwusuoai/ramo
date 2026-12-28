@@ -95,7 +95,9 @@ impl Session {
         if !self.is_dirty() || !commands::thumbnail_supported(&self.doc, &self.package) {
             return None;
         }
-        if self.preview.hosted {
+        // 有单独加密的分支时不能用旧图：上面可能还画着加密之前的内容。
+        let fresh = self.preview_is_current() || !commands::outside::any_locked(&self.doc);
+        if self.preview.hosted && fresh {
             return self.preview.ready.as_ref()?.png.clone();
         }
         commands::render_thumbnail(&self.doc, &self.package)
