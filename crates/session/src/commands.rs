@@ -45,6 +45,7 @@ mod find_replace;
 mod formula;
 mod gantt;
 pub(crate) mod growth;
+mod image_crop;
 mod import_ext;
 mod kanban;
 pub(crate) mod knowledge;
@@ -65,10 +66,13 @@ mod sources;
 mod spelling;
 pub(crate) mod sync;
 mod table;
+mod table_columns;
+pub use table_columns::{COLUMN_WIDTH, is_tree_table};
 mod table_import;
 mod tabs;
 mod titles;
 mod variants;
+mod wallpaper;
 mod web_page;
 pub use review::Review;
 mod link_fetch;
@@ -87,12 +91,14 @@ mod repair_walk;
 mod resources;
 mod rich_elements;
 mod rich_title;
-pub use resources::{attachment_entry, display_image_bytes, topic_image_entry};
+pub use image_crop::{ImageCrop, image_crop};
+pub use resources::{attachment_entry, display_image_at, display_image_bytes, topic_image_entry};
 mod outline_build;
 mod palette;
+mod palette_table;
 pub use art_assets::{art_categories, art_items, art_svg};
 pub use link_fetch::{FetchedPage, fetch_page};
-pub use palette::PALETTES;
+pub use palette::{PALETTE_GROUPS, PALETTES, Palette};
 pub use skeletons::{SKELETONS, Skeleton};
 pub use updates::latest_release;
 mod pdf;
@@ -5918,7 +5924,7 @@ static REGISTRY: &[CommandSpec] = &[
             opt(
                 "palette",
                 ParamKind::Text,
-                "应用原创方案 bay 海湾、mist 松雾或 clay 陶土。保留手动背景及主题样式，与 value 互斥",
+                "内置配色 ID，如 bay、jade-tint；全部 ID 用 theme.colorTheme 的 list 查。保留手动背景及主题样式，与 value 互斥",
             ),
             OWN_STYLES,
         ],
@@ -6025,6 +6031,31 @@ static REGISTRY: &[CommandSpec] = &[
             ),
         ],
         run: element_style::map_texture,
+    },
+    CommandSpec {
+        id: "map.backgroundImage",
+        title: "用图片或 SVG 当画布背景，图片存进文件；千枝的画布、图片、PDF 和网页导出都会画，其他软件看不到",
+        effect: Effect::Edit,
+        params: &[
+            SHEET,
+            opt(
+                "path",
+                ParamKind::Path,
+                "本地 png、jpg、gif、webp 或 svg 文件；已有背景图片时可以省略，只改后两项",
+            ),
+            opt(
+                "fit",
+                ParamKind::Text,
+                "cover 铺满（默认）、contain 整张放进画面、tile 按原尺寸平铺并跟着画布移动",
+            ),
+            opt(
+                "opacity",
+                ParamKind::Number,
+                "不透明度 0.0–1.0，默认 0.35，淡一些字才看得清",
+            ),
+            opt("clear", ParamKind::Bool, "true 去掉背景图片"),
+        ],
+        run: wallpaper::set,
     },
     CommandSpec {
         id: "task.displayInTopic",
@@ -7135,6 +7166,36 @@ static REGISTRY: &[CommandSpec] = &[
         run: media_elements::insert_local_image,
     },
     CommandSpec {
+        id: "image.crop",
+        title: "裁剪主题图片。比例总是对着原图算，原图留在文件里，可以重新裁或恢复",
+        effect: Effect::Edit,
+        params: &[
+            TOPIC,
+            opt(
+                "left",
+                ParamKind::Number,
+                "从左边裁掉原图宽度的多少，0–1，省略则不变",
+            ),
+            opt(
+                "top",
+                ParamKind::Number,
+                "从上边裁掉原图高度的多少，0–1，省略则不变",
+            ),
+            opt(
+                "right",
+                ParamKind::Number,
+                "从右边裁掉原图宽度的多少，0–1，省略则不变",
+            ),
+            opt(
+                "bottom",
+                ParamKind::Number,
+                "从下边裁掉原图高度的多少，0–1，省略则不变",
+            ),
+            opt("reset", ParamKind::Bool, "true 恢复原图"),
+        ],
+        run: image_crop::crop,
+    },
+    CommandSpec {
         id: "image.change",
         title: "替换主题图片资源：真实读字节、校验格式、打包进文件包并更新引用；尺寸缺省自动取真实解码尺寸；旧资源按数据不丢原则保留（拒绝公式渲染图，可撤销）",
         effect: Effect::Edit,
@@ -7327,10 +7388,15 @@ static REGISTRY: &[CommandSpec] = &[
         title: "应用内置或自定义配色方案到画布（可撤销）",
         effect: Effect::Edit,
         params: &[
-            req(
+            opt(
                 "id",
                 ParamKind::Text,
-                "配色方案 ID（bay/mist/clay 或自定义 ID）",
+                "配色方案 ID：bay、jade-tint 等内置方案，或自定义 ID。不列清单时必填",
+            ),
+            opt(
+                "list",
+                ParamKind::Bool,
+                "只列出全部内置配色的 ID、名字、分组和颜色，不改导图",
             ),
             SHEET,
             OWN_STYLES,
@@ -7471,6 +7537,24 @@ static REGISTRY: &[CommandSpec] = &[
             SHEET,
         ],
         run: structure_ext::structure_tree_table,
+    },
+    CommandSpec {
+        id: "structure.treeTable.columnWidth",
+        title: "设置树型表格一整列的宽度，太长的字自动折行。写进这一列各主题的宽度，Xmind 也认",
+        effect: Effect::Edit,
+        params: &[
+            req(
+                "topic",
+                ParamKind::Topic,
+                "这一列里的任意一个主题，要正好占一列；标题在左或右时也可以是表格标题",
+            ),
+            opt(
+                "width",
+                ParamKind::Index,
+                "列宽，40–3000；省略则回到自动宽度",
+            ),
+        ],
+        run: table_columns::width,
     },
     CommandSpec {
         id: "structure.matrix",

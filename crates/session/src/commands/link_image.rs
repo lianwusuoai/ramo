@@ -623,7 +623,7 @@ pub(super) fn image_opacity(session: &mut Session, args: &Args) -> Result<Value,
 // ---- image.change（P1 #267：真实资源替换管线，自 tools_ext 迁入） ----
 
 /// 识别图片字节格式与扩展名是否匹配。返回真实格式（png/jpg/gif/svg/webp）。
-fn image_format_of(bytes: &[u8]) -> Option<&'static str> {
+pub(super) fn image_format_of(bytes: &[u8]) -> Option<&'static str> {
     if bytes.len() >= 8 && bytes[..8] == [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A] {
         return Some("png");
     }
@@ -636,13 +636,56 @@ fn image_format_of(bytes: &[u8]) -> Option<&'static str> {
     if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
         return Some("webp");
     }
-    if bytes.len() < 4096 {
-        let head = String::from_utf8_lossy(bytes);
-        if head.contains("<svg") {
-            return Some("svg");
-        }
+    // 只看开头：画图软件导出的 SVG 常有几十上百 KB。
+    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(4096)]);
+    head.contains("<svg").then_some("svg")
+}
+
+/// 读一个图片文件，核对大小、内容格式和扩展名。
+pub(super) fn read_image_file(path: &std::path::Path) -> Result<Vec<u8>, CommandError> {
+    let shown = path.display();
+    let meta = std::fs::metadata(path)
+        .map_err(|_| CommandError::BadArgs(format!("新图片文件不存在：{shown}")))?;
+    if !meta.is_file() {
+        return Err(CommandError::BadArgs(format!(
+            "新图片路径不是文件：{shown}"
+        )));
     }
-    None
+    if meta.len() > 64 * 1024 * 1024 {
+        return Err(CommandError::BadArgs(format!(
+            "图片文件过大（{} 字节），超过单文件上限",
+            meta.len()
+        )));
+    }
+    if meta.len() == 0 {
+        return Err(CommandError::BadArgs("图片文件是空文件".into()));
+    }
+    let bytes = std::fs::read(path)?;
+    let ext = path
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    let Some(format) = image_format_of(&bytes) else {
+        return Err(CommandError::BadArgs(format!(
+            "文件内容不是可识别的图片（png/jpg/gif/svg/webp）：{shown}"
+        )));
+    };
+    let ext_matches = matches!(
+        (ext.as_str(), format),
+        ("png", "png")
+            | ("jpg", "jpg")
+            | ("jpeg", "jpg")
+            | ("gif", "gif")
+            | ("webp", "webp")
+            | ("svg", "svg")
+            | ("", _)
+    );
+    if !ext_matches {
+        return Err(CommandError::BadArgs(format!(
+            "文件扩展名是 .{ext} 但内容是 {format} 格式，请修正后再试"
+        )));
+    }
+    Ok(bytes)
 }
 
 /// `image.change`：真实替换图片资源——读字节、校验格式、打包进文件包、更新引用与尺寸；
@@ -655,45 +698,8 @@ pub(super) fn image_change(session: &mut Session, args: &Args) -> Result<Value, 
     let (new_src, entry_path, embedded, detected) = match (text(args, "path"), text(args, "src")) {
         (Some(p), _) => {
             let path = std::path::Path::new(p);
-            let meta = std::fs::metadata(path)
-                .map_err(|_| CommandError::BadArgs(format!("新图片文件不存在：{p}")))?;
-            if !meta.is_file() {
-                return Err(CommandError::BadArgs(format!("新图片路径不是文件：{p}")));
-            }
-            if meta.len() > 64 * 1024 * 1024 {
-                return Err(CommandError::BadArgs(format!(
-                    "图片文件过大（{} 字节），超过单文件上限",
-                    meta.len()
-                )));
-            }
-            if meta.len() == 0 {
-                return Err(CommandError::BadArgs("图片文件是空文件".into()));
-            }
-            let bytes = std::fs::read(path)?;
-            let ext = path
-                .extension()
-                .map(|e| e.to_string_lossy().to_ascii_lowercase())
-                .unwrap_or_default();
-            let Some(format) = image_format_of(&bytes) else {
-                return Err(CommandError::BadArgs(format!(
-                    "文件内容不是可识别的图片（png/jpg/gif/svg/webp）：{p}"
-                )));
-            };
-            let ext_matches = matches!(
-                (ext.as_str(), format),
-                ("png", "png")
-                    | ("jpg", "jpg")
-                    | ("jpeg", "jpg")
-                    | ("gif", "gif")
-                    | ("webp", "webp")
-                    | ("svg", "svg")
-                    | ("", _)
-            );
-            if !ext_matches {
-                return Err(CommandError::BadArgs(format!(
-                    "文件扩展名是 .{ext} 但内容是 {format} 格式，请修正后再试"
-                )));
-            }
+            let bytes = read_image_file(path)?;
+            let format = image_format_of(&bytes).unwrap_or("png");
             let detected = super::media_elements::detect_image_dimensions(&bytes);
             let name = path
                 .file_name()

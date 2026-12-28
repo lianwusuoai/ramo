@@ -126,6 +126,7 @@ impl Action {
             Action::Duplicates => "tools.duplicates",
             Action::CompareMaps => "tools.compareMaps",
             Action::Properties => "fields.list",
+            Action::CropImage => "image.crop",
             Action::RollupMarkers => "marker.rollup",
             Action::LabelBook => "label.report",
             Action::Formula => "formula.set",
@@ -1698,6 +1699,13 @@ impl App {
                         "图片",
                         vec![
                             run("替换图片…", "image.change", edit_topic && has_image),
+                            entry(
+                                "裁剪图片…",
+                                Action::CropImage,
+                                None,
+                                edit_topic && has_image,
+                                false,
+                            ),
                             run("图片尺寸…", "image.size", edit_topic && has_image),
                             run("重设图片尺寸", "image.resetSize", edit_topic && has_image),
                             run("向左旋转", "image.rotateLeft", edit_topic && has_image),
@@ -2321,6 +2329,26 @@ impl App {
                     entry("按条件变样式…", Action::ColorRules, None, editable, false),
                     entry("花费和工时汇总…", Action::Totals, None, true, false),
                     run("花费和工时的显示…", "numbers.display", editable),
+                    MenuItem::Submenu(
+                        "背景图片",
+                        vec![
+                            run("背景图片…", "map.backgroundImage", editable),
+                            with(
+                                "背景图片的摆放和深浅…",
+                                "map.backgroundImage",
+                                r#"{"clear":false}"#,
+                                editable
+                                    && self.layout.as_ref().is_some_and(|l| l.wallpaper.is_some()),
+                            ),
+                            with(
+                                "去掉背景图片",
+                                "map.backgroundImage",
+                                r#"{"clear":true}"#,
+                                editable
+                                    && self.layout.as_ref().is_some_and(|l| l.wallpaper.is_some()),
+                            ),
+                        ],
+                    ),
                     // 都是开关：再点一次就关掉。
                     MenuItem::Submenu(
                         "画面效果（试用）",

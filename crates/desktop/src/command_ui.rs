@@ -20,7 +20,7 @@ use std::path::PathBuf;
 /// 打开文件时用的过滤：显示名和扩展名。空扩展名表示任意文件。
 fn open_filter(id: &str) -> Option<(&'static str, &'static [&'static str])> {
     Some(match id {
-        "insert.localImage" | "image.change" | "marker.custom" => {
+        "insert.localImage" | "image.change" | "marker.custom" | "map.backgroundImage" => {
             (tr("图片"), &["png", "jpg", "jpeg", "svg", "gif", "webp"])
         }
         "insert.audioNote" => (tr("音频"), &["m4a", "mp3", "wav", "aac", "ogg", "webm"]),
@@ -260,6 +260,11 @@ fn choices(id: &str, param: &str) -> Option<&'static [(&'static str, &'static st
         ("map.watermark", "density") => {
             &[("sparse", "稀疏"), ("normal", "普通"), ("dense", "密集")]
         }
+        ("map.backgroundImage", "fit") => &[
+            ("cover", "铺满"),
+            ("contain", "整张显示"),
+            ("tile", "重复平铺"),
+        ],
         ("structure.timeline", "variant") => &[
             ("horizontal", "水平"),
             ("horizontalUp", "水平向上"),
@@ -427,6 +432,7 @@ fn field_name(param: &ParamSpec) -> &'static str {
         "from" => tr("现有标记"),
         "to" => tr("换成"),
         "opacity" => tr("不透明度"),
+        "fit" => tr("摆放方式"),
         "borderColor" => tr("边框颜色"),
         "borderWidth" => tr("边框粗细"),
         "lockRatio" => tr("锁定比例"),
@@ -745,6 +751,8 @@ impl App {
             self.status = Some(tr("请先选择一个主题").into());
             return;
         }
+        // 已有的背景图片只调摆放和深浅，不重新选文件；去掉时更不用选。
+        let wallpaper = id == "map.backgroundImage" && args.contains_key("clear");
         if !form_first(id) {
             if id == "tools.mergeFiles" {
                 let files = self.dialogs.open_files("Xmind", &["xmind"]);
@@ -760,7 +768,7 @@ impl App {
                     }
                     None => return,
                 }
-            } else if let Some((kind, extensions)) = open_filter(id) {
+            } else if let Some((kind, extensions)) = open_filter(id).filter(|_| !wallpaper) {
                 match self.dialogs.open_file(kind, extensions) {
                     Some(path) if id == "file.previewMarkdown" => {
                         return self.open_markdown_preview(path);
@@ -786,7 +794,8 @@ impl App {
             .params
             .iter()
             .any(|p| p.required && !args.contains_key(p.name));
-        if missing || form_first(id) {
+        let adjust = wallpaper && args.get("clear") == Some(&json!(false));
+        if missing || adjust || form_first(id) {
             self.open_form(id, spec.params, args);
         } else {
             self.execute(id, args);
@@ -803,6 +812,15 @@ impl App {
             .get("text")?
             .as_str()
             .map(str::to_owned);
+        }
+        if id == "map.backgroundImage" {
+            let extra = &self.session.doc().sheets().get(self.sheet)?.extra;
+            let value = mm_layout::numbers::extension(extra, mm_layout::WALLPAPER)?.get(name)?;
+            return Some(
+                value
+                    .as_str()
+                    .map_or_else(|| value.to_string(), str::to_owned),
+            );
         }
         if (id, name) == ("topic.markdown", "markdown") {
             return Some(self.session.title_markdown(self.selected_key()?));

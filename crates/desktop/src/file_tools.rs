@@ -19,6 +19,7 @@ pub(crate) enum Tool {
     Shortcuts(crate::shortcut_window::ShortcutForm),
     LabelBook(Box<crate::label_window::Tags>),
     Properties(Box<crate::properties_window::Properties>),
+    Crop(Box<crate::crop_window::Crop>),
     /// 花费和工时汇总。
     Totals,
     Style(crate::style_window::StyleForm),
@@ -342,6 +343,7 @@ impl App {
             Tool::Print(form) => self.print_window(ctx, form).map(Tool::Print),
             Tool::Shot(form) => self.shot_window(ctx, form).map(Tool::Shot),
             Tool::Properties(form) => self.properties_window(ctx, form).map(Tool::Properties),
+            Tool::Crop(form) => self.crop_window(ctx, form).map(Tool::Crop),
             Tool::LabelBook(form) => self.labels_window(ctx, form).map(Tool::LabelBook),
             Tool::Rules(form) => self.rules_window(ctx, form).map(Tool::Rules),
             Tool::Table(form) => self.table_window(ctx, form).map(Tool::Table),

@@ -977,6 +977,54 @@ fn every_palette_keeps_text_and_lines_readable() {
     }
 }
 
+/// 一百套配色要真的各不相同：任意两套摆在一起，总有一处看得出区别；同一套里四条线也分得开。
+#[test]
+fn the_hundred_palettes_are_all_visibly_different() {
+    let mut s = Session::blank();
+    let list = ok(&mut s, "theme.colorTheme", json!({"list": true}));
+    assert!(!s.is_dirty(), "只列清单不能改导图");
+    let all = list["palettes"].as_array().unwrap();
+    assert!(all.len() >= 100, "{}", all.len());
+    let rgb = |v: &serde_json::Value| -> Vec<i32> {
+        let text = v.as_str().unwrap();
+        let byte = |i: usize| i32::from_str_radix(&text[i..i + 2], 16).unwrap();
+        vec![byte(1), byte(3), byte(5)]
+    };
+    let colors = |p: &serde_json::Value| -> Vec<Vec<i32>> {
+        let mut all = vec![rgb(&p["background"]), rgb(&p["ink"]), rgb(&p["main"])];
+        all.extend(p["lines"].as_array().unwrap().iter().map(rgb));
+        assert_eq!(all.len(), 7, "{p}");
+        all
+    };
+    let gap = |a: &[i32], b: &[i32]| a.iter().zip(b).map(|(a, b)| (a - b).abs()).sum::<i32>();
+    let mut groups = std::collections::BTreeMap::new();
+    for (i, p) in all.iter().enumerate() {
+        *groups.entry(p["group"].as_str().unwrap()).or_insert(0) += 1;
+        let mine = colors(p);
+        for a in 3..7 {
+            for b in a + 1..7 {
+                assert!(gap(&mine[a], &mine[b]) >= 30, "{} 的线太像", p["id"]);
+            }
+        }
+        for q in &all[..i] {
+            assert_ne!(p["id"], q["id"]);
+            assert_ne!(p["name"], q["name"]);
+            let far = mine.iter().zip(colors(q)).map(|(a, b)| gap(a, &b)).max();
+            assert!(far >= Some(48), "{} 和 {} 太像：{far:?}", p["id"], q["id"]);
+        }
+    }
+    assert_eq!(groups.len(), mm_session::commands::PALETTE_GROUPS.len());
+
+    ok(&mut s, "theme.colorTheme", json!({"id": "jade-dark"}));
+    assert_eq!(
+        s.doc().sheets()[0].extra["theme"]["colorThemeId"],
+        "jade-dark"
+    );
+    ok(&mut s, "edit.undo", json!({}));
+    assert!(!s.doc().sheets()[0].extra.contains_key("theme"));
+    assert!(run(&mut s, "theme.colorTheme", json!({})).is_err());
+}
+
 /// 默认每天自动查一次更新；关掉就不查，跳过的版本记得住，重启后也一样。
 #[test]
 fn update_reminder_is_on_by_default_and_checks_at_most_once_a_day() {

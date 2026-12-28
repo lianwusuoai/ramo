@@ -3744,6 +3744,7 @@ mod pitch;
 mod named_style;
 mod office;
 mod pdf;
+mod pictures;
 mod raster;
 
 #[test]

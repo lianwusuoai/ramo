@@ -142,10 +142,11 @@ impl ImageLoader {
                                 Err(_) => return,
                             };
                             let Ok(job) = job else { return };
-                            let image =
-                                mm_session::commands::display_image_bytes(&job.entry, job.bytes)
-                                    .ok()
-                                    .and_then(|bytes| decode(&bytes, job.side));
+                            let image = mm_session::commands::display_image_at(
+                                &job.entry, job.bytes, job.side,
+                            )
+                            .ok()
+                            .and_then(|bytes| decode(&bytes, job.side));
                             let sent = done.send(Done {
                                 generation: job.generation,
                                 entry: job.entry,

@@ -149,3 +149,96 @@ fn deleting_only_the_parent_lifts_its_children_with_summary_and_boundary() {
     assert_eq!(ids, ["l1", "l3"]);
     survives(&mut s, &before);
 }
+
+#[test]
+fn tree_table_columns_can_be_widened_narrowed_and_reset_in_one_step() {
+    let mut s = Session::blank_seeded(1);
+    let r = root(&mut s, 0);
+    let a = add(&mut s, &r, "第一列");
+    let b = add(&mut s, &r, "同一列的另一格");
+    let deep = add(&mut s, &a, "第二列");
+    let wide = add(
+        &mut s,
+        &r,
+        "这一格没有下级，横跨两列，写得很长很长，会把整张表撑得很宽",
+    );
+    add(&mut s, &b, "细节");
+    assert!(
+        run(
+            &mut s,
+            "structure.treeTable.columnWidth",
+            json!({"topic": a, "width": 200})
+        )
+        .is_err(),
+        "不是树型表格时拒绝"
+    );
+    ok(
+        &mut s,
+        "structure.treeTable",
+        json!({"variant": "topTitle"}),
+    );
+    let cell = |s: &Session, id: &str| {
+        let l = mm_layout::layout_sheet(
+            s.doc(),
+            0,
+            &mm_export::FontMeasurer,
+            &mm_layout::Metrics::default(),
+        )
+        .unwrap();
+        let key = s.doc().find(id).unwrap();
+        let node = l.nodes.iter().position(|n| n.topic == key).unwrap();
+        let cell = l.table_cells.iter().find(|c| c.node == Some(node)).unwrap();
+        cell.rect
+    };
+    // 标题行只有标题那么高，不把下面整棵树算进来（docs/format/05 §10 的数值例子）。
+    assert!(cell(&s, &r).h < 90.0, "{:?}", cell(&s, &r));
+    let before = (cell(&s, &a), cell(&s, &deep), cell(&s, &wide));
+    ok(
+        &mut s,
+        "structure.treeTable.columnWidth",
+        json!({"topic": a, "width": 60}),
+    );
+    ok(
+        &mut s,
+        "structure.treeTable.columnWidth",
+        json!({"topic": deep, "width": 90}),
+    );
+    // 横跨的长格子跟着折行，不会把列又撑回去。
+    assert!((cell(&s, &a).w - 60.0).abs() < 1.5, "{:?}", cell(&s, &a));
+    assert!((cell(&s, &b).w - 60.0).abs() < 1.5);
+    assert!(
+        (cell(&s, &deep).w - 90.0).abs() < 1.5,
+        "{:?}",
+        cell(&s, &deep)
+    );
+    assert!(cell(&s, &wide).h > before.2.h, "变窄后折成更多行");
+    ok(
+        &mut s,
+        "structure.treeTable.columnWidth",
+        json!({"topic": b, "width": 260}),
+    );
+    assert!((cell(&s, &a).w - 260.0).abs() < 1.5);
+    assert!(
+        run(
+            &mut s,
+            "structure.treeTable.columnWidth",
+            json!({"topic": wide, "width": 200})
+        )
+        .is_err()
+    );
+    for _ in 0..3 {
+        ok(&mut s, "edit.undo", json!({}));
+    }
+    assert_eq!(
+        before,
+        (cell(&s, &a), cell(&s, &deep), cell(&s, &wide)),
+        "每次改列宽撤销一步"
+    );
+    ok(&mut s, "edit.redo", json!({}));
+    ok(
+        &mut s,
+        "structure.treeTable.columnWidth",
+        json!({"topic": b}),
+    );
+    assert_eq!(field(&s, &a, "customWidth"), None);
+}

@@ -291,6 +291,13 @@ const ENGINE_ONLY: &[(&str, &str, &str)] = &[
         "Edit titles in Markdown",
     ),
     ("text.part", "部分文字的格式", "Format part of title"),
+    ("map.backgroundImage", "背景图片", "Background picture"),
+    (
+        "structure.treeTable.columnWidth",
+        "树型表格列宽",
+        "Tree table column width",
+    ),
+    ("image.crop", "裁剪图片", "Crop image"),
     ("bookmark.set", "书签", "Bookmark topic"),
     ("bookmark.bar", "常驻书签栏", "Show bookmark bar"),
     ("bookmark.move", "移动书签", "Move bookmark"),

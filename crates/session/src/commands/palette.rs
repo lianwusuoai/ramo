@@ -1,8 +1,10 @@
 //! 本项目原创色板。字段依据 real 中的 clockwise-summary 样本，切换行为未经原版确认。
 use super::fields::{Owner, object_field, set_field, unknown_shape};
+use super::palette_table::GENERATED;
 use super::{CommandError, Session};
 use serde_json::{Value, json};
 
+#[derive(Clone, Copy)]
 pub struct Palette {
     pub id: &'static str,
     pub name: &'static str,
@@ -12,7 +14,27 @@ pub struct Palette {
     pub lines: &'static str,
 }
 
-pub const PALETTES: &[Palette] = &[
+/// 全部内置配色：先是逐个挑的一组，再是按色系生成的四种深浅。
+pub const PALETTES: &[Palette] = &ALL;
+
+const ALL: [Palette; PICKED.len() + GENERATED.len()] = {
+    let mut all = [PICKED[0]; PICKED.len() + GENERATED.len()];
+    let mut i = 0;
+    while i < all.len() {
+        all[i] = if i < PICKED.len() {
+            PICKED[i]
+        } else {
+            GENERATED[i - PICKED.len()]
+        };
+        i += 1;
+    }
+    all
+};
+
+/// 配色的分组，按界面上的顺序。
+pub const PALETTE_GROUPS: [&str; 5] = ["精选", "白底", "浅底", "浓彩", "深底"];
+
+const PICKED: &[Palette] = &[
     Palette {
         id: "bay",
         name: "海湾",
@@ -152,6 +174,11 @@ pub(super) struct Colors {
 }
 
 impl Palette {
+    /// 属于 [`PALETTE_GROUPS`] 里的哪一组。
+    pub fn group(&self) -> &'static str {
+        self.name.split_once('·').map_or("精选", |(_, group)| group)
+    }
+
     pub(super) fn colors(&self) -> Colors {
         Colors {
             paper: self.paper.into(),

@@ -98,6 +98,18 @@ pub(super) fn save_audio(session: &mut Session, args: &Args) -> Result<Value, Co
     export(session, args, audio_note_entry, "语音备注")
 }
 
+/// 同 [`display_image_bytes`]，SVG 按画面需要的边长画，放大了也清楚。
+pub fn display_image_at(entry: &str, bytes: Vec<u8>, side: u32) -> Result<Vec<u8>, CommandError> {
+    if Path::new(entry)
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("svg"))
+    {
+        mm_export::svg_png(&bytes, side).map_err(CommandError::BadArgs)
+    } else {
+        Ok(bytes)
+    }
+}
+
 /// 画布和预览都只取包内字节，SVG 统一转为受限 PNG，永不返回可执行的标记。
 pub fn display_image_bytes(entry: &str, bytes: Vec<u8>) -> Result<Vec<u8>, CommandError> {
     if Path::new(entry)

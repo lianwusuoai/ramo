@@ -1034,6 +1034,15 @@ fn build_treetable(
     branch: &dyn Fn(usize) -> (f32, f32),
     cells: &mut Vec<Cell>,
 ) {
+    // 格子只装主题自己和它的标签、说明（docs/format/05 §10：取节点尺寸），下级各有各的格。
+    // 按整棵分支量的话，标题和有下级的格子会大出好几倍，把整张表撑开。
+    let branch = &|i: usize| {
+        if tree.children[i].is_empty() {
+            return branch(i);
+        }
+        let own = tree.nodes[i].occupied();
+        (own.w, own.h)
+    };
     // 每个主题一个格，rowSpan = 它子树的行数；叶子占一行。
     let mut row_span = vec![1usize; tree.nodes.len()];
     for i in (1..tree.nodes.len()).rev() {

@@ -275,6 +275,14 @@ fn sized(mut doc: Document, package: &Package) -> Document {
             }
         }
     }
+    // 平铺的背景图片按原图大小重复。
+    for sheet in doc.sheets() {
+        if let Some(src) = mm_layout::numbers::extension(&sheet.extra, mm_layout::WALLPAPER)
+            .and_then(|v| v.get("src")?.as_str())
+        {
+            sources.insert(src.to_string());
+        }
+    }
     for src in sources {
         let size = src
             .strip_prefix("xap:")

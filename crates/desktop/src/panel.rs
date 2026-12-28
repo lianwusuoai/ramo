@@ -113,7 +113,7 @@ const FOLLOW_PARENT: &str = "跟随上级";
 /// 面板里点了什么：一条命令和它的参数。
 pub(crate) type Pick = Option<(&'static str, Value)>;
 
-fn parse_hex(hex: &str) -> Option<egui::Color32> {
+pub(crate) fn parse_hex(hex: &str) -> Option<egui::Color32> {
     let digits = hex.strip_prefix('#')?;
     let byte = |i: usize| u8::from_str_radix(digits.get(i..i + 2)?, 16).ok();
     Some(egui::Color32::from_rgb(byte(0)?, byte(2)?, byte(4)?))
@@ -387,35 +387,6 @@ impl App {
             self.commit_edit();
             self.run(command, args);
         }
-    }
-
-    fn palette_controls(&self, ui: &mut egui::Ui) -> Pick {
-        let mut result = None;
-        theme::section_title(ui, tr("画布配色"));
-        egui::ScrollArea::vertical()
-            .id_salt("palettes")
-            .max_height(PALETTE_LIST)
-            .show(ui, |ui| {
-                for palette in mm_session::commands::PALETTES {
-                    ui.horizontal(|ui| {
-                        let mut chosen = ui.button(tr(palette.name)).clicked();
-                        for hex in [palette.paper, palette.ink, palette.main]
-                            .into_iter()
-                            .chain(palette.lines.split_whitespace())
-                        {
-                            chosen |= swatch(ui, tr(palette.name), hex, false);
-                        }
-                        if chosen {
-                            result = Some((
-                                "map.background",
-                                json!({"sheet":self.sheet,"palette":palette.id}),
-                            ));
-                        }
-                    });
-                }
-            });
-        ui.label(tr("手动设置的背景和主题颜色优先。"));
-        result
     }
 
     fn marker_controls(&self, ui: &mut egui::Ui) -> Pick {
@@ -753,14 +724,17 @@ impl App {
                 .get("theme")
                 .and_then(|v| v.pointer("/map/properties/multi-line-colors"))
                 .and_then(Value::as_str);
+            let palettes = mm_session::commands::PALETTES;
+            let row = ui.spacing().interact_size.y.max(19.0);
             egui::ScrollArea::vertical()
                 .id_salt("branch-palettes")
                 .max_height(PALETTE_LIST)
-                .show(ui, |ui| {
-                    for palette in mm_session::commands::PALETTES {
+                .show_rows(ui, row, palettes.len(), |ui, rows| {
+                    for palette in palettes.get(rows).unwrap_or_default() {
                         ui.horizontal(|ui| {
+                            ui.set_height(row);
                             let active = current == Some(palette.lines);
-                            let label = message("分支·{}", &[&tr(palette.name)]);
+                            let label = message("分支·{}", &[&crate::i18n::tr_parts(palette.name)]);
                             let mut clicked = ui.selectable_label(active, &label).clicked();
                             for hex in palette.lines.split_whitespace() {
                                 clicked |= swatch(ui, &label, hex, active);

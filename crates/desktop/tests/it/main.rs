@@ -5405,6 +5405,7 @@ mod rules;
 mod title_format;
 mod variants;
 
+mod pictures;
 mod pitch;
 
 mod raster;

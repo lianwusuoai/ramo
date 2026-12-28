@@ -30,12 +30,14 @@ pub use table::{CellKind, CellStyle, TableCell};
 mod rel_lines;
 mod relationships;
 mod tidy;
+mod wallpaper;
 mod wrap;
 pub use mm_style::font_weight;
 pub use mm_style::rel::{Jump, REL_ENDS, REL_JUMPS, end_texts, jump_of};
 pub use mm_style::title_links::{TITLE_LINKS, title_links, valid_title_url};
 pub use rel_lines::{Piece, jump_pieces};
 pub use relationships::{Relationship, cubic_point};
+pub use wallpaper::{Fit, WALLPAPER, WALLPAPER_OPACITY, Wallpaper};
 
 pub use draw::{Connector, Outline, Seg, outline};
 pub use figure::{Figure, figure, triangulate};
@@ -70,6 +72,10 @@ impl Rect {
 
     pub fn bottom(&self) -> f32 {
         self.y + self.h
+    }
+
+    pub fn center_x(&self) -> f32 {
+        self.x + self.w / 2.0
     }
 
     pub fn center_y(&self) -> f32 {
@@ -636,6 +642,8 @@ pub struct PlacedTask {
 pub struct SheetLayout {
     /// 画布背景纹理（org.xmind.ui.background-texture），没有时为 `None`。
     pub texture: Option<Texture>,
+    /// 画布背景图片（ramo.background），没有时为 `None`。
+    pub wallpaper: Option<Wallpaper>,
     label_book: std::sync::Arc<labels::Book>,
     horizontal: Vec<engine::Gap>,
     pub structure: Structure,
@@ -783,6 +791,7 @@ pub fn layout_only(
     }
     Some(SheetLayout {
         texture: Texture::of(doc, sheet),
+        wallpaper: Wallpaper::of(doc, sheet),
         label_book: std::sync::Arc::new(labels::Book::of(&doc.sheets()[sheet].extra)),
         horizontal: arranged.horizontal,
         structure: arranged.structure,

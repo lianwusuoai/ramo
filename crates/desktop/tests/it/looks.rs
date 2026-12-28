@@ -1,5 +1,6 @@
 //! 骨架、贴纸、插画面板，新建导图的偏好，换风格后的询问，风格编辑器。
 use super::*;
+use egui_kittest::kittest::NodeT;
 use serde_json::{Value, json};
 
 fn call(h: &mut Harness<'_, App>, id: &str, args: Value) -> Value {
@@ -99,6 +100,38 @@ fn changing_colors_asks_what_to_do_with_own_formatting() {
     assert!(h.query_by_label("改成新风格").is_none());
 }
 
+/// 配色页按深浅分组，点一张卡片就换上整套颜色，再打开时停在当前配色那一组并标出来。
+#[test]
+fn the_color_page_groups_palettes_and_marks_the_current_one() {
+    let mut h = harness();
+    call(
+        &mut h,
+        "view.formatPanel.colorTheme",
+        json!({"enabled": true}),
+    );
+    assert!(h.query_by_label("靛蓝·深底").is_none());
+    shot(&mut h, "palettes-picked");
+    h.get_by_label("深底").click();
+    h.run();
+    h.get_by_label("靛蓝·深底").scroll_to_me();
+    h.run();
+    h.get_by_label("靛蓝·深底").click();
+    h.run();
+    let palette = mm_session::commands::PALETTES
+        .iter()
+        .find(|p| p.id == "indigo-dark")
+        .unwrap();
+    let paper = h.state().layout().unwrap().background.to_hex();
+    assert_eq!(paper.to_lowercase(), palette.paper);
+    shot(&mut h, "palettes-dark");
+    let on = |h: &Harness<'_, App>, name: &str| {
+        let node = h.get_by_label(name);
+        node.accesskit_node().is_selected() == Some(true)
+            || node.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
+    };
+    assert!(on(&h, "靛蓝·深底") && !on(&h, "石墨·深底"));
+}
+
 #[test]
 fn preferences_choose_the_look_of_new_maps() {
     let mut h = harness();
@@ -171,4 +204,56 @@ fn a_named_style_is_saved_applied_and_updated_from_the_menu() {
     let doc = h.state().session().doc();
     let topic = doc.topic(doc.find(&child).unwrap()).unwrap();
     assert_eq!(topic.extra["style"]["properties"]["svg:fill"], "#0000FF");
+}
+
+#[test]
+fn dragging_a_tree_table_line_resizes_the_column_and_double_click_resets_it() {
+    let mut h = harness();
+    let root = root_id(&h);
+    let add = |h: &mut Harness<'_, App>, parent: &str, title: &str| {
+        call(
+            h,
+            "topic.addChild",
+            json!({"parent": parent, "title": title}),
+        )["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let a = add(&mut h, &root, "第一列的标题写长一些");
+    add(&mut h, &a, "第二列也写长一些");
+    call(
+        &mut h,
+        "structure.treeTable",
+        json!({"variant": "topTitle"}),
+    );
+    h.run_steps(4);
+    let rect = |h: &Harness<'_, App>| h.state().topic_screen_rect(&a).unwrap();
+    let width = |h: &Harness<'_, App>| {
+        let doc = doc(h);
+        let topic = doc.topic(doc.find(&a).unwrap()).unwrap();
+        topic.extra.get("customWidth").and_then(|v| v.as_u64())
+    };
+    let line = rect(&h).right_center();
+    h.drag_at(line);
+    h.step();
+    h.hover_at(line + egui::vec2(30.0, 0.0));
+    h.step();
+    h.hover_at(line + egui::vec2(80.0, 0.0));
+    h.step();
+    shot(&mut h, "column-drag");
+    h.drop_at(line + egui::vec2(80.0, 0.0));
+    h.run_steps(3);
+    let grown = width(&h).expect("拖完写进宽度") as f32;
+    assert!((grown - rect(&h).width()).abs() < 2.0);
+    let line = rect(&h).right_center();
+    for _ in 0..2 {
+        h.drag_at(line);
+        h.step();
+        h.drop_at(line);
+        h.step();
+    }
+    h.run_steps(2);
+    assert_eq!(width(&h), None, "双击格线回到自动宽度");
+    assert!(!h.state().is_editing(), "双击格线不进入改字");
 }

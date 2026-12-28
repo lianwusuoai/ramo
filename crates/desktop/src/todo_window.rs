@@ -327,8 +327,9 @@ fn calendar(
         let text = day_text(view.month);
         ui.strong(text.get(..7).unwrap_or(&text));
         let current = index.map_or("默认", |i| WEEKDAYS[i].1);
-        egui::ComboBox::from_id_salt("first-weekday")
-            .selected_text(message("每周从 {} 开始", &[&tr(current)]))
+        let spoken = message("每周从 {} 开始", &[&tr(current)]);
+        let list = egui::ComboBox::from_id_salt("first-weekday")
+            .selected_text(&spoken)
             .show_ui(ui, |ui| {
                 for (id, key) in std::iter::once(("system", "默认")).chain(WEEKDAYS) {
                     if ui.selectable_label(id == start, tr(key)).clicked() {
@@ -336,6 +337,8 @@ fn calendar(
                     }
                 }
             });
+        list.response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, &spoken));
     });
     let mut cells = Vec::new();
     // 1970-01-01 是星期四，按周首日回退到月初所在行的第一格。

@@ -82,6 +82,17 @@ pub(super) fn theme_skeleton(session: &mut Session, args: &Args) -> Result<Value
 // ---- 3. theme.colorTheme ----
 
 pub(super) fn theme_color_theme(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
+    if flag(args, "list") == Some(true) {
+        let all: Vec<Value> = super::PALETTES
+            .iter()
+            .map(|p| {
+                let lines: Vec<&str> = p.lines.split(' ').collect();
+                json!({"id": p.id, "name": p.name, "group": p.group(), "background": p.paper,
+                    "ink": p.ink, "main": p.main, "lines": lines})
+            })
+            .collect();
+        return Ok(json!({"palettes": all, "changed": false}));
+    }
     let sheet_idx = sheet(session, args)?;
     let theme_id =
         text(args, "id").ok_or_else(|| CommandError::BadArgs("缺少配色方案 id".into()))?;

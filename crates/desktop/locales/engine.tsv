@@ -1283,3 +1283,16 @@ RACI 责任分配	RACI 責任分配	RACI Assignment
 提醒时间超出范围	提醒時間超出範圍	Reminder time is out of range
 请先打开要汇总的已保存导图，不支持加密文件	請先開啟要彙總的已儲存導圖，不支援加密檔案	Open the saved maps to include first. Encrypted files are not supported.
 请选同一张画布里的两个书签	請選同一張畫布裡的兩個書籤	Choose two bookmarks on the same sheet
+去掉背景图片时不能带别的设置	移除背景圖片時不能帶其他設定	Other settings cannot be combined with removing the background picture
+path、fit、opacity、clear 至少提供一个	path、fit、opacity、clear 至少提供一個	Provide at least one of path, fit, opacity or clear
+这张画布还没有背景图片，请先选一张	這張畫布還沒有背景圖片，請先選一張	This sheet has no background picture yet. Choose one first
+fit 只能是 cover、contain 或 tile	fit 只能是 cover、contain 或 tile	fit must be cover, contain or tile
+主题没有存在文件里的图片，不能裁剪	主題沒有存在檔案裡的圖片，不能裁切	The topic has no picture stored in the file, so there is nothing to crop
+left、top、right、bottom 是从各边裁掉的比例，都在 0 到 1 之间，横竖各至少留下 1%	left、top、right、bottom 是從各邊裁掉的比例，都在 0 到 1 之間，橫豎各至少留下 1%	left, top, right and bottom are the parts cut from each side, between 0 and 1. At least 1% must remain each way
+图片编码失败：{e}	圖片編碼失敗：{e}	Could not encode the image: {e}
+列宽要在 40 到 3000 之间	欄寬要在 40 到 3000 之間	The column width must be between 40 and 3000
+这张画布不是树型表格	這張畫布不是樹狀表格	This sheet is not a tree table
+请指定正好占一列的格子，横跨几列的格子没有自己的列宽	請指定正好占一欄的儲存格，橫跨幾欄的儲存格沒有自己的欄寬	Choose a cell that takes up exactly one column. A cell spanning several columns has no width of its own
+内置配色 ID，如 bay、jade-tint；全部 ID 用 theme.colorTheme 的 list 查。保留手动背景及主题样式，与 value 互斥	內建配色 ID，如 bay、jade-tint；全部 ID 用 theme.colorTheme 的 list 查。保留手動背景及主題樣式，與 value 互斥	Built-in palette ID such as bay or jade-tint; get every ID from theme.colorTheme with list. Keeps a background or topic styles set by hand. Cannot be combined with value
+配色方案 ID：bay、jade-tint 等内置方案，或自定义 ID。不列清单时必填	配色方案 ID：bay、jade-tint 等內建方案，或自訂 ID。不列清單時必填	Palette ID: a built-in one such as bay or jade-tint, or a custom ID. Required unless list is set
+只列出全部内置配色的 ID、名字、分组和颜色，不改导图	只列出全部內建配色的 ID、名字、分組和顏色，不改導圖	Only list every built-in palette with its ID, name, group and colors; the map is not changed

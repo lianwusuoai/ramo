@@ -476,6 +476,15 @@ pub(crate) fn looks_like_svg(bytes: &[u8]) -> bool {
 /// 只为包内静态矢量图生成缩略图。禁止外部资源、嵌套位图、滤镜和 DTD。
 /// 预览最多放大四倍，长边不超过 1024 像素，不改变包内原始 SVG。
 pub fn svg_preview_png(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    svg_fitted(bytes, 1024, 4.0)
+}
+
+/// 把用户的 SVG 画成长边 `side` 像素的 PNG，限制和 [`svg_preview_png`] 相同。
+pub fn svg_png(bytes: &[u8], side: u32) -> Result<Vec<u8>, String> {
+    svg_fitted(bytes, side.clamp(16, 2048), f32::INFINITY)
+}
+
+fn svg_fitted(bytes: &[u8], longest: u32, most: f32) -> Result<Vec<u8>, String> {
     if bytes.len() > 2 * 1024 * 1024 {
         return Err("SVG 预览上限为 2 MiB".into());
     }
@@ -514,8 +523,9 @@ pub fn svg_preview_png(bytes: &[u8]) -> Result<Vec<u8>, String> {
     if !side.is_finite() || side > 65536.0 {
         return Err("SVG 画布尺寸超出预览上限".into());
     }
-    let scale = (1024.0 / side).min(4.0);
-    let pixels = |n: f32| (n * scale).ceil().clamp(1.0, 1024.0) as u32;
+    let longest = longest as f32;
+    let scale = (longest / side).min(most);
+    let pixels = |n: f32| (n * scale).ceil().clamp(1.0, longest) as u32;
     let mut pixmap = tiny_skia::Pixmap::new(pixels(size.width()), pixels(size.height()))
         .ok_or("无法分配 SVG 预览")?;
     resvg::render(

@@ -1917,3 +1917,42 @@ Markdown 实时预览	Markdown 即時預覽	Live Markdown Preview	Markdown ラ�
 请打开其他已保存且未加密的导图	請開啟其他已儲存且未加密的導圖	Open other saved, unencrypted maps	保存済みの暗号化されていない別のマップを開いてください	저장된 다른 암호화되지 않은 맵을 여세요	Weitere gespeicherte, unverschlüsselte Maps öffnen	Ouvrez d’autres cartes enregistrées et non chiffrées	Abre otros mapas guardados sin cifrar	Abra outros mapas salvos sem criptografia	Откройте другие сохранённые незашифрованные карты	Apri altre mappe salvate e non cifrate	Open andere opgeslagen, niet-versleutelde kaarten	เปิดแผนผังอื่นที่บันทึกและไม่ได้เข้ารหัส	Mở sơ đồ khác đã lưu và chưa mã hóa	Buka peta tersimpan lain yang tidak dienkripsi
 逾期任务数	逾期任務數	Overdue tasks	期限超過	기한 초과	Überfällig	En retard	Vencido	Em atraso	Просрочено	Scaduti	Te laat	เกินกำหนด	Quá hạn	Terlambat
 常驻书签栏	常駐書籤列	Show bookmark bar	ブックマークバーを表示	북마크바 표시	Lesezeichenleiste anzeigen	Afficher la barre de favoris	Mostrar barra de marcadores	Mostrar barra de favoritos	Показывать панель закладок	Mostra barra dei segnalibri	Bladwijzerbalk tonen	แสดงแถบบุ๊กมาร์ก	Hiện thanh dấu trang	Tampilkan bilah penanda
+背景图片…	背景圖片…	Background Picture…	背景画像…	배경 그림…	Hintergrundbild…	Image d’arrière-plan…	Imagen de fondo…	Imagem de fundo…	Фоновое изображение…	Immagine di sfondo…	Achtergrondafbeelding…	ภาพพื้นหลัง…	Ảnh nền…	Gambar latar…
+背景图片的摆放和深浅…	背景圖片的擺放和深淺…	Background Picture Layout and Opacity…	背景画像の配置と濃さ…	배경 그림 배치와 진하기…	Anordnung und Deckkraft des Hintergrundbilds…	Disposition et opacité de l’arrière-plan…	Disposición y opacidad del fondo…	Disposição e opacidade do fundo…	Размещение и прозрачность фона…	Disposizione e opacità dello sfondo…	Indeling en dekking van achtergrond…	การวางและความเข้มของภาพพื้นหลัง…	Bố trí và độ đậm của ảnh nền…	Tata letak dan kepekatan latar…
+去掉背景图片	移除背景圖片	Remove Background Picture	背景画像を削除	배경 그림 제거	Hintergrundbild entfernen	Supprimer l’image d’arrière-plan	Quitar imagen de fondo	Remover imagem de fundo	Убрать фоновое изображение	Rimuovi immagine di sfondo	Achtergrondafbeelding verwijderen	เอาภาพพื้นหลังออก	Bỏ ảnh nền	Hapus gambar latar
+铺满	鋪滿	Fill	全体に表示	채우기	Ausfüllen	Remplir	Rellenar	Preencher	Заполнить	Riempi	Vullen	เต็มพื้นที่	Lấp đầy	Penuhi
+整张显示	整張顯示	Fit	全体を収める	전체 맞춤	Einpassen	Ajuster	Ajustar	Ajustar	Вписать	Adatta	Passend	พอดี	Vừa khung	Paskan
+重复平铺	重複並排	Tile	並べて表示	바둑판식	Kacheln	Mosaïque	Mosaico	Lado a lado	Замостить	Affianca	Naast elkaar	เรียงต่อกัน	Lát	Ubin
+摆放方式	擺放方式	Placement	配置	배치 방식	Anordnung	Disposition	Colocación	Posicionamento	Размещение	Disposizione	Plaatsing	การจัดวาง	Cách bố trí	Penempatan
+裁剪图片…	裁切圖片…	Crop Image…	画像を切り抜き…	이미지 자르기…	Bild zuschneiden…	Rogner l’image…	Recortar imagen…	Recortar imagem…	Обрезать изображение…	Ritaglia immagine…	Afbeelding bijsnijden…	ครอบตัดรูปภาพ…	Cắt ảnh…	Pangkas gambar…
+裁剪图片	裁切圖片	Crop Image	画像を切り抜き	이미지 자르기	Bild zuschneiden	Rogner l’image	Recortar imagen	Recortar imagem	Обрезка изображения	Ritaglia immagine	Afbeelding bijsnijden	ครอบตัดรูปภาพ	Cắt ảnh	Pangkas gambar
+正在读取图片…	正在讀取圖片…	Loading image…	画像を読み込み中…	이미지를 읽는 중…	Bild wird geladen…	Chargement de l’image…	Cargando imagen…	Carregando imagem…	Загрузка изображения…	Caricamento immagine…	Afbeelding laden…	กำลังโหลดรูปภาพ…	Đang tải ảnh…	Memuat gambar…
+裁剪	裁切	Crop	切り抜く	자르기	Zuschneiden	Rogner	Recortar	Recortar	Обрезать	Ritaglia	Bijsnijden	ครอบตัด	Cắt	Pangkas
+恢复原图	恢復原圖	Restore Original	元の画像に戻す	원본 복원	Original wiederherstellen	Rétablir l’original	Restaurar original	Restaurar original	Вернуть оригинал	Ripristina originale	Origineel herstellen	คืนค่ารูปเดิม	Khôi phục ảnh gốc	Kembalikan asli
+精选	精選	Picks	おすすめ	추천	Auswahl	Sélection	Selección	Seleção	Избранное	Scelte	Selectie	คัดสรร	Tuyển chọn	Pilihan
+白底	白底	White	白地	흰 바탕	Weiß	Fond blanc	Fondo blanco	Fundo branco	Белый фон	Sfondo bianco	Wit	พื้นขาว	Nền trắng	Latar putih
+浅底	淺底	Tint	淡い地	연한 바탕	Zart	Fond pâle	Fondo claro	Fundo claro	Светлый фон	Sfondo tenue	Zacht	พื้นอ่อน	Nền nhạt	Latar muda
+浓彩	濃彩	Vivid	鮮やか	선명	Kräftig	Vif	Vivo	Vívido	Насыщенный	Vivace	Levendig	สีสด	Đậm màu	Cerah
+深底	深底	Dark Paper	濃い地	어두운 바탕	Dunkler Grund	Fond sombre	Fondo oscuro	Fundo escuro	Тёмный фон	Sfondo scuro	Donker vlak	พื้นเข้ม	Nền tối	Latar gelap
+石榴	石榴	Garnet	ザクロ	석류	Granat	Grenade	Granate	Romã	Гранат	Melagrana	Granaat	ทับทิม	Lựu	Delima
+珊瑚	珊瑚	Coral	サンゴ	산호	Koralle	Corail	Coral	Coral	Коралл	Corallo	Koraal	ปะการัง	San hô	Koral
+南瓜	南瓜	Pumpkin	カボチャ	호박	Kürbis	Potiron	Calabaza	Abóbora	Тыква	Zucca	Pompoen	ฟักทอง	Bí ngô	Labu
+琥珀	琥珀	Amber	琥珀	호박석	Bernstein	Ambre	Ámbar	Âmbar	Янтарь	Ambra	Barnsteen	อำพัน	Hổ phách	Ambar
+向日葵	向日葵	Sunflower	ヒマワリ	해바라기	Sonnenblume	Tournesol	Girasol	Girassol	Подсолнух	Girasole	Zonnebloem	ทานตะวัน	Hướng dương	Bunga matahari
+橄榄	橄欖	Olive	オリーブ	올리브	Olive	Olive	Oliva	Oliva	Олива	Oliva	Olijf	มะกอก	Ô liu	Zaitun
+抹茶	抹茶	Matcha	抹茶	말차	Matcha	Matcha	Matcha	Matcha	Матча	Matcha	Matcha	มัทฉะ	Matcha	Matcha
+竹林	竹林	Bamboo	竹林	대숲	Bambus	Bambou	Bambú	Bambu	Бамбук	Bambù	Bamboe	ป่าไผ่	Rừng trúc	Bambu
+翡翠	翡翠	Jade	翡翠	비취	Jade	Jade	Jade	Jade	Нефрит	Giada	Jade	หยก	Ngọc bích	Giok
+薄荷	薄荷	Mint	ミント	민트	Minze	Menthe	Menta	Menta	Мята	Menta	Munt	มินต์	Bạc hà	Mint
+孔雀	孔雀	Peacock	孔雀	공작	Pfau	Paon	Pavo real	Pavão	Павлин	Pavone	Pauw	นกยูง	Con công	Merak
+湖水	湖水	Lake	湖	호수	See	Lac	Lago	Lago	Озеро	Lago	Meer	ทะเลสาบ	Hồ nước	Danau
+海军	海軍	Navy	ネイビー	네이비	Marineblau	Marine	Azul marino	Azul-marinho	Морской синий	Blu navy	Marineblauw	กรมท่า	Xanh hải quân	Biru dongker
+靛蓝	靛藍	Indigo	藍	쪽빛	Indigo	Indigo	Índigo	Índigo	Индиго	Indaco	Indigo	คราม	Chàm	Nila
+鸢尾	鳶尾	Iris	アヤメ	붓꽃	Iris	Iris	Iris	Íris	Ирис	Iris	Iris	ไอริส	Diên vĩ	Iris
+葡萄	葡萄	Grape	ブドウ	포도	Traube	Raisin	Uva	Uva	Виноград	Uva	Druif	องุ่น	Nho	Anggur
+紫藤	紫藤	Wisteria	藤	등나무꽃	Blauregen	Glycine	Glicina	Glicínia	Глициния	Glicine	Blauweregen	วิสทีเรีย	Tử đằng	Wisteria
+玫瑰	玫瑰	Rose	バラ	장미	Rose	Rose	Rosa	Rosa	Роза	Rosa	Roos	กุหลาบ	Hoa hồng	Mawar
+咖啡	咖啡	Coffee	コーヒー	커피	Kaffee	Café	Café	Café	Кофе	Caffè	Koffie	กาแฟ	Cà phê	Kopi
+石板	石板	Slate	スレート	슬레이트	Schiefer	Ardoise	Pizarra	Ardósia	Сланец	Ardesia	Leisteen	หินชนวน	Đá phiến	Batu tulis
+石墨	石墨	Graphite	グラファイト	흑연	Graphit	Graphite	Grafito	Grafite	Графит	Grafite	Grafiet	กราไฟต์	Than chì	Grafit
+背景图片	背景圖片	Background Picture	背景画像	배경 그림	Hintergrundbild	Image de fond	Imagen de fondo	Imagem de fundo	Фоновый рисунок	Immagine di sfondo	Achtergrondafbeelding	ภาพพื้นหลัง	Ảnh nền	Gambar latar

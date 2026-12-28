@@ -8,7 +8,7 @@ use mm_format_xmind::Access;
 use mm_layout::{Placed, SheetLayout};
 use serde_json::{Value, json};
 
-const SELECTION: Color32 = Color32::from_rgb(0x2f, 0x7b, 0xf6);
+pub(crate) const SELECTION: Color32 = Color32::from_rgb(0x2f, 0x7b, 0xf6);
 /// 一级分支及其子树的配色，按分支轮换。和 SVG 导出用的是同一组。
 const MIN_ZOOM: f32 = 0.1;
 const MAX_ZOOM: f32 = 4.0;
@@ -91,6 +91,11 @@ pub(crate) enum Drag {
         point: &'static str,
         anchor: (f32, f32),
         live: (f32, f32),
+    },
+    /// 拖动树型表格的竖格线，`live` 是格线现在的横坐标（文档坐标）。
+    Column {
+        edge: crate::column_drag::ColumnEdge,
+        live: f32,
     },
     /// W8：拖动外框范围手柄。
     BoundaryEdge {
@@ -253,6 +258,9 @@ impl App {
             let side = crate::image_loader::side_for(r.w.max(r.h) * view.zoom * ppp);
             self.images.want(entry, side);
         }
+        if let Some(paper) = &layout.wallpaper {
+            self.want_wallpaper(ctx, paper, area);
+        }
         let package = self.session.package();
         self.images
             .dispatch(ctx, |entry| package.entry_bytes(entry).ok().flatten());
@@ -334,6 +342,18 @@ impl App {
         };
         if summary_hit.is_some() && self.summary_edge_drag.is_none() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+        }
+
+        // 树型表格的竖格线：拖动改列宽，双击回到自动。
+        let column = |pos: Pos2| {
+            let at = world_at(center, view, pos);
+            crate::column_drag::edge_at(&layout, (at.x, at.y), view.zoom).filter(|_| editable)
+        };
+        let on_column = pointer
+            .filter(|_| on_badge.is_none() && summary_hit.is_none())
+            .and_then(column);
+        if on_column.is_some() || matches!(self.drag, Some(Drag::Column { .. })) {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
         }
 
         // 主题右侧的笔记、链接、附件图标：悬停看内容，点一下打开。
@@ -433,6 +453,11 @@ impl App {
             }
         }
         if response.double_clicked()
+            && let Some(edge) = on_column
+        {
+            self.commit_edit();
+            self.set_column_width(edge, None);
+        } else if response.double_clicked()
             && self.session.view().review.is_none()
             && !icon_clicked
             && let Some(id) = hit.and_then(|index| self.id_of(layout.nodes[index].topic))
@@ -466,6 +491,12 @@ impl App {
             } else if summary.is_some() {
                 self.summary_edge_drag = summary;
                 self.commit_edit();
+            } else if response.drag_started_by(egui::PointerButton::Primary)
+                && self.hit_badge(&layout, view, center, pos).is_none()
+                && let Some(edge) = column(pos)
+            {
+                self.commit_edit();
+                self.drag = Some(Drag::Column { edge, live: edge.x });
             } else if response.drag_started_by(egui::PointerButton::Primary)
                 && ui.input(|i| i.modifiers.shift)
                 && node.is_none()
@@ -666,6 +697,11 @@ impl App {
                     *live = (w.x, w.y);
                 }
             }
+            Some(Drag::Column { live, .. }) => {
+                if let Some(pos) = pointer {
+                    *live = world_at(center, self.view, pos).x;
+                }
+            }
             Some(Drag::BoundaryEdge { .. }) => {}
             None => {}
         }
@@ -792,6 +828,10 @@ impl App {
                     if self.run("rel.dragControlPoint", args).is_some() {
                         ui.ctx().request_repaint();
                     }
+                }
+                Some(Drag::Column { edge, live }) => {
+                    self.set_column_width(edge, Some(live));
+                    ui.ctx().request_repaint();
                 }
                 Some(Drag::BoundaryEdge {
                     parent,
@@ -1081,6 +1121,11 @@ impl App {
             },
         };
         self.paint(ui, &painter, &layout, area, drop, lines);
+        if let Some(Drag::Column { edge, live }) = &self.drag {
+            crate::column_drag::paint(&painter, &layout, *edge, *live, |x, y| {
+                center + self.view.pan + Vec2::new(x, y) * self.view.zoom
+            });
+        }
         // W8：关系线 + 控制点/手柄 + 拖动预览画在主题节点之上。
         {
             let point = |x: f32, y: f32| center + self.view.pan + Vec2::new(x, y) * self.view.zoom;
@@ -1548,6 +1593,9 @@ impl App {
 
         let zen = self.zen_colors();
         painter.rect_filled(area, 0.0, zen.map_or(color32(layout.background), |p| p[0]));
+        if let Some(paper) = layout.wallpaper.as_ref().filter(|_| zen.is_none()) {
+            self.paint_wallpaper(painter, paper, area, point(0.0, 0.0));
+        }
         // 背景纹理（与导出同一份几何：布局原点对齐）。格子太密时不画。
         if let Some(t) = layout.texture.as_ref().filter(|_| zen.is_none()) {
             let step = t.spacing * view.zoom;
@@ -1606,7 +1654,11 @@ impl App {
             Some(_) => &[],
             None => &self.viewport_index.boundaries[..],
         };
-        let paper = zen.map_or(layout.background, |p| from32(p[0]));
+        let paper = match (zen, &layout.wallpaper) {
+            (Some(p), _) => from32(p[0]),
+            (None, Some(picture)) => picture.tint(layout.background),
+            (None, None) => layout.background,
+        };
         let behind = crate::relzone_canvas::backdrop(layout, paper, &zones, boundaries);
         // W8：专区（按层序）与外框体画在最底层，主题节点之前（与 SVG 导出同序）。
         if zen.is_none() {

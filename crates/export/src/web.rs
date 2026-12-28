@@ -274,6 +274,36 @@ impl Writer<'_> {
     }
 }
 
+/// 背景图片的 CSS：底色按不透明度盖一层在图上，效果和画布一样。SVG 转成 PNG 再放。
+fn wallpaper(
+    doc: &Document,
+    sheet: usize,
+    paper: mm_layout::Color,
+    image: Image<'_>,
+) -> Option<String> {
+    let picture = mm_layout::Wallpaper::of(doc, sheet)?;
+    let bytes = image(&picture.entry)?;
+    let (kind, data) = match image_kind(&bytes) {
+        Some(kind) => (kind, crate::base64(&bytes)),
+        None => (
+            "image/png",
+            crate::base64(&crate::svg_png(&bytes, 2048).ok()?),
+        ),
+    };
+    let place = match (picture.fit, picture.size) {
+        (mm_layout::Fit::Cover, _) => "center/cover no-repeat fixed".to_owned(),
+        (mm_layout::Fit::Contain, _) => "center/contain no-repeat fixed".to_owned(),
+        (mm_layout::Fit::Tile, Some((w, h))) => format!("0 0/{w:.0}px {h:.0}px"),
+        (mm_layout::Fit::Tile, None) => "0 0".to_owned(),
+    };
+    let paper = paper.over(mm_layout::Color::WHITE);
+    let veil = css_color(paper.with_alpha(1.0 - picture.opacity));
+    Some(format!(
+        "linear-gradient({veil},{veil}),url(data:{kind};base64,{data}) {place},{}",
+        css_color(paper)
+    ))
+}
+
 /// 把几张画布写成一个网页。`image` 按文件包里的条目名给出图片内容。
 pub fn web_page(doc: &Document, sheets: &[usize], notes: bool, image: Image<'_>) -> WebPage {
     let mut w = Writer {
@@ -284,11 +314,11 @@ pub fn web_page(doc: &Document, sheets: &[usize], notes: bool, image: Image<'_>)
     };
     let chosen: Vec<_> = sheets
         .iter()
-        .filter_map(|&i| Some((doc.sheets().get(i)?, mm_layout::resolve(doc, i)?)))
+        .filter_map(|&i| Some((i, doc.sheets().get(i)?, mm_layout::resolve(doc, i)?)))
         .collect();
     let name = chosen
         .first()
-        .and_then(|(s, _)| doc.topic(s.root))
+        .and_then(|(_, s, _)| doc.topic(s.root))
         .map(|t| escape(&t.title_str().replace(['\r', '\n'], " ")))
         .unwrap_or_default();
     // 只许用页面自带的样式、脚本和图片，不联网。
@@ -303,7 +333,7 @@ pub fn web_page(doc: &Document, sheets: &[usize], notes: bool, image: Image<'_>)
          <output id=\"count\"></output><button id=\"open\">＋</button><button id=\"close\">－</button>"
     );
     if chosen.len() > 1 {
-        for (i, (sheet, _)) in chosen.iter().enumerate() {
+        for (i, (_, sheet, _)) in chosen.iter().enumerate() {
             let _ = write!(
                 w.page.html,
                 "<button class=\"tab\" data-sheet=\"{i}\">{}</button>",
@@ -312,11 +342,12 @@ pub fn web_page(doc: &Document, sheets: &[usize], notes: bool, image: Image<'_>)
         }
     }
     w.page.html.push_str("</nav>");
-    for (sheet, styles) in &chosen {
+    for (index, sheet, styles) in &chosen {
         let _ = write!(
             w.page.html,
             "<main style=\"background:{}\"><div class=\"map\"><svg></svg>",
-            css_color(styles.background)
+            wallpaper(doc, *index, styles.background, image)
+                .unwrap_or_else(|| css_color(styles.background))
         );
         w.tree(sheet.root, styles);
         let floating: Vec<TopicKey> = doc

@@ -24,8 +24,8 @@ pub use movie::{
 };
 pub use raster::{
     Raster, RasterFormat, RasterOptions, framed_svg, image_natural_size, outline_svg, parse_svg,
-    preview_png, rasterize, rasterize_full, rasterize_measured, rasterize_zone, svg_preview_png,
-    svg_to_raster, thumbnail_png,
+    preview_png, rasterize, rasterize_full, rasterize_measured, rasterize_zone, svg_png,
+    svg_preview_png, svg_to_raster, thumbnail_png,
 };
 pub use video::{PitchSlide, render_pitch_mp4};
 mod markdown;
@@ -35,6 +35,7 @@ mod office;
 mod opml;
 mod pdf;
 mod pdf_links;
+mod picture;
 mod pitch;
 mod textbundle;
 mod tree;
@@ -51,6 +52,7 @@ pub use pdf::{
     render_print_pages, render_print_pages_full, text_page_svg,
 };
 pub use pdf_links::{DrawnSheet, PdfLink, PdfPage, PdfTarget, linked_pages};
+pub use picture::{Cropped, crop_image, image_tone};
 pub use pitch::{PitchPage, pitch_page_svg, pitch_pages, pitch_pages_from};
 pub use textbundle::{TEXTBUNDLE_INFO, textpack, textpack_with_assets};
 pub use tree::TextExport;
@@ -196,6 +198,45 @@ fn union_rect(a: mm_layout::Rect, b: mm_layout::Rect) -> mm_layout::Rect {
     }
 }
 
+/// 背景图片：铺满和整张都对着导出的整个画面，平铺从布局原点开始。
+fn draw_wallpaper(
+    out: &mut String,
+    wallpaper: &mm_layout::Wallpaper,
+    image: &dyn Fn(&str) -> Option<Vec<u8>>,
+    (width, height): (f32, f32),
+    (dx, dy): (f32, f32),
+) {
+    let Some(bytes) = image(&wallpaper.entry) else {
+        return;
+    };
+    let Some(mime) = mime(&wallpaper.entry, &bytes) else {
+        return;
+    };
+    let data = format!("data:{mime};base64,{}", base64(&bytes));
+    let opacity = wallpaper.opacity;
+    let whole = |ratio: &str| {
+        format!(
+            r#"<image class="wallpaper" x="0" y="0" width="{width:.1}" height="{height:.1}" preserveAspectRatio="xMidYMid {ratio}" opacity="{opacity:.2}" href="{data}"/>"#
+        )
+    };
+    let text = match wallpaper.fit {
+        mm_layout::Fit::Cover => whole("slice"),
+        mm_layout::Fit::Contain => whole("meet"),
+        mm_layout::Fit::Tile => {
+            let Some((w, h)) = wallpaper.size.or_else(|| image_natural_size(&bytes)) else {
+                return;
+            };
+            let (w, h) = (w.max(1.0), h.max(1.0));
+            format!(
+                r#"<defs><pattern id="mm-wallpaper" width="{w:.1}" height="{h:.1}" patternUnits="userSpaceOnUse" x="{:.1}" y="{:.1}"><image width="{w:.1}" height="{h:.1}" href="{data}"/></pattern></defs><rect class="wallpaper" width="100%" height="100%" fill="url(#mm-wallpaper)" opacity="{opacity:.2}"/>"#,
+                dx.rem_euclid(w),
+                dy.rem_euclid(h),
+            )
+        }
+    };
+    out.push_str(&text);
+}
+
 /// `frame` 覆盖整张图尺寸与内容平移：专区导出用它把专区范围对齐到视口。
 /// 四元组为 (宽, 高, dx, dy)。
 /// 画布渲染输入：把共享的文档/布局/图片解析器装箱，
@@ -261,6 +302,8 @@ fn render_svg(scene: &SceneInput, spec: &SvgFrame) -> String {
     let paper = background
         .and_then(mm_layout::Color::parse)
         .unwrap_or(layout.background);
+    let wallpaper = layout.wallpaper.as_ref().filter(|_| background.is_some());
+    let paper = wallpaper.map_or(paper, |w| w.tint(paper));
     let mut behind = Backdrop::new(layout, paper);
     if let Some(ads) = adornments {
         for zone in &ads.zones {
@@ -278,6 +321,9 @@ fn render_svg(scene: &SceneInput, spec: &SvgFrame) -> String {
     );
     if let Some(color) = background {
         let _ = write!(out, r#"<rect width="100%" height="100%" fill="{color}"/>"#);
+        if let Some(wallpaper) = wallpaper {
+            draw_wallpaper(&mut out, wallpaper, image, (width, height), (dx, dy));
+        }
         // 背景纹理铺在底色上、内容下面；图案原点对齐布局原点，和画布上一致。
         if let Some(t) = &layout.texture {
             let sp = t.spacing;

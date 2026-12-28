@@ -9,6 +9,7 @@
 use crate::i18n::{message, tr};
 mod canvas;
 mod canvas_focus;
+mod column_drag;
 mod command_ui;
 mod decide_window;
 pub mod drag_shortcut_hooks;
@@ -45,6 +46,7 @@ mod alarms;
 mod collab;
 mod compare_window;
 mod condition_form;
+mod crop_window;
 mod damaged;
 mod file_guard;
 mod filter_facets;
@@ -62,6 +64,7 @@ mod note_code;
 mod organize_window;
 mod outliner;
 mod overview;
+mod palette_panel;
 mod panel;
 mod pitch;
 mod pitch_slide;
@@ -94,6 +97,7 @@ mod toolbar;
 mod topic_text;
 mod versions;
 mod viewport_index;
+mod wallpaper;
 mod zen;
 use search::Search;
 
@@ -140,6 +144,8 @@ pub enum Action {
     Duplicates,
     CompareMaps,
     Properties,
+    /// 裁剪选中主题的图片。
+    CropImage,
     LabelBook,
     RollupMarkers,
     Formula,
@@ -2601,6 +2607,7 @@ impl App {
             }),
             Action::CompareMaps => self.open_compare(),
             Action::Properties => self.open_properties(),
+            Action::CropImage => self.open_crop(),
             Action::RollupMarkers => {
                 self.run("marker.rollup", json!({"sheet":self.sheet}));
             }
