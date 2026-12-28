@@ -293,6 +293,11 @@ impl App {
                 tool(Icon::Marker, tr("标记"), Action::MarkerPanel),
             ],
         ];
+        let hidden = self.session.menu_choices("toolbar", "hide");
+        let shown = |action: &Action| {
+            crate::my_menus::menu_key(action).is_none_or(|key| !hidden.contains(&key))
+        };
+        let added = self.added_items(&menus, "toolbar");
         let gap = if ui.available_width() > 1100. { 7. } else { 3. };
         let mut clicked = None;
         ui.horizontal_wrapped(|ui| {
@@ -304,7 +309,7 @@ impl App {
                     divider(ui);
                     ui.add_space(theme::GRID / 2.0);
                 }
-                for item in group.iter() {
+                for item in group.iter().filter(|t| shown(&t.action)) {
                     let look = Look {
                         enabled: enabled_of(&item.action),
                         active: item.action == Action::Run("rel.add") && self.link_from.is_some(),
@@ -329,6 +334,9 @@ impl App {
                 (Icon::Map, tr("导图"), Action::MindMap, !outliner),
                 (Icon::Outline, tr("大纲"), Action::Outliner, outliner),
             ] {
+                if !shown(&action) {
+                    continue;
+                }
                 let look = Look {
                     enabled: !busy,
                     active,
@@ -343,6 +351,9 @@ impl App {
                 (Icon::Fit, tr("适应窗口"), Action::FitScreen),
                 (Icon::ZoomIn, tr("放大"), Action::ZoomIn),
             ] {
+                if !shown(&action) {
+                    continue;
+                }
                 let look = Look {
                     enabled: enabled_of(&action),
                     active: false,
@@ -374,6 +385,9 @@ impl App {
                     panel,
                 ),
             ] {
+                if !shown(&action) {
+                    continue;
+                }
                 let look = Look {
                     enabled: enabled_of(&action),
                     active,
@@ -387,6 +401,20 @@ impl App {
             ui.add_space(theme::GRID);
             divider(ui);
             ui.add_space(theme::GRID / 2.0);
+            for item in &added {
+                let MenuItem::Entry(entry) = item else {
+                    continue;
+                };
+                let label = entry.label.trim_end_matches('…');
+                let button = egui::Button::new(label);
+                if ui
+                    .add_enabled(entry.enabled && !busy, button)
+                    .on_hover_text(entry.label)
+                    .clicked()
+                {
+                    clicked = Some(entry.action.clone());
+                }
+            }
             self.appearance_menu(ui);
             self.floating_toolbar_menu(ui);
             self.raster_menu(ui);

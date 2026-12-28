@@ -184,6 +184,17 @@ pub struct Outline {
     pub relationships: Vec<(usize, usize)>,
     /// 没有转换的内容，键是元素名、`@属性名` 或说明文字，值是出现次数。
     pub skipped: BTreeMap<String, usize>,
+    /// 文件开头写的选项。
+    pub options: FileOptions,
+}
+
+/// Markdown 文件开头 `---` 之间写的选项，认得的才放进来。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FileOptions {
+    /// 打开时展开几层，中心主题算第一层。
+    pub levels: Option<usize>,
+    /// 各分支依次用的颜色，`#RRGGBB`。
+    pub colors: Vec<String>,
 }
 
 impl Outline {
@@ -358,6 +369,7 @@ impl Builder {
             nodes: self.nodes,
             relationships: self.relationships,
             skipped: self.skipped,
+            options: FileOptions::default(),
         }
     }
 }

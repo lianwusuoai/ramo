@@ -642,3 +642,39 @@ fn overview_updates_only_untouched_statistics_from_open_sources() {
     ok(&mut s, "edit.undo", json!({}));
     assert_eq!(s.doc().topic(cells[0]).unwrap().title_str(), "进度 · 0/1");
 }
+
+#[test]
+fn embed_code_points_at_a_page_or_carries_the_whole_map() {
+    let mut s = Session::blank();
+    let r = root(&mut s, 0);
+    ok(
+        &mut s,
+        "topic.setTitle",
+        json!({"topic": r, "title": "引\"号<b>"}),
+    );
+    let linked = ok(
+        &mut s,
+        "export.embedCode",
+        json!({"url": "https://example.com/a?x=1&y=\"", "height": 420}),
+    );
+    let code = linked["text"].as_str().unwrap();
+    assert!(code.contains("src=\"https://example.com/a?x=1&amp;y=&quot;\""));
+    assert!(code.contains("height:420px") && code.contains("title=\"引&quot;号&lt;b>\""));
+    let whole = ok(&mut s, "export.embedCode", json!({}));
+    let code = whole["text"].as_str().unwrap();
+    assert_eq!(whole["selfContained"], true);
+    // 五个属性，十个引号：正文里的引号都换掉了，不会把代码截断。
+    assert_eq!(code.matches('"').count(), 10);
+    assert!(code.contains("srcdoc=\"&lt;!DOCTYPE html>"));
+    for bad in [
+        json!({"url": "javascript:alert(1)"}),
+        json!({"height": 5}),
+        json!({"scope": "x"}),
+    ] {
+        assert!(run(&mut s, "export.embedCode", bad).is_err());
+    }
+    assert!(!s.is_dirty() || s.can_undo());
+    if let Ok(keep) = std::env::var("RAMO_SHOTS") {
+        std::fs::write(format!("{keep}/embed.html"), code).unwrap();
+    }
+}

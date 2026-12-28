@@ -14,6 +14,7 @@
 use crate::tidy::Tree;
 use crate::{Connector, Kind, LineClass, LinePattern, Link, Placed, Rect, Seg, Side, Structure};
 use mm_model::Document;
+use mm_style::compact::ChildAlign;
 
 /// 主题怎样给自己的子主题排位。方向都是翻转之前的。
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -425,6 +426,8 @@ struct Column {
     /// 用分支盒的近边对齐，而不是主题盒的近边。
     branch_edge: bool,
     outward: bool,
+    /// 父主题对着列里的哪一个。
+    align: ChildAlign,
 }
 
 /// 一个子主题：主题盒的半宽半高，以及它在父主题坐标系里的分支包围盒。
@@ -494,11 +497,17 @@ fn column_with_gap(parent_half: (f32, f32), kids: &[Kid], c: &Column) -> (Vec<(f
         }
     }
     // 父主题对齐首末子主题锚点的中点，不是整列包围盒的中心。
-    let middle = (along[0] + rise(0) + along[last] + rise(last)) / 2.0 - parent_rise;
+    // 往上（左）排的列倒着数，「第一个」始终指画面上最靠上（左）的。
+    let backwards = matches!(c.secondary, Side::Up | Side::Left);
+    let middle = match (c.align, backwards) {
+        (ChildAlign::Middle, _) => (along[0] + rise(0) + along[last] + rise(last)) / 2.0,
+        (ChildAlign::First, false) | (ChildAlign::Last, true) => along[0] + rise(0),
+        _ => along[last] + rise(last),
+    } - parent_rise;
     for s in &mut along {
         *s -= middle;
     }
-    if let Some(snap) = c.snap {
+    if let Some(snap) = c.snap.filter(|_| c.align == ChildAlign::Middle) {
         let mut near: Vec<f32> = along
             .iter()
             .enumerate()
@@ -1167,6 +1176,10 @@ pub(crate) fn arrange(
             },
         };
         let parent_rise = if upright { node.anchor_rise() } else { 0.0 };
+        let align = doc
+            .topic(node.topic)
+            .map(|t| mm_style::compact::child_align(&t.extra))
+            .unwrap_or_default();
 
         let mut placed: Vec<(usize, (f32, f32), Side)> = Vec::with_capacity(kids.len());
         match family[index] {
@@ -1269,6 +1282,7 @@ pub(crate) fn arrange(
                             }),
                             branch_edge: false,
                             outward: pushes_outward(class),
+                            align,
                         },
                     );
                     for (&c, spot) in part.iter().zip(spots) {
@@ -1317,6 +1331,7 @@ pub(crate) fn arrange(
                         snap: (!brace).then_some(15.0),
                         branch_edge: brace,
                         outward: !brace && pushes_outward(class),
+                        align,
                     },
                 );
                 for (&c, spot) in kids.iter().zip(spots) {
@@ -2621,6 +2636,7 @@ mod tests {
             snap: Some(15.0),
             branch_edge: false,
             outward: false,
+            align: ChildAlign::Middle,
         }
     }
 

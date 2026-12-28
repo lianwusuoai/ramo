@@ -89,7 +89,7 @@ impl Default for ImageLoader {
 }
 
 /// 解码并缩小到长边不超过 `side`。
-fn decode(bytes: &[u8], side: u32) -> Option<egui::ColorImage> {
+pub(crate) fn decode(bytes: &[u8], side: u32) -> Option<egui::ColorImage> {
     if bytes.len() > IMAGE_MAX_BYTES {
         return None;
     }

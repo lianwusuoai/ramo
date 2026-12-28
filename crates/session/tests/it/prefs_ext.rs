@@ -125,3 +125,39 @@ fn calendars_and_shortcuts_preferences() {
     assert_eq!(reset_all["cleared"], 1);
     assert!(!s.is_dirty());
 }
+
+#[test]
+fn toolbar_and_context_menu_choices_keep_only_the_difference() {
+    let mut s = Session::blank();
+    let item = "map.texture {\"style\":\"grid\"}";
+    let set = |s: &mut Session, change: &str| {
+        ok(
+            s,
+            "pref.menus",
+            json!({"place": "toolbar", "item": item, "change": change}),
+        )
+    };
+    set(&mut s, "add");
+    assert_eq!(set(&mut s, "add")["toolbar"]["add"], json!([item]));
+    assert_eq!(
+        set(&mut s, "hide")["toolbar"],
+        json!({"add": [], "hide": [item]})
+    );
+    assert_eq!(
+        set(&mut s, "default")["toolbar"],
+        json!({"add": [], "hide": []})
+    );
+    for i in 0..24 {
+        let args = json!({"place": "context", "item": format!("a{i}"), "change": "add"});
+        ok(&mut s, "pref.menus", args);
+    }
+    let more = json!({"place": "context", "item": "b", "change": "add"});
+    assert!(run(&mut s, "pref.menus", more).is_err());
+    let after = ok(
+        &mut s,
+        "pref.menus",
+        json!({"place": "context", "reset": true}),
+    );
+    assert_eq!(after["context"]["add"], json!([]));
+    assert!(run(&mut s, "pref.menus", json!({"place": "x"})).is_err());
+}

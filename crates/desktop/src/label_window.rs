@@ -1,5 +1,5 @@
 //! 画布标签管理。点击标签，填写分类路径，选择底色、文字颜色。
-use crate::i18n::tr;
+use crate::i18n::{message, tr};
 use crate::{App, panel};
 use eframe::egui;
 use serde_json::{Value, json};
@@ -22,7 +22,38 @@ impl Tags {
     }
 }
 
+/// 正从标签窗口往画布上拖的标签。
+struct LabelDrag(String);
+
 impl App {
+    /// 拖着标签时：指针旁边写明会加到哪个主题，松手就加上。`node` 是指针下的主题。
+    pub(crate) fn drop_label(&mut self, ui: &egui::Ui, node: Option<&mm_layout::Placed>) {
+        let Some(label) = egui::DragAndDrop::payload::<LabelDrag>(ui.ctx()) else {
+            return;
+        };
+        let target = node.and_then(|n| self.session.doc().topic(n.topic));
+        let text = match target {
+            Some(topic) => message(
+                "给「{}」加上「{}」",
+                &[&topic.title_str(), &label.0.as_str()],
+            ),
+            None => label.0.clone(),
+        };
+        egui::Tooltip::always_open(
+            ui.ctx().clone(),
+            ui.layer_id(),
+            egui::Id::unique("label-drag"),
+            egui::PopupAnchor::Pointer,
+        )
+        .show(|ui| ui.label(text));
+        if ui.input(|i| i.pointer.any_released())
+            && let Some(id) = target.map(|t| t.id.clone())
+        {
+            egui::DragAndDrop::clear_payload(ui.ctx());
+            self.run("insert.label", json!({"topic": id, "label": label.0}));
+        }
+    }
+
     pub(crate) fn labels_window(
         &mut self,
         ctx: &egui::Context,
@@ -75,7 +106,10 @@ impl App {
             let name=row["label"].as_str().unwrap_or_default();
             let group=row["group"].as_str().unwrap_or_default();
             let count=row["count"].as_u64().unwrap_or_default();
-            if ui.add(egui::Button::selectable(name==tags.selected,format!("{name} · {count}   {group}")).truncate()).clicked(){tags.select(row);}
+            let line=egui::Button::selectable(name==tags.selected,format!("{name} · {count}   {group}")).truncate().sense(egui::Sense::click_and_drag());
+            let line=ui.add(line).on_hover_text(tr("拖到画布上的主题，就给它加上这个标签"));
+            line.dnd_set_drag_payload(LabelDrag(name.to_owned()));
+            if line.clicked(){tags.select(row);}
           }
         });
         ui.separator();

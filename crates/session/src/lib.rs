@@ -73,6 +73,8 @@ pub struct ViewState {
     /// 用过的过滤，退回和前进各一叠。`None` 是没有过滤。
     filter_past: Vec<Option<commands::Filter>>,
     filter_next: Vec<Option<commands::Filter>>,
+    /// 收起的主题逐个露出了几个下级。
+    partly: std::collections::BTreeMap<TopicKey, usize>,
     pub raster: mm_export::RasterOptions,
     pub pdf: mm_export::PdfOptions,
     branch: Option<TopicKey>,
@@ -149,6 +151,7 @@ impl Default for ViewState {
             filter: None,
             filter_extra: Vec::new(),
             filter_past: Vec::new(),
+            partly: Default::default(),
             filter_next: Vec::new(),
             branch: None,
             raster: Default::default(),
@@ -246,6 +249,7 @@ pub struct Session {
     stamps: std::sync::OnceLock<stamps::Known>,
     times_kept: stamps::Kept,
     filter_cache: std::cell::RefCell<Option<commands::filter::Cached>>,
+    partly_cache: std::cell::RefCell<Option<commands::filter::Partly>>,
     saved_state: u64,
     /// 还没有保存位置时，另存对话框里建议的文件名。
     suggested_name: Option<String>,
@@ -363,6 +367,7 @@ impl Session {
             stamps: Default::default(),
             times_kept: Default::default(),
             filter_cache: Default::default(),
+            partly_cache: Default::default(),
             saved_state: 0,
             suggested_name: None,
             ids,
@@ -476,6 +481,7 @@ impl Session {
             stamps: Default::default(),
             times_kept: Default::default(),
             filter_cache: Default::default(),
+            partly_cache: Default::default(),
             saved_state: 0,
             suggested_name: None,
             ids: IdSource::from_clock(),
@@ -530,6 +536,7 @@ impl Session {
             stamps: Default::default(),
             times_kept: Default::default(),
             filter_cache: Default::default(),
+            partly_cache: Default::default(),
             saved_state: 0,
             suggested_name: None,
             ids: IdSource::from_clock(),

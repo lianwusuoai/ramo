@@ -11,7 +11,9 @@
 //! 缩略图上核对过（`cargo xtask compare`），其余尚未逐项核对。
 
 mod color;
+pub mod compact;
 pub mod conditions;
+pub mod custom_shape;
 pub mod dates;
 pub mod decide;
 mod element;
@@ -20,6 +22,7 @@ pub mod fields;
 pub mod formula;
 pub mod grid;
 pub mod labels;
+pub mod levels;
 pub mod numbers;
 pub mod rel;
 pub mod rules;
@@ -53,6 +56,8 @@ pub enum Shape {
     Parallelogram,
     /// 流程图、括号、云朵等，轮廓见 `mm_layout::figure`。
     Glyph(Glyph),
+    /// 用户自己的图形。
+    Custom(custom_shape::Custom),
     Other,
 }
 
@@ -70,7 +75,9 @@ impl Shape {
             "decision" | "decision.compact" => Shape::Diamond,
             // `.compact` 是同一形状的紧凑版，轮廓不变。
             id => Glyph::parse(id.strip_suffix(".compact").unwrap_or(id))
-                .map_or(Shape::Other, Shape::Glyph),
+                .map(Shape::Glyph)
+                .or_else(|| custom_shape::Custom::parse(id).map(Shape::Custom))
+                .unwrap_or(Shape::Other),
         }
     }
 }
@@ -131,6 +138,16 @@ glyphs! {
     Delay: "delay",
     OffPage: "offPageReference",
     Flag: "flag",
+    Merge: "ramo.merge",
+    Extract: "ramo.extract",
+    Display: "ramo.display",
+    InternalStorage: "ramo.internalStorage",
+    Junction: "ramo.junction",
+    OrGate: "ramo.or",
+    GatewayOne: "ramo.gatewayExclusive",
+    GatewayAll: "ramo.gatewayParallel",
+    LoopLimit: "ramo.loopLimit",
+    Comment: "ramo.comment",
 }
 
 /// 主题底色怎么铺（`fill-pattern`）。
@@ -461,6 +478,7 @@ struct Cascade<'a> {
     /// 自动挑文字颜色时的候选色（没有多分支配色时用）。
     text_candidates: Vec<Color>,
     compact: bool,
+    levels: levels::Levels<'a>,
 }
 
 /// theme 里没写时直接当作「跟随」的键（`docs/format/03` §5.5.1）。
@@ -497,6 +515,7 @@ impl<'a> Cascade<'a> {
                 .get("compactLayoutModeLevel")
                 .and_then(Value::as_str)
                 == Some("Second"),
+            levels: levels::Levels::of(&entry.extra),
         };
         let colors = |key: &str| -> Vec<Color> {
             cascade
@@ -544,7 +563,7 @@ impl<'a> Cascade<'a> {
     /// 默认类别之前。
     fn lookup(
         &self,
-        own: Option<&serde_json::Map<String, Value>>,
+        [own, level]: [Option<&serde_json::Map<String, Value>>; 2],
         user_classes: &[&str],
         default_classes: &[String],
         kind: Kind,
@@ -553,6 +572,12 @@ impl<'a> Cascade<'a> {
     ) -> Option<String> {
         own.and_then(|p| p.get(key))
             .and_then(text)
+            .or_else(|| {
+                // 这一层的预设。套了命名样式的主题，样式里写了的项照命名样式。
+                let named = |c: &&str| self.class_value(c, key).is_some();
+                let value = level?.get(key).and_then(text)?;
+                (!user_classes.iter().any(named)).then_some(value)
+            })
             .or_else(|| {
                 // 画布自己的 style 排在 theme.global 之前（docs/format/03 §5.5 的优先级
                 // sheet.style > theme.global）。画布级的背景、配色等键不落到主题上，
@@ -786,8 +811,19 @@ fn compute(
     }
     default_classes.push(item.kind.class().to_string());
 
-    let get =
-        |key: &str| cascade.lookup(own, &user_classes, &default_classes, item.kind, key, None);
+    let level = matches!(item.kind, Kind::Central | Kind::Main | Kind::Sub)
+        .then(|| cascade.levels.at(item.depth))
+        .flatten();
+    let get = |key: &str| {
+        cascade.lookup(
+            [own, level],
+            &user_classes,
+            &default_classes,
+            item.kind,
+            key,
+            None,
+        )
+    };
     let inherited = |value: &Option<String>| value.as_deref() == Some("inherited");
 
     // 分支线：主分支可以取多分支配色，其余默认沿用父主题的。
@@ -801,7 +837,7 @@ fn compute(
             .flatten()
     });
     let line_color_raw = cascade.lookup(
-        own,
+        [own, level],
         &user_classes,
         &default_classes,
         item.kind,

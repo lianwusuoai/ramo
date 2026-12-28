@@ -5,6 +5,7 @@
 //! 只写导出所需的最小对象：目录、页树、页、内容流、图像。
 
 use crate::raster::{RasterFormat, RasterOptions, svg_to_jpeg};
+use crate::vector_pdf::PdfExtra;
 use crate::{Adornments, Overlays, PdfPage};
 use mm_layout::SheetLayout;
 use mm_model::Document;
@@ -358,8 +359,18 @@ pub fn pdf_from_svgs(pages: &[String], scale: u32) -> Result<(Vec<u8>, Option<St
 
 /// 同上，页面可以带能点的区域。退回图片页时没有链接。
 pub fn pdf_from_pages(pages: &[PdfPage], scale: u32) -> Result<(Vec<u8>, Option<String>), String> {
-    let reason = match crate::vector_pdf::vector_pdf(pages, scale as f32) {
+    pdf_with(pages, scale, &PdfExtra::default())
+}
+
+/// 同上，另外装进附件，或把文字画成轮廓。图片页装不了附件，这时返回错误，不悄悄漏掉。
+pub fn pdf_with(
+    pages: &[PdfPage],
+    scale: u32,
+    extra: &PdfExtra,
+) -> Result<(Vec<u8>, Option<String>), String> {
+    let reason = match crate::vector_pdf::vector_pdf(pages, scale as f32, extra) {
         Ok(bytes) => return Ok((bytes, None)),
+        Err(reason) if !extra.files.is_empty() => return Err(reason),
         Err(reason) => reason,
     };
     let images = pages

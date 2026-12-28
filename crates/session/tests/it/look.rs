@@ -119,3 +119,25 @@ fn changing_colors_keeps_overwrites_or_asks_about_own_styles() {
     ok(&mut s, "theme.clearOwnStyles", json!({"scope": "all"}));
     assert_eq!(field(&s, &a, "style"), None);
 }
+
+#[test]
+fn new_maps_carry_the_chosen_watermark() {
+    let mut s = Session::blank();
+    assert!(run(&mut s, "map.watermark", json!({"forNew": true})).is_err());
+    ok(&mut s, "map.watermark", json!({"text": "内部资料"}));
+    ok(&mut s, "map.watermark", json!({"forNew": true}));
+    let mark = |s: &Session| s.doc().sheets()[0].extra.get("extensions").cloned();
+    ok(&mut s, "file.new", json!({"discardChanges": true}));
+    assert!(mark(&s).unwrap().to_string().contains("内部资料"));
+    assert!(!s.is_dirty() && !s.can_undo(), "默认水印不算改动");
+    ok(&mut s, "map.watermark", json!({"forNew": false}));
+    ok(&mut s, "file.new", json!({"discardChanges": true}));
+    assert!(!mark(&s).is_some_and(|m| m.to_string().contains("内部资料")));
+
+    ok(
+        &mut s,
+        "map.watermark",
+        json!({"kind": "image", "src": "xap:resources/a.png"}),
+    );
+    assert!(run(&mut s, "map.watermark", json!({"forNew": true})).is_err());
+}

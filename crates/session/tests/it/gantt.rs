@@ -260,3 +260,37 @@ fn dates_beyond_the_calendar_are_refused() {
         assert!(run(&mut s, id, args).is_err(), "{id}");
     }
 }
+
+#[test]
+fn the_gantt_chart_becomes_a_page_that_works_offline() {
+    let dir = TempDir::new("gantt-web");
+    let mut s = Session::blank();
+    let r = root(&mut s, 0);
+    let first = add(&mut s, &r, "</script><b>评审</b>");
+    let second = add(&mut s, &r, "开发");
+    for (topic, start, due) in [(&first, 0_i64, 3_i64), (&second, 3, 9)] {
+        let at = |day: i64| 1_767_225_600_000 + day * 86_400_000;
+        ok(
+            &mut s,
+            "insert.task",
+            json!({"topic": topic, "progress": 50}),
+        );
+        ok(
+            &mut s,
+            "task.dates",
+            json!({"topic": topic, "start": at(start), "due": at(due)}),
+        );
+    }
+    let path = dir.path("甘特图.html");
+    let done = ok(&mut s, "gantt.exportWeb", json!({"path": path}));
+    assert_eq!(done["tasks"], 2);
+    let html = std::fs::read_to_string(&path).unwrap();
+    assert!(!html.contains("</script><b>"), "标题不能提前结束脚本");
+    assert_eq!(html.matches("</script>").count(), 2);
+    assert!(html.contains("default-src 'none'"));
+    assert!(!html.contains("http-equiv=\"refresh\"") && !html.contains("src=\"http"));
+    assert!(run(&mut s, "gantt.exportWeb", json!({"path": path})).is_err());
+    if let Ok(keep) = std::env::var("RAMO_SHOTS") {
+        std::fs::write(format!("{keep}/gantt.html"), html).unwrap();
+    }
+}

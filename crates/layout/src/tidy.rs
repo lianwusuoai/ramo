@@ -280,6 +280,10 @@ pub(crate) fn measure(
     // 父节点的编号全文本（含 tiered 前缀），供子主题 tiered 拼接。
     let mut full_texts: Vec<Option<String>> = Vec::new();
 
+    let sheet_above = doc
+        .sheet_of(root)
+        .and_then(|i| mm_style::compact::markers_above(&doc.sheets()[i].extra))
+        .unwrap_or(false);
     let mut stack: Vec<(TopicKey, Option<usize>, usize)> = vec![(root, None, 0)];
     // 新版 Xmind 转换 XML 后，自由主题也可能挂在非根主题下。
     // 延后排这些分支，保持每棵主树在 nodes 中连续。
@@ -403,6 +407,8 @@ pub(crate) fn measure(
         if tasks_in_topic && topic_task_status(topic).as_deref() == Some("cancelled") {
             ids.push("mm-task-cancelled".into());
         }
+        // 缩成小点：只留一个点和它的下级，别的都不画。
+        let dot = mm_style::compact::is_dot(&topic.extra);
         let mut infos = info_icons(topic, want_note_icon);
         if mm_style::numbers::extension(&topic.extra, "ramo.bookmark").is_some() {
             infos.push("mm-bookmark");
@@ -417,9 +423,27 @@ pub(crate) fn measure(
         {
             infos.push("mm-sync");
         }
-        let picture = picture_of(doc, topic);
+        let mut picture = picture_of(doc, topic);
+        let mut style = style;
+        let (mut note_mode, mut task_info, mut numbering_input) =
+            (note_mode, task_info, numbering_input);
+        if dot {
+            ids.clear();
+            infos.clear();
+            picture = None;
+            note_mode = "icon";
+            task_info = None;
+            numbering_input = None;
+            style.shape = mm_style::Shape::Ellipse;
+            style.fill = Some(style.line_color);
+            style.fill_pattern = mm_style::FillPattern::Solid;
+            style.border_width = 0.;
+        }
+        let above = !ids.is_empty()
+            && mm_style::compact::markers_above(&topic.extra).unwrap_or(sheet_above);
         // 标题能用多宽：去掉前缀、后缀和左右排放的图片（06 §1.6）。
-        let taken = prefix_width(ids.len(), font_size, numbering_size).0
+        let beside = if above { 0 } else { ids.len() };
+        let taken = prefix_width(beside, font_size, numbering_size).0
             + suffix_width(infos.len(), font_size)
             + picture.as_ref().map_or(0.0, |p| p.beside());
         let limit = custom_width
@@ -445,7 +469,11 @@ pub(crate) fn measure(
             .unwrap_or(TITLE_MAX_W);
         let mut wrapped_title = None;
         let mut spans = None;
-        let text = if spans_in.is_empty() {
+        let clamp = mm_style::compact::clamp(&topic.extra);
+        let text = if dot {
+            wrapped_title = Some(String::new());
+            crate::Size { w: 0., h: 0. }
+        } else if spans_in.is_empty() {
             // 大小写变换只改显示：变换后的文字作为显示文字参与量宽和绘制。
             let cased = style.text_case.apply(topic.title_str());
             if let std::borrow::Cow::Owned(display) = &cased {
@@ -453,25 +481,39 @@ pub(crate) fn measure(
             }
             let face = Face::of(&style, font_size);
             let size = measurer.measure_face(&cased, &face);
-            if size.w > limit {
+            let size = if size.w > limit {
                 let wrapped = wrap_plain(&cased, face, limit, measurer);
                 let size = measurer.measure_face(&wrapped, &face);
                 wrapped_title = Some(wrapped);
                 size
             } else {
                 size
+            };
+            let shown = wrapped_title.as_deref().unwrap_or(&cased);
+            match clamp.and_then(|n| first_lines(shown, n, &face, limit, measurer)) {
+                Some(short) => {
+                    let size = measurer.measure_face(&short, &face);
+                    wrapped_title = Some(short);
+                    size
+                }
+                None => size,
             }
         } else {
-            let (size, placed) = place_spans(spans_in, &style, limit, measurer);
+            let (size, placed) = place_spans(spans_in, &style, limit, clamp, measurer);
             spans = Some(placed);
             size
         };
-        let content = content(picture, text, font_size, numbering_input, ids, infos);
+        let content = if above {
+            let bare = content(picture, text, font_size, numbering_input, Vec::new(), infos);
+            markers_on_top(bare, ids, font_size)
+        } else {
+            content(picture, text, font_size, numbering_input, ids, infos)
+        };
         let task_width = task_info
             .as_deref()
             .map_or(0., |t| measurer.measure(t, font_size * 0.72).w + 6.);
         let details = mm_style::numbers::extension(&topic.extra, crate::DETAILS)
-            .filter(|c| c.get("collapsed").and_then(|v| v.as_bool()) != Some(true))
+            .filter(|c| !dot && c.get("collapsed").and_then(|v| v.as_bool()) != Some(true))
             .and_then(|c| c.get("text")?.as_str())
             .filter(|s| !s.is_empty())
             .map(|s| {
@@ -500,6 +542,7 @@ pub(crate) fn measure(
                 )
             });
         let grid = mm_style::grid::Grid::of(&topic.extra)
+            .filter(|_| !dot)
             .map(|g| Box::new(crate::PlacedGrid::place(&g, font_size, measurer)));
         let grid_size = grid.as_ref().map(|g| g.rect());
         let text_height = details.as_ref().map_or(0., |d| d.1);
@@ -537,9 +580,11 @@ pub(crate) fn measure(
         } else {
             h
         };
+        let (w, h) = if dot { (DOT_SIZE, DOT_SIZE) } else { (w, h) };
         // 盒子被设得比内容宽时，内容按文字对齐方式靠边，不总是居中。
         let spare = custom_width
             .or(least)
+            .filter(|_| !dot)
             .map_or(0.0, |c| (c - natural).max(0.0))
             / 2.0;
         let lean = match style.align {
@@ -558,7 +603,11 @@ pub(crate) fn measure(
         };
         let task_h = task_info.as_ref().map_or(0.0, |_| font_size * 0.72 + 8.0);
         let h = h + task_h;
-        let labels = place_labels(topic, w, h, measurer);
+        let labels = if dot {
+            Vec::new()
+        } else {
+            place_labels(topic, w, h, measurer)
+        };
         let index = tree.nodes.len();
         let aux_kind =
             matches!(topic.slot(), mm_model::Slot::Aux(k) if k == "summary" || k == "callout")
@@ -883,6 +932,7 @@ fn place_spans(
     spans: Vec<TitleSpan>,
     style: &mm_style::TopicStyle,
     limit: f32,
+    clamp: Option<usize>,
     measurer: &dyn TextMeasurer,
 ) -> (crate::Size, Vec<PlacedSpan>) {
     let runs: Vec<Run> = spans
@@ -901,7 +951,11 @@ fn place_spans(
             },
         })
         .collect();
-    let lines = wrap(&runs, limit, measurer);
+    let mut lines = wrap(&runs, limit, measurer);
+    let cut = clamp.is_some_and(|n| lines.len() > n);
+    if cut {
+        lines.truncate(clamp.unwrap_or(1));
+    }
     let widths: Vec<f32> = lines.iter().map(|l| width(&runs, l, measurer)).collect();
     let total = widths.iter().copied().fold(0.0f32, f32::max);
     let mut placed = Vec::new();
@@ -946,7 +1000,92 @@ fn place_spans(
         }
         y += h;
     }
+    let mut total = total;
+    // 只显示前几行时，最后一段末尾补省略号，让出它的位置。
+    if cut && let Some(last) = placed.last_mut() {
+        let face = Face {
+            weight: last
+                .weight
+                .as_deref()
+                .and_then(mm_style::font_weight)
+                .unwrap_or(style.weight),
+            italic: last.italic,
+            family: last.family.as_deref().or(style.font_family.as_deref()),
+            ..Face::of(style, last.font_size)
+        };
+        last.text = with_ellipsis(&last.text, &face, limit - last.rect.x, measurer);
+        last.rect.w = measurer.measure_face(&last.text, &face).w;
+        total = total.max(last.rect.right());
+    }
     (crate::Size { w: total, h: y }, placed)
+}
+
+/// 缩成小点的主题有多大。
+const DOT_SIZE: f32 = 12.0;
+
+/// 在一行末尾加省略号，放不下就去掉几个字。
+fn with_ellipsis(line: &str, face: &Face, room: f32, measurer: &dyn TextMeasurer) -> String {
+    let mut text = line.trim_end().to_string();
+    loop {
+        let short = format!("{text}…");
+        if measurer.measure_face(&short, face).w <= room || text.pop().is_none() {
+            return short;
+        }
+        text.truncate(text.trim_end().len());
+    }
+}
+
+/// 只留前 `keep` 行，末行带省略号。本来就没超过时返回 `None`。
+fn first_lines(
+    text: &str,
+    keep: usize,
+    face: &Face,
+    room: f32,
+    measurer: &dyn TextMeasurer,
+) -> Option<String> {
+    let (at, _) = text.match_indices('\n').nth(keep.checked_sub(1)?)?;
+    let kept = &text[..at];
+    let start = kept.rfind('\n').map_or(0, |i| i + 1);
+    let last = with_ellipsis(&kept[start..], face, room, measurer);
+    Some(format!("{}{last}", &kept[..start]))
+}
+
+/// 标记单独排一行，放在标题和图片上方居中。
+fn markers_on_top(mut content: Content, ids: Vec<String>, font_size: f32) -> Content {
+    const GAP: f32 = 4.0;
+    let cell = font_size * 4. / 3.;
+    let step = cell + GAP;
+    let row = step * ids.len() as f32 - GAP;
+    let w = content.size.w.max(row);
+    let (dx, dy) = ((w - content.size.w) / 2., cell + GAP);
+    let lower = |r: &mut Rect| {
+        r.x += dx;
+        r.y += dy;
+    };
+    lower(&mut content.text);
+    if let Some(image) = &mut content.image {
+        lower(&mut image.rect);
+    }
+    if let Some((_, rect)) = &mut content.numbering {
+        lower(rect);
+    }
+    for (_, x, y, _) in &mut content.markers {
+        *x += dx;
+        *y += dy;
+    }
+    let left = (w - row) / 2.;
+    let mut markers: Vec<_> = ids
+        .into_iter()
+        .enumerate()
+        .map(|(i, id)| (id, left + step * i as f32, 0., cell))
+        .collect();
+    markers.append(&mut content.markers);
+    content.markers = markers;
+    content.size = crate::Size {
+        w,
+        h: content.size.h + dy,
+    };
+    content
 }
 
 /// 标签文字的字号（06 §1.5）。

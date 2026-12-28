@@ -20,6 +20,8 @@ use serde_json::Value;
 pub use crate::conditions::{CONDITIONS, Wants};
 
 pub const RULES: &str = "ramo.rules";
+/// 规则里写了主题 ID 时，只管那个主题和它的下级；那个主题删掉以后规则不再起作用。
+pub const WITHIN: &str = "within";
 
 /// 对上以后变成什么样，没写的不动。
 #[derive(Clone, Debug, Default)]
@@ -44,10 +46,13 @@ struct Rule {
     /// 在文件里是第几条。
     index: usize,
     when: Condition,
+    /// 只管这个主题和它的下级，写的是主题 ID。
+    within: Option<String>,
     look: Look,
 }
 
 pub(crate) struct Rules<'a> {
+    doc: &'a Document,
     list: Vec<Rule>,
     facts: Facts<'a>,
 }
@@ -74,6 +79,7 @@ fn parse((index, rule): (usize, &Value)) -> Option<Rule> {
         index,
         // 看不懂的条件（例如更新的版本写的）整条跳过，数据原样留着。
         when: condition(rule).ok()?,
+        within: written(WITHIN),
         look: Look {
             fill: color("fill"),
             text: color("text"),
@@ -121,13 +127,23 @@ impl<'a> Rules<'a> {
         }
         let conditions: Vec<&Condition> = list.iter().map(|r| &r.when).collect();
         let facts = Facts::of(doc, sheet, &conditions)?;
-        Some(Self { list, facts })
+        Some(Self { doc, list, facts })
     }
 
     fn rule_for(&self, key: TopicKey, topic: &Topic, depth: usize) -> Option<&Rule> {
-        self.list
-            .iter()
-            .find(|r| r.when.matches(&self.facts, key, topic, depth))
+        self.list.iter().find(|r| {
+            r.within.as_deref().is_none_or(|id| self.covers(id, key))
+                && r.when.matches(&self.facts, key, topic, depth)
+        })
+    }
+
+    /// `key` 是不是 ID 为 `id` 的主题，或者它的下级。
+    fn covers(&self, id: &str, key: TopicKey) -> bool {
+        let Some(top) = self.doc.find(id) else {
+            return false;
+        };
+        let up = |k: &TopicKey| self.doc.topic(*k)?.parent();
+        std::iter::successors(Some(key), up).any(|k| k == top)
     }
 
     pub(crate) fn paint(

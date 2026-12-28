@@ -11,7 +11,7 @@ fn bad(s: &str) -> CommandError {
     CommandError::BadArgs(s.into())
 }
 
-fn read(s: &Session, owner: Owner, provider: &str) -> Result<Value, CommandError> {
+pub(super) fn read(s: &Session, owner: Owner, provider: &str) -> Result<Value, CommandError> {
     match extension(s, owner, provider)? {
         None => Ok(json!({})),
         Some((_, v)) if v.is_object() => Ok(v),
@@ -19,7 +19,7 @@ fn read(s: &Session, owner: Owner, provider: &str) -> Result<Value, CommandError
     }
 }
 
-fn valid(name: &str) -> bool {
+pub(super) fn valid(name: &str) -> bool {
     !name.trim().is_empty() && name.chars().count() <= 128 && !name.chars().any(char::is_control)
 }
 
@@ -37,7 +37,19 @@ pub(super) fn set(s: &mut Session, a: &Args) -> Result<Value, CommandError> {
         _ => return Err(bad("请填属性值（文字或数字），或选择删除")),
     };
     let mut count = 0;
-    for k in targets(s, a)? {
+    let chosen = targets(s, a)?;
+    // 规定了可选值的只能填里面的，空着也行。
+    if let (Some(v), Some(page)) = (value, chosen.first().and_then(|k| s.doc().sheet_of(*k)))
+        && let Some(allowed) = super::field_names::allowed(s, page, name)?
+        && !fields::text(v).is_empty()
+        && !allowed.contains(&fields::text(v))
+    {
+        return Err(CommandError::BadArgs(format!(
+            "「{name}」只能填：{}",
+            allowed.join("、")
+        )));
+    }
+    for k in chosen {
         let owner = Owner::Topic(k);
         let mut data = read(s, owner, FIELDS)?;
         if data.get("list").is_none() {

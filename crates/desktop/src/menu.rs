@@ -263,6 +263,8 @@ impl Action {
             Action::Preferences => "app.preferences",
             Action::KeyAssist => "tools.keyAssist",
             Action::Shortcuts => "pref.shortcuts",
+            Action::MyMenus => "pref.menus",
+            Action::FieldNames => "fields.names",
             Action::About => "app.about",
             Action::Quit => "app.quit",
             Action::Run(id) | Action::RunWith(id, _) => id,
@@ -648,6 +650,7 @@ impl App {
                             run("导出纯文本…", "export.plain", true),
                             run("导出 TextBundle…", "export.textBundle", true),
                             run("导出网页（可展开折叠）…", "export.webPage", true),
+                            run("复制网页嵌入代码…", "export.embedCode", true),
                             MenuItem::Separator,
                             run("导出选中分支…", "export.branch", selected),
                             run("导出专区…", "export.zone", has_zones),
@@ -700,6 +703,12 @@ impl App {
                                 "打码副本：全部文字…",
                                 "tools.dataMasking",
                                 r#"{"level":"strict"}"#,
+                                editable,
+                            ),
+                            with(
+                                "打码副本：另外盖住这些词…",
+                                "tools.dataMasking",
+                                r#"{"level":"sensitive","words":""}"#,
                                 editable,
                             ),
                         ],
@@ -779,6 +788,13 @@ impl App {
                         false,
                     ),
                     entry("自定义快捷键…", Action::Shortcuts, None, true, false),
+                    entry(
+                        "自定义工具栏和右键菜单…",
+                        Action::MyMenus,
+                        None,
+                        true,
+                        false,
+                    ),
                     run("项目日历…", "pref.calendars", true),
                     entry("检查更新…", Action::CheckUpdates, None, true, true),
                     entry(
@@ -1488,6 +1504,7 @@ impl App {
                         vec![
                             run("用标题中的网址创建链接", "insert.linkFromTitle", edit_topic),
                             run_key("网页链接…", "insert.webLink", key(CMD, Key::K), edit_topic),
+                            run("点一下执行功能的链接…", "insert.commandLink", edit_topic),
                             run("主题链接…", "insert.topicLink", edit_topic),
                             entry("链接到别的导图…", Action::LinkMap, None, edit_topic, false),
                             run("本地文件链接…", "insert.fileLink", edit_topic),
@@ -1532,6 +1549,7 @@ impl App {
                     ),
                     run("花费和工时…", "numbers.set", edit_topic),
                     entry("自定义属性…", Action::Properties, None, edit_topic, false),
+                    entry("管理属性名和可选值…", Action::FieldNames, None, true, false),
                     entry("公式…", Action::Formula, None, edit_topic, false),
                     entry("常用分支…", Action::Branches, None, true, false),
                     run_key(
@@ -1601,6 +1619,7 @@ impl App {
                             }),
                     ),
                     run("部分文字的格式…", "text.part", edit_topic),
+                    run("用 SVG 当形状…", "style.shapeSvg", edit_topic),
                     run("标题用 Markdown 写…", "topic.markdown", edit_topic),
                     run("编辑标题时用 Markdown（开关）", "pref.markdownTitles", true),
                     MenuItem::Submenu(
@@ -1704,6 +1723,73 @@ impl App {
                     ),
                     run("主题宽度…", "topic.width", edit_topic),
                     run("主题最窄和最宽…", "topic.widthRange", edit_topic),
+                    MenuItem::Submenu(
+                        "紧凑显示",
+                        vec![
+                            run("长标题只显示一行", "topic.clamp", edit_topic),
+                            with("只显示三行", "topic.clamp", r#"{"lines":3}"#, edit_topic),
+                            run("缩成小点", "topic.dot", edit_topic),
+                        ],
+                    ),
+                    MenuItem::Submenu(
+                        "对着下级的哪里",
+                        vec![
+                            with(
+                                "第一个下级",
+                                "topic.childAlign",
+                                r#"{"at":"first"}"#,
+                                edit_topic,
+                            ),
+                            with(
+                                "正中间",
+                                "topic.childAlign",
+                                r#"{"at":"middle"}"#,
+                                edit_topic,
+                            ),
+                            with(
+                                "最后一个下级",
+                                "topic.childAlign",
+                                r#"{"at":"last"}"#,
+                                edit_topic,
+                            ),
+                        ],
+                    ),
+                    MenuItem::Submenu(
+                        "标记的位置",
+                        vec![
+                            with(
+                                "标题上方",
+                                "topic.markerPlace",
+                                r#"{"at":"above"}"#,
+                                edit_topic,
+                            ),
+                            with(
+                                "标题左边",
+                                "topic.markerPlace",
+                                r#"{"at":"beside"}"#,
+                                edit_topic,
+                            ),
+                            with(
+                                "跟着画布",
+                                "topic.markerPlace",
+                                r#"{"at":"auto"}"#,
+                                edit_topic,
+                            ),
+                            MenuItem::Separator,
+                            with(
+                                "整张画布放上方",
+                                "map.markerPlace",
+                                r#"{"at":"above"}"#,
+                                editable,
+                            ),
+                            with(
+                                "整张画布放左边",
+                                "map.markerPlace",
+                                r#"{"at":"beside"}"#,
+                                editable,
+                            ),
+                        ],
+                    ),
                     entry(
                         "统一所选主题宽度",
                         Action::EqualWidth,
@@ -1788,6 +1874,29 @@ impl App {
                                 "存为命名样式…",
                                 "style.named.save",
                                 edit_topic && self.selection_count() == 1,
+                            ),
+                            MenuItem::Submenu(
+                                "这一层都用这个样式",
+                                vec![
+                                    with(
+                                        "只这一层",
+                                        "style.level",
+                                        r#"{"deeper":false}"#,
+                                        edit_topic,
+                                    ),
+                                    with(
+                                        "这一层和更深的",
+                                        "style.level",
+                                        r#"{"deeper":true}"#,
+                                        edit_topic,
+                                    ),
+                                    with(
+                                        "去掉这一层的预设",
+                                        "style.level",
+                                        r#"{"clear":true}"#,
+                                        edit_topic,
+                                    ),
+                                ],
                             ),
                             run("套用命名样式…", "style.named.apply", edit_topic),
                             run("新主题用的样式…", "style.named.forNew", editable),
@@ -1904,6 +2013,7 @@ impl App {
                         edit_topic,
                         false,
                     ),
+                    run("只露出下一个下级", "topic.showNext", edit_topic),
                     entry(
                         "折叠或展开所有次级分支",
                         Action::ToggleFoldAll,
@@ -2386,6 +2496,18 @@ impl App {
                             with("圆点背景", "map.texture", r#"{"style":"dots"}"#, editable),
                             with("去掉背景", "map.texture", r#"{"style":"none"}"#, editable),
                             with("画布水印…", "map.watermark", r#"{"kind":"text"}"#, editable),
+                            with(
+                                "新导图都带这个水印",
+                                "map.watermark",
+                                r#"{"forNew":true}"#,
+                                true,
+                            ),
+                            with(
+                                "新导图不带水印",
+                                "map.watermark",
+                                r#"{"forNew":false}"#,
+                                true,
+                            ),
                             MenuItem::Separator,
                             with(
                                 "矩阵：每个主题单独成格",

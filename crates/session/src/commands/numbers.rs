@@ -2,7 +2,7 @@
 
 use super::fields::{Owner, extension, set_extension};
 use super::topic_edit::targets;
-use super::{Args, flag, id_of, index, sheet, text};
+use super::{Args, flag, id_of, index, sheet, text, topic};
 use crate::{CommandError, Session};
 use mm_layout::Color;
 use mm_layout::numbers::{self, NUMBERS};
@@ -144,8 +144,15 @@ fn save_rules(
 
 /// `rules.add`：加一条变色规则。
 pub(super) fn add_rule(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
-    let owner = Owner::Sheet(sheet(session, args)?);
+    let page = sheet(session, args)?;
+    let owner = Owner::Sheet(page);
     let mut rule = super::condition::rule_part(args)?;
+    if let Some(key) = topic(session, args, "within")? {
+        if session.doc().sheet_of(key) != Some(page) {
+            return Err(CommandError::BadArgs("主题不在这张画布上".into()));
+        }
+        rule.insert(mm_layout::rules::WITHIN.into(), json!(id_of(session, key)));
+    }
     for (arg, field) in [
         ("fill", "fill"),
         ("textColor", "text"),

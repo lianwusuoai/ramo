@@ -212,7 +212,7 @@ fn class_controls(ui: &mut egui::Ui, class: &str, theme: Option<&Value>) -> Chan
             let shape = now("shape-class").map(|s| s.trim_start_matches("org.xmind.topicShape."));
             if let Some(value) = choice(ui, tr("形状"), shape, SHAPES, "默认") {
                 let value = value.map(|v| {
-                    if v == "ramo.chevron" {
+                    if v.starts_with("ramo.") {
                         v
                     } else {
                         format!("org.xmind.topicShape.{v}")

@@ -312,6 +312,7 @@ impl App {
                     for (label, file, extension, id) in [
                         ("导出图片…", "甘特图.png", "png", "gantt.exportImage"),
                         ("导出 PDF…", "甘特图.pdf", "pdf", "gantt.exportPdf"),
+                        ("导出网页…", "甘特图.html", "html", "gantt.exportWeb"),
                     ] {
                         if ui.button(tr(label)).clicked()
                             && let Some(path) = self.dialogs.save(tr(file), extension)

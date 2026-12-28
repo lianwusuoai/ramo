@@ -248,11 +248,28 @@ fn import_with(
         }
     }
 
+    let options = &outline.options;
+    if let Some(levels) = options.levels {
+        for (node, key) in outline.nodes.iter().zip(&keys) {
+            let parent = session
+                .doc()
+                .topic(*key)
+                .is_some_and(|t| !t.children().is_empty());
+            if parent && node.depth > 0 && node.depth + 1 >= levels {
+                super::topic_edit::set_folded(session, *key, true)?;
+            }
+        }
+    }
+    if !options.colors.is_empty() {
+        super::palette::line_colors(session, index, &options.colors.join(" "))?;
+    }
+
     Ok(json!({
         "sheet": id,
         "sheetIndex": index,
         "rootTopic": root_id,
         "topics": keys.len(),
+        "options": {"levels": options.levels, "colors": options.colors},
         "relationships": relationships_created,
         "relationshipsDropped": relationships_dropped,
         // 文件里没有转换的内容：元素名或 @属性名 → 出现次数。

@@ -1,6 +1,7 @@
 //! 实用工具与演说/甘特图导出扩展：修改图片、网页视频、大纲元素插入、
 //! 演说者视图/预览/视频导出、甘特图图片导出、Map Shot、合并文件、隐私打码。
 
+use super::masking::Rules;
 use super::{
     Args,
     fields::{Owner, set_extension, set_field},
@@ -1008,12 +1009,8 @@ pub(super) fn migrate_xap_resources(
 // ---- 10. tools.dataMasking ----
 
 pub(super) fn data_masking(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
-    let level = text(args, "level").unwrap_or("sensitive");
-    if level != "sensitive" && level != "strict" {
-        return Err(CommandError::BadArgs(format!(
-            "level 应为 sensitive 或 strict，收到 {level}"
-        )));
-    }
+    let rules = Rules::parse(args)?;
+    let (rules, level) = (&rules, rules.level());
     let in_place = flag(args, "inPlace").unwrap_or(false);
     let output_path = text(args, "path").map(str::trim).filter(|s| !s.is_empty());
     let overwrite = flag(args, "overwrite") == Some(true);
@@ -1031,7 +1028,7 @@ pub(super) fn data_masking(session: &mut Session, args: &Args) -> Result<Value, 
         let mut isolated = Session::blank();
         let src_sheet = session.doc().sheets()[sheet_idx].clone();
         let isolated_root = isolated.doc().sheets()[0].root;
-        let masked_sheet_title = mask_text(src_sheet.title.as_deref().unwrap_or("画布"), level);
+        let masked_sheet_title = rules.mask(src_sheet.title.as_deref().unwrap_or("画布"));
         let mut id_map = HashMap::new();
         let src_doc = session.doc().clone();
         isolated.run_in_txn(|iso| {
@@ -1071,7 +1068,7 @@ pub(super) fn data_masking(session: &mut Session, args: &Args) -> Result<Value, 
                             cloned_rel.insert("end1Id".into(), json!(e1));
                             cloned_rel.insert("end2Id".into(), json!(e2));
                             if let Some(t) = cloned_rel.get("title").and_then(Value::as_str) {
-                                cloned_rel.insert("title".into(), json!(mask_text(t, level)));
+                                cloned_rel.insert("title".into(), json!(rules.mask(t)));
                             }
                             remapped.push(Value::Object(cloned_rel));
                         }
@@ -1113,7 +1110,7 @@ pub(super) fn data_masking(session: &mut Session, args: &Args) -> Result<Value, 
         let mut stripped_attachments = 0usize;
         isolated.run_in_txn(|iso| {
             for key in keys {
-                let (changed, stripped) = mask_topic_all_fields(iso, key, level)?;
+                let (changed, stripped) = mask_topic_all_fields(iso, key, rules)?;
                 if changed {
                     masked_count += 1;
                 }
@@ -1149,7 +1146,7 @@ pub(super) fn data_masking(session: &mut Session, args: &Args) -> Result<Value, 
         let src_sheet = session.doc().sheets()[sheet_idx].clone();
         let copy_title = format!(
             "{}（脱敏副本）",
-            mask_text(src_sheet.title.as_deref().unwrap_or("画布"), level)
+            rules.mask(src_sheet.title.as_deref().unwrap_or("画布"))
         );
         let new_sheet = session.new_sheet(copy_title)?;
         let new_root = new_sheet.root;
@@ -1175,7 +1172,7 @@ pub(super) fn data_masking(session: &mut Session, args: &Args) -> Result<Value, 
     let mut masked_count = 0usize;
     let mut stripped_attachments = 0usize;
     for key in keys {
-        let (changed, stripped) = mask_topic_all_fields(session, key, level)?;
+        let (changed, stripped) = mask_topic_all_fields(session, key, rules)?;
         if changed {
             masked_count += 1;
         }
@@ -1194,7 +1191,7 @@ pub(super) fn data_masking(session: &mut Session, args: &Args) -> Result<Value, 
             if let Some(obj) = rel.as_object_mut()
                 && let Some(t) = obj.get("title").and_then(Value::as_str)
             {
-                let m = mask_text(t, level);
+                let m = rules.mask(t);
                 if m != t {
                     obj.insert("title".into(), json!(m));
                     rel_changed = true;
@@ -1224,14 +1221,14 @@ pub(super) fn data_masking(session: &mut Session, args: &Args) -> Result<Value, 
 fn mask_topic_all_fields(
     session: &mut Session,
     key: TopicKey,
-    level: &str,
+    rules: &Rules,
 ) -> Result<(bool, usize), CommandError> {
     let mut changed = false;
     let mut stripped_attachments = 0usize;
 
     // 1. 标题
     if let Some(orig) = session.doc().topic(key).map(|t| t.title_str().to_string()) {
-        let masked = mask_text(&orig, level);
+        let masked = rules.mask(&orig);
         if masked != orig {
             session.apply(Op::SetTitle {
                 topic: key,
@@ -1257,7 +1254,7 @@ fn mask_topic_all_fields(
             .and_then(Value::as_str)
             .map(str::to_string)
         {
-            let masked = mask_text(&plain_text, level);
+            let masked = rules.mask(&plain_text);
             if masked != plain_text {
                 obj.insert("plain".into(), json!({ "content": masked }));
                 obj.remove("realHTML");
@@ -1284,7 +1281,7 @@ fn mask_topic_all_fields(
             .into_iter()
             .map(|v| {
                 if let Some(s) = v.as_str() {
-                    let m = mask_text(s, level);
+                    let m = rules.mask(s);
                     if m != s {
                         label_changed = true;
                     }
@@ -1318,7 +1315,7 @@ fn mask_topic_all_fields(
             stripped_attachments += 1;
             changed = true;
         } else if !href.starts_with("xmind:#") {
-            let masked = mask_text(&href, level);
+            let masked = rules.mask(&href);
             if masked != href {
                 set_field(session, Owner::Topic(key), "href", Some(json!(masked)))?;
                 changed = true;
@@ -1362,7 +1359,7 @@ fn mask_topic_all_fields(
             {
                 for item in assignees {
                     if let Some(s) = item.as_str() {
-                        let m = mask_text(s, "strict");
+                        let m = Rules::whole().mask(s);
                         if m != s {
                             *item = json!(m);
                             ext_changed = true;
@@ -1370,7 +1367,7 @@ fn mask_topic_all_fields(
                     } else if let Some(obj) = item.as_object_mut()
                         && let Some(name) = obj.get("name").and_then(Value::as_str)
                     {
-                        let m = mask_text(name, "strict");
+                        let m = Rules::whole().mask(name);
                         if m != name {
                             obj.insert("name".into(), json!(m));
                             ext_changed = true;
@@ -1378,10 +1375,12 @@ fn mask_topic_all_fields(
                     }
                 }
             }
-            if provider.contains("comment")
+            // 主题说明和自定义属性里的字也会画出来。
+            if (provider.contains("comment")
+                || matches!(provider.as_str(), "ramo.details" | "ramo.fields"))
                 && let Some(content) = ext.get_mut("content")
             {
-                mask_json_strings(content, level, &mut ext_changed);
+                mask_json_strings(content, rules, &mut ext_changed);
             }
             next_exts.push(ext);
         }
@@ -1399,10 +1398,10 @@ fn mask_topic_all_fields(
     Ok((changed, stripped_attachments))
 }
 
-fn mask_json_strings(v: &mut Value, level: &str, changed: &mut bool) {
+fn mask_json_strings(v: &mut Value, rules: &Rules, changed: &mut bool) {
     match v {
         Value::String(s) => {
-            let m = mask_text(s, level);
+            let m = rules.mask(s);
             if m != *s {
                 *s = m;
                 *changed = true;
@@ -1410,80 +1409,16 @@ fn mask_json_strings(v: &mut Value, level: &str, changed: &mut bool) {
         }
         Value::Array(arr) => {
             for item in arr {
-                mask_json_strings(item, level, changed);
+                mask_json_strings(item, rules, changed);
             }
         }
         Value::Object(map) => {
             for (_, val) in map.iter_mut() {
-                mask_json_strings(val, level, changed);
+                mask_json_strings(val, rules, changed);
             }
         }
         _ => {}
     }
-}
-
-fn mask_text(input: &str, level: &str) -> String {
-    if level == "strict" {
-        let chars: Vec<char> = input.chars().collect();
-        if chars.is_empty() {
-            return String::new();
-        }
-        if chars.len() == 1 {
-            return "*".into();
-        }
-        let mut out = String::new();
-        out.push(chars[0]);
-        for _ in 1..chars.len() {
-            out.push('*');
-        }
-        return out;
-    }
-
-    let tokens: Vec<String> = input.split_whitespace().map(mask_sensitive_token).collect();
-    tokens.join(" ")
-}
-
-fn mask_sensitive_token(tok: &str) -> String {
-    // 识别可能紧跟中文/标点前缀的邮箱（如 "内部备注：hr@corp.com"）
-    if let Some(at) = tok.find('@')
-        && at > 0
-        && tok[at + 1..].contains('.')
-    {
-        let before = &tok[..at];
-        let local_start = before
-            .rfind(|c: char| {
-                !(c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '%' | '+' | '-'))
-            })
-            .map_or(0, |idx| {
-                idx + before[idx..].chars().next().map_or(1, char::len_utf8)
-            });
-        let prefix = &tok[..local_start];
-        let local = &tok[local_start..at];
-        if !local.is_empty() {
-            let first = local.chars().next().unwrap_or('*');
-            return format!("{prefix}{first}***{}", &tok[at..]);
-        }
-    }
-    let digit_count = tok.chars().filter(|c| c.is_ascii_digit()).count();
-    if digit_count >= 4 {
-        let mut seen = 0usize;
-        return tok
-            .chars()
-            .map(|c| {
-                if c.is_ascii_digit() {
-                    seen += 1;
-                    if seen <= digit_count.saturating_sub(4) {
-                        '*'
-                    } else {
-                        c
-                    }
-                } else {
-                    c
-                }
-            })
-            .collect();
-    }
-    tok.to_string()
 }
 
 fn collect_pitch_slides(session: &Session, sheet_idx: usize) -> Vec<Value> {

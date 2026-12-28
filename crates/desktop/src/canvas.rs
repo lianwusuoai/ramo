@@ -2,7 +2,7 @@
 
 use crate::i18n::{message, tr};
 use crate::spelling;
-use crate::{Action, App, MenuItem};
+use crate::{Action, App};
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 use mm_format_xmind::Access;
 use mm_layout::{Placed, SheetLayout};
@@ -386,6 +386,23 @@ impl App {
             }
         }
 
+        // 只显示几行或缩成小点的主题：停上去看完整标题。
+        if on_icon.is_none()
+            && self.editing.is_none()
+            && let Some(node) = pointer.and(hit).map(|i| &layout.nodes[i])
+            && let Some(topic) = self.session.doc().topic(node.topic)
+            && (mm_layout::compact::is_dot(&topic.extra)
+                || mm_layout::compact::clamp(&topic.extra).is_some()
+                    && node
+                        .wrapped_title
+                        .as_deref()
+                        .is_none_or(|t| t.ends_with('…')))
+            && !(self.session.view().review.as_ref()).is_some_and(|r| r.covers(node.topic))
+        {
+            let title = topic.title_str().to_string();
+            response.clone().on_hover_text_at_pointer(title);
+        }
+
         // 停在写了笔记的联系线上，看笔记。
         if hit.is_none()
             && let Some(pos) = pointer.filter(|_| on_badge.is_none())
@@ -420,6 +437,10 @@ impl App {
         } else if let Some((_, id, icon)) = on_icon.filter(|_| response.clicked()) {
             self.commit_edit();
             self.open_info(&id, &icon);
+        } else if response.clicked()
+            && let Some(id) = hit.and_then(|index| self.id_of(layout.nodes[index].topic))
+            && self.pick_for_formula(&id)
+        {
         } else if response.clicked() || response.secondary_clicked() {
             self.commit_edit();
             if let (Some(index), true) = (on_badge, response.clicked()) {
@@ -479,6 +500,7 @@ impl App {
             && !icon_clicked
             && let Some(index) = hit
             && let Some(id) = self.id_of(layout.nodes[index].topic)
+            && !self.pick_for_formula(&id)
         {
             // 双击小表格里的一格，直接改那一格。
             let node = &layout.nodes[index];
@@ -492,6 +514,13 @@ impl App {
             }
         }
 
+        if editable && egui::DragAndDrop::has_any_payload(ui.ctx()) {
+            let over = ui.input(|i| i.pointer.interact_pos()).filter(|p| {
+                area.contains(*p) && ui.ctx().layer_id_at(*p) == Some(response.layer_id)
+            });
+            let node = over.and_then(|pos| hit_node(&layout, view, center, pos));
+            self.drop_label(ui, node.and_then(|i| layout.nodes.get(i)));
+        }
         // 从按下点判断手势，越过拖动阈值时指针可能已移到另一个主题上。
         if response.drag_started()
             && let Some(pos) = ui.input(|i| i.pointer.press_origin())
@@ -932,162 +961,7 @@ impl App {
             let has = self.selected.is_some();
             self.highlight_controls(ui);
             let menus = self.menus();
-            // 右键菜单按选中的对象给出常用操作；每一项都取自菜单栏里的同一项，
-            // 可用与否和菜单栏一致。动作分组给出，组与组之间画分隔线。
-            let pick = |groups: &[&[Action]]| -> Vec<MenuItem> {
-                let mut items = Vec::new();
-                for group in groups {
-                    if !items.is_empty() {
-                        items.push(MenuItem::Separator);
-                    }
-                    items.extend(group.iter().filter_map(|action| {
-                        menus
-                            .iter()
-                            .flat_map(|m| m.entries())
-                            .find(|e| e.action == *action)
-                            .map(|e| MenuItem::Entry(e.clone()))
-                    }));
-                }
-                items
-            };
-            let submenu = |title: &str| {
-                menus
-                    .iter()
-                    .flat_map(|m| m.items.iter())
-                    .find(|item| matches!(item, MenuItem::Submenu(t, _) if *t == title))
-                    .cloned()
-            };
-            // 自己组一个二级菜单：标题加若干菜单栏里已有的项（与原版右键菜单的「插入 ▸」一致）。
-            let gather = |title: &'static str, actions: &[Action]| -> Option<MenuItem> {
-                let entries: Vec<MenuItem> = actions
-                    .iter()
-                    .filter_map(|action| {
-                        menus
-                            .iter()
-                            .flat_map(|m| m.entries())
-                            .find(|e| e.action == *action)
-                            .map(|e| MenuItem::Entry(e.clone()))
-                    })
-                    .collect();
-                (!entries.is_empty()).then_some(MenuItem::Submenu(title, entries))
-            };
-            let items: Vec<MenuItem> = if self.relationships.len() == 1 && !has {
-                pick(&[
-                    &[
-                        Action::EditRelationship,
-                        Action::Run("rel.note"),
-                        Action::Run("rel.endTexts"),
-                    ],
-                    &[Action::SelectRelationships],
-                ])
-            } else if has {
-                let mut items: Vec<MenuItem> = gather(
-                    tr("插入"),
-                    &[
-                        Action::RunWith(
-                            "topic.floatingToolbar",
-                            r#"{"topic":"$selected","action":"note"}"#,
-                        ),
-                        Action::Run("insert.label"),
-                        Action::Run("insert.todo"),
-                        Action::Run("insert.task"),
-                        Action::Run("insert.webLink"),
-                        Action::Run("insert.topicLink"),
-                        Action::LinkMap,
-                        Action::Run("insert.fileLink"),
-                        Action::Run("insert.localImage"),
-                        Action::Run("insert.attachment"),
-                        Action::Run("insert.sticker"),
-                        Action::Run("insert.illustration"),
-                        Action::Run("insert.equation"),
-                    ],
-                )
-                .into_iter()
-                .collect();
-                items.extend(pick(&[&[
-                    Action::FocusBranch,
-                    Action::CopyTopicPath,
-                    Action::Workspace("assist.context"),
-                    Action::TitleAffixes,
-                ]]));
-                items.extend(submenu(tr("标记")));
-                items.push(MenuItem::Separator);
-                items.extend(pick(&[
-                    &[
-                        Action::AddChild,
-                        Action::AddSibling { before: false },
-                        Action::AddSibling { before: true },
-                        Action::AddParent,
-                    ],
-                    &[
-                        Action::Run("rel.add"),
-                        Action::Run("topic.addSummary"),
-                        Action::Run("boundary.add"),
-                        Action::Run("topic.addCallout"),
-                        Action::Run("zone.fromSelection"),
-                    ],
-                ]));
-                items.push(MenuItem::Separator);
-                items.extend(submenu(tr("编号")));
-                items.extend(submenu(tr("快速样式")));
-                items.extend(submenu(tr("结构")));
-                items.extend(submenu(tr("排列")));
-                items.extend(submenu(tr("排序子主题")));
-                items.push(MenuItem::Separator);
-                items.extend(pick(&[
-                    &[Action::OpenLink, Action::Mentions],
-                    &[
-                        Action::RunWith("bookmark.set", r#"{"topic":"$selected"}"#),
-                        Action::Formula,
-                        Action::Branches,
-                        Action::SplitMap,
-                    ],
-                    &[Action::Variants, Action::Decide],
-                    &[
-                        Action::StartEdit,
-                        Action::ToggleFold,
-                        Action::Cut,
-                        Action::Copy,
-                        Action::Paste,
-                        Action::CopyStyle,
-                        Action::PasteStyle,
-                    ],
-                    &[
-                        Action::Run("topic.newSheetFromTopic"),
-                        Action::Run("export.branch"),
-                        Action::RunWith(
-                            "export.copyAsImage",
-                            r#"{"format":"png","topic":"$selected"}"#,
-                        ),
-                    ],
-                ]));
-                items.extend(submenu(tr("移除")));
-                items.extend(submenu(tr("待办状态")));
-                items.push(MenuItem::Separator);
-                items.extend(pick(&[&[Action::Delete]]));
-                items
-            } else {
-                let mut items = pick(&[
-                    &[Action::Paste],
-                    &[Action::Run("zone.create"), Action::Run("rel.add")],
-                    &[
-                        Action::ToggleFoldAll,
-                        Action::GoToCentral,
-                        Action::FitScreen,
-                    ],
-                ]);
-                items.extend(submenu(tr("选择")));
-                items.push(MenuItem::Separator);
-                items.extend(pick(&[
-                    &[Action::MapPanel, Action::ColorThemePanel],
-                    &[
-                        Action::Run("export.pdf"),
-                        Action::RunWith("export.copyAsImage", r#"{"format":"png"}"#),
-                        Action::AgentReview,
-                    ],
-                ]));
-                items
-            };
+            let items = self.context_items(&menus);
             if !has && editable && ui.button(tr("插入自由主题")).clicked() {
                 insert_at = egui::Popup::position_of_id(
                     ui.ctx(),

@@ -368,7 +368,7 @@ pub fn render_gantt_svg(
     (svg, total_w, total_h)
 }
 
-fn normalize_progress(raw: f64) -> f64 {
+pub(crate) fn normalize_progress(raw: f64) -> f64 {
     if !raw.is_finite() || raw <= 0.0 {
         0.0
     } else if raw > 1.0 {

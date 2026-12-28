@@ -6,6 +6,7 @@
 use crate::App;
 use crate::i18n::{message, tr};
 use mm_layout::Placed;
+use mm_session::commands::attachment_name;
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
@@ -15,6 +16,8 @@ enum Target {
     Web(String),
     Topic(String),
     File(PathBuf),
+    /// 执行软件里的一个功能。
+    Run(&'static str),
     Refused,
 }
 
@@ -71,6 +74,9 @@ fn target(href: &str, base: Option<&Path>) -> Target {
         .any(|p| lower.starts_with(p))
     {
         return Target::Web(href.to_string());
+    }
+    if let Some(id) = mm_session::commands::linked_command(href) {
+        return Target::Run(id);
     }
     if let Some(path) = mm_session::map_link::file_path(href) {
         return local(&path, base);
@@ -168,7 +174,11 @@ impl App {
                         None => map,
                     });
                 }
-                Some(extra.get("href")?.as_str()?.to_string())
+                let href = extra.get("href")?.as_str()?;
+                Some(match mm_session::commands::linked_command(href) {
+                    Some(id) => message("点一下执行：{}", &[&crate::command_ui::linked_name(id)]),
+                    None => href.to_string(),
+                })
             }
             "mm-topic-link" => {
                 let id = extra.get("href")?.as_str()?.strip_prefix("xmind:#")?;
@@ -263,6 +273,11 @@ impl App {
             Target::Web(url) => self.open_url = Some(url),
             Target::Topic(id) => self.jump_to(&id),
             Target::File(path) => self.open_local(&path),
+            // 走菜单里的同一项，能不能用也和菜单一致。
+            Target::Run(id) => match self.menu_action(id) {
+                Some(action) => self.perform(action),
+                None => self.status = Some(tr("现在用不了这个功能").into()),
+            },
             Target::Refused => {
                 self.status = Some(message("没有打开这个链接：{href}", &[&href]));
             }
@@ -400,27 +415,6 @@ fn package_entry(value: &serde_json::Value) -> Option<String> {
         }
     }
     None
-}
-
-/// 给用户看的附件文件名：主题标题带扩展名时用它，否则用包内条目名。只留文件名部分。
-fn attachment_name(entry: &str, title: &str) -> Option<String> {
-    let own = Path::new(entry).file_name()?.to_str()?;
-    let ext = Path::new(own).extension().and_then(|e| e.to_str());
-    let titled = Path::new(title.trim())
-        .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| ext.is_some_and(|x| x.eq_ignore_ascii_case(e)));
-    let name: String = if titled { title.trim() } else { own }
-        .chars()
-        .map(|c| {
-            if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
-                '_'
-            } else {
-                c
-            }
-        })
-        .collect();
-    (!name.is_empty()).then_some(name)
 }
 
 #[cfg(test)]

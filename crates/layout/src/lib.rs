@@ -49,8 +49,8 @@ pub use marker::{MarkerArt, Prim, info_art, marker_art, topic_info_art};
 use mm_model::{Document, TopicKey};
 pub use mm_style::{
     Align, Color, ElementStyle, FillPattern, Glyph, Kind, LineClass, LinePattern, Shape,
-    SheetStyles, TextCase, TopicStyle, builtin_theme, conditions, dates, decide, fields, formula,
-    labels, numbers, resolve, rules, textmatch, variants,
+    SheetStyles, TextCase, TopicStyle, builtin_theme, compact, conditions, custom_shape, dates,
+    decide, fields, formula, labels, levels, numbers, resolve, rules, textmatch, variants,
 };
 pub use tidy::LABEL_FONT;
 

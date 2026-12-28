@@ -280,6 +280,9 @@ pub(super) fn task_working_days(session: &mut Session, args: &Args) -> Result<Va
 
 /// 4. `map.watermark`：设置或清除画布水印（`org.xmind.ui.watermark`）。
 pub(super) fn map_watermark(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
+    if let Some(on) = flag(args, "forNew") {
+        return watermark_for_new(session, args, on);
+    }
     let sheet_idx = sheet(session, args)?;
     let owner = Owner::Sheet(sheet_idx);
 
@@ -391,6 +394,41 @@ pub(super) fn map_watermark(session: &mut Session, args: &Args) -> Result<Value,
         "changed": changed,
         "content": Value::Object(next),
     }))
+}
+
+/// 新导图默认水印存在设置里的键。
+pub(super) const NEW_WATERMARK: &str = "newMapWatermark";
+
+/// `map.watermark` 给了 `forNew`：把当前画布的水印记成新导图的默认水印。
+fn watermark_for_new(session: &mut Session, args: &Args, on: bool) -> Result<Value, CommandError> {
+    let mark = if on {
+        let mark = read_ext_obj(
+            session,
+            Owner::Sheet(sheet(session, args)?),
+            WATERMARK_PROVIDER,
+        )?;
+        if mark.is_empty() {
+            return Err(CommandError::BadArgs(
+                "这张画布还没有水印，先加上水印再设为默认".into(),
+            ));
+        }
+        // 图片存在这份导图的文件里，别的导图拿不到。
+        if mark.get("kind").and_then(Value::as_str) == Some("image") {
+            return Err(CommandError::BadArgs(
+                "图片水印不能设为默认，请用文字水印".into(),
+            ));
+        }
+        Value::Object(mark)
+    } else {
+        Value::Null
+    };
+    session.set_preference(NEW_WATERMARK, mark.clone())?;
+    Ok(json!({"enabled": on, "watermark": mark}))
+}
+
+/// 给刚新建的空白导图加上默认水印。
+pub(super) fn stamp_new(session: &mut Session, mark: Value) -> Result<(), CommandError> {
+    set_extension(session, Owner::Sheet(0), WATERMARK_PROVIDER, Some(mark)).map(|_| ())
 }
 
 /// 5. `map.globalFont`：设置或清除画布全局字体（`style.properties["fo:font-family"]`）。

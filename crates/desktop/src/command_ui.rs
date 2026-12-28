@@ -23,6 +23,7 @@ fn open_filter(id: &str) -> Option<(&'static str, &'static [&'static str])> {
         "insert.localImage" | "image.change" | "marker.custom" | "map.backgroundImage" => {
             (tr("图片"), &["png", "jpg", "jpeg", "svg", "gif", "webp"])
         }
+        "style.shapeSvg" => ("SVG", &["svg"]),
         "insert.audioNote" => (tr("音频"), &["m4a", "mp3", "wav", "aac", "ogg", "webm"]),
         "insert.attachment" | "insert.fileLink" => (tr("任意文件"), &[]),
         "file.previewMarkdown" => ("Markdown", &["md", "markdown"]),
@@ -121,6 +122,7 @@ fn form_first(id: &str) -> bool {
             | "file.securityPrompt"
             | "view.filter"
             | "map.watermark"
+            | "export.embedCode"
             | "numbers.set"
             | "numbers.display"
             | "style.named.apply"
@@ -194,6 +196,7 @@ fn shows_result(id: &str) -> bool {
 fn choices(id: &str, param: &str) -> Option<&'static [(&'static str, &'static str)]> {
     const IMAGE: &[(&str, &str)] = &[("png", "PNG"), ("jpeg", "JPEG"), ("svg", "SVG")];
     Some(match (id, param) {
+        ("export.pdf", "fonts") => &[("embed", "能选中和搜索"), ("outline", "画成轮廓，不能选中")],
         ("export.pdf", "content") => &[("map", "导图"), ("outline", "大纲"), ("pitch", "演说")],
         ("export.branch", "format") => &[
             ("png", "PNG"),
@@ -258,6 +261,16 @@ fn choices(id: &str, param: &str) -> Option<&'static [(&'static str, &'static st
             ("left", "向左"),
             ("branchAlignedRight", "分支对齐（右）"),
             ("branchAlignedLeft", "分支对齐（左）"),
+        ],
+        ("insert.commandLink", "command") => &[
+            ("pitch.present", "全屏演说"),
+            ("pitch.presentWindowed", "窗口演说"),
+            ("view.outliner", "大纲"),
+            ("view.mindMap", "导图"),
+            ("view.fitMap", "适应窗口"),
+            ("gantt.open", "甘特图"),
+            ("project.today", "今日工作台"),
+            ("project.risks", "甘特图风险"),
         ],
         ("map.watermark", "density") => {
             &[("sparse", "稀疏"), ("normal", "普通"), ("dense", "密集")]
@@ -499,6 +512,9 @@ fn field_name(param: &ParamSpec) -> &'static str {
         "fontSize" => tr("字号"),
         "rotation" => tr("旋转角度"),
         "density" => tr("疏密"),
+        "words" => tr("盖住的词"),
+        "fonts" => tr("文字"),
+        "attachments" => tr("装进附件"),
         "discardFormatting" => tr("丢掉格式"),
         _ => {
             if crate::i18n::source_language() {
@@ -755,7 +771,16 @@ impl App {
         }
         // 已有的背景图片只调摆放和深浅，不重新选文件；去掉时更不用选。
         let wallpaper = id == "map.backgroundImage" && args.contains_key("clear");
-        if !form_first(id) {
+        // 「另外盖住这些词」先问是哪些词；水印设为默认不用再填内容。
+        let ask = match id {
+            "tools.dataMasking" => args.get("words") == Some(&json!("")),
+            "map.watermark" => !args.contains_key("forNew"),
+            _ => form_first(id),
+        };
+        if ask && id == "tools.dataMasking" {
+            args.remove("words");
+        }
+        if !ask {
             if id == "tools.mergeFiles" {
                 let files = self.dialogs.open_files("Xmind", &["xmind"]);
                 if files.is_empty() {
@@ -797,7 +822,7 @@ impl App {
             .iter()
             .any(|p| p.required && !args.contains_key(p.name));
         let adjust = wallpaper && args.get("clear") == Some(&json!(false));
-        if missing || adjust || form_first(id) {
+        if missing || adjust || ask {
             self.open_form(id, spec.params, args);
         } else {
             self.execute(id, args);
@@ -868,7 +893,8 @@ impl App {
             .filter(|p| !fixed.contains_key(p.name))
             .filter(|p| !matches!(p.name, "sheet" | "overwrite"))
             // 窗口里只做文字水印。
-            .filter(|p| id != "map.watermark" || p.name != "src")
+            .filter(|p| id != "tools.dataMasking" || p.name == "words")
+            .filter(|p| id != "map.watermark" || !matches!(p.name, "src" | "forNew"))
             .map(|spec| {
                 let text = choices(id, spec.name)
                     .and_then(|items| {
@@ -949,6 +975,11 @@ impl App {
             }
             "tools.mergeFiles" => {
                 self.status = Some(tr("已合并，内容在新的画布里").into());
+            }
+            "export.embedCode" => {
+                let code = result.get("text").and_then(Value::as_str);
+                self.copy_text = code.map(str::to_owned);
+                self.status = Some(tr("嵌入代码已复制，贴进网页的源代码里就行").into());
             }
             "export.copyAsImage" => self.copy_result_image(&result),
             "doc.preview" => {
@@ -1849,6 +1880,13 @@ fn combo(
         })
         .response
         .labelled_by(label);
+}
+
+/// 链接执行的功能在界面上叫什么。
+pub(crate) fn linked_name(id: &str) -> &str {
+    let names = choices("insert.commandLink", "command").unwrap_or_default();
+    let found = names.iter().find(|(command, _)| *command == id);
+    found.map_or(id, |(_, name)| tr(name))
 }
 
 #[cfg(test)]

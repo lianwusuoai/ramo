@@ -45,12 +45,17 @@ impl Session {
         .cloned();
         let font = self.preference(CJK_FONT).and_then(Value::as_str);
         let font = font.map(str::to_string);
-        if look.is_none() && font.is_none() {
+        let mark = self.preference(super::map_format::NEW_WATERMARK);
+        let mark = mark.filter(|m| m.is_object()).cloned();
+        if look.is_none() && font.is_none() && mark.is_none() {
             return;
         }
         let before = self.txn.replace(Default::default());
         // 设置里记的配色可能已经删掉：能套多少算多少，不耽误新建。
         let _ = wear(self, &look.unwrap_or_default(), font);
+        if let Some(mark) = mark {
+            let _ = super::map_format::stamp_new(self, mark);
+        }
         self.txn = before;
     }
 

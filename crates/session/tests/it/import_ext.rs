@@ -511,3 +511,32 @@ fn textbundle_brings_images_and_files_back_to_their_own_topics() {
     assert!(extra(1)["href"].as_str().unwrap().starts_with("xap:"));
     assert!(extra(2).get("image").is_none() && extra(2).get("href").is_none());
 }
+
+#[test]
+fn markdown_files_choose_colors_and_levels_at_the_top() {
+    let mut s = Session::blank();
+    let text = "---\ntitle: 总标题\nmarkmap:\n  initialExpandLevel: 2\n  color:\n    - '#abc'\n    - \"#112233\"\n---\n\n# 一\n## 一一\n### 深\n# 二\n";
+    let done = ok(&mut s, "import.markdown", json!({"text": text}));
+    assert_eq!(done["options"]["colors"], json!(["#AABBCC", "#112233"]));
+    let index = done["sheetIndex"].as_u64().unwrap() as usize;
+    let sheet = &s.doc().sheets()[index];
+    let top = s.doc().topic(sheet.root).unwrap();
+    assert_eq!(top.title_str(), "总标题");
+    assert!(top.extra.get("notes").is_none(), "选项不能留成笔记");
+    let first = s.doc().topic(top.children()[0]).unwrap();
+    assert_eq!((first.title_str(), first.folded), ("一", true));
+    assert!(!top.folded);
+    let theme = sheet.extra["theme"]["map"]["properties"]["multi-line-colors"].clone();
+    assert_eq!(theme, "#AABBCC #112233");
+
+    // 不认识的选项照旧当文字，一个字都不丢。
+    let done = ok(
+        &mut s,
+        "import.markdown",
+        json!({"text": "---\ntags: x\n---\n# 一\n# 二\n"}),
+    );
+    let index = done["sheetIndex"].as_u64().unwrap() as usize;
+    let root = s.doc().sheets()[index].root;
+    let notes = s.doc().topic(root).unwrap().extra["notes"].to_string();
+    assert!(notes.contains("tags: x"));
+}

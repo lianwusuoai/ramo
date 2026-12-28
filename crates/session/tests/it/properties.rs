@@ -198,3 +198,94 @@ fn unknown_properties_are_preserved_and_one_bad_target_aborts_the_change() {
         json!({"list":[{"name":"数量","value":4,"extra":true}],"other":1})
     );
 }
+
+#[test]
+fn property_names_and_values_are_managed_for_the_whole_sheet() {
+    let mut s = Session::blank();
+    let r = root(&mut s, 0);
+    let a = add(&mut s, &r, "甲");
+    let b = add(&mut s, &r, "乙");
+    for (topic, value) in [(&a, "进行中"), (&b, "做了一半")] {
+        ok(
+            &mut s,
+            "fields.set",
+            json!({"topic": topic, "name": "状态", "value": value}),
+        );
+    }
+    ok(
+        &mut s,
+        "fields.set",
+        json!({"topic": a, "name": "单价", "value": 3}),
+    );
+    ok(
+        &mut s,
+        "formula.set",
+        json!({"topic": b, "expr": "[甲]@单价 * 2 + 0 * [甲]@[单价]"}),
+    );
+    ok(&mut s, "fields.display", json!({"show": ["单价"]}));
+    ok(
+        &mut s,
+        "rules.add",
+        json!({"when": "fieldIs", "name": "单价", "value": "3", "fill": "#FF0000"}),
+    );
+
+    // 规定可选值：以后只能填里面的，早先填的列出来。
+    ok(
+        &mut s,
+        "fields.options",
+        json!({"name": "状态", "values": "未开始\n进行中\n\n进行中"}),
+    );
+    let names = ok(&mut s, "fields.names", json!({}))["names"].clone();
+    assert_eq!(names[0]["name"], "状态");
+    assert_eq!(names[0]["options"], json!(["未开始", "进行中"]));
+    assert_eq!(names[0]["outside"], 1);
+    let refused = run(
+        &mut s,
+        "fields.set",
+        json!({"topic": a, "name": "状态", "value": "别的"}),
+    );
+    assert!(refused.unwrap_err().to_string().contains("未开始、进行中"));
+    ok(
+        &mut s,
+        "fields.set",
+        json!({"topic": b, "name": "状态", "value": "未开始"}),
+    );
+
+    // 改名：公式、显示设置、条件样式一起改，得数不变，一次撤销。
+    let done = ok(
+        &mut s,
+        "fields.rename",
+        json!({"name": "单价", "to": "含税 价"}),
+    );
+    assert_eq!((&done["topics"], &done["formulas"]), (&json!(1), &json!(1)));
+    let formulas = ok(&mut s, "formula.list", json!({}))["formulas"].clone();
+    assert_eq!(formulas[0]["value"], 6.0);
+    assert_eq!(
+        formulas[0]["expr"],
+        "[甲]@[含税 价] * 2 + 0 * [甲]@[含税 价]"
+    );
+    let sheet = serde_json::to_string(&s.doc().sheets()[0].extra).unwrap();
+    assert!(!sheet.contains("单价"), "{sheet}");
+    assert_eq!(sheet.matches("含税 价").count(), 2);
+    assert!(
+        run(
+            &mut s,
+            "fields.rename",
+            json!({"name": "含税 价", "to": "状态"})
+        )
+        .is_err()
+    );
+    ok(&mut s, "edit.undo", json!({}));
+    assert_eq!(
+        ok(&mut s, "fields.list", json!({"topic": a}))["fields"][1]["name"],
+        "单价"
+    );
+
+    ok(
+        &mut s,
+        "fields.rename",
+        json!({"name": "状态", "remove": true}),
+    );
+    let left = ok(&mut s, "fields.names", json!({}))["names"].clone();
+    assert_eq!(left.as_array().unwrap().len(), 1);
+}

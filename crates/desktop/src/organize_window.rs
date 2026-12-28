@@ -5,7 +5,7 @@
 use crate::i18n::{self, message, tr};
 use crate::{App, theme};
 use eframe::egui;
-use mm_layout::formula;
+use mm_layout::{fields, formula};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -58,6 +58,8 @@ pub(crate) enum Organize {
         answer: Option<Result<String, String>>,
         /// 整张画布的公式，文档变了才重算。
         all: Option<(u64, Value)>,
+        /// 刚在画布上点中的主题，和是不是已经填进算式。
+        picked: Option<(String, bool)>,
     },
 }
 
@@ -171,7 +173,24 @@ impl App {
                 .to_owned(),
             answer: None,
             all: None,
+            picked: None,
         });
+    }
+
+    /// 公式窗口开着时在画布上点了另一个主题：填进算式，不换选中。
+    pub(crate) fn pick_for_formula(&mut self, id: &str) -> bool {
+        let editable = self.editable();
+        let doc = self.session.doc();
+        let sheet = |id: &str| doc.sheet_of(doc.find(id)?);
+        match &mut self.organize {
+            Some(Organize::Formula { topic, picked, .. })
+                if editable && topic != id && sheet(topic) == sheet(id) =>
+            {
+                *picked = Some((id.to_owned(), false));
+                true
+            }
+            _ => false,
+        }
     }
 
     /// 选中的一支拆成新导图：先选存到哪。
@@ -213,10 +232,11 @@ impl App {
                 text,
                 answer,
                 all,
+                picked,
             } => {
                 *epoch == self.epoch
                     && self.session.doc().find(topic).is_some()
-                    && self.formula(ctx, topic, text, answer, all)
+                    && self.formula(ctx, topic, (text, picked), answer, all)
             }
         };
         // 跳转、运行命令时可能又打开了别的，以新的为准。
@@ -657,7 +677,7 @@ impl App {
         &mut self,
         ctx: &egui::Context,
         topic: &str,
-        text: &mut String,
+        (text, picked): (&mut String, &mut Option<(String, bool)>),
         answer: &mut Option<Result<String, String>>,
         all: &mut Option<(u64, Value)>,
     ) -> bool {
@@ -705,6 +725,33 @@ impl App {
             }
         }
         names.truncate(16);
+        let field_id = egui::Id::unique("formula-text");
+        // 刚点中的主题写成引用；它有属性的话，接着列出来给人挑。
+        let mut own: Vec<String> = Vec::new();
+        if let Some((id, placed)) = picked {
+            let reference = doc.find(id).and_then(|k| {
+                let t = doc.topic(k)?;
+                own.extend(fields::list(&t.extra).map(|(name, _)| name.to_owned()));
+                let root = doc.sheets().get(doc.sheet_of(k)?)?.root;
+                let name = formula::read_title(t.title_str()).0;
+                let name = formula::alias_of(&t.extra).unwrap_or(name);
+                (formula::named(doc, root, key, name) == Some(k)).then(|| format!("[{name}]"))
+            });
+            match reference {
+                Some(piece) => {
+                    if !std::mem::replace(placed, true) {
+                        type_in(ctx, field_id, text, &piece);
+                        *answer = None;
+                    }
+                }
+                None => {
+                    *picked = None;
+                    self.status = Some(
+                        tr("这个主题重名或没有名字，先在「自定义属性」里给它起个公式别名").into(),
+                    );
+                }
+            }
+        }
         let (mut save, mut go) = (None, None);
         let mut open = true;
         egui::Window::new(tr("公式"))
@@ -717,6 +764,7 @@ impl App {
                 let edit = ui.add_enabled(
                     editable,
                     egui::TextEdit::singleline(text)
+                        .id(field_id)
                         .hint_text(tr("例如：[单价] * [数量]"))
                         .desired_width(f32::INFINITY),
                 );
@@ -726,11 +774,25 @@ impl App {
                 let entered = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                 let mut insert = |ui: &mut egui::Ui, label: &str, piece: &str| {
                     if ui.small_button(label).clicked() {
-                        text.push_str(piece);
+                        type_in(ui.ctx(), field_id, text, piece);
                         *answer = None;
                     }
                 };
                 ui.add_enabled_ui(editable, |ui| {
+                    if !own.is_empty() {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.weak(tr("取它的属性"));
+                            for name in &own {
+                                let plain = name.chars().all(|c| c.is_alphanumeric() || c == '_');
+                                let piece = if plain {
+                                    format!("@{name}")
+                                } else {
+                                    format!("@[{name}]")
+                                };
+                                insert(ui, &format!("@{name}"), &piece);
+                            }
+                        });
+                    }
                     if !names.is_empty() {
                         ui.horizontal_wrapped(|ui| {
                             for name in &names {
@@ -758,6 +820,7 @@ impl App {
                 ui.weak(tr(
                     "主题标题写成「单价：12」，算式里就能用 [单价]。数变了，得数跟着变",
                 ));
+                ui.weak(tr("在画布上点别的主题，就把它填进算式"));
                 match answer {
                     Some(Ok(value)) => {
                         ui.strong(format!("= {value}"));
@@ -841,6 +904,24 @@ impl App {
         }
         open
     }
+}
+
+/// 把一段字放到光标处，选中的字换掉；没点过输入框时放在最后。
+fn type_in(ctx: &egui::Context, id: egui::Id, text: &mut String, piece: &str) {
+    let mut state = egui::TextEdit::load_state(ctx, id).unwrap_or_default();
+    let count = text.chars().count();
+    let range = state.cursor.char_range().map(|r| r.as_sorted_char_range());
+    let (start, end) = range.map_or((count, count), |r| {
+        (r.start.0.min(count), r.end.0.min(count))
+    });
+    let mut next: String = text.chars().take(start).collect();
+    next.push_str(piece);
+    next.extend(text.chars().skip(end));
+    *text = next;
+    let at = egui::text::CCursor::new(start + piece.chars().count());
+    let after = egui::text::CCursorRange::one(at);
+    state.cursor.set_char_range(Some(after));
+    state.store(ctx, id);
 }
 
 /// 标题当文件名：换掉各系统都不让用的字符。

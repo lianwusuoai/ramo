@@ -19,6 +19,27 @@ pub fn attachment_entry(topic: &Topic) -> Option<&str> {
     resource_entry(topic.extra.get("href")?.as_str()?)
 }
 
+/// 给用户看的附件文件名：主题标题带扩展名时用它，否则用包内条目名。只留文件名部分。
+pub fn attachment_name(entry: &str, title: &str) -> Option<String> {
+    let own = Path::new(entry).file_name()?.to_str()?;
+    let ext = Path::new(own).extension().and_then(|e| e.to_str());
+    let titled = Path::new(title.trim())
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| ext.is_some_and(|x| x.eq_ignore_ascii_case(e)));
+    let name: String = if titled { title.trim() } else { own }
+        .chars()
+        .map(|c| {
+            if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    (!name.is_empty()).then_some(name)
+}
+
 pub(super) fn save_attachment(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
     export(session, args, attachment_entry, "附件")
 }

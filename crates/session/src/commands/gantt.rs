@@ -876,3 +876,22 @@ pub(super) fn export_pdf(session: &mut Session, args: &Args) -> Result<Value, Co
         "bytes": bytes.len(),
     }))
 }
+
+/// `gantt.exportWeb`：导出成能折叠、搜索、缩放的网页。
+pub(super) fn export_web(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
+    let path = Path::new(text(args, "path").unwrap_or_default());
+    let index = sheet(session, args)?;
+    let title = session.doc().sheets()[index]
+        .title
+        .clone()
+        .unwrap_or_else(|| session.export_word("画布").to_string());
+    let tasks = super::tools_ext::collect_gantt_tasks(session, index);
+    let page = mm_export::gantt_web_page(&title, &tasks, &session.gantt_words());
+    write_export(path, page.as_bytes(), flag(args, "overwrite") == Some(true))?;
+    Ok(json!({
+        "path": path.display().to_string(),
+        "sheetIndex": index,
+        "tasks": tasks.len(),
+        "bytes": page.len(),
+    }))
+}

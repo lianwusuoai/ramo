@@ -48,6 +48,11 @@ impl App {
             .map(|(name, v)| (name.to_owned(), fields::text(v)))
             .collect();
         let mut display = fields::Display::of(&self.session.doc().sheets()[self.sheet].extra);
+        let sheet = &self.session.doc().sheets()[self.sheet].extra;
+        let options = mm_layout::numbers::extension(sheet, fields::FIELDS)
+            .and_then(|c| c.get("options")?.as_object())
+            .cloned()
+            .unwrap_or_default();
         let mut open = true;
         let mut step = None;
         let mut go = None;
@@ -95,6 +100,19 @@ impl App {
                         .desired_width(160.)
                         .hint_text(tr("属性值")),
                 );
+                // 规定了可选值的，直接挑。
+                let limits = options.iter().find(|(n, _)| fields::same_name(n, &p.name));
+                if let Some((_, values)) = limits {
+                    ui.menu_button("▾", |ui| {
+                        for value in values.as_array().into_iter().flatten() {
+                            let value = fields::text(value);
+                            if ui.button(&value).clicked() {
+                                p.value = value;
+                                ui.close();
+                            }
+                        }
+                    });
+                }
                 if ui
                     .add_enabled(!p.name.trim().is_empty(), egui::Button::new(tr("保存")))
                     .clicked()

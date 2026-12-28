@@ -273,6 +273,14 @@ pub(super) fn load_theme(s: &Session, owner: Owner) -> Result<Value, CommandErro
         .unwrap_or_else(mm_layout::builtin_theme))
 }
 
+/// 各分支依次用的颜色，空格隔开。
+pub(super) fn line_colors(s: &mut Session, sheet: usize, lines: &str) -> Result<(), CommandError> {
+    let owner = Owner::Sheet(sheet);
+    let mut theme = load_theme(s, owner)?;
+    put(&mut theme, "map", "multi-line-colors", lines)?;
+    set_field(s, owner, "theme", Some(theme)).map(|_| ())
+}
+
 pub(super) fn colored_branch(s: &mut Session, args: &super::Args) -> Result<Value, CommandError> {
     let idx = super::sheet(s, args)?;
     let owner = Owner::Sheet(idx);

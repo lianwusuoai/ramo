@@ -17,6 +17,8 @@ pub(crate) struct RulesForm {
     shape: Option<String>,
     pattern: Option<String>,
     marker: String,
+    /// 只管选中的主题和它的下级。
+    within: bool,
     error: Option<String>,
 }
 
@@ -32,6 +34,7 @@ impl Default for RulesForm {
             shape: None,
             pattern: None,
             marker: String::new(),
+            within: false,
             error: None,
         }
     }
@@ -128,6 +131,20 @@ impl App {
             .unwrap_or_default();
         let rules = listed["rules"].as_array().cloned().unwrap_or_default();
         let mut step: Option<(&'static str, Value)> = None;
+        let picked = self.selected_id();
+        let doc = self.session.doc();
+        let titles: Vec<Option<String>> = rules
+            .iter()
+            .map(|row| {
+                let id = row["rule"]["within"].as_str()?;
+                let topic = doc.find(id).and_then(|k| doc.topic(k));
+                Some(
+                    topic
+                        .map_or(tr("已删除的主题"), |t| t.title_str())
+                        .to_string(),
+                )
+            })
+            .collect();
         let response = egui::Modal::new(egui::Id::unique("rules")).show(ctx, |ui| {
             ui.set_width(440.0);
             ui.heading(tr("按条件变样式"));
@@ -153,6 +170,9 @@ impl App {
                         );
                     }
                     ui.label(&name);
+                    if let Some(title) = &titles[i] {
+                        ui.add(egui::Label::new(message("只管「{}」", &[title])).truncate());
+                    }
                     let hits = row["topics"].as_array().map_or(0, Vec::len);
                     ui.weak(message("{} 个主题", &[&hits]));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -181,6 +201,9 @@ impl App {
                     if form.condition.show(ui) {
                         form.error = None;
                     }
+                    if picked.is_some() {
+                        ui.checkbox(&mut form.within, tr("只管选中的主题和它的下级"));
+                    }
                     ui.separator();
                     form.look(ui);
                 });
@@ -190,7 +213,11 @@ impl App {
             let mut close = false;
             ui.horizontal(|ui| {
                 if ui.button(tr("添加规则")).clicked() {
-                    step = Some(("rules.add", form.args()));
+                    let mut args = form.args();
+                    if let Some(id) = picked.as_ref().filter(|_| form.within) {
+                        args["within"] = json!(id);
+                    }
+                    step = Some(("rules.add", args));
                 }
                 close = ui.button(tr("关闭")).clicked();
             });

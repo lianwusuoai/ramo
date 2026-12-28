@@ -49,6 +49,7 @@ mod condition_form;
 mod crop_window;
 mod damaged;
 mod extra_view;
+mod field_names_window;
 mod file_guard;
 mod filter_facets;
 mod filter_panel;
@@ -60,6 +61,7 @@ mod label_window;
 mod look_panel;
 mod markdown_window;
 mod menu;
+mod my_menus;
 #[cfg(target_os = "macos")]
 pub mod native_menu;
 mod note_code;
@@ -293,6 +295,10 @@ pub enum Action {
     Preferences,
     KeyAssist,
     Shortcuts,
+    /// 自定义工具栏和右键菜单。
+    MyMenus,
+    /// 管理这张画布的属性名和可选值。
+    FieldNames,
     About,
     Quit,
     /// 直接对应一条引擎命令的入口（见 `command_ui.rs`）：参数从选中对象补，
@@ -677,6 +683,7 @@ pub struct App {
     show_home: bool,
     /// 主页当前的分页和搜索词。
     home_tab: home::HomeTab,
+    covers: home::Covers,
     home_query: String,
     recent_query: String,
     recent_grid: bool,
@@ -854,6 +861,7 @@ impl App {
             preview_texture: None,
             show_home: false,
             home_tab: home::HomeTab::New,
+            covers: Default::default(),
             home_query: String::new(),
             recent_query: String::new(),
             recent_grid: false,
@@ -2567,6 +2575,8 @@ impl App {
                 self.run("app.preferences", json!({}));
             }
             Action::Shortcuts => self.open_shortcuts(),
+            Action::MyMenus => self.open_my_menus(),
+            Action::FieldNames => self.open_field_names(),
             Action::KeyAssist => {
                 self.run("tools.keyAssist", json!({}));
             }

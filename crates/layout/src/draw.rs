@@ -23,9 +23,11 @@ pub fn outline(shape: Shape, rect: Rect) -> Outline {
     let (cx, cy) = (rect.x + rect.w / 2.0, rect.center_y());
     match shape {
         Shape::Rect => Outline::RoundRect { radius: 0.0 },
-        Shape::RoundedRect | Shape::Glyph(_) | Shape::Other => Outline::RoundRect {
-            radius: (rect.h * 0.25).min(8.0),
-        },
+        Shape::RoundedRect | Shape::Glyph(_) | Shape::Custom(_) | Shape::Other => {
+            Outline::RoundRect {
+                radius: (rect.h * 0.25).min(8.0),
+            }
+        }
         Shape::Pill => Outline::RoundRect {
             radius: rect.h / 2.0,
         },
@@ -65,15 +67,27 @@ pub(crate) fn grow(shape: Shape, w: f32, h: f32) -> (f32, f32) {
         Shape::Pill => (w + h * 0.3, h),
         Shape::Glyph(glyph) => {
             // 圆的直径取文字盒子的对角线，长宽一样。
-            if matches!(glyph, Glyph::Circle | Glyph::DoubleCircle) {
+            if round(glyph) {
                 let d = w.hypot(h);
                 return (d, d);
             }
             let (kw, by_height, kh) = room(glyph);
             (w * kw + h * by_height, h * kh)
         }
+        Shape::Custom(custom) => {
+            let room = custom.contour().room.max(0.2);
+            (w / room, h / room)
+        }
         _ => (w, h),
     }
+}
+
+/// 长宽一样的圆。
+fn round(glyph: Glyph) -> bool {
+    matches!(
+        glyph,
+        Glyph::Circle | Glyph::DoubleCircle | Glyph::Junction | Glyph::OrGate
+    )
 }
 
 /// 各形状要多大才装得下文字：宽放大几倍、再加几倍高、高放大几倍。
@@ -91,6 +105,10 @@ fn room(glyph: Glyph) -> (f32, f32, f32) {
         }
         Glyph::Bookmark | Glyph::Document | Glyph::Flag => (1.0, 0.0, 1.35),
         Glyph::Documents | Glyph::Database | Glyph::ManualInput | Glyph::OffPage => (1.0, 0.2, 1.5),
+        Glyph::Merge | Glyph::Extract => (1.9, 0.0, 2.2),
+        Glyph::GatewayOne | Glyph::GatewayAll => (1.5, 0.0, 3.0),
+        Glyph::Display => (1.0, 0.8, 1.2),
+        Glyph::InternalStorage | Glyph::LoopLimit => (1.0, 0.6, 1.4),
         Glyph::Subprocess
         | Glyph::BookQuote
         | Glyph::DoubleBookQuote
@@ -109,11 +127,12 @@ pub(crate) fn shrink(shape: Shape, w: f32, pad_x: f32) -> f32 {
         Shape::Diamond => w / 1.5,
         Shape::Hexagon | Shape::Parallelogram => w - line * 0.6,
         Shape::Pill => w - line * 0.3,
-        Shape::Glyph(Glyph::Circle | Glyph::DoubleCircle) => w / 1.42,
+        Shape::Glyph(glyph) if round(glyph) => w / 1.42,
         Shape::Glyph(glyph) => {
             let (kw, by_height, _) = room(glyph);
             (w - line * by_height) / kw
         }
+        Shape::Custom(custom) => w * custom.contour().room.max(0.2),
         _ => w,
     }
 }

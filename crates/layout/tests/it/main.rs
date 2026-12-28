@@ -609,6 +609,9 @@ fn incremental_relayout_matches_a_full_layout_after_random_edits() {
                 r##"{"href": "https://example.com", "style": {"id": "s", "properties": {"fo:font-size": "20pt"}}}"##,
                 r##"{"extensions": [{"provider": "ramo.table", "content": {"rows": [["甲", "12"], ["乙", ""]]}}]}"##,
                 r##"{"extensions": [{"provider": "ramo.widthRange", "content": {"min": 90, "max": 140}}]}"##,
+                r##"{"extensions": [{"provider": "ramo.clamp", "content": {"lines": 1}}, {"provider": "ramo.childAlign", "content": {"at": "first"}}]}"##,
+                r##"{"extensions": [{"provider": "ramo.dot", "content": {"enabled": true}}]}"##,
+                r##"{"markers": [{"markerId": "star-red"}], "extensions": [{"provider": "ramo.markerPlace", "content": {"at": "above"}}, {"provider": "ramo.childAlign", "content": {"at": "last"}}]}"##,
             ];
             if let Some(extra) = extras.get(rng.next(extras.len() * 2)) {
                 let extra: mm_style::Json = extra.parse().unwrap();

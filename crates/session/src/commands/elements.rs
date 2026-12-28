@@ -551,6 +551,48 @@ pub(super) fn link_from_title(session: &mut Session, args: &Args) -> Result<Valu
 
 /// 插入网页链接。一个主题只有一个链接（href），已有的网页或主题链接会被替换。
 /// 需要写完整地址（带 scheme）；主题链接、本地文件、附件不走这里。
+/// 链接里执行命令的写法：`ramo:run/<命令>`。
+const RUN_LINK: &str = "ramo:run/";
+
+/// 链接能执行哪些命令：只动画面、不碰文件、设置和网络的。导图可能是别人发来的，
+/// 点一下链接不能有后果。
+pub const LINKED_COMMANDS: &[&str] = &[
+    "pitch.present",
+    "pitch.presentWindowed",
+    "view.outliner",
+    "view.mindMap",
+    "view.fitMap",
+    "gantt.open",
+    "project.today",
+    "project.risks",
+];
+
+/// 链接要执行的命令；别的链接和不许执行的命令返回空。
+pub fn linked_command(href: &str) -> Option<&'static str> {
+    let id = href.trim().strip_prefix(RUN_LINK)?;
+    LINKED_COMMANDS.iter().copied().find(|c| *c == id)
+}
+
+pub(super) fn insert_command_link(
+    session: &mut Session,
+    args: &Args,
+) -> Result<Value, CommandError> {
+    let key = required_topic(session, args, "topic")?;
+    let id = text(args, "command").unwrap_or_default().trim();
+    if !LINKED_COMMANDS.contains(&id) {
+        return Err(CommandError::BadArgs(format!(
+            "链接只能执行这些命令：{}",
+            LINKED_COMMANDS.join("、")
+        )));
+    }
+    refuse_attachment(session, key)?;
+    let owner = Owner::Topic(key);
+    set_extension(session, owner, LINK_PREVIEW, None)?;
+    let href = format!("{RUN_LINK}{id}");
+    let changed = set_field(session, owner, "href", Some(Value::String(href.clone())))?;
+    Ok(json!({"href": href, "changed": changed}))
+}
+
 pub(super) fn insert_web_link(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
     let key = required_topic(session, args, "topic")?;
     let url = text(args, "url").unwrap_or_default().trim();

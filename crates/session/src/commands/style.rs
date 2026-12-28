@@ -10,6 +10,7 @@ use super::fields::{
 use super::topic_edit::targets;
 use super::{Args, flag, required_topic, text};
 use crate::{CommandError, Session};
+use mm_layout::custom_shape;
 use mm_model::TopicKey;
 use serde_json::{Map, Value, json};
 
@@ -224,9 +225,30 @@ const TOPIC_SHAPES: &[&str] = &[
     "trapezoid.inverse",
 ];
 
+const OWN_SHAPES: &[&str] = &[
+    "ramo.chevron",
+    "ramo.merge",
+    "ramo.extract",
+    "ramo.display",
+    "ramo.internalStorage",
+    "ramo.junction",
+    "ramo.or",
+    "ramo.gatewayExclusive",
+    "ramo.gatewayParallel",
+    "ramo.loopLimit",
+    "ramo.comment",
+];
+
 pub(super) fn topic_shape(value: &str) -> Result<String, CommandError> {
-    if value == "ramo.chevron" {
+    // 千枝自己加的形状，其他软件会画成默认形状。
+    if OWN_SHAPES.contains(&value) {
         return Ok(value.into());
+    }
+    if let Some(body) = value.strip_prefix(custom_shape::PREFIX) {
+        return match custom_shape::Contour::parse(body) {
+            Some(_) => Ok(value.into()),
+            None => Err(CommandError::BadArgs("自带图形的写法不对".into())),
+        };
     }
     prefixed(value, "org.xmind.topicShape.", TOPIC_SHAPES, "主题形状")
 }
@@ -350,6 +372,22 @@ pub(super) fn shape(session: &mut Session, args: &Args) -> Result<Value, Command
         ));
     }
     set_value(session, args, "shape-class", topic_shape)
+}
+
+/// `style.shapeSvg`：拿 SVG 文件里的图形当形状。
+pub(super) fn shape_svg(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
+    let path = text(args, "path").ok_or_else(|| CommandError::BadArgs("缺少 path 参数".into()))?;
+    if std::fs::metadata(path)?.len() > 1024 * 1024 {
+        return Err(CommandError::BadArgs(
+            "SVG 超过 1 MB，请换一个简单些的图形".into(),
+        ));
+    }
+    let id =
+        mm_export::svg_shape(&std::fs::read_to_string(path)?).map_err(CommandError::BadArgs)?;
+    let mut args = args.clone();
+    args.remove("path");
+    args.insert("value".into(), json!(id));
+    shape(session, &args)
 }
 
 pub(super) fn callout_shape_cmd(session: &mut Session, args: &Args) -> Result<Value, CommandError> {

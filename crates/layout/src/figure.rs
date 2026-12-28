@@ -378,6 +378,77 @@ fn glyph(kind: Glyph, r: Rect) -> Figure {
             face(points)
         }
         Glyph::OffPage => face(f.poly(&[(0., 0.), (1., 0.), (1., 0.7), (0.5, 1.), (0., 0.7)])),
+        Glyph::Merge => face(f.poly(&[(0., 0.), (1., 0.), (0.5, 1.)])),
+        Glyph::Extract => face(f.poly(&[(0.5, 0.), (1., 1.), (0., 1.)])),
+        Glyph::Display => {
+            let k = (r.h * 0.4).min(r.w / 3.0);
+            let mut points = vec![(l, cy), (l + k, t)];
+            points.extend(arc((right - k, cy), k, r.h / 2.0, -PI / 2.0, PI / 2.0, 20));
+            points.push((l + k, b));
+            face(points)
+        }
+        Glyph::InternalStorage => {
+            let k = (r.h * 0.2).min(r.w / 6.0);
+            Figure {
+                lines: vec![
+                    vec![(l + k, t), (l + k, b)],
+                    vec![(l, t + k), (right, t + k)],
+                ],
+                ..face(round_rect(r, 0.0))
+            }
+        }
+        Glyph::Junction | Glyph::OrGate => {
+            let (rx, ry) = (r.w / 2.0, r.h / 2.0);
+            // 字在正中间，十字和叉只画靠边的一小段，不压到字。
+            let start = if kind == Glyph::Junction {
+                PI / 4.0
+            } else {
+                0.0
+            };
+            let tick = |i: u8| {
+                let a = start + PI / 2.0 * f32::from(i);
+                let at = |k: f32| (cx + rx * k * a.cos(), cy + ry * k * a.sin());
+                vec![at(0.82), at(1.0)]
+            };
+            Figure {
+                lines: (0..4).map(tick).collect(),
+                ..face(arc((cx, cy), rx, ry, 0.0, TAU, 48))
+            }
+        }
+        Glyph::GatewayOne | Glyph::GatewayAll => {
+            // 记号画在上面的尖角里，中间留给字。
+            let (y, k) = (t + r.h * 0.2, (r.h * 0.055).min(r.w * 0.055));
+            let mark = if kind == Glyph::GatewayOne {
+                [
+                    vec![(cx - k, y - k), (cx + k, y + k)],
+                    vec![(cx - k, y + k), (cx + k, y - k)],
+                ]
+            } else {
+                [
+                    vec![(cx - k, y), (cx + k, y)],
+                    vec![(cx, y - k), (cx, y + k)],
+                ]
+            };
+            Figure {
+                lines: mark.into(),
+                ..face(f.poly(&[(0.5, 0.), (1., 0.5), (0.5, 1.), (0., 0.5)]))
+            }
+        }
+        Glyph::LoopLimit => {
+            let k = slant.min(r.w / 4.0);
+            face(vec![
+                (l + k, t),
+                (right - k, t),
+                (right, t + k),
+                (right, b),
+                (l, b),
+                (l, t + k),
+            ])
+        }
+        Glyph::Comment => {
+            let k = 8.0f32.min(r.w / 4.0);
+            lines(vec![vec![(l + k, t), (l, t), (l, b), (l + k, b)]], 0.0)
+        }
         Glyph::Flag => {
             let wave = |i: usize| (i as f32 / 20.0, 0.08 * (i as f32 / 20.0 * TAU).sin());
             let mut points: Vec<P> = (0..=20).map(wave).map(|(x, y)| f.at(x, 0.08 + y)).collect();
@@ -408,6 +479,17 @@ pub fn figure(style: &TopicStyle, rect: Rect) -> Option<Figure> {
     let dashed = !matches!(style.border_pattern, LinePattern::Solid | LinePattern::None);
     let mut figure = match style.shape {
         Shape::Glyph(kind) => glyph(kind, rect),
+        Shape::Custom(custom) => {
+            let contour = custom.contour();
+            let f = Frame(rect);
+            let scaled = |rings: &[Vec<P>]| rings.iter().map(|r| f.poly(r)).collect();
+            Figure {
+                faces: scaled(&contour.faces),
+                stroke_faces: true,
+                lines: scaled(&contour.lines),
+                hatch: Vec::new(),
+            }
+        }
         Shape::Underline => {
             return style.line_sketch.then(|| Figure {
                 lines: sketch(&[(rect.x, rect.bottom()), (rect.right(), rect.bottom())], 7),

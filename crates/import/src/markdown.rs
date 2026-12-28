@@ -10,12 +10,15 @@
 //! - 标题里的粗体、斜体、删除线、高亮、行内代码成为富文本，链接成为主题链接；
 //!   备注是纯文本，里面的行内格式和代码块围栏原样保留；
 //! - 标题和列表项开头的 `[ ]`、`[x]` 成为待办；
+//! - 文件第一行就是 `---` 的，到下一个 `---` 之间是选项，认 `title`、`initialExpandLevel`、
+//!   `color`（后两个可以写在 `markmap:` 下面）；一个都不认识时当普通文字处理；
 //! - 分隔线忽略；不支持用 `===`、`---` 下划线写的标题，它们会当作文字。
 
-use crate::{Builder, ImportError, Outline, decode, inline};
+use crate::{Builder, FileOptions, ImportError, Outline, decode, inline};
 
 pub fn parse(bytes: &[u8], fallback_title: &str) -> Result<Outline, ImportError> {
     let text = decode(bytes)?;
+    let (title, options, text) = front_matter(text);
     let mut b = Builder::new();
     // (标题级别, 主题序号)，最底下是虚拟中心主题。
     let mut headings: Vec<(usize, usize)> = vec![(0, 0)];
@@ -78,7 +81,90 @@ pub fn parse(bytes: &[u8], fallback_title: &str) -> Result<Outline, ImportError>
         }
         b.note_line(current, unescape(rest));
     }
-    Ok(b.finish(None, fallback_title))
+    let mut outline = b.finish(title, fallback_title);
+    outline.options = options;
+    Ok(outline)
+}
+
+/// 去掉一对引号。
+fn bare(text: &str) -> &str {
+    let text = text.trim();
+    let quoted = |q: char| text.strip_prefix(q).and_then(|t| t.strip_suffix(q));
+    quoted('"').or_else(|| quoted('\'')).unwrap_or(text)
+}
+
+/// `#abc` 和 `#aabbcc` 都写成 `#AABBCC`。
+fn color(text: &str) -> Option<String> {
+    let hex = bare(text).strip_prefix('#')?;
+    if !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let hex = match hex.len() {
+        3 => hex.chars().flat_map(|c| [c, c]).collect(),
+        6 => hex.to_owned(),
+        _ => return None,
+    };
+    Some(format!("#{}", hex.to_ascii_uppercase()))
+}
+
+/// 文件开头的选项，和去掉选项以后的正文。
+fn front_matter(text: &str) -> (Option<String>, FileOptions, &str) {
+    let none = (None, FileOptions::default(), text);
+    let Some((first, rest)) = text.split_once('\n') else {
+        return none;
+    };
+    if first.trim_end() != "---" {
+        return none;
+    }
+    let mut end = 0;
+    let mut lines = Vec::new();
+    let mut closed = false;
+    // 选项不会很长；没有收尾的 `---` 就不是选项。
+    for line in rest.split_inclusive('\n').take(200) {
+        end += line.len();
+        let line = line.trim_end();
+        if matches!(line, "---" | "...") {
+            closed = true;
+            break;
+        }
+        lines.push(line);
+    }
+    if !closed {
+        return none;
+    }
+    let (mut title, mut options) = (None, FileOptions::default());
+    // 正在收 `- #abc` 这种一行一个的颜色。
+    let mut in_colors = false;
+    for line in lines {
+        let line = line.trim();
+        if let Some(item) = line.strip_prefix("- ") {
+            if in_colors {
+                options.colors.extend(color(item));
+            }
+            continue;
+        }
+        let Some((key, value)) = line.split_once(':') else {
+            continue;
+        };
+        let value = value.trim();
+        in_colors = false;
+        match key.trim() {
+            "title" if !bare(value).is_empty() => title = Some(bare(value).to_owned()),
+            // 负数是全部展开。
+            "initialExpandLevel" => options.levels = value.parse().ok(),
+            "color" => {
+                in_colors = value.is_empty();
+                let list = value.trim_start_matches('[').trim_end_matches(']');
+                options.colors.extend(list.split(',').filter_map(color));
+            }
+            _ => {}
+        }
+    }
+    options.colors.truncate(32);
+    if title.is_none() && options == FileOptions::default() {
+        return none;
+    }
+    (title, options, &rest[end..])
 }
 
 /// 行首缩进的列数（制表符按 4 列）和去掉缩进后的内容。

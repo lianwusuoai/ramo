@@ -17,8 +17,11 @@ pub(crate) enum Tool {
     Rules(crate::rules_window::RulesForm),
     Table(crate::table_window::TableForm),
     Shortcuts(crate::shortcut_window::ShortcutForm),
+    /// 自定义工具栏和右键菜单，存着搜索的字。
+    Menus(String),
     LabelBook(Box<crate::label_window::Tags>),
     Properties(Box<crate::properties_window::Properties>),
+    FieldNames(Box<crate::field_names_window::FieldNames>),
     Crop(Box<crate::crop_window::Crop>),
     Grid(Box<crate::grid_window::GridEdit>),
     /// 花费和工时汇总。
@@ -344,6 +347,8 @@ impl App {
             Tool::Print(form) => self.print_window(ctx, form).map(Tool::Print),
             Tool::Shot(form) => self.shot_window(ctx, form).map(Tool::Shot),
             Tool::Properties(form) => self.properties_window(ctx, form).map(Tool::Properties),
+            Tool::Menus(query) => self.my_menus_window(ctx, query).map(Tool::Menus),
+            Tool::FieldNames(form) => self.field_names_window(ctx, form).map(Tool::FieldNames),
             Tool::Grid(form) => self.grid_window(ctx, form).map(Tool::Grid),
             Tool::Crop(form) => self.crop_window(ctx, form).map(Tool::Crop),
             Tool::LabelBook(form) => self.labels_window(ctx, form).map(Tool::LabelBook),

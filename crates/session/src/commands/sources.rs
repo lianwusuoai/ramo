@@ -40,6 +40,7 @@ pub(super) fn folder(s: &mut Session, args: &Args) -> Result<Value, CommandError
         nodes: Vec::new(),
         relationships: Vec::new(),
         skipped: Default::default(),
+        options: Default::default(),
     };
     let mut pending = vec![(path, true, None, 0usize)];
     let mut seen = 1;

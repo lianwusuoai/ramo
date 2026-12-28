@@ -329,3 +329,52 @@ fn pdf_page_content_actually_draws_titles() {
         assert!(pages > 0);
     }
 }
+
+#[test]
+fn attachments_travel_inside_the_pdf_and_text_can_be_outlined() {
+    let dir = std::env::temp_dir().join(format!("ramo-pdf-files-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = Session::blank();
+    let r = root(&mut s, 0);
+    for (folder, body) in [("甲", "first"), ("乙", "second")] {
+        std::fs::create_dir_all(dir.join(folder)).unwrap();
+        let file = dir.join(folder).join("合同.txt");
+        std::fs::write(&file, body).unwrap();
+        let a = add(&mut s, &r, "合同.txt");
+        ok(
+            &mut s,
+            "insert.attachment",
+            json!({"topic": a, "path": file}),
+        );
+    }
+    let out = dir.join("a.pdf");
+    let args = json!({"path": out, "attachments": true, "overwrite": true});
+    let done = ok(&mut s, "export.pdf", args);
+    assert_eq!(
+        (&done["attachments"], &done["vector"]),
+        (&json!(2), &json!(true))
+    );
+    let bytes = std::fs::read(&out).unwrap();
+    let has = |part: &[u8]| bytes.windows(part.len()).any(|w| w == part);
+    assert!(has(b"/EmbeddedFiles") && has(b"/EmbeddedFile"));
+    let plain = ok(
+        &mut s,
+        "export.pdf",
+        json!({"path": out, "overwrite": true}),
+    );
+    assert_eq!(plain["attachments"], 0);
+    let fonts = |b: &[u8]| b.windows(9).any(|w| w == b"/FontFile");
+    assert!(fonts(&std::fs::read(&out).unwrap()));
+    let args = json!({"path": out, "fonts": "outline", "overwrite": true});
+    assert_eq!(ok(&mut s, "export.pdf", args)["vector"], true);
+    assert!(!fonts(&std::fs::read(&out).unwrap()), "画成轮廓就不嵌字体");
+    assert!(
+        run(
+            &mut s,
+            "export.pdf",
+            json!({"path": out, "fonts": "x", "overwrite": true})
+        )
+        .is_err()
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}

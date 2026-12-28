@@ -8,6 +8,7 @@ mod adorn;
 mod bg_remove;
 mod fonts;
 mod gantt;
+mod gantt_web;
 mod movie;
 mod raster;
 mod vector_pdf;
@@ -18,6 +19,7 @@ pub use fonts::FontMeasurer;
 pub use gantt::{
     GanttScale, GanttTask, GanttWords, gantt_civil_from_days, render_gantt_svg, resolve_gantt_scale,
 };
+pub use gantt_web::gantt_web_page;
 pub use mm_layout::{LegendDraw, LegendEntry, LegendRow, legend_entries};
 pub use movie::{
     Movie, MovieError, MovieFormat, MovieInput, find_ffmpeg, growth_movie, shrink_image,
@@ -37,6 +39,7 @@ mod pdf;
 mod pdf_links;
 mod picture;
 mod pitch;
+mod svg_shape;
 mod textbundle;
 mod tree;
 mod tree_text;
@@ -49,14 +52,16 @@ pub use office::{docx, pptx, xlsx, xlsx_table};
 pub use opml::opml;
 pub use pdf::{
     PdfImagePage, PdfOptions, PrintPageOptions, pdf_from_jpegs, pdf_from_pages, pdf_from_svgs,
-    render_print_pages, render_print_pages_full, text_page_svg,
+    pdf_with, render_print_pages, render_print_pages_full, text_page_svg,
 };
 pub use pdf_links::{DrawnSheet, PdfLink, PdfPage, PdfTarget, linked_pages};
 pub use picture::{Cropped, crop_image, image_tone};
 pub use pitch::{PitchPage, pitch_page_svg, pitch_pages, pitch_pages_from};
+pub use svg_shape::svg_shape;
 pub use textbundle::{TEXTBUNDLE_INFO, textpack, textpack_with_assets};
 pub use tree::TextExport;
 pub use tree_text::{csv, org, plain};
+pub use vector_pdf::{PdfExtra, PdfFile};
 pub use web::{WebPage, web_page};
 
 use mm_layout::{

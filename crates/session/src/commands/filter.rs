@@ -73,6 +73,12 @@ pub(crate) struct Cached {
     merged: Option<(Vec<TopicKey>, Arc<Shown>)>,
 }
 
+/// 逐个露出下级时的画面，和它是按什么算的。
+pub(crate) type Partly = (
+    (u64, Vec<(TopicKey, usize)>, Option<Arc<Shown>>),
+    Arc<Shown>,
+);
+
 fn ancestors(doc: &Document, key: TopicKey) -> impl Iterator<Item = TopicKey> + '_ {
     let up = move |key: &TopicKey| doc.topic(*key).and_then(|t| t.parent());
     std::iter::successors(up(&key), up)
@@ -170,8 +176,59 @@ impl Session {
 
     /// 正在过滤而且把不符合的藏起来时，画布上留下的主题。
     pub fn hiding(&self, page: usize) -> Option<Arc<Shown>> {
-        self.view.filter.as_ref().filter(|f| f.hide)?;
-        self.shown(page)
+        let filtered = match &self.view.filter {
+            Some(filter) if filter.hide => self.shown(page),
+            _ => None,
+        };
+        let doc = self.doc();
+        // 展开了、删掉了的不再算逐个露出。
+        let partly: Vec<(TopicKey, usize)> = self
+            .view
+            .partly
+            .iter()
+            .filter(|(k, _)| doc.topic(**k).is_some_and(|t| t.folded))
+            .filter(|(k, _)| doc.is_live(**k) && doc.sheet_of(**k) == Some(page))
+            .map(|(k, n)| (*k, *n))
+            .collect();
+        if partly.is_empty() {
+            return filtered;
+        }
+        let stamp = (doc.revision(), partly, filtered);
+        let mut cache = self.partly_cache.borrow_mut();
+        if let Some((_, shown)) = cache.as_ref().filter(|((r, p, f), _)| {
+            let same = match (f, &stamp.2) {
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                (a, b) => a.is_none() && b.is_none(),
+            };
+            same && *r == stamp.0 && *p == stamp.1
+        }) {
+            return Some(shown.clone());
+        }
+        let mut shown = match &stamp.2 {
+            Some(shown) => Shown::clone(shown),
+            None => Shown {
+                kept: doc.walk(doc.sheets().get(page)?.root).collect(),
+                ..Shown::default()
+            },
+        };
+        for (key, count) in &stamp.1 {
+            shown.open.insert(*key);
+            let children = doc.topic(*key).map(|t| t.children()).unwrap_or_default();
+            for child in children.iter().skip(*count) {
+                for hidden in doc.walk(*child) {
+                    shown.kept.remove(&hidden);
+                }
+            }
+        }
+        let shown = Arc::new(shown);
+        *cache = Some((stamp, shown.clone()));
+        Some(shown)
+    }
+
+    /// 收起的主题现在露出了几个下级；没有逐个露出时是 `None`。
+    pub fn partly_shown(&self, key: TopicKey) -> Option<usize> {
+        let folded = self.doc().topic(key)?.folded;
+        self.view.partly.get(&key).copied().filter(|_| folded)
     }
 
     /// 按另外给的条件过滤一张画布，不影响正在用的过滤。给附加视图用。
@@ -297,6 +354,24 @@ fn report(session: &Session, page: usize) -> Value {
         }),
         _ => json!({"sheetIndex": page, "active": false, "count": 0, "topics": []}),
     }
+}
+
+/// `topic.showNext`：收起的主题多露出一个下级。
+pub(super) fn show_next(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
+    let key = required_topic(session, args, "topic")?;
+    let topic = session.doc().topic(key);
+    let children = topic.map_or(0, |t| t.children().len());
+    if children == 0 || !topic.is_some_and(|t| t.folded) {
+        return Err(CommandError::BadArgs("这个主题没有收起的下级".into()));
+    }
+    let count = session.partly_shown(key).unwrap_or(0) + 1;
+    if count < children {
+        session.view.partly.insert(key, count);
+    } else {
+        session.view.partly.remove(&key);
+        super::topic_edit::set_folded(session, key, false)?;
+    }
+    Ok(json!({ "shown": count.min(children), "total": children }))
 }
 
 /// `view.filter`：只看符合条件的主题。什么都不给时返回正在用的过滤。

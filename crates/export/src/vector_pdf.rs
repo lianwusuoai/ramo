@@ -10,6 +10,7 @@ use krilla::annotation::{Annotation, LinkAnnotation, Target};
 use krilla::color::rgb;
 use krilla::configure::{ConfigurationBuilder, PdfVersion};
 use krilla::destination::{Destination, XyzDestination};
+use krilla::embed::{AssociationKind, EmbeddedFile};
 use krilla::geom::{Path, PathBuilder, Point, Rect, Size, Transform};
 use krilla::image::Image;
 use krilla::num::NormalizedF32;
@@ -32,14 +33,35 @@ const MAX_DEPTH: usize = 256;
 
 type Done = Result<(), String>;
 
-/// 每段 SVG 一页，页面大小是 SVG 尺寸乘 `scale`。
-pub fn vector_pdf(pages: &[PdfPage], scale: f32) -> Result<Vec<u8>, String> {
-    write(pages, scale, settings())
+/// 装进 PDF 的一个文件，在阅读器的附件栏里取出。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PdfFile {
+    pub name: String,
+    pub bytes: Vec<u8>,
 }
 
-/// PDF 1.4：不用压缩对象表，老阅读器和打印店也能打开。
-fn settings() -> SerializeSettings {
-    let version = ConfigurationBuilder::new().with_version(PdfVersion::Pdf14);
+/// 页面以外的选项。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PdfExtra {
+    pub files: Vec<PdfFile>,
+    /// 文字画成轮廓：不嵌字体，但也不能选中和搜索。
+    pub outline_text: bool,
+}
+
+/// 每段 SVG 一页，页面大小是 SVG 尺寸乘 `scale`。
+pub fn vector_pdf(pages: &[PdfPage], scale: f32, extra: &PdfExtra) -> Result<Vec<u8>, String> {
+    // 1.7 起附件名才能写中文，没有附件时仍用老阅读器都认的 1.4。
+    let version = if extra.files.is_empty() {
+        PdfVersion::Pdf14
+    } else {
+        PdfVersion::Pdf17
+    };
+    write(pages, scale, settings(version), extra)
+}
+
+/// PDF 1.4 不用压缩对象表，老阅读器和打印店也能打开。
+fn settings(version: PdfVersion) -> SerializeSettings {
+    let version = ConfigurationBuilder::new().with_version(version);
     SerializeSettings {
         configuration: version.finish().unwrap_or_default(),
         ..Default::default()
@@ -64,11 +86,29 @@ fn annotation(link: &PdfLink, zoom: f32, scales: &[f32]) -> Option<Annotation> {
     ))
 }
 
-fn write(pages: &[PdfPage], scale: f32, settings: SerializeSettings) -> Result<Vec<u8>, String> {
+fn write(
+    pages: &[PdfPage],
+    scale: f32,
+    settings: SerializeSettings,
+    extra: &PdfExtra,
+) -> Result<Vec<u8>, String> {
     if pages.is_empty() {
         return Err("没有可导出的页面".into());
     }
     let mut pdf = Document::new_with(settings);
+    for file in &extra.files {
+        let done = pdf.embed_file(EmbeddedFile {
+            path: file.name.clone(),
+            mime_type: None,
+            description: None,
+            association_kind: AssociationKind::Unspecified,
+            data: file.bytes.clone().into(),
+            modification_date: None,
+            compress: None,
+            location: None,
+        });
+        done.ok_or_else(|| format!("附件重名：{}", file.name))?;
+    }
     let mut fonts = HashMap::new();
     let trees = pages
         .iter()
@@ -89,6 +129,7 @@ fn write(pages: &[PdfPage], scale: f32, settings: SerializeSettings) -> Result<V
             tree,
             fonts: &mut fonts,
             zoom: scale,
+            outline_text: extra.outline_text,
         }
         .group(tree.root(), &mut surface, 0);
         surface.finish();
@@ -112,6 +153,7 @@ struct Painter<'a> {
     /// 所有坐标直接乘好倍数再写出。PDF 1.4 的数值不能超过 32767，
     /// 大图用原坐标加一个缩放矩阵会越界。
     zoom: f32,
+    outline_text: bool,
 }
 
 impl Painter<'_> {
@@ -224,6 +266,7 @@ impl Painter<'_> {
                     tree,
                     fonts: &mut HashMap::new(),
                     zoom: self.zoom,
+                    outline_text: self.outline_text,
                 }
                 .group(tree.root(), surface, depth + 1);
                 surface.pop();
@@ -275,6 +318,7 @@ impl Painter<'_> {
                     (_, fill, stroke) => vec![(fill, stroke, false)],
                 };
                 for (fill, stroke, outlined) in passes {
+                    let outlined = outlined || self.outline_text;
                     surface.set_fill(fill);
                     surface.set_stroke(stroke);
                     let id = GlyphId::new(glyph.id.0);
@@ -410,6 +454,7 @@ impl Painter<'_> {
                     tree: self.tree,
                     fonts: &mut *self.fonts,
                     zoom: 1.0, // 图块用自己的坐标系，倍数在下面的变换里。
+                    outline_text: self.outline_text,
                 }
                 .group(p.root(), &mut tile, depth + 1);
                 tile.finish();
@@ -509,9 +554,10 @@ mod tests {
         );
         let settings = SerializeSettings {
             compress_content_streams: false,
-            ..settings()
+            ..settings(PdfVersion::Pdf14)
         };
-        write(&[svg.into()], 2.0, settings).map(|b| String::from_utf8_lossy(&b).into_owned())
+        write(&[svg.into()], 2.0, settings, &PdfExtra::default())
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
     }
 
     #[test]
@@ -534,7 +580,7 @@ mod tests {
     fn unsupported_content_is_an_error_not_a_silent_gap() {
         let blur = r##"<defs><filter id="f"><feGaussianBlur stdDeviation="2"/></filter></defs><rect width="50" height="50" filter="url(#f)"/>"##;
         assert!(readable(blur).is_err());
-        assert!(vector_pdf(&[], 1.0).is_err());
+        assert!(vector_pdf(&[], 1.0, &PdfExtra::default()).is_err());
         let svg = format!(
             r#"<svg xmlns="http://www.w3.org/2000/svg" width="50" height="50">{blur}</svg>"#
         );

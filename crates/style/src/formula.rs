@@ -316,6 +316,44 @@ fn field_name(chars: &mut Letters) -> Result<String, Fault> {
         .ok_or(Fault::Syntax)
 }
 
+/// 把算式里的 `@旧名` 换成 `@新名`，方括号里的主题名不动。没有用到返回空。
+pub fn rename_field(expr: &str, old: &str, new: &str) -> Option<String> {
+    let mut out = String::with_capacity(expr.len());
+    let mut chars = expr.chars().peekable();
+    let mut changed = false;
+    while let Some(c) = chars.next() {
+        out.push(c);
+        if matches!(c, '[' | '【') {
+            for c in chars.by_ref() {
+                out.push(c);
+                if matches!(c, ']' | '】') {
+                    break;
+                }
+            }
+        } else if matches!(c, '@' | '＠') {
+            let mut ahead = chars.clone();
+            if field_name(&mut ahead).is_ok_and(|n| crate::fields::same_name(&n, old)) {
+                chars = ahead;
+                let plain = new.chars().all(|c| c.is_alphanumeric() || c == '_');
+                out.push_str(&if plain {
+                    new.to_owned()
+                } else {
+                    format!("[{new}]")
+                });
+                changed = true;
+            } else if matches!(chars.peek(), Some('[' | '【')) {
+                for c in chars.by_ref() {
+                    out.push(c);
+                    if matches!(c, ']' | '】') {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    changed.then_some(out)
+}
+
 /// 日期函数括号里的字，去掉引号和空格，逗号当横线。
 fn until_closed(chars: &mut Letters) -> Result<String, Fault> {
     let mut text = String::new();
@@ -436,6 +474,14 @@ impl<'a> Names<'a> {
     fn children(&self, key: TopicKey) -> &'a [TopicKey] {
         self.doc.topic(key).map_or(&[], Topic::children)
     }
+}
+
+/// 在 `from` 的算式里写 `[name]`，指的是哪个主题。
+pub fn named(doc: &Document, root: TopicKey, from: TopicKey, name: &str) -> Option<TopicKey> {
+    if name.contains([']', '】']) {
+        return None;
+    }
+    Names::of(doc, root).find(from, name)
 }
 
 /// 每个公式用到了哪些主题，按写公式的主题在大纲里的先后。

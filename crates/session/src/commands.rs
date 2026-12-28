@@ -16,7 +16,7 @@ pub(crate) mod clipboard;
 mod element_style;
 mod elements;
 mod equation_typeset;
-pub use elements::marker_groups;
+pub use elements::{LINKED_COMMANDS, linked_command, marker_groups};
 // insert.note/note.edit/note.displayAll 已由 notes_ext 模块的富文本与批量实现接管注册；
 // elements/sheet_fields 中的原实现保留导出作为迁移期的兼容引用，避免误删。
 pub use elements::{edit_note as legacy_edit_note, insert_note as legacy_insert_note};
@@ -27,6 +27,7 @@ pub use map_format::{
     legacy_task_display_in_topic, legacy_task_global_settings, legacy_task_working_days,
 };
 pub(crate) mod assist;
+mod compact;
 mod compose;
 mod condition;
 mod decide;
@@ -41,16 +42,20 @@ pub(crate) mod file_ops;
 pub(crate) mod filter;
 pub use filter::{Filter, Shown};
 mod critical;
+mod field_names;
 mod find_replace;
 mod formula;
 mod gantt;
 pub(crate) mod growth;
+mod home_maps;
 mod image_crop;
 mod import_ext;
 mod kanban;
 pub(crate) mod knowledge;
 mod label_book;
+mod level_style;
 mod library;
+mod my_menus;
 pub(crate) mod named_style;
 mod numbers;
 mod overview;
@@ -92,11 +97,14 @@ mod resources;
 mod rich_elements;
 mod rich_title;
 pub use image_crop::{ImageCrop, image_crop};
-pub use resources::{attachment_entry, display_image_at, display_image_bytes, topic_image_entry};
+pub use resources::{
+    attachment_entry, attachment_name, display_image_at, display_image_bytes, topic_image_entry,
+};
 mod outline_build;
 mod palette;
 mod palette_table;
 pub use art_assets::{art_categories, art_items, art_svg};
+pub use home_maps::map_cover;
 pub use link_fetch::{FetchedPage, fetch_page};
 pub use palette::{PALETTE_GROUPS, PALETTES, Palette};
 pub use skeletons::{SKELETONS, Skeleton};
@@ -118,6 +126,7 @@ mod ai_ops_ext;
 pub(crate) mod cloud_ai_ext;
 mod default_app;
 mod map_link;
+mod masking;
 mod media_elements;
 mod notes_ext;
 mod pref_reset;
@@ -340,6 +349,11 @@ const AFFIX_TOPICS: ParamSpec = req(
     "topic",
     ParamKind::TopicSelection,
     "一个主题 ID 或同一画布的不重复 ID 数组。只改指定标题和它们的同步副本",
+);
+const TOPICS: ParamSpec = req(
+    "topic",
+    ParamKind::TopicSelection,
+    "一个主题 ID 或同一画布的不重复 ID 数组",
 );
 const PREFIX: ParamSpec = opt("prefix", ParamKind::Text, "加在标题开头的文字，保留空格");
 const SUFFIX: ParamSpec = opt("suffix", ParamKind::Text, "加在标题末尾的文字，保留空格");
@@ -2193,6 +2207,36 @@ static REGISTRY: &[CommandSpec] = &[
         run: properties::replace,
     },
     CommandSpec {
+        id: "fields.names",
+        title: "列出这张画布用到的属性名：几个主题在用、用过哪些值、规定的可选值，以及不在可选值里的有几处",
+        effect: Effect::Query,
+        params: &[SHEET],
+        run: field_names::names,
+    },
+    CommandSpec {
+        id: "fields.rename",
+        title: "整张画布给属性改名或删掉这个属性，公式、显示设置、可选值和条件样式跟着改，一次撤销",
+        effect: Effect::Edit,
+        params: &[
+            SHEET,
+            req("name", ParamKind::Text, "现在的属性名"),
+            opt("to", ParamKind::Text, "新的属性名"),
+            opt("remove", ParamKind::Bool, "从所有主题上删掉这个属性"),
+        ],
+        run: field_names::rename,
+    },
+    CommandSpec {
+        id: "fields.options",
+        title: "规定一个属性只能填哪些值，不给就取消规定。早先填的不改，用 fields.names 查看",
+        effect: Effect::Edit,
+        params: &[
+            SHEET,
+            req("name", ParamKind::Text, "属性名"),
+            opt("values", ParamKind::Json, "可选值数组，或一行一个的文字"),
+        ],
+        run: field_names::options,
+    },
+    CommandSpec {
         id: "formula.set",
         title: "主题里写公式，得数显示在主题下面，用到的数变了它跟着变。返回 value，算不出来返回 problem",
         effect: Effect::Edit,
@@ -2522,6 +2566,11 @@ static REGISTRY: &[CommandSpec] = &[
             CONDITION_VALUE,
             CONDITION_NOT,
             CONDITION_IF,
+            opt(
+                "within",
+                ParamKind::Topic,
+                "只管这个主题和它的下级，不填就管整张画布",
+            ),
             opt("fill", ParamKind::Text, "填充色 #RRGGBB"),
             opt(
                 "textColor",
@@ -2729,6 +2778,23 @@ static REGISTRY: &[CommandSpec] = &[
         effect: Effect::View,
         params: &[],
         run: review::stop,
+    },
+    CommandSpec {
+        id: "home.maps",
+        title: "主页「我的导图」：钉住的常用导图在前，最近打开的在后。missing 是文件已经不在原处，modified 是修改时间（Unix 秒）",
+        effect: Effect::Query,
+        params: &[],
+        run: home_maps::list,
+    },
+    CommandSpec {
+        id: "home.pin",
+        title: "把一份导图钉在主页「我的导图」里，或取下来。不动文件本身",
+        effect: Effect::View,
+        params: &[
+            opt("path", ParamKind::Path, "导图文件，默认当前这份"),
+            opt("enabled", ParamKind::Bool, "钉住还是取下，不填则切换"),
+        ],
+        run: home_maps::pin,
     },
     CommandSpec {
         id: "home.search",
@@ -3147,6 +3213,16 @@ static REGISTRY: &[CommandSpec] = &[
                 ParamKind::Text,
                 "map 导图（默认）、outline 大纲、pitch 演说三种内容",
             ),
+            opt(
+                "attachments",
+                ParamKind::Bool,
+                "true 把这些画布里存进导图的附件一起装进 PDF，在阅读器的附件栏里取出",
+            ),
+            opt(
+                "fonts",
+                ParamKind::Text,
+                "embed 嵌入字体，文字能选中和搜索（默认）；outline 文字画成轮廓，不能选中，换任何软件看都一样",
+            ),
             SHEET,
             OVERWRITE,
         ],
@@ -3242,6 +3318,23 @@ static REGISTRY: &[CommandSpec] = &[
             OVERWRITE,
         ],
         run: web_page::export,
+    },
+    CommandSpec {
+        id: "export.embedCode",
+        title: "给出一段嵌入代码，贴进任何网页就能看这份导图：给网址就引用它，不给就把整份导图写在代码里",
+        effect: Effect::View,
+        params: &[
+            opt("url", ParamKind::Text, "导出的网页放到网上以后的地址"),
+            SHEET,
+            opt(
+                "scope",
+                ParamKind::Text,
+                "allSheets 全部画布（默认）或 currentSheet 当前画布",
+            ),
+            opt("includeNotes", ParamKind::Bool, "带上笔记，默认带"),
+            opt("height", ParamKind::Number, "高度（像素），默认 600"),
+        ],
+        run: web_page::embed,
     },
     CommandSpec {
         id: "export.growth",
@@ -4223,6 +4316,13 @@ static REGISTRY: &[CommandSpec] = &[
         run: topic_edit::toggle_fold_all,
     },
     CommandSpec {
+        id: "topic.showNext",
+        title: "收起的主题每次多露出一个下级，全部露出后就是展开。没露完时只是画面上的，不改文件",
+        effect: Effect::Edit,
+        params: &[TOPIC],
+        run: filter::show_next,
+    },
+    CommandSpec {
         id: "view.foldToLevel",
         title: "折叠到第 N 级",
         effect: Effect::Edit,
@@ -4260,6 +4360,68 @@ static REGISTRY: &[CommandSpec] = &[
             ),
         ],
         run: topic_edit::width_range,
+    },
+    CommandSpec {
+        id: "topic.clamp",
+        title: "长标题只在图上显示前几行，后面用省略号；文字一个不少，编辑和鼠标停上去能看到全部。Xmind 里照常显示全部",
+        effect: Effect::Edit,
+        params: &[
+            TOPICS,
+            opt(
+                "lines",
+                ParamKind::Index,
+                "显示几行，1 到 100，0 是全部显示。不填则在 1 行和全部之间切换",
+            ),
+        ],
+        run: compact::set_clamp,
+    },
+    CommandSpec {
+        id: "topic.dot",
+        title: "把主题缩成一个小点，只留下级和连线，鼠标停上去能看到标题。内容都还在。中心主题不行。Xmind 里照常显示",
+        effect: Effect::Edit,
+        params: &[
+            TOPICS,
+            opt("enabled", ParamKind::Bool, "缩还是还原，不填则切换"),
+        ],
+        run: compact::set_dot,
+    },
+    CommandSpec {
+        id: "topic.markerPlace",
+        title: "这些主题的标记图标放在标题上方还是左边。整张画布一起设用 map.markerPlace。Xmind 里仍在左边",
+        effect: Effect::Edit,
+        params: &[
+            TOPICS,
+            req(
+                "at",
+                ParamKind::Text,
+                "above 上方，beside 左边，auto 跟着画布",
+            ),
+        ],
+        run: compact::marker_place,
+    },
+    CommandSpec {
+        id: "map.markerPlace",
+        title: "整张画布的标记图标放在标题上方还是左边。单独设过的主题照自己的。Xmind 里仍在左边",
+        effect: Effect::Edit,
+        params: &[
+            SHEET,
+            req("at", ParamKind::Text, "above 上方，beside 左边（默认）"),
+        ],
+        run: compact::sheet_marker_place,
+    },
+    CommandSpec {
+        id: "topic.childAlign",
+        title: "主题对着自己的第一个下级、最后一个下级，还是正中间。用在思维导图、逻辑图、组织结构图和括号图",
+        effect: Effect::Edit,
+        params: &[
+            TOPICS,
+            req(
+                "at",
+                ParamKind::Text,
+                "first 第一个（最上或最左），middle 正中间（默认），last 最后一个",
+            ),
+        ],
+        run: compact::child_align,
     },
     CommandSpec {
         id: "topic.keepOpen",
@@ -4642,6 +4804,16 @@ static REGISTRY: &[CommandSpec] = &[
             req("url", ParamKind::Text, "完整网址，如 https://example.com"),
         ],
         run: elements::insert_web_link,
+    },
+    CommandSpec {
+        id: "insert.commandLink",
+        title: "给主题加一个执行软件功能的链接：点一下就开始演说、打开甘特图等。只许动画面的命令",
+        effect: Effect::Edit,
+        params: &[
+            TOPIC,
+            req("command", ParamKind::Text, "命令名，如 pitch.present"),
+        ],
+        run: elements::insert_command_link,
     },
     CommandSpec {
         id: "attachment.remove",
@@ -5412,6 +5584,13 @@ static REGISTRY: &[CommandSpec] = &[
         run: style::text_color,
     },
     CommandSpec {
+        id: "style.shapeSvg",
+        title: "用 SVG 文件里的图形当主题形状，只取轮廓，颜色仍用主题的填充和边框。轮廓存进导图，其他软件会显示成默认形状",
+        effect: Effect::Edit,
+        params: &[TOPIC, req("path", ParamKind::Path, "本地 .svg 文件")],
+        run: style::shape_svg,
+    },
+    CommandSpec {
         id: "style.shape",
         title: "主题形状",
         effect: Effect::Edit,
@@ -5672,6 +5851,22 @@ static REGISTRY: &[CommandSpec] = &[
             "目标主题 ID 或同一画布内不重复的 ID 数组，整批一次撤销。须先在同一窗口执行 edit.copyStyle",
         )],
         run: style::paste_style,
+    },
+    CommandSpec {
+        id: "style.level",
+        title: "把一个主题的样式定为这一层的预设，同一层的主题都照着变，以后新加的也是。主题自己设过的样式优先。Xmind 里看不到",
+        effect: Effect::Edit,
+        params: &[
+            TOPIC,
+            opt(
+                "level",
+                ParamKind::Index,
+                "第几层，中心主题是 0，默认是这个主题所在的层",
+            ),
+            opt("deeper", ParamKind::Bool, "更深的、没有单独预设的层也用它"),
+            opt("clear", ParamKind::Bool, "去掉这一层的预设"),
+        ],
+        run: level_style::set,
     },
     CommandSpec {
         id: "style.named.save",
@@ -6204,6 +6399,11 @@ static REGISTRY: &[CommandSpec] = &[
             opt("rotation", ParamKind::Number, "旋转角度 -180–180"),
             opt("scale", ParamKind::Number, "缩放 0.1–5.0"),
             opt("density", ParamKind::Text, "密度：sparse、normal 或 dense"),
+            opt(
+                "forNew",
+                ParamKind::Bool,
+                "true 以后新建的导图都带上这张画布现有的文字水印，false 取消；给了它就不改这张画布",
+            ),
         ],
         run: map_format::map_watermark,
     },
@@ -6672,6 +6872,13 @@ static REGISTRY: &[CommandSpec] = &[
             OVERWRITE,
         ],
         run: gantt::export_pdf,
+    },
+    CommandSpec {
+        id: "gantt.exportWeb",
+        title: "把当前画布的甘特图导出为网页（.html）：能折叠、搜索、缩放，点任务看前后依赖",
+        effect: Effect::File,
+        params: &[req("path", ParamKind::Path, "保存位置"), SHEET, OVERWRITE],
+        run: gantt::export_web,
     },
     CommandSpec {
         id: "file.newFromTemplate",
@@ -7416,7 +7623,12 @@ static REGISTRY: &[CommandSpec] = &[
             opt(
                 "level",
                 ParamKind::Text,
-                "sensitive（默认，邮箱/数字脱敏）或 strict（全文打码）",
+                "sensitive（默认，邮箱、电话、证件号、车牌、密钥，和「密码：」「姓名：」「地址：」后面的字）或 strict（全文打码）",
+            ),
+            opt(
+                "words",
+                ParamKind::Text,
+                "另外要盖住的词，例如公司名和项目代号，用逗号或换行隔开，英文不分大小写",
             ),
             opt(
                 "inPlace",
@@ -8073,6 +8285,26 @@ static REGISTRY: &[CommandSpec] = &[
             opt("shortcut", ParamKind::Text, "快捷键字符串"),
         ],
         run: prefs_ext::pref_shortcuts,
+    },
+    CommandSpec {
+        id: "pref.menus",
+        title: "选工具栏和右键菜单放哪些项。不传参数读取现在的选择",
+        effect: Effect::View,
+        params: &[
+            opt("place", ParamKind::Text, "toolbar 工具栏，context 右键菜单"),
+            opt(
+                "item",
+                ParamKind::Text,
+                "菜单项：命令名，带预设的再空一格写预设",
+            ),
+            opt(
+                "change",
+                ParamKind::Text,
+                "add 加进来，hide 藏起来，default 按默认",
+            ),
+            opt("reset", ParamKind::Bool, "这一处全部恢复默认"),
+        ],
+        run: my_menus::choose,
     },
     CommandSpec {
         id: "pref.exportChoices",

@@ -860,3 +860,26 @@ fn marker_clipboard_survives_rejection_and_switches_tabs() {
     ok(&mut s, "edit.undo", json!({}));
     assert_eq!(markers(&s, &dest), ["priority-3"]);
 }
+
+#[test]
+fn a_link_runs_only_harmless_commands() {
+    let mut s = Session::blank();
+    let r = root(&mut s, 0);
+    let done = ok(
+        &mut s,
+        "insert.commandLink",
+        json!({"topic": r, "command": "pitch.present"}),
+    );
+    assert_eq!(done["href"], "ramo:run/pitch.present");
+    for bad in ["file.save", "app.quit", "topic.delete", ""] {
+        let args = json!({"topic": r, "command": bad});
+        assert!(run(&mut s, "insert.commandLink", args).is_err());
+        assert!(mm_session::commands::linked_command(&format!("ramo:run/{bad}")).is_none());
+    }
+    // 导图可能是别人发来的：点链接不能改内容、碰文件。
+    for id in mm_session::commands::LINKED_COMMANDS {
+        let effect = mm_session::commands::find(id).unwrap().effect;
+        use mm_session::commands::Effect;
+        assert!(matches!(effect, Effect::Query | Effect::View), "{id}");
+    }
+}

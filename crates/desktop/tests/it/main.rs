@@ -5387,6 +5387,7 @@ fn zen_popovers_without_selection() {
 mod chaos;
 #[cfg(unix)]
 mod cli_link;
+mod compact;
 mod contrast;
 mod decide;
 mod entries;

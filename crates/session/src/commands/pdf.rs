@@ -4,7 +4,10 @@
 //! 大纲、演说内容排成文字页。选项来自 `ViewState::pdf`。
 
 use super::*;
-use mm_export::{DrawnSheet, PdfPage, RasterOptions, linked_pages, pdf_from_pages, text_page_svg};
+use mm_export::{
+    DrawnSheet, PdfExtra, PdfFile, PdfPage, RasterOptions, linked_pages, pdf_with, text_page_svg,
+};
+use std::collections::HashSet;
 
 const PDF_NOTE: &str =
     "写法为本软件自定、未经原版确认：页面大小等于画面尺寸；大纲和演说内容排成文字页，不做分页";
@@ -132,7 +135,25 @@ fn export_pages(
         }
         texts.into_iter().map(PdfPage::from).collect()
     };
-    let (bytes, raster_reason) = pdf_from_pages(&pages, scale).map_err(CommandError::BadArgs)?;
+    let outline_text = match text(args, "fonts").unwrap_or("embed") {
+        "embed" => false,
+        "outline" => true,
+        other => {
+            return Err(CommandError::BadArgs(format!(
+                "fonts 只能是 embed 或 outline，收到 {other}"
+            )));
+        }
+    };
+    let files = if flag(args, "attachments") == Some(true) {
+        attached(session, &indices)?
+    } else {
+        Vec::new()
+    };
+    let extra = PdfExtra {
+        files,
+        outline_text,
+    };
+    let (bytes, raster_reason) = pdf_with(&pages, scale, &extra).map_err(CommandError::BadArgs)?;
     // 能点的网址和主题链接有几处。退回图片页时没有。
     let links: usize = match raster_reason {
         None => pages.iter().map(|page| page.links.len()).sum(),
@@ -145,12 +166,54 @@ fn export_pages(
         "content": content,
         "pages": pages.len(),
         "links": links,
+        "attachments": extra.files.len(),
         "bytes": bytes.len(),
         "vector": raster_reason.is_none(),
         // 整份退回图片页的原因，矢量时为 null。
         "rasterReason": raster_reason,
         "unconfirmed": PDF_NOTE,
     }))
+}
+
+/// 这几张画布里存进导图的附件。同一个文件只放一份，重名的加序号。
+fn attached(session: &Session, indices: &[usize]) -> Result<Vec<PdfFile>, CommandError> {
+    let doc = session.doc();
+    let mut seen = HashSet::new();
+    let mut names = HashSet::new();
+    let mut files = Vec::new();
+    let roots = indices.iter().filter_map(|&i| doc.sheets().get(i));
+    for topic in roots
+        .flat_map(|s| doc.walk(s.root))
+        .filter_map(|k| doc.topic(k))
+    {
+        let Some(entry) = attachment_entry(topic) else {
+            continue;
+        };
+        if !seen.insert(entry.to_owned()) {
+            continue;
+        }
+        let bytes = session
+            .package()
+            .entry_bytes(entry)?
+            .ok_or_else(|| CommandError::BadArgs(format!("包内缺少附件条目 {entry}")))?;
+        let name = resources::attachment_name(entry, topic.title_str())
+            .unwrap_or_else(|| "attachment".into());
+        let (stem, ext) = match name.rsplit_once('.') {
+            Some((stem, ext)) if !stem.is_empty() => (stem, format!(".{ext}")),
+            _ => (name.as_str(), String::new()),
+        };
+        let mut unique = name.clone();
+        let mut n = 2;
+        while !names.insert(unique.clone()) {
+            unique = format!("{stem} {n}{ext}");
+            n += 1;
+        }
+        files.push(PdfFile {
+            name: unique,
+            bytes,
+        });
+    }
+    Ok(files)
 }
 
 /// 每张画布一页。先全部排好，主题链接才能跳到别的页。

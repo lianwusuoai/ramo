@@ -622,7 +622,11 @@ pub fn keeps_open(session: &Session, key: TopicKey) -> bool {
 }
 
 /// 成批折叠时改一个主题；标着「永远展开」的不折叠。
-fn set_folded(session: &mut Session, key: TopicKey, folded: bool) -> Result<bool, CommandError> {
+pub(super) fn set_folded(
+    session: &mut Session,
+    key: TopicKey,
+    folded: bool,
+) -> Result<bool, CommandError> {
     if folded && keeps_open(session, key) {
         return Ok(false);
     }

@@ -544,3 +544,38 @@ fn pitch_video_mp4_writes_real_iso_bmff_video_container_not_json() {
     // 内部确实包含真实 JPEG 帧 SOI 签名
     assert!(bytes.windows(3).any(|w| w == [0xFF, 0xD8, 0xFF]));
 }
+
+#[test]
+fn a_masked_copy_leaves_no_private_words_behind() {
+    let mut s = Session::blank();
+    let r = root(&mut s, 0);
+    let a = add(&mut s, &r, "Apollo 进度");
+    ok(
+        &mut s,
+        "topic.details",
+        json!({"topic": a, "text": "登录密码：hunter2"}),
+    );
+    ok(
+        &mut s,
+        "fields.set",
+        json!({"topic": a, "name": "车", "value": "粤B12345"}),
+    );
+    let path = std::env::temp_dir().join(format!("ramo-mask-{}.xmind", std::process::id()));
+    ok(
+        &mut s,
+        "tools.dataMasking",
+        json!({"words": "apollo", "path": path, "overwrite": true}),
+    );
+    let copy = Session::open(&path).unwrap();
+    let all: String = copy
+        .doc()
+        .walk(copy.doc().sheets()[0].root)
+        .filter_map(|k| copy.doc().topic(k))
+        .map(|t| format!("{}{:?}", t.title_str(), t.extra))
+        .collect();
+    std::fs::remove_file(&path).unwrap();
+    assert!(all.contains("****** 进度"), "{all}");
+    for secret in ["Apollo", "hunter2", "B12345"] {
+        assert!(!all.contains(secret), "{secret} 还在");
+    }
+}
