@@ -177,3 +177,15 @@ pub fn currency(sheet: &Extra) -> Option<&str> {
             .unwrap_or("¥"),
     )
 }
+
+/// 主题自动宽度的下限和上限：`{"min": 80, "max": 400}`，缺的一边不限。
+pub const WIDTH_RANGE: &str = "ramo.widthRange";
+
+pub fn width_range(extra: &Extra) -> (Option<f32>, Option<f32>) {
+    let content = extension(extra, WIDTH_RANGE);
+    let side = |name: &str| {
+        let value = content?.get(name)?.as_f64()?;
+        (1.0..=3000.0).contains(&value).then_some(value as f32)
+    };
+    (side("min"), side("max"))
+}

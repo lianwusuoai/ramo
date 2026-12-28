@@ -1,5 +1,6 @@
 //! 只显示选中主题的联系线，标出到中心的路线，联系线两端写字的入口。
 use super::*;
+use egui::accesskit::Role;
 use serde_json::{Value, json};
 
 fn call(h: &mut Harness<'_, App>, id: &str, args: Value) -> Value {
@@ -196,4 +197,89 @@ fn lines_run_under_topics_like_in_the_export() {
     h.state_mut().perform(Action::SelectRelationships);
     h.run();
     assert!(center(&mut h) > 100, "选中后提到上面");
+}
+
+/// 按文字和颜色挑联系线，几样都要符合；面板里点一下就行，「显示全部」一次还原。
+#[test]
+fn lines_are_picked_by_text_and_color_in_the_filter_panel() {
+    let mut h = harness();
+    let root = root_id(&h);
+    let (a, b) = (child(&mut h, &root, "甲"), child(&mut h, &root, "乙"));
+    let c = child(&mut h, &root, "丙");
+    for (ends, title, color) in [
+        ([&a, &b], "Blocks", "#FF00FF"),
+        ([&b, &c], "参考", "#00C800"),
+    ] {
+        let made = call(&mut h, "rel.add", json!({"topic": ends}));
+        let rel = &made["id"];
+        call(
+            &mut h,
+            "rel.editTitle",
+            json!({"relationship": rel, "title": title}),
+        );
+        let line = json!({"relationship": rel, "color": color, "pattern": "solid"});
+        call(&mut h, "style.rel.line", line);
+    }
+    h.state_mut().select(Some(&c));
+    call(&mut h, "view.navPanel.filter", json!({"enabled": true}));
+    let canvas_ink = |h: &mut Harness<'_, App>| {
+        let image = canvas(h);
+        [[255, 0, 255], [0, 200, 0]].map(|rgb: [u8; 3]| {
+            let close = |p: &image::Rgba<u8>| (0..3).all(|i| p.0[i].abs_diff(rgb[i]) < 30);
+            image.pixels().filter(|p| close(p)).count() > 30
+        })
+    };
+    assert_eq!(canvas_ink(&mut h), [true, true]);
+    shot(&mut h, "filter-lines");
+    h.get_by_label("Blocks").click();
+    h.run();
+    assert_eq!(canvas_ink(&mut h), [true, false]);
+    // 文字和颜色都要符合。
+    call(&mut h, "view.relationships", json!({"color": "#00C800"}));
+    assert_eq!(canvas_ink(&mut h), [false, false]);
+    call(&mut h, "view.relationships", json!({"text": ""}));
+    assert_eq!(canvas_ink(&mut h), [false, true]);
+    h.get_by_label("显示全部联系线").click();
+    h.run();
+    assert_eq!(canvas_ink(&mut h), [true, true]);
+}
+
+/// 选中联系线，从菜单写笔记；鼠标停在线上就看得到。清空后确定就是去掉。
+#[test]
+fn a_note_is_written_on_a_line_and_shown_on_hover() {
+    let mut h = harness();
+    let root = root_id(&h);
+    let (a, b) = (child(&mut h, &root, "甲"), child(&mut h, &root, "乙"));
+    let made = call(&mut h, "rel.add", json!({"topic": [a, b]}));
+    let write = |h: &mut Harness<'_, App>, text: &str| {
+        h.state_mut().select(None);
+        call(h, "select.relationships", json!({}));
+        h.state_mut().perform(Action::Run("rel.note"));
+        h.run();
+        let field = h.get_all_by_role(Role::MultilineTextInput).last().unwrap();
+        field.focus();
+        h.run();
+        h.key_press_modifiers(egui::Modifiers::COMMAND, Key::A);
+        h.key_press(Key::Delete);
+        h.event(egui::Event::Text(text.into()));
+        h.run();
+        h.get_by_label("确定").click();
+        h.run();
+        call(h, "rel.note", json!({"relationship": made["id"]}))["text"].clone()
+    };
+    assert_eq!(write(&mut h, "先做甲"), "先做甲");
+    let layout = h.state().layout().unwrap();
+    let (_, (x, y)) = layout.relationships[0].note.clone().unwrap();
+    let node = layout.nodes[0].rect;
+    let screen = h.state().topic_screen_rect(&root).unwrap();
+    let zoom = h.state().view().zoom;
+    let at = screen.min + egui::vec2(x - node.x, y - node.y) * zoom;
+    h.hover_at(at);
+    h.run_steps(60);
+    shot(&mut h, "rel-note");
+    assert!(
+        h.query_all_by_label("先做甲").count() > 0,
+        "停在线上看得到笔记"
+    );
+    assert_eq!(write(&mut h, ""), Value::Null);
 }

@@ -309,6 +309,11 @@ pub(crate) fn measure(
             .and_then(|v| v.as_f64())
             .filter(|v| v.is_finite() && *v > 0.0)
             .map(|v| (v as f32).min(3000.0));
+        // 没有定死宽度时，自动宽度在这个范围里。
+        let (least, most) = match custom_width {
+            Some(_) => (None, None),
+            None => mm_style::numbers::width_range(&topic.extra),
+        };
         // 富文本：attributedTitle 段数组，逐段量字，段自己写的字体样式优先。
         let spans_in = title_spans(topic, &style);
         // 编号：父主题的 attached 子主题按 pattern 分开计数（05 §12）。
@@ -418,6 +423,7 @@ pub(crate) fn measure(
             + suffix_width(infos.len(), font_size)
             + picture.as_ref().map_or(0.0, |p| p.beside());
         let limit = custom_width
+            .or(most)
             .map(|width| {
                 (crate::draw::shrink(style.shape, width, pad_x) - pad_x * 2.0 - taken).max(10.)
             })
@@ -506,7 +512,10 @@ pub(crate) fn measure(
             .max(grid_size.map_or(0., |g| g.w));
         // customWidth 是硬限制：内容折行后不足时也把盒子撑到 customWidth
         //（06 §1.6「设了 customWidth 的盒子恰好等于 customWidth，除非内容更宽」）。
-        let width_floor = custom_width.unwrap_or(crate::min_width(styles.builtin_theme, metrics));
+        let width_floor = custom_width.unwrap_or_else(|| {
+            let floor = crate::min_width(styles.builtin_theme, metrics);
+            least.map_or(floor, |v| v.max(floor))
+        });
         let natural = body_width + pad_x * 2.0;
         let (w, h) = crate::draw::grow(
             style.shape,
@@ -529,7 +538,10 @@ pub(crate) fn measure(
             h
         };
         // 盒子被设得比内容宽时，内容按文字对齐方式靠边，不总是居中。
-        let spare = custom_width.map_or(0.0, |c| (c - natural).max(0.0)) / 2.0;
+        let spare = custom_width
+            .or(least)
+            .map_or(0.0, |c| (c - natural).max(0.0))
+            / 2.0;
         let lean = match style.align {
             crate::Align::Left => -spare,
             crate::Align::Center => 0.0,

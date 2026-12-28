@@ -340,3 +340,35 @@ fn editing_a_title_reuses_the_filtered_tree_until_membership_changes() {
     ok(&mut s, "edit.undo", json!({}));
     assert_eq!(s.filtered(0).unwrap().hits, before.hits);
 }
+
+/// 换过滤像翻页一样能退回去，和文档的撤销互不相干。
+#[test]
+fn earlier_filters_can_be_stepped_back_to_without_touching_undo() {
+    let mut s = Session::blank();
+    let r = root(&mut s, 0);
+    add(&mut s, &r, "苹果");
+    add(&mut s, &r, "梨");
+    let count = |s: &Session| s.filtered(0).map(|f| f.hits.len());
+    let by = |text: &str| json!({"when": "textContains", "value": text});
+    ok(&mut s, "view.filter", by("苹果"));
+    ok(&mut s, "view.filter", by("没有这个"));
+    // 设成一样的不算一步。
+    ok(&mut s, "view.filter", by("没有这个"));
+    ok(&mut s, "view.filter", json!({"clear": true}));
+    let mut seen = Vec::new();
+    for _ in 0..3 {
+        ok(&mut s, "view.filter", json!({"step": "back"}));
+        seen.push(count(&s));
+    }
+    assert_eq!(seen, [Some(0), Some(1), None]);
+    assert!(run(&mut s, "view.filter", json!({"step": "back"})).is_err());
+    ok(&mut s, "view.filter", json!({"step": "forward"}));
+    assert_eq!(count(&s), Some(1));
+    // 换了新的，原来的「下一个」就没有了。
+    ok(&mut s, "view.filter", by("梨"));
+    assert!(run(&mut s, "view.filter", json!({"step": "forward"})).is_err());
+    // 撤销的是新建主题，过滤不动。
+    ok(&mut s, "edit.undo", json!({}));
+    assert_eq!(count(&s), Some(0));
+    assert_eq!(s.view().filter_steps(), (true, false));
+}

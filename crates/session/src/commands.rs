@@ -100,6 +100,7 @@ pub use art_assets::{art_categories, art_items, art_svg};
 pub use link_fetch::{FetchedPage, fetch_page};
 pub use palette::{PALETTE_GROUPS, PALETTES, Palette};
 pub use skeletons::{SKELETONS, Skeleton};
+pub use topic_edit::keeps_open;
 pub use topic_table::{table_cells, topic_grid};
 pub use updates::latest_release;
 mod pdf;
@@ -1130,13 +1131,25 @@ static REGISTRY: &[CommandSpec] = &[
     },
     CommandSpec {
         id: "view.relationships",
-        title: "画布上显示哪些联系线。只影响当前标签页看到的，不改文件，导出仍是全部",
+        title: "画布上显示哪些联系线，可以按选中主题、文字、颜色挑，几样都要符合。只影响当前标签页看到的，不改文件，导出仍是全部",
         effect: Effect::View,
-        params: &[opt(
-            "show",
-            ParamKind::Text,
-            "all 全部（默认）；selected 一端是选中主题的；in 指向选中主题的；out 从选中主题出发的",
-        )],
+        params: &[
+            opt(
+                "show",
+                ParamKind::Text,
+                "all 全部，同时去掉文字和颜色的限制；selected 一端是选中主题的；in 指向选中主题的；out 从选中主题出发的",
+            ),
+            opt(
+                "text",
+                ParamKind::Text,
+                "联系线的标题或两端的字里有这些字，不分大小写；给空文字就不限",
+            ),
+            opt(
+                "color",
+                ParamKind::Text,
+                "画出来的线是这个颜色，如 #FF0000；给空文字就不限",
+            ),
+        ],
         run: rel_lines::view,
     },
     CommandSpec {
@@ -3773,6 +3786,17 @@ static REGISTRY: &[CommandSpec] = &[
         run: edit_relationship_title,
     },
     CommandSpec {
+        id: "rel.note",
+        title: "在联系线上写笔记，鼠标停在线上就能看到。不给 text 时返回现有笔记，给空文字就去掉。Xmind 里看不到",
+        effect: Effect::Edit,
+        params: &[
+            SHEET,
+            req("relationship", ParamKind::Text, "联系 ID"),
+            opt("text", ParamKind::Text, "笔记，可以多行"),
+        ],
+        run: rel_lines::note,
+    },
+    CommandSpec {
         id: "rel.endTexts",
         title: "在联系线的起点、终点旁边各写几个字，例如「1」和「多」。没给的一端不变，给空文字就去掉。Xmind 里看不到",
         effect: Effect::Edit,
@@ -4221,6 +4245,31 @@ static REGISTRY: &[CommandSpec] = &[
             opt("width", ParamKind::Index, "文本宽度；不填则回到适应文本"),
         ],
         run: topic_edit::width,
+    },
+    CommandSpec {
+        id: "topic.widthRange",
+        title: "主题的宽度跟着文字走时，最窄和最宽各是多少。没给的一边不变，两边都不给就返回现在的。用 topic.width 定死了宽度时不起作用",
+        effect: Effect::Edit,
+        params: &[
+            TOPIC,
+            opt("min", ParamKind::Index, "最窄，1 到 3000，0 是不限"),
+            opt(
+                "max",
+                ParamKind::Index,
+                "最宽，超过就换行，1 到 3000，0 是照默认的 300",
+            ),
+        ],
+        run: topic_edit::width_range,
+    },
+    CommandSpec {
+        id: "topic.keepOpen",
+        title: "让一个主题永远展开：全部折叠、折叠到第几级时都跳过它。点它自己的折叠按钮仍能折叠",
+        effect: Effect::Edit,
+        params: &[
+            TOPIC,
+            opt("enabled", ParamKind::Bool, "开还是关，不填则切换"),
+        ],
+        run: topic_edit::keep_open,
     },
     CommandSpec {
         id: "topic.equalWidth",
@@ -7754,6 +7803,11 @@ static REGISTRY: &[CommandSpec] = &[
             opt("marker", ParamKind::Text, "有这个标记 ID"),
             opt("taskStatus", ParamKind::Text, "todo/done/cancelled/any"),
             opt("clear", ParamKind::Bool, "true 清除当前过滤"),
+            opt(
+                "step",
+                ParamKind::Text,
+                "back 换回上一个用过的过滤，forward 再换过来。和文档的撤销分开",
+            ),
         ],
         run: filter::view,
     },
@@ -9815,6 +9869,8 @@ fn doc_stats(session: &mut Session, _: &Args) -> Result<Value, CommandError> {
         "alwaysGuideline":session.always_guideline(),
         "guidelineVisible":session.show_guideline(),
         "relationships":session.view.rel_view,
+        "relationshipText":session.view.rel_text,
+        "relationshipColor":session.view.rel_color.map(|c| c.to_hex()),
         "highlightPath":session.view.path_highlight,
         "appearance":session.appearance(),
     "floatingToolbar":session.floating_toolbar_mode(),

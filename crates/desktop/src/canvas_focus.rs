@@ -16,13 +16,16 @@ impl App {
     /// 这条联系线现在要不要画。正选中的联系一直画着，否则没法接着改它。
     pub(crate) fn shows_rel(&self, rel: &Relationship, selected: &HashSet<TopicKey>) -> bool {
         let at = |i: usize| rel.ends[i].is_some_and(|k| selected.contains(&k));
+        let view = self.session.view();
+        let says = |t: &(String, mm_layout::Rect)| t.0.to_lowercase().contains(&view.rel_text);
         self.relationships.contains(&rel.id)
-            || match self.session.view().rel_view {
+            || (match view.rel_view {
                 "selected" => at(0) || at(1),
                 "in" => at(1),
                 "out" => at(0),
                 _ => true,
-            }
+            }) && view.rel_color.is_none_or(|c| c == rel.stroke)
+                && (view.rel_text.is_empty() || rel.title.iter().chain(&rel.end_texts).any(says))
     }
 
     /// 只显示一部分联系时，跳线按看得见的重新算：藏起来的线不该让别的线拱起。

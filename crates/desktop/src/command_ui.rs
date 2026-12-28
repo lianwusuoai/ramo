@@ -126,6 +126,8 @@ fn form_first(id: &str) -> bool {
             | "style.named.apply"
             | "style.named.forNew"
             | "rel.endTexts"
+            | "rel.note"
+            | "topic.widthRange"
             | "text.part"
             | "text.fontWeight"
             | "style.borderWidth"
@@ -828,11 +830,19 @@ impl App {
         if (id, name) == ("style.named.save", "name") {
             return self.session.named_style_of(self.selected_key()?);
         }
-        if id == "rel.endTexts" {
+        if id == "topic.widthRange" {
+            let range = mm_layout::numbers::width_range(&self.selected_topic()?.extra);
+            let side = if name == "min" { range.0 } else { range.1 };
+            return side.map(|v| v.to_string());
+        }
+        if matches!(id, "rel.endTexts" | "rel.note") {
             let rels = self.session.doc().sheets().get(self.sheet)?;
             let rels = rels.extra.get("relationships")?.as_array()?;
             let picked = self.relationships.first()?;
             let rel = rels.iter().find(|r| r["id"] == picked.as_str())?;
+            if id == "rel.note" {
+                return mm_layout::rel_note(rel).map(str::to_owned);
+            }
             let [start, end] = mm_layout::end_texts(rel);
             return Some(if name == "startText" { start } else { end }.to_string());
         }
@@ -1077,7 +1087,7 @@ impl App {
                 }
                 _ if matches!(
                     (form.id, name),
-                    ("topic.details", "text") | ("topic.markdown", "markdown")
+                    ("topic.details" | "rel.note", "text") | ("topic.markdown", "markdown")
                 ) =>
                 {
                     json!(field.text)

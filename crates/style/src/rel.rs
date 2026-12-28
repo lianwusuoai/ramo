@@ -8,6 +8,8 @@ use mm_model::Extra;
 use serde_json::Value;
 
 pub const REL_ENDS: &str = "ramo.relEnds";
+/// 联系线的笔记：`{"text": "…"}`。原版看不到。
+pub const REL_NOTE: &str = "ramo.relNote";
 pub const REL_JUMPS: &str = "ramo.relJumps";
 
 /// 交叉处怎么画。
@@ -36,4 +38,10 @@ pub fn end_texts(rel: &Value) -> [&str; 2] {
             .and_then(|c| c.get(key)?.as_str())
             .unwrap_or_default()
     })
+}
+
+/// 联系线上的笔记，没写时为 `None`。
+pub fn rel_note(rel: &Value) -> Option<&str> {
+    let content = extension(rel.as_object()?, REL_NOTE)?;
+    content.get("text")?.as_str().filter(|t| !t.is_empty())
 }

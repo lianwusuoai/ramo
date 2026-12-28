@@ -36,10 +36,10 @@ mod tidy;
 mod wallpaper;
 mod wrap;
 pub use mm_style::font_weight;
-pub use mm_style::rel::{Jump, REL_ENDS, REL_JUMPS, end_texts, jump_of};
+pub use mm_style::rel::{Jump, REL_ENDS, REL_JUMPS, REL_NOTE, end_texts, jump_of, rel_note};
 pub use mm_style::title_links::{TITLE_LINKS, title_links, valid_title_url};
 pub use rel_lines::{Piece, jump_pieces};
-pub use relationships::{Relationship, cubic_point};
+pub use relationships::{NOTE_DOT, Relationship, cubic_point};
 pub use wallpaper::{Fit, WALLPAPER, WALLPAPER_OPACITY, Wallpaper};
 
 pub use draw::{Connector, Outline, Seg, outline};
@@ -889,6 +889,76 @@ pub(crate) fn min_width(builtin_theme: bool, metrics: &Metrics) -> f32 {
     }
 }
 
+/// 标题改了以后重排一个主题的盒子和里面的东西，外观、位置和上下级不变。
+/// 自由主题的折行宽度和中心主题有关，交回完整布局。
+fn remeasure(
+    doc: &Document,
+    key: TopicKey,
+    node: &mut Placed,
+    builtin_theme: bool,
+    measurer: &dyn TextMeasurer,
+) -> Option<Resize> {
+    if node.depth > 0 && node.parent.is_none()
+        || matches!(doc.topic(key)?.slot(), mm_model::Slot::Aux(kind) if kind == "detached")
+    {
+        return None;
+    }
+    let styles = SheetStyles::single(key, node.style.clone(), builtin_theme);
+    let (kept, open) = (std::collections::HashSet::from([key]), Default::default());
+    let only = Only {
+        kept: &kept,
+        open: &open,
+    };
+    let metrics = Metrics::default();
+    let tree = tidy::measure(
+        doc,
+        key,
+        measurer,
+        &metrics,
+        &styles,
+        Vec::new(),
+        Some(only),
+    );
+    let fresh = tree.nodes.into_iter().next()?;
+    let (w, h) = (fresh.rect.w, fresh.rect.h);
+    // 标签和笔记卡片挂在盒子外面，盒子没变也可能多占地方。
+    let hangs = |n: &Placed| {
+        let all = n.occupied();
+        (all.x - n.rect.x, all.y - n.rect.y, all.w, all.h)
+    };
+    let plain = |n: &Placed| n.labels.is_empty() && n.note.is_none();
+    let resized = if hangs(&fresh) == hangs(node) {
+        Resize::Same
+    } else if h == node.rect.h && plain(&fresh) && plain(node) {
+        Resize::Width
+    } else {
+        Resize::Rebuild
+    };
+    *node = Placed {
+        rect: Rect { w, h, ..node.rect },
+        depth: node.depth,
+        side: node.side,
+        grow: node.grow,
+        horizontal_order: node.horizontal_order,
+        parent: node.parent,
+        hidden: node.hidden,
+        aux: node.aux.take(),
+        ..fresh
+    };
+    Some(resized)
+}
+
+/// 只影响主题自己盒子里画什么的字段。样式、结构、扩展会牵动别的主题，不在内。
+const OWN_FIELDS: &[&str] = &[
+    "labels",
+    "markers",
+    "notes",
+    "notesDisplay",
+    "href",
+    "image",
+    "customWidth",
+];
+
 enum Resize {
     Same,
     Width,
@@ -922,7 +992,14 @@ impl SheetLayout {
         if let Some(key) = doc.single_branch_since(previous) {
             self.splice_branch(doc, sheet, key, measurer)?;
         } else {
-            match self.resize_title(doc, previous, measurer)? {
+            let resized = match doc.single_field_since(previous) {
+                Some((key, field)) if OWN_FIELDS.contains(&field) => {
+                    self.resize_topic(doc, key, measurer)?
+                }
+                Some(_) => return None,
+                None => self.resize_title(doc, previous, measurer)?,
+            };
+            match resized {
                 Resize::Same => return Some(false),
                 Resize::Width if !self.horizontal.is_empty() => {
                     engine::reflow_width(&mut self.nodes, &mut self.links, &self.horizontal)?;
@@ -936,6 +1013,27 @@ impl SheetLayout {
         Some(true)
     }
 
+    /// 完整重排一个主题自己，其余照旧。
+    fn resize_topic(
+        &mut self,
+        doc: &Document,
+        key: TopicKey,
+        measurer: &dyn TextMeasurer,
+    ) -> Option<Resize> {
+        if !self.table_cells.is_empty() {
+            return None;
+        }
+        let node = self.nodes.iter_mut().find(|n| n.topic == key)?;
+        if node.numbering.is_some() {
+            return None;
+        }
+        let resized = remeasure(doc, key, node, self.builtin_theme, measurer)?;
+        if !matches!(resized, Resize::Same) {
+            self.reuse.mark(key);
+        }
+        Some(resized)
+    }
+
     fn resize_title(
         &mut self,
         doc: &Document,
@@ -944,7 +1042,7 @@ impl SheetLayout {
     ) -> Option<Resize> {
         let key = doc.single_title_since(previous)?;
         let topic = doc.topic(key)?;
-        if !topic.extra.is_empty() || !self.table_cells.is_empty() {
+        if !self.table_cells.is_empty() {
             return None;
         }
         let node = self.nodes.iter_mut().find(|n| n.topic == key)?;
@@ -952,9 +1050,9 @@ impl SheetLayout {
             return None;
         }
         let size = measurer.measure_face(topic.title_str(), &Face::of(&node.style, node.font_size));
-        // 折行、大小写变换过的标题交回完整布局。
-        if node.wrapped_title.is_some() || size.w > wrap::TITLE_MAX_W {
-            return None;
+        // 折行、大小写变换过的标题，和带笔记、标签、图片等内容的主题：这一个主题完整重排。
+        if !topic.extra.is_empty() || node.wrapped_title.is_some() || size.w > wrap::TITLE_MAX_W {
+            return self.resize_topic(doc, key, measurer);
         }
         if node.text.w == size.w && node.text.h == size.h {
             return Some(Resize::Same);

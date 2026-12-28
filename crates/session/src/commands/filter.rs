@@ -1,7 +1,7 @@
 //! 组合过滤、存常用条件、一次选中和批量改。条件的写法见 `condition.rs`。
 
 use super::{Args, Effect, condition, find, flag, id_of, required_topic, sheet, text};
-use crate::{CanvasSelection, CommandError, Session, stamps};
+use crate::{CanvasSelection, CommandError, Session, ViewState, stamps};
 use mm_layout::conditions::{Condition, Facts};
 use mm_model::{Document, TopicKey};
 use serde_json::{Value, json};
@@ -11,6 +11,8 @@ use std::sync::Arc;
 /// 存常用条件的偏好，各份导图共用。
 const SAVED: &str = "savedFilters";
 const MAX_SAVED: usize = 100;
+/// 记住几个用过的过滤。
+const MAX_PAST: usize = 50;
 /// 过滤面板里收起来的几栏。
 const CLOSED: &str = "filterPanelClosed";
 /// 跟着时间变的条件，要用主题的创建和修改时间。
@@ -300,6 +302,39 @@ fn report(session: &Session, page: usize) -> Value {
 /// `view.filter`：只看符合条件的主题。什么都不给时返回正在用的过滤。
 pub(super) fn view(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
     let page = sheet(session, args)?;
+    let before = session.view.filter.clone();
+    if let Some(step) = text(args, "step") {
+        let ViewState {
+            filter_past: past,
+            filter_next: next,
+            filter: now,
+            ..
+        } = &mut session.view;
+        let (from, to) = match step {
+            "back" => (past, next),
+            "forward" => (next, past),
+            _ => return Err(CommandError::BadArgs("step 只能是 back 或 forward".into())),
+        };
+        let wanted = from
+            .pop()
+            .ok_or_else(|| CommandError::BadArgs("没有更多用过的过滤了".into()))?;
+        *now = wanted;
+        to.push(before);
+        return Ok(report(session, page));
+    }
+    let done = change(session, args, page)?;
+    let view = &mut session.view;
+    if view.filter != before {
+        view.filter_past.push(before);
+        view.filter_next.clear();
+        if view.filter_past.len() > MAX_PAST {
+            view.filter_past.remove(0);
+        }
+    }
+    Ok(done)
+}
+
+fn change(session: &mut Session, args: &Args, page: usize) -> Result<Value, CommandError> {
     let hide = match text(args, "mode") {
         None => None,
         Some("hide") => Some(true),

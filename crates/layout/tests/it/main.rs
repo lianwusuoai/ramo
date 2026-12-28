@@ -531,6 +531,10 @@ fn incremental_relayout_matches_a_full_layout_after_random_edits() {
         for _ in 0..rng.next(3) {
             t.push_str(words[rng.next(words.len())]);
         }
+        // 长到要折行的。
+        if rng.next(5) == 0 {
+            t.push_str(&"很长的标题要折成几行".repeat(4));
+        }
         t
     }
     fn live(doc: &Document, root: TopicKey) -> Vec<(TopicKey, usize)> {
@@ -577,6 +581,8 @@ fn incremental_relayout_matches_a_full_layout_after_random_edits() {
     let m = EstimateMeasurer;
     let metrics = Metrics::default();
     let mut incremental = 0;
+    // 改标题：走了增量的、一共的。
+    let mut retitled = (0, 0);
     for (case, structure) in roots.iter().enumerate() {
         let mut rng = Rng(0x9e37_79b9_7f4a_7c15 ^ ((case as u64 + 1) * 0x1234_5678));
         let mut doc = Document::new();
@@ -593,6 +599,21 @@ fn incremental_relayout_matches_a_full_layout_after_random_edits() {
             }
             next += 1;
             let mut t = Topic::new(format!("t{next}"), Some(title(&mut rng, next)));
+            // 一半的主题带着别的内容，改标题时只重排它自己。
+            let extras = [
+                r##"{"labels": ["急", "一个比较长的标签"]}"##,
+                r##"{"markers": [{"markerId": "priority-1"}, {"markerId": "star-red"}]}"##,
+                r##"{"notes": {"plain": {"content": "笔记\n两行"}}}"##,
+                r##"{"notes": {"plain": {"content": "展开的笔记"}}, "notesDisplay": "block"}"##,
+                r##"{"customWidth": 180}"##,
+                r##"{"href": "https://example.com", "style": {"id": "s", "properties": {"fo:font-size": "20pt"}}}"##,
+                r##"{"extensions": [{"provider": "ramo.table", "content": {"rows": [["甲", "12"], ["乙", ""]]}}]}"##,
+                r##"{"extensions": [{"provider": "ramo.widthRange", "content": {"min": 90, "max": 140}}]}"##,
+            ];
+            if let Some(extra) = extras.get(rng.next(extras.len() * 2)) {
+                let extra: mm_style::Json = extra.parse().unwrap();
+                t.extra = extra.as_object().unwrap().clone();
+            }
             if depth == 1 && rng.next(4) == 0 {
                 t.structure =
                     branch_structures[rng.next(branch_structures.len())].map(str::to_string);
@@ -613,7 +634,7 @@ fn incremental_relayout_matches_a_full_layout_after_random_edits() {
             let topics = live(&doc, root);
             let before = doc.revision();
             let (key, depth) = topics[rng.next(topics.len())];
-            let op = match rng.next(4) {
+            let op = match rng.next(5) {
                 0 => {
                     next += 1;
                     let t = doc
@@ -642,6 +663,21 @@ fn incremental_relayout_matches_a_full_layout_after_random_edits() {
                         index,
                     }
                 }
+                3 => {
+                    let fields = [
+                        ("labels", r##"["新标签"]"##),
+                        ("markers", r##"[{"markerId": "flag-red"}]"##),
+                        ("notes", r##"{"plain": {"content": "新笔记"}}"##),
+                        ("customWidth", "120"),
+                    ];
+                    let (field, value) = fields[rng.next(fields.len())];
+                    Op::SetTopicField {
+                        topic: key,
+                        key: field.into(),
+                        value: (rng.next(3) > 0).then(|| value.parse().unwrap()),
+                        position: None,
+                    }
+                }
                 _ => Op::SetTitle {
                     topic: key,
                     title: Some(title(&mut rng, next + 1000)),
@@ -651,7 +687,10 @@ fn incremental_relayout_matches_a_full_layout_after_random_edits() {
                 continue;
             }
             let full = layout_sheet(&doc, 0, &m, &metrics).unwrap();
+            let renamed = usize::from(doc.single_title_since(before).is_some());
+            retitled.1 += renamed;
             if layout.refresh_edit(&doc, 0, before, &m).is_some() {
+                retitled.0 += renamed;
                 incremental += 1;
                 for (i, (a, b)) in layout.nodes.iter().zip(&full.nodes).enumerate() {
                     assert_eq!(a, b, "结构 {structure:?}：第 {i} 个主题和整张重排不同");
@@ -665,6 +704,12 @@ fn incremental_relayout_matches_a_full_layout_after_random_edits() {
     }
     // 大部分编辑应当走增量路径，否则这个测试什么也没守住。
     assert!(incremental > 600, "只有 {incremental} 次走了增量重排");
+    assert!(
+        retitled.0 * 10 >= retitled.1 * 9,
+        "改标题有 {} 次，只有 {} 次走了增量重排",
+        retitled.1,
+        retitled.0
+    );
 
     /// 增量结果已和整张重排比过；继续用增量结果，让沿用的缓存跨多次编辑累积。
     fn full_or_keep(

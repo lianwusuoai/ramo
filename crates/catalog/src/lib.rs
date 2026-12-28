@@ -258,6 +258,9 @@ const ENGINE_ONLY: &[(&str, &str, &str)] = &[
         "Reset topic styles to theme",
     ),
     ("rel.endTexts", "联系线两端的文字", "Text at line ends"),
+    ("rel.note", "联系线上的笔记", "Note on a line"),
+    ("topic.widthRange", "主题最窄和最宽", "Topic width limits"),
+    ("topic.keepOpen", "永远展开", "Always expanded"),
     ("rel.jumps", "联系线交叉处的跳线", "Line jumps"),
     (
         "view.relationships",
@@ -498,6 +501,8 @@ fn local(id: &str) -> bool {
         "topic.details",
         "topic.table",
         "topic.table.",
+        "topic.widthRange",
+        "topic.keepOpen",
         "topic.toggleDetails",
         "topic.markdown",
         "text.part",

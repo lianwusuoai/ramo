@@ -595,6 +595,17 @@ fn render_svg(scene: &SceneInput, spec: &SvgFrame) -> String {
                     escape(text)
                 );
             }
+            if let Some((note, (x, y))) = &rel.note {
+                // 浏览器里停在圆点上能看到笔记。
+                let _ = write!(
+                    out,
+                    r#"<circle class="rel-note" cx="{x:.1}" cy="{y:.1}" r="{}" fill="{}" stroke="{}" stroke-width="1.5"><title>{}</title></circle>"#,
+                    mm_layout::NOTE_DOT,
+                    rel.stroke.to_hex(),
+                    layout.background.to_hex(),
+                    escape(note)
+                );
+            }
             for (text, r) in &rel.end_texts {
                 let _ = write!(
                     out,

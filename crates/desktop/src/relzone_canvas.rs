@@ -1092,6 +1092,15 @@ pub fn paint_overlay(
                 c32(route.title_color),
             );
         }
+        if let Some((_, (x, y))) = &route.note {
+            let ring = Stroke::new(1.5 * zoom, c32(layout.background));
+            painter.circle(
+                point(*x, *y),
+                mm_layout::NOTE_DOT * zoom,
+                c32(g.stroke),
+                ring,
+            );
+        }
         let hovering = painter.ctx().pointer_hover_pos().is_some_and(|p| {
             let delta = (p - point(0., 0.)) / zoom;
             g.hit((delta.x, delta.y), 7. / zoom) || p.distance(p1) < 12. || p.distance(p2) < 12.

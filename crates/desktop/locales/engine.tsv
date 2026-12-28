@@ -1305,3 +1305,18 @@ left、top、right、bottom 是从各边裁掉的比例，都在 0 到 1 之间�
 第几列，从 0 数起	第幾列，從 0 數起	Column number from 0
 新的内容，可以换行；不给就清空	新的內容，可以換行；不給就清空	New content, may contain line breaks. Leave out to empty the cell
 这个主题里没有表格	這個主題裡沒有表格	This topic has no table
+back 换回上一个用过的过滤，forward 再换过来。和文档的撤销分开	back 換回上一個用過的篩選，forward 再換過來。和文件的復原分開	back returns to the previous filter, forward goes on again. Separate from undo
+画布上显示哪些联系线，可以按选中主题、文字、颜色挑，几样都要符合。只影响当前标签页看到的，不改文件，导出仍是全部	畫布上顯示哪些聯絡線，可以按選取主題、文字、顏色挑，幾樣都要符合。只影響目前分頁看到的，不改檔案，匯出仍是全部	Which relationship lines the map shows, picked by selected topic, text and color, all of which must match. Affects this tab only. The file and exports keep them all
+all 全部，同时去掉文字和颜色的限制；selected 一端是选中主题的；in 指向选中主题的；out 从选中主题出发的	all 全部，同時去掉文字和顏色的限制；selected 一端是選取主題的；in 指向選取主題的；out 從選取主題出發的	all shows every line and drops the text and color limits. selected: one end is a selected topic. in: pointing at it. out: starting from it
+联系线的标题或两端的字里有这些字，不分大小写；给空文字就不限	聯絡線的標題或兩端的字裡有這些字，不分大小寫；給空文字就不限	The line's title or end texts contain this, ignoring case. An empty text removes the limit
+画出来的线是这个颜色，如 #FF0000；给空文字就不限	畫出來的線是這個顏色，如 #FF0000；給空文字就不限	The line is drawn in this color, such as #FF0000. An empty text removes the limit
+没有更多用过的过滤了	沒有更多用過的篩選了	No more earlier filters
+在联系线上写笔记，鼠标停在线上就能看到。不给 text 时返回现有笔记，给空文字就去掉。Xmind 里看不到	在聯絡線上寫筆記，滑鼠停在線上就能看到。不給 text 時返回現有筆記，給空文字就去掉。Xmind 裡看不到	Write a note on a relationship line, shown when the pointer rests on it. Without text it returns the current note, an empty text removes it. Not visible in Xmind
+笔记，可以多行	筆記，可以多行	The note, may have several lines
+主题的宽度跟着文字走时，最窄和最宽各是多少。没给的一边不变，两边都不给就返回现在的。用 topic.width 定死了宽度时不起作用	主題的寬度跟著文字走時，最窄和最寬各是多少。沒給的一邊不變，兩邊都不給就返回現在的。用 topic.width 定死了寬度時不起作用	The narrowest and widest a topic may get while its width follows the text. A side left out stays as it is, and giving neither returns the current limits. Has no effect once topic.width fixes the width
+最窄，1 到 3000，0 是不限	最窄，1 到 3000，0 是不限	Narrowest, 1 to 3000. 0 means no limit
+最宽，超过就换行，1 到 3000，0 是照默认的 300	最寬，超過就換行，1 到 3000，0 是照預設的 300	Widest before the text wraps, 1 to 3000. 0 goes back to the default of 300
+让一个主题永远展开：全部折叠、折叠到第几级时都跳过它。点它自己的折叠按钮仍能折叠	讓一個主題永遠展開：全部摺疊、摺疊到第幾級時都跳過它。點它自己的摺疊按鈕仍能摺疊	Keep a topic expanded: Fold All and folding to a level skip it. Its own fold button still works
+开还是关，不填则切换	開還是關，不填則切換	On or off. Toggles when left out
+宽度最多 3000	寬度最多 3000	The width can be at most 3000
+最窄不能比最宽还宽	最窄不能比最寬還寬	The narrowest cannot exceed the widest

@@ -44,6 +44,8 @@ pub struct RelDraw {
     pub jumps: String,
     /// 起点、终点旁边的字，画法和标题一样。
     pub end_texts: Vec<(String, Rect)>,
+    /// 笔记和小圆点的圆心。
+    pub note: Option<(String, (f32, f32))>,
 }
 
 /// 一个概要：括号 + 概要主题节点。
@@ -428,6 +430,7 @@ fn compute_relationships(sheet: &mm_model::Sheet, layout: &SheetLayout, out: &mu
             title_color: r.title_color,
             jumps: path_of(r, true),
             end_texts: r.end_texts.clone(),
+            note: r.note.clone(),
         });
     }
 }

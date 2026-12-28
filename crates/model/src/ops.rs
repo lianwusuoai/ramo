@@ -625,6 +625,10 @@ impl Document {
             Op::SetTitle { topic, .. } => Some(*topic),
             _ => None,
         };
+        self.last_field = match &inverse {
+            Op::SetTopicField { topic, key, .. } => Some((*topic, key.clone())),
+            _ => None,
+        };
         self.revision += 1;
         Ok(inverse)
     }

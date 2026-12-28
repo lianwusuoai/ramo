@@ -70,6 +70,9 @@ pub struct ViewState {
     /// 正在用的过滤，不改文档。
     pub filter: Option<commands::Filter>,
     filter_extra: Vec<TopicKey>,
+    /// 用过的过滤，退回和前进各一叠。`None` 是没有过滤。
+    filter_past: Vec<Option<commands::Filter>>,
+    filter_next: Vec<Option<commands::Filter>>,
     pub raster: mm_export::RasterOptions,
     pub pdf: mm_export::PdfOptions,
     branch: Option<TopicKey>,
@@ -96,6 +99,10 @@ pub struct ViewState {
     pub smart_guideline: bool,
     /// 画布上显示哪些联系线：`all`、`selected`、`in`、`out`。
     pub rel_view: &'static str,
+    /// 只显示标题或两端的字里有这些字的联系线；空的不限。
+    pub rel_text: String,
+    /// 只显示这种颜色的联系线。
+    pub rel_color: Option<mm_layout::Color>,
     /// 加粗选中主题到中心的那条路。
     pub path_highlight: bool,
     pub bookmark_bar: bool,
@@ -106,6 +113,16 @@ pub struct ViewState {
     pub gantt_columns: Vec<&'static str>,
 }
 impl ViewState {
+    /// 有没有上一个、下一个过滤可以换。
+    pub fn filter_steps(&self) -> (bool, bool) {
+        (!self.filter_past.is_empty(), !self.filter_next.is_empty())
+    }
+
+    /// 是不是只显示一部分联系线。
+    pub fn some_rels(&self) -> bool {
+        self.rel_view != "all" || !self.rel_text.is_empty() || self.rel_color.is_some()
+    }
+
     pub fn focus_seconds(&self) -> u64 {
         self.focus.seconds()
     }
@@ -131,6 +148,8 @@ impl Default for ViewState {
             canvas_selection: None,
             filter: None,
             filter_extra: Vec::new(),
+            filter_past: Vec::new(),
+            filter_next: Vec::new(),
             branch: None,
             raster: Default::default(),
             pdf: Default::default(),
@@ -155,6 +174,8 @@ impl Default for ViewState {
             overview: false,
             smart_guideline: true,
             rel_view: "all",
+            rel_text: String::new(),
+            rel_color: None,
             path_highlight: false,
             bookmark_bar: false,
             sheet_bar: true,

@@ -490,6 +490,14 @@ impl App {
             )
         })
         .collect();
+        let open = self
+            .selected_key()
+            .is_some_and(|k| mm_session::commands::keeps_open(&self.session, k));
+        let keep_open = if open {
+            "取消永远展开"
+        } else {
+            "折叠时跳过这个主题"
+        };
         // ⌥⌘1…⌥⌘9 折叠到第 N 级（与原版一致）。
         let levels: Vec<MenuItem> = [
             (Key::Num1, "显示到第 1 级", r#"{"level":1}"#),
@@ -1405,6 +1413,11 @@ impl App {
                         edit_topic && on_map,
                     ),
                     run(
+                        "联系线上的笔记…",
+                        "rel.note",
+                        editable && self.relationships.len() == 1,
+                    ),
+                    run(
                         "联系线两端的文字…",
                         "rel.endTexts",
                         editable && self.relationships.len() == 1,
@@ -1690,6 +1703,7 @@ impl App {
                         ],
                     ),
                     run("主题宽度…", "topic.width", edit_topic),
+                    run("主题最窄和最宽…", "topic.widthRange", edit_topic),
                     entry(
                         "统一所选主题宽度",
                         Action::EqualWidth,
@@ -1868,6 +1882,7 @@ impl App {
                         false,
                     ),
                     MenuItem::Submenu("显示到第几级", levels),
+                    run(keep_open, "topic.keepOpen", edit_topic),
                     run("过滤…", "view.navPanel.filter", on_map),
                     with("清除过滤", "view.filter", r#"{"clear":true}"#, on_map),
                     run("显示所有笔记", "note.displayAll", editable),

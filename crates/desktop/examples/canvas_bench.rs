@@ -154,6 +154,33 @@ fn main() -> Result<(), String> {
         }
         Ok(())
     })?;
+    if std::env::var_os("RAMO_EXTENDED").is_some() {
+        // 原来的标题要折行，第一次改字最容易卡；带标签的、加标签的也一样常见。
+        for (label, id, args) in [
+            (
+                "首次改中心标题",
+                "topic.setTitle",
+                serde_json::json!({"topic":"stress-0","title":"短"}),
+            ),
+            (
+                "加标签",
+                "insert.label",
+                serde_json::json!({"topic":"stress-12","label":"急"}),
+            ),
+            (
+                "改带标签的标题",
+                "topic.setTitle",
+                serde_json::json!({"topic":"stress-12","title":"改过"}),
+            ),
+        ] {
+            measure(label, 1, |_| {
+                app.run_for_agent(id, args.as_object().ok_or("参数无效")?)
+                    .map_err(|e| format!("{e:?}"))?;
+                frame(&ctx, &mut app, vec![]);
+                Ok(())
+            })?;
+        }
+    }
     measure("改标题并重绘", 20, |i| {
         let mut args = serde_json::Map::new();
         args.insert("topic".into(), "stress-0".into());

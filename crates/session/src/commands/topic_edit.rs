@@ -610,7 +610,22 @@ fn has_children(session: &Session, key: TopicKey) -> bool {
     children_len(session, key) > 0
 }
 
+/// 标着「永远展开」：`{"enabled": true}`。
+const KEEP_OPEN: &str = "ramo.keepOpen";
+
+/// 主题标着「永远展开」。
+pub fn keeps_open(session: &Session, key: TopicKey) -> bool {
+    let topic = session.doc().topic(key);
+    topic
+        .and_then(|t| mm_layout::numbers::extension(&t.extra, KEEP_OPEN))
+        .is_some_and(|c| c["enabled"] == true)
+}
+
+/// 成批折叠时改一个主题；标着「永远展开」的不折叠。
 fn set_folded(session: &mut Session, key: TopicKey, folded: bool) -> Result<bool, CommandError> {
+    if folded && keeps_open(session, key) {
+        return Ok(false);
+    }
     let current = session.doc().topic(key).is_some_and(|t| t.folded);
     if current != folded {
         session.apply(Op::SetFolded { topic: key, folded })?;
@@ -631,7 +646,7 @@ pub(super) fn toggle_fold_all(session: &mut Session, args: &Args) -> Result<Valu
     let folded = flag(args, "folded").unwrap_or_else(|| {
         branches
             .iter()
-            .any(|&k| session.doc().topic(k).is_some_and(|t| !t.folded))
+            .any(|&k| session.doc().topic(k).is_some_and(|t| !t.folded) && !keeps_open(session, k))
     });
     let mut changed = 0;
     if !folded {
@@ -691,6 +706,45 @@ pub(super) fn width(session: &mut Session, args: &Args) -> Result<Value, Command
     }
     set_field(session, Owner::Topic(key), "customWidth", value)?;
     Ok(Value::Null)
+}
+
+/// `topic.widthRange`：自动宽度的下限和上限。没给的一边不变，给 0 就不限。
+pub(super) fn width_range(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
+    use mm_layout::numbers::{WIDTH_RANGE, width_range};
+    let key = required_topic(session, args, "topic")?;
+    let extra = |s: &Session| s.doc().topic(key).map(|t| width_range(&t.extra));
+    let now = extra(session).unwrap_or_default();
+    let next = |name: &str, old: Option<f32>| match index(args, name) {
+        None => Ok(old),
+        Some(0) => Ok(None),
+        Some(v) if v <= 3000 => Ok(Some(v as f32)),
+        Some(_) => Err(CommandError::BadArgs("宽度最多 3000".into())),
+    };
+    let (min, max) = (next("min", now.0)?, next("max", now.1)?);
+    if min.zip(max).is_some_and(|(a, b)| a > b) {
+        return Err(CommandError::BadArgs("最窄不能比最宽还宽".into()));
+    }
+    let mut content = serde_json::Map::new();
+    for (name, value) in [("min", min), ("max", max)] {
+        if let Some(value) = value {
+            content.insert(name.into(), json!(value as u32));
+        }
+    }
+    let content = (!content.is_empty()).then_some(Value::Object(content));
+    let changed = super::fields::set_extension(session, Owner::Topic(key), WIDTH_RANGE, content)?;
+    Ok(json!({"min": min, "max": max, "changed": changed}))
+}
+
+/// `topic.keepOpen`：一次折叠很多主题时，这个主题一直展开。
+pub(super) fn keep_open(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
+    let key = required_topic(session, args, "topic")?;
+    let enabled = flag(args, "enabled").unwrap_or(!keeps_open(session, key));
+    let content = enabled.then(|| json!({ "enabled": true }));
+    let mut changed = super::fields::set_extension(session, Owner::Topic(key), KEEP_OPEN, content)?;
+    if enabled {
+        changed |= set_folded(session, key, false)?;
+    }
+    Ok(json!({"enabled": enabled, "changed": changed}))
 }
 
 /// 重设位置：去掉手动拖动留下的 position。自由主题必须有位置（docs/format/05 §1），拒绝。

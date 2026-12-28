@@ -403,6 +403,15 @@ pub struct SheetStyles {
 }
 
 impl SheetStyles {
+    /// 只有一个主题的外观，单独重排它时用。
+    pub fn single(key: TopicKey, style: TopicStyle, builtin_theme: bool) -> Self {
+        Self {
+            background: Color::WHITE,
+            builtin_theme,
+            topics: HashMap::from([(key, Arc::new(style))]),
+        }
+    }
+
     pub fn topic(&self, key: TopicKey) -> Option<&TopicStyle> {
         self.topics.get(&key).map(Arc::as_ref)
     }

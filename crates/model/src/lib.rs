@@ -120,6 +120,7 @@ pub struct Document {
     known_ids: HashSet<String>,
     revision: u64,
     last_title: Option<TopicKey>,
+    last_field: Option<(TopicKey, String)>,
     last_branch: Option<TopicKey>,
     /// 包内图片的原始尺寸，只记主题没写宽高的那些。排版要用，不写回文件。
     image_sizes: HashMap<String, (f32, f32)>,
@@ -151,6 +152,12 @@ impl Document {
         } else {
             None
         }
+    }
+
+    /// 仅当调用者的版本之后恰好只改过一个主题的一个字段时，返回是哪个主题的哪个字段。
+    pub fn single_field_since(&self, revision: u64) -> Option<(TopicKey, &str)> {
+        let (topic, key) = self.last_field.as_ref()?;
+        (revision.checked_add(1) == Some(self.revision)).then_some((*topic, key.as_str()))
     }
 
     /// 最近一步只改变一棵普通子树的挂接位置（包括增删和撤销）。

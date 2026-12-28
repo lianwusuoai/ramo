@@ -120,7 +120,7 @@ pub(crate) fn parse_hex(hex: &str) -> Option<egui::Color32> {
 }
 
 /// 一个可点的色块。无障碍标签写成「<名称> <颜色>」，测试和读屏都靠它找到。
-fn swatch(ui: &mut egui::Ui, name: &str, hex: &str, current: bool) -> bool {
+pub(crate) fn swatch(ui: &mut egui::Ui, name: &str, hex: &str, current: bool) -> bool {
     let size = egui::vec2(19.0, 19.0);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
     let label = format!("{name} {hex}");

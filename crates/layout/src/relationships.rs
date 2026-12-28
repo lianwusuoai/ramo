@@ -26,9 +26,14 @@ pub struct Relationship {
     pub ends: [Option<TopicKey>; 2],
     /// 起点、终点旁边写的字，字号和颜色跟标题一样。
     pub end_texts: Vec<(String, Rect)>,
+    /// 写在线上的笔记，和提示有笔记的小圆点的圆心。
+    pub note: Option<(String, Point)>,
     /// 有跳线时按这些小段画；没有时为空，按 `bends` 或 `points` 画。
     pub pieces: Vec<Piece>,
 }
+
+/// 有笔记的小圆点的半径。
+pub const NOTE_DOT: f32 = 5.;
 
 fn center(r: Rect) -> Point {
     (r.x + r.w / 2., r.center_y())
@@ -494,8 +499,21 @@ pub(crate) fn layout(
             bounds,
             ends: [key("end1Id"), key("end2Id")],
             end_texts: Vec::new(),
+            note: None,
             pieces: Vec::new(),
         });
+        if let Some(note) = crate::rel_note(rel)
+            && let Some(line) = result.last_mut()
+        {
+            // 有标题时放在标题右边，没有就放在线的正中。
+            let at = match (&line.title, line.bends.as_deref()) {
+                (Some((_, r)), _) => (r.x + r.w + NOTE_DOT + 2., r.center_y()),
+                (None, Some([_, a, b, _])) => ((a.0 + b.0) / 2., (a.1 + b.1) / 2.),
+                _ => cubic_point(line.points, 0.5),
+            };
+            line.bounds = line.bounds.union(&around(at, NOTE_DOT * 2., NOTE_DOT * 2.));
+            line.note = Some((note.to_owned(), at));
+        }
         let texts = crate::end_texts(rel);
         if texts != ["", ""]
             && let Some(line) = result.last_mut()
@@ -536,6 +554,7 @@ mod route_tests {
             bounds: around((0., 0.), 1., 60.),
             ends: [None, None],
             end_texts: vec![],
+            note: None,
             pieces: vec![],
         };
         let points = route(a, b, &[], 0., false, &[vertical]);

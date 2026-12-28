@@ -413,7 +413,7 @@ impl App {
         self.request_images(ui.ctx(), layout, area);
         let doc = self.session.doc();
         let mut rels = relzone_canvas::sheet_relationships(doc, self.sheet, layout);
-        if self.session.view().rel_view != "all" {
+        if self.session.view().some_rels() {
             let around = self.selected_topics();
             let mut routes = layout.relationships.iter();
             rels.retain(|_| routes.next().is_some_and(|r| self.shows_rel(r, &around)));

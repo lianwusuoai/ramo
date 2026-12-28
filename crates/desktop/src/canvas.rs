@@ -285,7 +285,7 @@ impl App {
         let mut rz_rels =
             crate::relzone_canvas::sheet_relationships(self.session.doc(), self.sheet, &layout);
         let around = self.selected_topics();
-        let part = self.session.view().rel_view != "all";
+        let part = self.session.view().some_rels();
         if part {
             let mut routes = layout.relationships.iter();
             rz_rels.retain(|_| routes.next().is_some_and(|r| self.shows_rel(r, &around)));
@@ -383,6 +383,23 @@ impl App {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             if let Some(hint) = self.info_hint(*topic, icon) {
                 response.clone().on_hover_text_at_pointer(hint);
+            }
+        }
+
+        // 停在写了笔记的联系线上，看笔记。
+        if hit.is_none()
+            && let Some(pos) = pointer.filter(|_| on_badge.is_none())
+            && layout.relationships.iter().any(|r| r.note.is_some())
+        {
+            let at = world_at(center, view, pos);
+            let shown = |r: &mm_layout::Relationship| self.shows_rel(r, &around);
+            let near = 6.0 / view.zoom;
+            let found = crate::relzone_canvas::relationship_at(&layout, (at.x, at.y), near, shown);
+            let mut lines = layout.relationships.iter();
+            if let Some(id) = found
+                && let Some((note, _)) = lines.find(|r| r.id == id).and_then(|r| r.note.as_ref())
+            {
+                response.clone().on_hover_text_at_pointer(note);
             }
         }
 
@@ -956,7 +973,11 @@ impl App {
             };
             let items: Vec<MenuItem> = if self.relationships.len() == 1 && !has {
                 pick(&[
-                    &[Action::EditRelationship, Action::Run("rel.endTexts")],
+                    &[
+                        Action::EditRelationship,
+                        Action::Run("rel.note"),
+                        Action::Run("rel.endTexts"),
+                    ],
                     &[Action::SelectRelationships],
                 ])
             } else if has {

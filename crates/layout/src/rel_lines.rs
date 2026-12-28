@@ -262,6 +262,7 @@ mod tests {
             bounds: around(third(0.5), 1.0, 1.0),
             ends: [None, None],
             end_texts: vec![],
+            note: None,
             pieces: vec![],
         }
     }

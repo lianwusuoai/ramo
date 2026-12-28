@@ -3741,6 +3741,7 @@ fn test_zen_popover_session() {
 
 mod pitch;
 
+mod line_notes;
 mod named_style;
 mod office;
 mod pdf;

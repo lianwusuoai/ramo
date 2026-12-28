@@ -30,6 +30,43 @@ struct Frame {
     jump: Option<String>,
     changed: bool,
     steps: Vec<(&'static str, Value)>,
+    /// 有没有上一个、下一个过滤。
+    history: (bool, bool),
+    lines: Lines,
+}
+
+/// 画布上联系线的几种文字和颜色，和现在挑了哪种。
+#[derive(Default)]
+struct Lines {
+    texts: Vec<String>,
+    colors: Vec<mm_layout::Color>,
+    text: String,
+    color: Option<mm_layout::Color>,
+}
+
+/// 一类最多列几种，再多就用搜索。
+const MAX_CHOICES: usize = 24;
+
+impl Lines {
+    fn of(app: &App) -> Self {
+        let view = app.session.view();
+        let mut out = Self {
+            text: view.rel_text.clone(),
+            color: view.rel_color,
+            ..Self::default()
+        };
+        for rel in app.layout.iter().flat_map(|l| &l.relationships) {
+            if !out.colors.contains(&rel.stroke) && out.colors.len() < MAX_CHOICES {
+                out.colors.push(rel.stroke);
+            }
+            for (text, _) in rel.title.iter().chain(&rel.end_texts) {
+                if !out.texts.contains(text) && out.texts.len() < MAX_CHOICES {
+                    out.texts.push(text.clone());
+                }
+            }
+        }
+        out
+    }
 }
 
 impl Frame {
@@ -65,6 +102,18 @@ impl Frame {
 
 impl Panel {
     fn top(&self, ui: &mut egui::Ui, frame: &mut Frame) {
+        if frame.history != (false, false) {
+            ui.horizontal(|ui| {
+                for (name, step, on) in [
+                    (tr("上一个过滤"), "back", frame.history.0),
+                    (tr("下一个过滤"), "forward", frame.history.1),
+                ] {
+                    if ui.add_enabled(on, egui::Button::new(name)).clicked() {
+                        frame.steps.push(("view.filter", json!({"step": step})));
+                    }
+                }
+            });
+        }
         let Some(hits) = frame.hits else {
             ui.weak(tr("点一下就只看符合的主题，可以点几个"));
             return;
@@ -167,6 +216,48 @@ impl Panel {
 }
 
 impl Panel {
+    /// 只看某几条联系线。主题照常显示。
+    fn lines(&self, ui: &mut egui::Ui, frame: &mut Frame) {
+        let lines = std::mem::take(&mut frame.lines);
+        let narrowed = !lines.text.is_empty() || lines.color.is_some();
+        if lines.colors.is_empty() && !narrowed {
+            return;
+        }
+        frame.section(ui, "lines", tr("联系线"), |frame, ui| {
+            ui.horizontal_wrapped(|ui| {
+                for text in &lines.texts {
+                    let on = text.trim().to_lowercase() == lines.text;
+                    if ui.selectable_label(on, text.replace('\n', " ")).clicked() {
+                        let text = if on { "" } else { text.as_str() };
+                        frame
+                            .steps
+                            .push(("view.relationships", json!({"text": text})));
+                    }
+                }
+            });
+            // 只有一种颜色就没什么可挑的。
+            if lines.colors.len() > 1 || lines.color.is_some() {
+                ui.horizontal_wrapped(|ui| {
+                    for color in &lines.colors {
+                        let on = lines.color == Some(*color);
+                        let hex = color.to_hex();
+                        if panel::swatch(ui, tr("联系线"), &hex, on) {
+                            let hex = if on { "" } else { hex.as_str() };
+                            frame
+                                .steps
+                                .push(("view.relationships", json!({"color": hex})));
+                        }
+                    }
+                });
+            }
+            if narrowed && ui.button(tr("显示全部联系线")).clicked() {
+                frame
+                    .steps
+                    .push(("view.relationships", json!({"show": "all"})));
+            }
+        });
+    }
+
     fn saved(&mut self, ui: &mut egui::Ui, frame: &mut Frame) {
         frame.section(ui, "saved", tr("存好的过滤"), |frame, ui| {
             for entry in &frame.saved {
@@ -272,6 +363,8 @@ impl App {
             jump: None,
             changed: false,
             steps: Vec::new(),
+            history: self.session.view().filter_steps(),
+            lines: Lines::of(self),
         };
         let mut panel = std::mem::take(&mut self.filtering.panel);
         panel.top(ui, &mut frame);
@@ -281,6 +374,7 @@ impl App {
             .auto_shrink(false)
             .show(ui, |ui| {
                 panel.choices(ui, &mut frame);
+                panel.lines(ui, &mut frame);
                 ui.add_space(theme::GRID);
                 // 表单表达不了的条件照念，改了表单就换成表单里的。
                 if let Some(condition) = &panel.synced
