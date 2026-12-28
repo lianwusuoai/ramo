@@ -1296,3 +1296,12 @@ left、top、right、bottom 是从各边裁掉的比例，都在 0 到 1 之间�
 内置配色 ID，如 bay、jade-tint；全部 ID 用 theme.colorTheme 的 list 查。保留手动背景及主题样式，与 value 互斥	內建配色 ID，如 bay、jade-tint；全部 ID 用 theme.colorTheme 的 list 查。保留手動背景及主題樣式，與 value 互斥	Built-in palette ID such as bay or jade-tint; get every ID from theme.colorTheme with list. Keeps a background or topic styles set by hand. Cannot be combined with value
 配色方案 ID：bay、jade-tint 等内置方案，或自定义 ID。不列清单时必填	配色方案 ID：bay、jade-tint 等內建方案，或自訂 ID。不列清單時必填	Palette ID: a built-in one such as bay or jade-tint, or a custom ID. Required unless list is set
 只列出全部内置配色的 ID、名字、分组和颜色，不改导图	只列出全部內建配色的 ID、名字、分組和顏色，不改導圖	Only list every built-in palette with its ID, name, group and colors; the map is not changed
+主题里放一张小表格，显示在标题下面。给 rows 或 text 就整张换掉；只给 topic 返回现有内容。和「表格结构」不同，格子不是主题	主題裡放一張小表格，顯示在標題下面。給 rows 或 text 就整張換掉；只給 topic 返回現有內容。和「表格結構」不同，格子不是主題	Put a small table inside a topic, shown under the title. rows or text replaces the whole table; topic alone returns what is there. Unlike the table structures, its cells are not topics
+一行一个数组，如 [["项目","数量"],["苹果","3"]]；短的行自动补空格子，最多 100 行 20 列	一行一個陣列，如 [["項目","數量"],["蘋果","3"]]；短的行自動補空格子，最多 100 行 20 列	One array per row, such as [["Item","Count"],["Apple","3"]]. Short rows are padded with empty cells. At most 100 rows and 20 columns
+从 Excel 或网页拷来的表格文字：Tab 隔开各列，一行一行写	從 Excel 或網頁拷來的表格文字：Tab 隔開各列，一行一行寫	Table text copied from Excel or a web page: tabs between columns, one line per row
+第一行是表头，新表格默认是	第一行是表頭，新表格預設是	The first row is a header. On by default for a new table
+改主题里小表格的一格	改主題裡小表格的一格	Change one cell of the small table inside a topic
+第几行，从 0 数起，表头也算一行	第幾行，從 0 數起，表頭也算一行	Row number from 0, counting the header
+第几列，从 0 数起	第幾列，從 0 數起	Column number from 0
+新的内容，可以换行；不给就清空	新的內容，可以換行；不給就清空	New content, may contain line breaks. Leave out to empty the cell
+这个主题里没有表格	這個主題裡沒有表格	This topic has no table

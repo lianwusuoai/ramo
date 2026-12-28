@@ -9,6 +9,7 @@
 //!   `mm-import` 的 Markdown 导入会把它们还原；
 //! - 标题里的粗体、斜体、删除线、等宽字写成行内格式，网页链接写成 `[标题](网址)`，
 //!   待办写成 `[ ]`、`[x]`；备注里成对的代码块围栏原样写出；
+//! - 主题里的小表格写成 Markdown 表格；
 //! - 标签、标记、图片等不导出。
 
 use crate::markdown_title;
@@ -36,6 +37,7 @@ pub fn markdown_with(
         };
         let lines: Vec<String> = note_lines(note.unwrap_or_default())
             .into_iter()
+            .chain(table_lines(topic, note.is_some_and(|n| !n.is_empty())))
             .chain(more(topic))
             .collect();
         let title = markdown_title::title(topic);
@@ -82,6 +84,36 @@ pub fn markdown_with(
     });
     stats.text = out;
     stats
+}
+
+/// 主题里的小表格写成 Markdown 表格。没有表头的，第一行写空的表头，免得数据被当成表头。
+fn table_lines(topic: &Topic, after_note: bool) -> Vec<String> {
+    let Some(grid) = mm_layout::Grid::of(&topic.extra) else {
+        return Vec::new();
+    };
+    let columns = grid.columns();
+    let row = |cells: &[String]| {
+        let cell = |text: &String| {
+            let text = text.lines().collect::<Vec<_>>().join("<br>");
+            escape_inline(&text).replace('|', "\\|")
+        };
+        format!(
+            "| {} |",
+            cells.iter().map(cell).collect::<Vec<_>>().join(" | ")
+        )
+    };
+    let (head, body) = match grid.rows.split_first() {
+        Some((head, body)) if grid.header => (row(head), body),
+        _ => (row(&vec![String::new(); columns]), &grid.rows[..]),
+    };
+    let mut out = Vec::new();
+    if after_note {
+        out.push(String::new());
+    }
+    out.push(head);
+    out.push(format!("|{}", " --- |".repeat(columns)));
+    out.extend(body.iter().map(|cells| row(cells)));
+    out
 }
 
 /// 备注的各行。成对的代码块围栏连同里面的内容原样写出，其余的行逐行转义。

@@ -127,6 +127,7 @@ impl Action {
             Action::CompareMaps => "tools.compareMaps",
             Action::Properties => "fields.list",
             Action::CropImage => "image.crop",
+            Action::TopicTable => "topic.table",
             Action::RollupMarkers => "marker.rollup",
             Action::LabelBook => "label.report",
             Action::Formula => "formula.set",
@@ -1576,6 +1577,7 @@ impl App {
                     run("字重…", "text.fontWeight", edit_topic),
                     run("分段文字样式…", "topic.richText", edit_topic),
                     run("主题说明…", "topic.details", edit_topic),
+                    entry("主题里的表格…", Action::TopicTable, None, edit_topic, false),
                     run(
                         "收起或展开说明",
                         "topic.toggleDetails",

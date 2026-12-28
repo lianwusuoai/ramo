@@ -53,6 +53,7 @@ mod file_guard;
 mod filter_facets;
 mod filter_panel;
 mod filtering;
+mod grid_window;
 pub mod help;
 mod knowledge;
 mod label_window;
@@ -147,6 +148,7 @@ pub enum Action {
     Properties,
     /// 裁剪选中主题的图片。
     CropImage,
+    TopicTable,
     LabelBook,
     RollupMarkers,
     Formula,
@@ -2613,6 +2615,11 @@ impl App {
             Action::CompareMaps => self.open_compare(),
             Action::Properties => self.open_properties(),
             Action::CropImage => self.open_crop(),
+            Action::TopicTable => {
+                if let Some(id) = self.selected_id() {
+                    self.open_grid(&id, None);
+                }
+            }
             Action::RollupMarkers => {
                 self.run("marker.rollup", json!({"sheet":self.sheet}));
             }

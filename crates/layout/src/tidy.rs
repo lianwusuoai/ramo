@@ -117,6 +117,9 @@ fn widen(node: &mut Placed, width: f32) {
     if let Some(d) = &mut node.details {
         d.x += dx;
     }
+    if let Some(grid) = &mut node.grid {
+        grid.x += dx;
+    }
     for marker in &mut node.markers {
         marker.x += dx;
     }
@@ -490,12 +493,17 @@ pub(crate) fn measure(
                     }),
                 )
             });
-        let detail_height = details.as_ref().map_or(0., |d| d.1);
+        let grid = mm_style::grid::Grid::of(&topic.extra)
+            .map(|g| Box::new(crate::PlacedGrid::place(&g, font_size, measurer)));
+        let grid_size = grid.as_ref().map(|g| g.rect());
+        let text_height = details.as_ref().map_or(0., |d| d.1);
+        let detail_height = text_height + grid_size.map_or(0., |g| g.h + 8.);
         let body_width = content
             .size
             .w
             .max(task_width)
-            .max(details.as_ref().map_or(0., |d| d.0));
+            .max(details.as_ref().map_or(0., |d| d.0))
+            .max(grid_size.map_or(0., |g| g.w));
         // customWidth 是硬限制：内容折行后不足时也把盒子撑到 customWidth
         //（06 §1.6「设了 customWidth 的盒子恰好等于 customWidth，除非内容更宽」）。
         let width_floor = custom_width.unwrap_or(crate::min_width(styles.builtin_theme, metrics));
@@ -677,6 +685,11 @@ pub(crate) fn measure(
                 d.x = (w - width) / 2. + lean;
                 d.y = pad_y + content.size.h + 4.;
                 d
+            }),
+            grid: grid.map(|mut g| {
+                g.x = (w - g.rect().w) / 2. + lean;
+                g.y = pad_y + content.size.h + text_height + 6.;
+                g
             }),
             task: placed_task,
             highlighted: is_highlighted,

@@ -230,10 +230,14 @@ impl Leaf {
         let same = |s: &str| s.trim().to_lowercase() == self.plain;
         match self.id {
             "titleContains" | "titleIs" => self.text.contains(topic.title_str()),
-            "textContains" => [topic.title_str(), note(topic)]
-                .into_iter()
-                .chain(labels())
-                .any(|t| self.text.contains(t)),
+            "textContains" => {
+                [topic.title_str(), note(topic)]
+                    .into_iter()
+                    .chain(labels())
+                    .any(|t| self.text.contains(t))
+                    || crate::grid::Grid::of(&topic.extra)
+                        .is_some_and(|g| g.cells().any(|t| self.text.contains(t)))
+            }
             "notesContain" => self.text.contains(note(topic)),
             "label" => labels().any(same),
             "labelIn" => labels().any(|s| {

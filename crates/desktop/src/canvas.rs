@@ -460,9 +460,19 @@ impl App {
         } else if response.double_clicked()
             && self.session.view().review.is_none()
             && !icon_clicked
-            && let Some(id) = hit.and_then(|index| self.id_of(layout.nodes[index].topic))
+            && let Some(index) = hit
+            && let Some(id) = self.id_of(layout.nodes[index].topic)
         {
-            self.start_edit(&id, None);
+            // 双击小表格里的一格，直接改那一格。
+            let node = &layout.nodes[index];
+            let cell = pointer.zip(node.grid.as_ref()).and_then(|(pos, grid)| {
+                let at = world_at(center, view, pos);
+                grid.cell_at(at.x - node.rect.x, at.y - node.rect.y)
+            });
+            match cell {
+                Some(cell) => self.open_grid(&id, Some(cell)),
+                None => self.start_edit(&id, None),
+            }
         }
 
         // 从按下点判断手势，越过拖动阈值时指针可能已移到另一个主题上。

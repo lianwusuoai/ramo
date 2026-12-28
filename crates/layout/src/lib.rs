@@ -15,6 +15,7 @@ pub mod direction;
 mod draw;
 mod engine;
 mod figure;
+mod grid;
 mod growth;
 pub use engine::map_cuts;
 mod legend;
@@ -23,6 +24,8 @@ mod marker;
 mod marker_set;
 mod numbering;
 mod only;
+pub use grid::{GridLine, PlacedGrid};
+pub use mm_style::grid::{GRID, Grid, MAX_COLUMNS, MAX_ROWS};
 pub use only::Only;
 mod table;
 pub(crate) use engine::spacing;
@@ -479,6 +482,8 @@ pub struct Placed {
     pub note: Option<PlacedNote>,
     /// 标题和任务行之间的主题说明。
     pub details: Option<Box<PlacedDetails>>,
+    /// 说明下面的小表格。
+    pub grid: Option<Box<PlacedGrid>>,
     /// 主题内显示的任务信息行，未开启或无任务时为 `None`。
     pub task: Option<PlacedTask>,
     /// 本主题被 task.highlight 命令列入突出集合（渲染端画高亮底色）。

@@ -434,6 +434,9 @@ pub(crate) fn paint_note_and_task(
             );
         }
     }
+    if let Some(grid) = &node.grid {
+        paint_grid(painter, grid, c32(behind.title(node)), box_min, zoom);
+    }
     if let Some(task) = &node.task {
         let size = node.font_size * 0.72 * zoom;
         if size < 3.0 {
@@ -456,6 +459,45 @@ pub(crate) fn paint_note_and_task(
         )];
         let at = box_min + Vec2::new(task.rect.x, task.rect.y) * zoom;
         paint_runs(painter, at, Align2::LEFT_TOP, &runs);
+    }
+}
+
+/// 主题里的小表格，和导出用同一份位置。
+fn paint_grid(
+    painter: &egui::Painter,
+    grid: &mm_layout::PlacedGrid,
+    ink: Color32,
+    box_min: Pos2,
+    zoom: f32,
+) {
+    let at = |x: f32, y: f32| box_min + Vec2::new(x, y) * zoom;
+    if let Some(head) = grid.header_rect() {
+        let head = Rect::from_min_max(at(head.x, head.y), at(head.right(), head.bottom()));
+        painter.rect_filled(head, 0.0, ink.gamma_multiply(0.09));
+    }
+    let stroke = Stroke::new(zoom.clamp(0.4, 2.0), ink.gamma_multiply(0.35));
+    for [a, b] in grid.rules() {
+        painter.line_segment([at(a.0, a.1), at(b.0, b.1)], stroke);
+    }
+    if grid.size * zoom < 3.0 {
+        return;
+    }
+    let shown = painter.clip_rect();
+    for line in grid.lines() {
+        let pos = at(line.x, line.top);
+        if pos.y > shown.bottom() || pos.y + grid.line_height * zoom < shown.top() {
+            continue;
+        }
+        let mut face = Face::plain(grid.size);
+        if line.header {
+            face.weight = 700;
+        }
+        let run = Run::new(painter.ctx(), line.text, &face, zoom, ink, Decor::default());
+        let anchor = match line.right {
+            true => Align2::RIGHT_TOP,
+            false => Align2::LEFT_TOP,
+        };
+        paint_runs(painter, pos, anchor, &[run]);
     }
 }
 

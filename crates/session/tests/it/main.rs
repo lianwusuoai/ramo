@@ -3746,6 +3746,7 @@ mod office;
 mod pdf;
 mod pictures;
 mod raster;
+mod topic_table;
 
 #[test]
 fn svg_export_reports_skipped_relationships() {

@@ -18,6 +18,7 @@ mod element;
 mod fallback;
 pub mod fields;
 pub mod formula;
+pub mod grid;
 pub mod labels;
 pub mod numbers;
 pub mod rel;

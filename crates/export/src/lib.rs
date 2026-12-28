@@ -198,6 +198,63 @@ fn union_rect(a: mm_layout::Rect, b: mm_layout::Rect) -> mm_layout::Rect {
     }
 }
 
+/// 主题里的小表格。`rect` 是主题盒子，`ink` 是标题颜色。
+fn draw_grid(
+    out: &mut String,
+    grid: &mm_layout::PlacedGrid,
+    rect: mm_layout::Rect,
+    ink: mm_layout::Color,
+) {
+    use std::fmt::Write as _;
+    let ink = ink.to_hex();
+    if let Some(head) = grid.header_rect() {
+        let _ = write!(
+            out,
+            r#"<rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" fill="{ink}" fill-opacity="0.09"/>"#,
+            rect.x + head.x,
+            rect.y + head.y,
+            head.w,
+            head.h,
+        );
+    }
+    let mut path = String::new();
+    for [a, b] in grid.rules() {
+        let (x, y) = (rect.x, rect.y);
+        let _ = write!(
+            path,
+            "M{:.1} {:.1}L{:.1} {:.1}",
+            x + a.0,
+            y + a.1,
+            x + b.0,
+            y + b.1
+        );
+    }
+    let _ = write!(
+        out,
+        r#"<path d="{path}" fill="none" stroke="{ink}" stroke-opacity="0.35" stroke-width="1"/>"#
+    );
+    for line in grid.lines() {
+        let _ = write!(
+            out,
+            r#"<text class="topic-table" x="{:.1}" y="{:.1}" font-size="{:.1}" fill="{ink}"{}{}>{}</text>"#,
+            rect.x + line.x,
+            rect.y + line.top + grid.size,
+            grid.size,
+            if line.right {
+                r#" text-anchor="end""#
+            } else {
+                ""
+            },
+            if line.header {
+                r#" font-weight="bold""#
+            } else {
+                ""
+            },
+            escape(line.text)
+        );
+    }
+}
+
 /// 背景图片：铺满和整张都对着导出的整个画面，平铺从布局原点开始。
 fn draw_wallpaper(
     out: &mut String,
@@ -1169,6 +1226,10 @@ fn draw_node(
                 escape(line)
             );
         }
+    }
+
+    if let Some(grid) = &node.grid {
+        draw_grid(out, grid, rect, ink);
     }
 
     // 主题内任务信息行（task.displayInTopic）。

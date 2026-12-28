@@ -279,6 +279,8 @@ const ENGINE_ONLY: &[(&str, &str, &str)] = &[
     ("style.named.delete", "删除命名样式", "Delete named style"),
     ("style.named.list", "命名样式列表", "List named styles"),
     ("topic.details", "编辑主题说明", "Edit topic description"),
+    ("topic.table", "主题里的小表格", "Table inside a topic"),
+    ("topic.table.cell", "改小表格的一格", "Edit a table cell"),
     (
         "topic.toggleDetails",
         "收起或展开主题说明",
@@ -494,6 +496,8 @@ fn local(id: &str) -> bool {
         "project.",
         "topic.path",
         "topic.details",
+        "topic.table",
+        "topic.table.",
         "topic.toggleDetails",
         "topic.markdown",
         "text.part",

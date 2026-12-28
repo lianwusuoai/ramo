@@ -100,6 +100,7 @@ pub use art_assets::{art_categories, art_items, art_svg};
 pub use link_fetch::{FetchedPage, fetch_page};
 pub use palette::{PALETTE_GROUPS, PALETTES, Palette};
 pub use skeletons::{SKELETONS, Skeleton};
+pub use topic_table::{table_cells, topic_grid};
 pub use updates::latest_release;
 mod pdf;
 mod pitch;
@@ -135,6 +136,7 @@ mod times;
 pub mod title_tags;
 mod tools_ext;
 mod topic_edit;
+mod topic_table;
 mod transfer;
 mod updates;
 mod view_select_ext;
@@ -3858,6 +3860,39 @@ static REGISTRY: &[CommandSpec] = &[
         effect: Effect::Edit,
         params: &[TOPIC, req("text", ParamKind::Text, "主题说明。清空删除")],
         run: rich_title::details,
+    },
+    CommandSpec {
+        id: "topic.table",
+        title: "主题里放一张小表格，显示在标题下面。给 rows 或 text 就整张换掉；只给 topic 返回现有内容。和「表格结构」不同，格子不是主题",
+        effect: Effect::Edit,
+        params: &[
+            TOPIC,
+            opt(
+                "rows",
+                ParamKind::Json,
+                "一行一个数组，如 [[\"项目\",\"数量\"],[\"苹果\",\"3\"]]；短的行自动补空格子，最多 100 行 20 列",
+            ),
+            opt(
+                "text",
+                ParamKind::Text,
+                "从 Excel 或网页拷来的表格文字：Tab 隔开各列，一行一行写",
+            ),
+            opt("header", ParamKind::Bool, "第一行是表头，新表格默认是"),
+            opt("clear", ParamKind::Bool, "去掉表格"),
+        ],
+        run: topic_table::set,
+    },
+    CommandSpec {
+        id: "topic.table.cell",
+        title: "改主题里小表格的一格",
+        effect: Effect::Edit,
+        params: &[
+            TOPIC,
+            req("row", ParamKind::Index, "第几行，从 0 数起，表头也算一行"),
+            req("column", ParamKind::Index, "第几列，从 0 数起"),
+            opt("text", ParamKind::Text, "新的内容，可以换行；不给就清空"),
+        ],
+        run: topic_table::cell,
     },
     CommandSpec {
         id: "topic.toggleDetails",

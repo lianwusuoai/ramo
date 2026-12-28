@@ -593,19 +593,12 @@ pub(crate) fn plan(
             let horizontal = structure == Structure::MatrixColumn;
             if let Some(members) = members.filter(|m| m.len() > 1) {
                 let (pad, padv) = pad_of(central, CellKind::Content);
-                let (_, minor) = crate::spacing(&tree.nodes[0].style);
                 // 拆成小格时，多出来的地方平分给每个主题的两侧，小格铺满整格。
                 let spare = if split {
                     let gaps = (pad * 2.0 + 1.0) * (members.len() - 1) as f32;
                     let taken: f32 = members
                         .iter()
-                        .map(|&m| {
-                            if horizontal {
-                                branch(m).0
-                            } else {
-                                tree.nodes[m].rect.h
-                            }
-                        })
+                        .map(|&m| if horizontal { branch(m).0 } else { branch(m).1 })
                         .sum();
                     let whole = if horizontal {
                         c.w - pad * 2.0
@@ -629,14 +622,11 @@ pub(crate) fn plan(
                 for &m in members {
                     let size = branch(m);
                     let node_size = (tree.nodes[m].rect.w, tree.nodes[m].rect.h);
-                    // 竖直堆叠间距 26 与 content_size 的测量口径一致；
-                    // 水平堆叠（按列矩阵）的分支宽已经含进列宽。
+                    // 主题在自己那一支的盒子里偏下多少：下级往上伸出去的部分也要留在格子里。
+                    let below = -extent(m).y - node_size.1 / 2.0;
+                    // 间距必须和 content_size 用的是同一个数，否则最后几个会越出格子。
                     let gap = member_gap(doc, root_key, central);
-                    let step = if split {
-                        gap + spare * 2.0
-                    } else {
-                        gap.max(minor)
-                    };
+                    let step = if split { gap + spare * 2.0 } else { gap };
                     if split {
                         let last = members.last() == Some(&m);
                         let part = if horizontal {
@@ -654,7 +644,7 @@ pub(crate) fn plan(
                             let end = if last {
                                 rect.bottom()
                             } else {
-                                cursor + node_size.1 + step / 2.0
+                                cursor + size.1 + step / 2.0
                             };
                             Rect {
                                 y: edge,
@@ -682,7 +672,7 @@ pub(crate) fn plan(
                     let placed_rect = if horizontal {
                         let r = Rect {
                             x: cursor,
-                            y: rect.y + (c.h - node_size.1) / 2.0,
+                            y: rect.y + (c.h - size.1) / 2.0 + below,
                             w: node_size.0,
                             h: node_size.1,
                         };
@@ -691,11 +681,11 @@ pub(crate) fn plan(
                     } else {
                         let r = Rect {
                             x: rect.x + pad,
-                            y: cursor,
+                            y: cursor + below,
                             w: node_size.0,
                             h: node_size.1,
                         };
-                        cursor += node_size.1 + step;
+                        cursor += size.1 + step;
                         r
                     };
                     rects.push((m, placed_rect));
@@ -733,6 +723,13 @@ pub(crate) fn plan(
                             place(rect.y, c.h, b.h, 16., ay) - b.y - size.1 / 2.,
                         )
                     }
+                } else if members.is_some() {
+                    // 矩阵的内容格带着下级，按整支居中。
+                    let b = extent(node);
+                    (
+                        rect.x + (c.w - b.w) / 2. - b.x - size.0 / 2.,
+                        rect.y + (c.h - b.h) / 2. - b.y - size.1 / 2.,
+                    )
                 } else {
                     // 树型表格只在附属文字伸出格外时往格内收。
                     let mut x = place(rect.x, c.w, size.0, 22.0, ax);
@@ -917,15 +914,11 @@ fn build_matrix(
             let w: f32 = members.iter().map(|&m| branch(m).0).sum::<f32>()
                 + gap * members.len().saturating_sub(1) as f32
                 + cp * 2.0;
-            let h: f32 = members
-                .iter()
-                .map(|&m| tree.nodes[m].rect.h)
-                .fold(0.0, f32::max)
-                + cpv * 2.0;
+            let h: f32 = members.iter().map(|&m| branch(m).1).fold(0.0, f32::max) + cpv * 2.0;
             (w, h)
         } else {
             let w: f32 = members.iter().map(|&m| branch(m).0).fold(0.0, f32::max) + cp * 2.0;
-            let h: f32 = members.iter().map(|&m| tree.nodes[m].rect.h).sum::<f32>()
+            let h: f32 = members.iter().map(|&m| branch(m).1).sum::<f32>()
                 + gap * members.len().saturating_sub(1) as f32
                 + cpv * 2.0;
             (w, h)
@@ -1245,6 +1238,10 @@ fn content_of(node: &Placed) -> Rect {
     } else {
         inner
     };
+    let inner = match &node.grid {
+        Some(grid) => inner.union(&grid.rect()),
+        None => inner,
+    };
     node.labels
         .iter()
         .map(|(_, r)| r)
@@ -1265,6 +1262,10 @@ fn fill_cell(node: &mut Placed, w: f32, h: f32) {
     if let Some(d) = &mut node.details {
         d.x += dx;
         d.y += dy;
+    }
+    if let Some(grid) = &mut node.grid {
+        grid.x += dx;
+        grid.y += dy;
     }
     let mut rects = vec![&mut node.text];
     rects.extend(node.spans.iter_mut().flatten().map(|s| &mut s.rect));

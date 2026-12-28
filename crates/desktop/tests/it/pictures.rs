@@ -126,3 +126,56 @@ fn background_picture_is_painted_behind_the_map() {
             .contains_key("extensions")
     );
 }
+
+/// 双击小表格的一格就改那一格，确定后整张写回，一步撤销。
+#[test]
+fn double_clicking_a_cell_edits_the_table_inside_a_topic() {
+    let mut h = harness();
+    let id = root_id(&h);
+    let call = |h: &mut Harness<'_, App>, args: serde_json::Value| {
+        let args = args.as_object().unwrap();
+        h.state_mut().run_for_agent("topic.table", args).unwrap()
+    };
+    let rows = json!([
+        ["品名", "数量", "单价"],
+        ["砂纸", "12", "¥3.5"],
+        ["胶水", "2", "¥18"]
+    ]);
+    call(&mut h, json!({"topic": id, "rows": rows}));
+    h.run();
+    shot(&mut h, "topic-table");
+    let node = h.state().layout().unwrap().nodes[0].clone();
+    let grid = node.grid.unwrap();
+    let line = grid.lines().find(|l| l.text == "胶水").unwrap();
+    let screen = h.state().topic_screen_rect(&id).unwrap();
+    let zoom = h.state().view().zoom;
+    let at = screen.min + egui::vec2(line.x + 4.0, line.top + 4.0) * zoom;
+    click_at(&mut h, at);
+    click_at(&mut h, at);
+    h.run_steps(4);
+    shot(&mut h, "topic-table-edit");
+    assert!(h.get_by_label("第 3 行第 1 列").is_focused());
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.event(egui::Event::Text("白胶".into()));
+    h.run_steps(3);
+    h.get_by_label("确定").click();
+    h.run_steps(3);
+    let seen = call(&mut h, json!({"topic": id}));
+    assert_eq!(seen["rows"][2], json!(["白胶", "2", "¥18"]));
+
+    // 菜单里也能打开；加了一列就整张写回。
+    h.state_mut().perform(Action::TopicTable);
+    h.run_steps(3);
+    h.get_by_label("加一列").click();
+    h.run_steps(3);
+    h.get_by_label("确定").click();
+    h.run_steps(3);
+    let seen = call(&mut h, json!({"topic": id}));
+    assert_eq!(seen["rows"][2], json!(["白胶", "2", "¥18", ""]));
+    for _ in 0..2 {
+        h.state_mut().perform(Action::Undo);
+        h.run();
+    }
+    let seen = call(&mut h, json!({"topic": id}));
+    assert_eq!(seen["rows"], rows);
+}

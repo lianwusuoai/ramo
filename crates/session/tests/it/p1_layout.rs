@@ -1729,3 +1729,121 @@ fn balanced_map_includes_folded_matrix_footprint_when_choosing_sides() {
     let fixed = layout(&s);
     assert_eq!(node_of(&mut s, &fixed, "c").side, mm_layout::Side::Left);
 }
+
+/// 分支线从别的主题上穿过去、主题互相压住，都会让人看错上下级。各种结构、长短不一的分支
+/// 都不能出现；时间轴的主轴本来就穿过主题，见 `Structure` 的说明，不在此列。
+/// 一张图里混用朝相反方向生长的结构时，线仍可能从中间的主题背后经过，这里不查。
+#[test]
+fn branch_lines_never_run_through_other_topics() {
+    let long = "一段比较长的主题文字，用来把盒子撑宽一些，看看旁边的线会不会压到";
+    let mut found = Vec::new();
+    let mut check = |s: &Session, what: &str| {
+        let layout =
+            mm_layout::layout_sheet(s.doc(), 0, &mm_export::FontMeasurer, &Default::default())
+                .unwrap();
+        for (i, a) in layout.nodes.iter().enumerate() {
+            for b in &layout.nodes[i + 1..] {
+                if a.rect.intersects(&b.rect) {
+                    found.push(format!("{what}：{:?} 和 {:?} 重叠", a.rect, b.rect));
+                }
+            }
+        }
+        for link in &layout.links {
+            let child = layout.nodes[link.node].topic;
+            let parent = layout.nodes[link.node]
+                .parent
+                .map(|p| layout.nodes[p].topic);
+            for node in &layout.nodes {
+                if node.topic == child || Some(node.topic) == parent {
+                    continue;
+                }
+                let r = node.rect;
+                let inside = |p: &(f32, f32)| {
+                    p.0 > r.x + 2.0
+                        && p.0 < r.right() - 2.0
+                        && p.1 > r.y + 2.0
+                        && p.1 < r.bottom() - 2.0
+                };
+                let runs = link.shape.flatten().iter().any(|line| {
+                    line.windows(2).any(|w| {
+                        (0..=20).any(|i| {
+                            let t = i as f32 / 20.0;
+                            let at = |a: f32, b: f32| a + (b - a) * t;
+                            inside(&(at(w[0].0, w[1].0), at(w[0].1, w[1].1)))
+                        })
+                    })
+                });
+                if runs {
+                    let name = |k| s.doc().topic(k).unwrap().title.clone().unwrap_or_default();
+                    found.push(format!(
+                        "{what}：到「{}」的线穿过「{}」",
+                        name(child),
+                        name(node.topic)
+                    ));
+                }
+            }
+        }
+    };
+    let build = |seed| {
+        let mut s = Session::blank_seeded(seed);
+        let r = root(&mut s, 0);
+        for i in 0..7 {
+            let title = if i % 3 == 1 {
+                long.to_string()
+            } else {
+                format!("支{i}")
+            };
+            let b = add(&mut s, &r, &title);
+            for j in 0..(i * 3) % 5 {
+                let title = if j == 1 {
+                    long.into()
+                } else {
+                    format!("支{i}子{j}")
+                };
+                let c = add(&mut s, &b, &title);
+                for k in 0..(i + j) % 3 {
+                    add(&mut s, &c, &format!("孙{i}{j}{k}\n第二行"));
+                }
+            }
+        }
+        (s, r)
+    };
+    let names = [
+        "map",
+        "ramo.radial",
+        "map.clockwise",
+        "map.anticlockwise",
+        "map.unbalanced",
+        "map.unbalanced.symmetric",
+        "map.floating",
+        "logic.right",
+        "logic.left",
+        "tree.right",
+        "tree.left",
+        "tree.branch-aligned.left",
+        "tree.branch-aligned.right",
+        "tree.right.btt",
+        "tree.left.btt",
+        "treetable",
+        "treetable.toptitle",
+        "spreadsheet",
+        "spreadsheet.column",
+        "fishbone.leftHeaded",
+        "fishbone.rightHeaded",
+        "org-chart.down",
+        "org-chart.up",
+        "brace.right",
+        "brace.left",
+        "grid",
+    ];
+    for (seed, whole) in names.iter().enumerate() {
+        let (mut s, r) = build(4000 + seed as u64);
+        ok(
+            &mut s,
+            "structure.set",
+            json!({"topic": r, "structure": whole}),
+        );
+        check(&s, whole);
+    }
+    assert!(found.is_empty(), "{} 处\n{}", found.len(), found.join("\n"));
+}
