@@ -12,6 +12,18 @@ const ISSUES: &str = "https://github.com/wang5333/ramo/issues/new";
 /// 每一版用户能看到的变化，新的在前。
 const NOTES: &[(&str, &[&str])] = &[
     (
+        "0.19",
+        &[
+            "按文字、标签和自定义属性组合过滤，还能存下条件",
+            "把 Excel 或 CSV 表格导入成导图",
+            "主题里可以放小表格",
+            "可以只给一个分支加密码",
+            "给主题设提醒，打开导图时到点提示",
+            "把演说录成视频",
+            "导出的 PDF 里，网址和主题链接可以点",
+        ],
+    ),
+    (
         "0.18",
         &[
             "用一句话新增或改名，先预览再采用",
@@ -333,8 +345,10 @@ impl App {
             ui.heading(title);
             ui.add_space(theme::GRID);
             let max_height = (ctx.content_rect().height() - 130.0).max(80.0);
+            // 不设下限时，第一帧偏矮，下一帧才长高，「知道了」会从指针下面跑开。
             egui::ScrollArea::vertical()
                 .max_height(max_height)
+                .min_scrolled_height(max_height)
                 .show(ui, |ui| {
                     for (head, lines) in parts {
                         if let Some(head) = head {
