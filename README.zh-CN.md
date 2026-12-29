@@ -4,7 +4,7 @@
   <h3>免费的思维导图软件，直接打开和编辑你的 .xmind 文件</h3>
   <p>不用登录 · 不用联网 · 导出不加水印 · 代码开源</p>
   <p>
-    <a href="https://github.com/wang5333/ramo/releases/download/0.18/Ramo-0.18-macos-universal.dmg"><strong>下载 Mac 版</strong></a>　·　<a href="https://github.com/wang5333/ramo/releases/download/0.18/Ramo-0.18-windows-x64-setup.exe"><strong>下载 Windows 版</strong></a>　·　<a href="https://github.com/wang5333/ramo/releases/download/0.18/Ramo-0.18-linux-amd64.deb"><strong>下载 Linux 版</strong></a>
+    <a href="https://github.com/wang5333/ramo/releases/download/0.19/Ramo-0.19-macos-universal.dmg"><strong>下载 Mac 版</strong></a>　·　<a href="https://github.com/wang5333/ramo/releases/download/0.19/Ramo-0.19-windows-x64-setup.exe"><strong>下载 Windows 版</strong></a>　·　<a href="https://github.com/wang5333/ramo/releases/download/0.19/Ramo-0.19-linux-amd64.deb"><strong>下载 Linux 版</strong></a>
   </p>
   <p><strong>简体中文</strong>　·　<a href="README.md">English</a></p>
 </div>
@@ -13,12 +13,14 @@
 
 <p align="center">这张图由千枝导出，<a href="docs/examples/stargazing-zh.xmind">下载原文件</a>可以接着改</p>
 
-## [千枝 0.18](docs/release-notes-0.18.md) 新功能
+## [千枝 0.19](docs/release-notes-0.19.md) 新功能
 
-- **把会议纪要变成导图。** 选中一个主题，在「编辑 → AI 协作」粘贴正文，或选择 Word、Markdown、TXT 文件。预览大纲，勾选想保留的分支。
-- **用一句话改图。** 试试「添加设计、测试」。常用新增和改名可以离线完成。复杂请求可交给已连接的 MCP 助手，千枝没有内置大模型。
-- **在多份导图里找相关内容。** 在「编辑 → 知识管理」选择文件夹，搜「预算」也能找到「经费上限」。查看匹配依据，再决定是否建立链接。
-- **并排对照两份导图。** 聚焦一条分支、同步缩放、检查跨图链接。还可以设置重复任务，导入和导出 Mermaid 大纲。
+- **把表格变成导图。** 导入 Excel 或 CSV 前可以核对各列，每行生成一个主题。也能在主题里放小表格。
+- **一次修改一组主题。** 组合文字、标签、标记和自定义属性来筛选，批量修改匹配的主题。筛选条件可以保存，下次直接用。
+- **给单个分支加密码。** 锁定后只显示分支标题。以前的副本和备份里仍有原文，请妥善保管。
+- **分享演示和项目进度。** 演示可以录成视频，导出的 PDF 支持点击链接，甘特图可以导出为交互网页。
+
+Mac 安装包现在也自带命令行工具 `mm`。
 
 ## 能做什么
 
@@ -33,11 +35,11 @@
 
 | 你的电脑 | 下载 | 第一次打开 |
 | --- | --- | --- |
-| Mac（macOS 12 及以上） | [DMG 安装包](https://github.com/wang5333/ramo/releases/download/0.18/Ramo-0.18-macos-universal.dmg) | 也可下载 [ZIP](https://github.com/wang5333/ramo/releases/download/0.18/Ramo-0.18-macos-universal.zip)。拖进「应用程序」。系统拦下时，到「系统设置 → 隐私与安全性」点「仍要打开」。[详细步骤](docs/install-unsigned.md) |
-| Windows（64 位） | [安装程序](https://github.com/wang5333/ramo/releases/download/0.18/Ramo-0.18-windows-x64-setup.exe) | 双击安装。出现蓝色提示时，点「更多信息 → 仍要运行」。也有[免安装版](https://github.com/wang5333/ramo/releases/download/0.18/Ramo-0.18-windows-x64.exe) |
-| Linux（64 位） | [DEB](https://github.com/wang5333/ramo/releases/download/0.18/Ramo-0.18-linux-amd64.deb) · [tar.gz](https://github.com/wang5333/ramo/releases/download/0.18/Ramo-0.18-linux-amd64.tar.gz) | Debian、Ubuntu 装 DEB，其他系统解压压缩包 |
+| Mac（macOS 12 及以上） | [DMG 安装包](https://github.com/wang5333/ramo/releases/download/0.19/Ramo-0.19-macos-universal.dmg) | 也可下载 [ZIP](https://github.com/wang5333/ramo/releases/download/0.19/Ramo-0.19-macos-universal.zip)。拖进「应用程序」。系统拦下时，到「系统设置 → 隐私与安全性」点「仍要打开」。[详细步骤](docs/install-unsigned.md) |
+| Windows（64 位） | [安装程序](https://github.com/wang5333/ramo/releases/download/0.19/Ramo-0.19-windows-x64-setup.exe) | 双击安装。出现蓝色提示时，点「更多信息 → 仍要运行」。也有[免安装版](https://github.com/wang5333/ramo/releases/download/0.19/Ramo-0.19-windows-x64.exe) |
+| Linux（64 位） | [DEB](https://github.com/wang5333/ramo/releases/download/0.19/Ramo-0.19-linux-amd64.deb) · [tar.gz](https://github.com/wang5333/ramo/releases/download/0.19/Ramo-0.19-linux-amd64.tar.gz) | Debian、Ubuntu 装 DEB，其他系统解压压缩包 |
 
-系统会提醒，是因为千枝还没有购买开发者签名证书。请只从本项目的[发布页](https://github.com/wang5333/ramo/releases/tag/0.18)下载，介意的话可以先用[校验表](https://github.com/wang5333/ramo/releases/download/0.18/SHA256SUMS.txt)核对。Mac 安装包里也带了 Intel 版本，但还没有在 Intel Mac 上试过。
+系统会提醒，是因为千枝还没有购买开发者签名证书。请只从本项目的[发布页](https://github.com/wang5333/ramo/releases/tag/0.19)下载，介意的话可以先用[校验表](https://github.com/wang5333/ramo/releases/download/0.19/SHA256SUMS.txt)核对。Mac 安装包里也带了 Intel 版本，但还没有在 Intel Mac 上试过。
 
 界面会跟随系统语言，也可以在首页切换，共支持 15 种。
 
@@ -48,7 +50,7 @@
 - **先用副本试**，重要文件另外留一份备份。千枝还在快速更新。
 - **画面和 Xmind 不完全一样。** 字体、自由摆放的主题、复杂连线和内嵌表格可能有差异。
 - **很早的 Xmind 文件只能看，不能改**（XMind 8 及更早版本保存的）。
-- **Mac 上测得最多**，Windows 和 Linux 版主要靠自动测试，0.18 的不少新功能也是。
+- **Mac 上测得最多**，Windows 和 Linux 版主要靠自动测试，0.19 的不少新功能也是。
 
 用 Xmind 27 和千枝来回编辑过 15 份文件，内容都能接上，见[测试记录](docs/interop-desktop.md)。
 
@@ -139,7 +141,7 @@ Mac 终端里运行 `mm` 被系统拦下时，执行 `xattr -dr com.apple.quaran
 <details>
 <summary><strong>从源码运行</strong></summary>
 
-安装包已经带了程序和 `mm`（0.18 的 Mac 包和 Windows 免安装版除外），想改代码或试最新版本才需要自己编译。先安装 [Rustup](https://rustup.rs/) 和系统的编译工具，首次构建需要联网。
+安装包已经带了程序和 `mm`（Windows 免安装版除外），想改代码或试最新版本才需要自己编译。先安装 [Rustup](https://rustup.rs/) 和系统的编译工具，首次构建需要联网。
 
 ```bash
 git clone https://github.com/wang5333/ramo.git

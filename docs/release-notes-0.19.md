@@ -14,6 +14,18 @@ Find what matters in a large map, bring in your spreadsheets, and lock the branc
 
 The Mac app now includes the `mm` command-line tool.
 
+### Downloads
+
+| Platform | Choose one |
+| --- | --- |
+| macOS 12+, Apple silicon and Intel | `Ramo-0.19-macos-universal.dmg` or `Ramo-0.19-macos-universal.zip` |
+| Windows x64 | `Ramo-0.19-windows-x64-setup.exe` or the portable `Ramo-0.19-windows-x64.exe` |
+| Linux x64 | `Ramo-0.19-linux-amd64.deb` or `Ramo-0.19-linux-amd64.tar.gz` |
+
+Save your maps and quit Ramo before upgrading. Check your download against `SHA256SUMS.txt`. The Mac build has an ad hoc signature and no Apple notarization. The Windows build is unsigned. We have not manually tested this release on Intel Macs, Windows or Linux desktops, or verified interoperability in Microsoft Office or Xmind.
+
+[Previous release](https://github.com/wang5333/ramo/releases/tag/0.18) · [Report an issue](https://github.com/wang5333/ramo/issues/new)
+
 ### Before you start
 
 - Keep your password. A locked branch cannot be recovered without it, and versions or backups saved earlier still contain the unlocked content.
@@ -39,6 +51,12 @@ The Mac app now includes the `mm` command-line tool.
 - **大图更快。** 十万主题的无窗口测试里（Linux，中位数），打开到首帧为 492 毫秒，本版开发前期为 543 毫秒。整图导出 SVG 从约 890 毫秒降到 610 毫秒。
 
 Mac 版现在自带命令行工具 `mm`。
+
+### 下载与升级
+
+按上表为你的系统选一个包，升级前请保存导图并退出千枝。可以用 `SHA256SUMS.txt` 核对下载文件。Mac 通用版只有临时签名，未经 Apple 公证。Windows 版未签名。尚未在 Intel Mac、Windows 和 Linux 桌面上手动试用，也未在 Microsoft Office 和 Xmind 中验证文件兼容性。
+
+[下载 0.18](https://github.com/wang5333/ramo/releases/tag/0.18) · [报告问题](https://github.com/wang5333/ramo/issues/new)
 
 ### 使用前请留意
 
