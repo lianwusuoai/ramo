@@ -78,7 +78,10 @@ jobs:
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
           cargo xtask bundle --universal
           app=target/release/macos/Ramo.app
-          lipo "$app/Contents/MacOS/Ramo" -verify_arch arm64 x86_64
+          # 部分 Xcode 版本把第二个架构名当作另一个输入文件。
+          for arch in arm64 x86_64; do
+            lipo "$app/Contents/MacOS/Ramo" -verify_arch "$arch"
+          done
           codesign --verify --deep --strict "$app"
           mkdir -p dist dmg
           ditto -c -k --keepParent "$app" dist/Ramo-macos.zip

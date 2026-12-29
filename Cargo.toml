@@ -46,6 +46,8 @@ unimplemented = "deny"
 dbg_macro = "deny"
 
 [profile.release]
+# 通用包包含两套机器码，按体积优化，保留跨模块内联。
+opt-level = "s"
 lto = "thin"
 codegen-units = 1
 strip = true
