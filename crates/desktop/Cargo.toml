@@ -20,7 +20,7 @@ mm-agent.workspace = true
 # 平台适配：macOS 的「打开文件」事件（唯一允许 unsafe 的 crate）。
 mm-platform.workspace = true
 serde_json.workspace = true
-eframe = { version = "0.38", default-features = false, features = ["wgpu", "accesskit", "system_fonts", "clipboard", "default_fonts"] }
+eframe = { version = "0.38", default-features = false, features = ["wgpu", "accesskit", "system_fonts", "clipboard", "default_fonts", "links"] }
 sys-locale = "0.3.2"
 egui_system_font_provider = "0.38"
 # 按字体名和字重找系统字体，上一行已经带进来的同一个版本。
