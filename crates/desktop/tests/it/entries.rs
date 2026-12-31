@@ -556,6 +556,78 @@ fn agent_review_reverts_only_the_agent_change() {
 }
 
 #[test]
+fn agent_review_keeps_batch_links_and_actions_inside_the_window() {
+    let mut h = harness();
+    build_small_tree(&mut h);
+    let a = id_by_title(&h, "A");
+    let b = id_by_title(&h, "B");
+    let args = json!({"commands": [
+        {"id":"insert.webLink","args":{"topic":a,"url":"https://example.org/a"}},
+        {"id":"insert.webLink","args":{"topic":b,"url":"https://example.org/b"}}
+    ]});
+    h.state_mut()
+        .run_for_agent("edit.batch", args.as_object().unwrap())
+        .unwrap();
+    h.state_mut().perform(Action::AgentReview);
+    for size in [egui::vec2(1000., 700.), egui::vec2(480., 320.)] {
+        h.set_size(size);
+        h.run();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+        for label in ["待审阅", "撤回 ", "保留 ", "没帮助"] {
+            let rect = h.get_by_label_contains(label).rect();
+            assert!(
+                screen.contains_rect(rect),
+                "{label} 超出 {screen:?}：{rect:?}"
+            );
+        }
+        assert!(h.query_by_label_contains("$ref").is_none());
+        h.get_by_label("批量修改链接");
+        h.get_by_label("修改「A」的链接");
+        let last = h.get_by_label("修改「B」的链接").rect();
+        let keep = h.get_by_label_contains("保留 ").rect();
+        assert!(
+            keep.top() - last.bottom() < 2.0 * keep.height(),
+            "操作按钮应紧跟改动列表"
+        );
+        shot(&mut h, &format!("review-links-{}", size.x));
+    }
+    h.get_by_label_contains("撤回 ").click();
+    h.run();
+    for title in ["A", "B"] {
+        assert!(topic_extra(&h, title, "href").is_none());
+    }
+    assert!(!h.state().status().unwrap().contains("$ref"));
+}
+
+#[test]
+fn agent_review_wraps_long_titles_and_keeps_mixed_edits_distinct() {
+    let mut h = harness();
+    let root = root_id(&h);
+    let title = format!("{} · href", "很长的主题名".repeat(10));
+    let args = json!({"commands": [
+        {"id":"topic.setTitle","args":{"topic":root,"title":title}},
+        {"id":"insert.webLink","args":{"topic":root,"url":"https://example.org/"}}
+    ]});
+    h.state_mut()
+        .run_for_agent("edit.batch", args.as_object().unwrap())
+        .unwrap();
+    h.state_mut().perform(Action::AgentReview);
+    h.set_size(egui::vec2(480., 520.));
+    h.run();
+    h.get_by_label("批量修改");
+    let line = h.get_by_label(&format!("修改「{title}」的链接")).rect();
+    assert!(line.left() >= 0.0 && line.right() <= 480.0);
+    assert!(line.height() > h.get_by_label("待审阅").rect().height() * 2.0);
+    h.get_by_label_contains("保留 ").click();
+    h.run();
+    h.get_by_label("已保留");
+    assert_eq!(
+        topic_extra(&h, &title, "href"),
+        Some(json!("https://example.org/"))
+    );
+}
+
+#[test]
 fn agent_review_without_changes_shows_an_empty_state() {
     let mut h = harness();
     h.state_mut().perform(Action::AgentReview);
