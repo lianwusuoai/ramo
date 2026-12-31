@@ -17,7 +17,7 @@
 文件	file.newBlank	快速新建（空白导图）	New Blank Map	Free	⌘N	界面:m-*.tsv 菜单栏；包内:快捷键表(main.js)/快捷键助手
 文件	file.newFromTemplate	新建（选择模板）	New	Free（部分模板 Pro）		界面:m-*.tsv 菜单栏；包内:命令标签表(main.js)；包内:套餐门槛表(main.js)(action.selectLimitedTemplate)
 文件	file.newFromLibrary	从图库中新建	New From Library	Free		包内:命令标签表(main.js)；界面:upgrade-table.md
-文件	file.newTab	新建标签页	New Tab	Free	⌘T	界面:m-*.tsv 菜单栏；包内:快捷键表(main.js)/快捷键助手
+文件	file.newTab	新建标签页（千枝桌面端先显示模板首页）	New Tab (Ramo opens the template page)	Free	⌘T	界面:m-*.tsv 菜单栏；包内:快捷键表(main.js)/快捷键助手
 文件	file.openHome	打开主页	Open Home	Free	⇧⌘H	界面:m-*.tsv 菜单栏；包内:快捷键表(main.js)/快捷键助手
 文件	file.open	打开本地文件	Open Local File	Free	⌘O	界面:m-*.tsv 菜单栏；包内:快捷键表(main.js)/快捷键助手
 文件	file.openRecent	最近打开（文件列表）	Open Recent	Free		界面:m-*.tsv 菜单栏
@@ -503,7 +503,7 @@ AI	ai.cli	Xmind Skill 与 CLI	Xmind Skill & CLI	Free		包内:设置窗口脚本(
 窗口	window.switch	切换 Xmind 窗口	Switch Between Xmind Windows	Free	⌘`	包内:快捷键表(main.js)/快捷键助手
 窗口	window.prevTab	上一个标签页	Previous Tab	Free	⌃⇧Tab	包内:快捷键表(main.js)/快捷键助手
 窗口	window.nextTab	下一个标签页	Next Tab	Free	⌃Tab	包内:快捷键表(main.js)/快捷键助手
-窗口	window.tabMenu	标签页：关闭/关闭其他/移到新窗口	Close Tab / Close Other Tab / Move Tab to New Window	Free		包内:语言文件
+窗口	window.tabMenu	标签页：关闭/关闭其他/移到新窗口（千枝另支持关闭右侧）	Close Tab / Close Other Tab / Move Tab to New Window (Ramo also supports Close Tabs to the Right)	Free		包内:语言文件；关闭右侧为千枝自有扩展
 窗口	window.list	窗口列表（切换到某个打开的文件）	Window list	Free		界面:m-*.tsv 菜单栏
 帮助与账号	account.signIn	登录（账号/邮箱/手机号/Google/Apple）	Sign In	Free		包内:命令标签表(main.js)；包内:登录对话框
 帮助与账号	account.signOut	登出账号	Sign Out	Free		界面:m-*.tsv 菜单栏

@@ -109,7 +109,7 @@
 | 正式 | 快速新建（空白导图） | `file.newBlank` | `file.new` | Free | ⌘N |
 | 正式 | 新建（选择模板） | `file.newFromTemplate` |  | Free（部分模板 Pro） |  |
 | 正式 | 从图库中新建 | `file.newFromLibrary` |  | Free |  |
-| 正式 | 新建标签页 | `file.newTab` |  | Free | ⌘T |
+| 正式 | 新建标签页（千枝桌面端先显示模板首页） | `file.newTab` |  | Free | ⌘T |
 | 正式 | 打开主页 | `file.openHome` |  | Free | ⇧⌘H |
 | 正式 | 打开本地文件 | `file.open` |  | Free | ⌘O |
 | 正式 | 最近打开（文件列表） | `file.openRecent` |  | Free |  |
@@ -715,7 +715,7 @@
 | 正式 | 切换 Xmind 窗口 | `window.switch` |  | Free | ⌘` |
 | 正式 | 上一个标签页 | `window.prevTab` |  | Free | ⌃⇧Tab |
 | 正式 | 下一个标签页 | `window.nextTab` |  | Free | ⌃Tab |
-| 正式 | 标签页：关闭/关闭其他/移到新窗口 | `window.tabMenu` |  | Free |  |
+| 正式 | 标签页：关闭/关闭其他/移到新窗口（千枝另支持关闭右侧） | `window.tabMenu` |  | Free |  |
 | 正式 | 窗口列表（切换到某个打开的文件） | `window.list` |  | Free |  |
 
 ### 帮助与账号

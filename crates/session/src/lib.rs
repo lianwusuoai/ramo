@@ -1327,6 +1327,11 @@ impl Session {
         left.iter().chain(std::iter::once(self)).chain(right.iter())
     }
 
+    /// 桌面窗口即使只有一页也要提供新建入口，保留已经明确设置的显隐状态。
+    pub fn init_desktop_tab_bar(&mut self) {
+        self.tab_bar.get_or_insert(true);
+    }
+
     pub fn tab_bar_visible(&self) -> bool {
         self.tab_bar.unwrap_or(!self.inactive.is_empty())
     }

@@ -105,7 +105,7 @@ impl Action {
         Some(match self {
             Action::PrevTab => "window.prevTab",
             Action::NextTab => "window.nextTab",
-            Action::NewTab => "file.newTab",
+            Action::NewTab | Action::NewHomeTab => "file.newTab",
             Action::ActivateTab(_) => "file.newTab",
             Action::CloseWindow => "file.closeWindow",
             Action::New => "file.new",
@@ -536,7 +536,13 @@ impl App {
                 title: "文件",
                 items: vec![
                     entry("新建", Action::New, key(CMD, Key::N), true, true),
-                    entry("新建标签页", Action::NewTab, key(CMD, Key::T), true, true),
+                    entry(
+                        "新建标签页",
+                        Action::NewHomeTab,
+                        key(CMD, Key::T),
+                        true,
+                        true,
+                    ),
                     run("从模板新建…", "file.newFromTemplate", true),
                     run("从图库新建…", "file.newFromLibrary", true),
                     entry("打开…", Action::Open, key(CMD, Key::O), true, true),

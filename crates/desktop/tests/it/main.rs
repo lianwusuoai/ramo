@@ -6012,3 +6012,198 @@ fn display_fold_badges_open_the_right_branch_after_layout_changes() {
         );
     }
 }
+
+#[test]
+fn tab_bar_buttons_work_from_home_and_protect_edits() {
+    let mut h = harness();
+    h.get_by_label("1 · 未命名");
+    h.state_mut().perform(Action::OpenHome);
+    h.run();
+    h.get_by_label("返回编辑");
+    h.get_by_label("新建标签页").click();
+    h.run();
+    // 新标签先显示模板页，明确返回编辑后才进入空白画布。
+    h.get_by_label("模板·项目计划");
+    h.get_by_label("返回编辑").click();
+    h.run();
+    assert!(h.query_by_label("返回编辑").is_none());
+    assert_eq!(h.state().session().tab_index(), 1);
+    build_small_tree(&mut h);
+    h.get_by_label("2 · 未命名 ●");
+    h.get_by_label("关闭标签页 2").click();
+    h.run();
+    h.get_by_label("取消").click();
+    h.run();
+    assert!(h.state().session().is_dirty());
+    assert_eq!(h.state().session().tabs().count(), 2);
+    h.get_by_label("关闭标签页 2").click();
+    h.run();
+    h.get_by_label("不保存").click();
+    h.run();
+    assert_eq!(h.state().session().tabs().count(), 1);
+    h.get_by_label("新建标签页");
+    assert!(!h.state().should_close_window());
+}
+
+#[test]
+fn tab_bar_context_menu_preserves_left_tabs_and_cancels_as_a_group() {
+    let mut h = harness();
+    build_small_tree(&mut h);
+    let before = titles(&h);
+    h.state_mut().perform(Action::NewTab);
+    h.state_mut().perform(Action::NewTab);
+    h.run();
+    build_small_tree(&mut h);
+    h.get_by_label("2 · 未命名").click_secondary();
+    h.run();
+    shot(&mut h, "tab-menu");
+    h.get_by_label("关闭其他标签页").click();
+    h.run();
+    assert_eq!(h.state().session().tab_index(), 0);
+    h.get_by_label("不保存").click();
+    h.run();
+    assert_eq!(h.state().session().tab_index(), 2);
+    h.get_by_label("取消").click();
+    h.run();
+    assert_eq!(h.state().session().tabs().count(), 3);
+    h.get_by_label("2 · 未命名").click_secondary();
+    h.run();
+    h.get_by_label("关闭右侧标签页").click();
+    h.run();
+    h.get_by_label("不保存").click();
+    h.run();
+    assert_eq!(h.state().session().tabs().count(), 2);
+    assert_eq!(h.state().session().tab_index(), 1);
+    h.get_by_label("1 · 未命名 ●").click();
+    h.run();
+    assert_eq!(titles(&h), before);
+    h.get_by_label("1 · 未命名 ●").click_secondary();
+    h.run();
+    h.get_by_label("关闭其他标签页").click();
+    h.run();
+    assert_eq!(h.state().session().tabs().count(), 1);
+    assert_eq!(titles(&h), before);
+}
+
+#[test]
+fn tab_bar_add_stays_reachable_when_tabs_overflow() {
+    let mut h = harness();
+    h.set_size(egui::vec2(480.0, 380.0));
+    for _ in 0..9 {
+        h.state_mut().perform(Action::NewTab);
+    }
+    h.run();
+    h.get_by_label("新建标签页").click();
+    h.run();
+    assert_eq!(h.state().session().tab_index(), 10);
+    h.get_by_label("关闭标签页 11").click();
+    h.run();
+    assert_eq!(h.state().session().tabs().count(), 10);
+}
+
+#[test]
+fn tab_bar_close_background_keeps_the_active_selection_and_shortcuts() {
+    let mut h = harness();
+    press_with(&mut h, Modifiers::COMMAND, Key::T);
+    press_with(&mut h, Modifiers::COMMAND, Key::T);
+    let selected = root_id(&h);
+    h.state_mut().select(Some(&selected));
+    h.run();
+    h.get_by_label("关闭标签页 1").click();
+    h.run();
+    assert_eq!(h.state().session().tabs().count(), 2);
+    assert_eq!(h.state().session().tab_index(), 1);
+    assert_eq!(h.state().selected(), Some(selected.as_str()));
+    press_with(&mut h, Modifiers::COMMAND, Key::W);
+    assert_eq!(h.state().session().tabs().count(), 1);
+    h.get_by_label("新建标签页");
+    shot(&mut h, "single-tab");
+}
+
+#[test]
+fn tab_bar_home_is_local_to_each_tab_and_template_uses_the_same_slot() {
+    let mut h = harness();
+    build_small_tree(&mut h);
+    let before = titles(&h);
+    press_with(&mut h, Modifiers::COMMAND, Key::T);
+    h.get_by_label("模板·项目计划");
+    assert!(!h.state().session().is_dirty());
+    h.get_by_label("图库").click();
+    h.run();
+    h.get_by_label("图库·决策评估树");
+    press_with(&mut h, Modifiers::COMMAND, Key::T);
+    assert_eq!(h.state().session().tabs().count(), 3);
+    h.get_by_label("模板·项目计划");
+    shot(&mut h, "new-tab-home");
+    h.get_by_label("2 · 未命名").click();
+    h.run();
+    h.get_by_label("图库·决策评估树");
+    h.get_by_label("1 · 未命名 ●").click();
+    h.run();
+    assert_eq!(titles(&h), before);
+    assert!(h.query_by_label("返回编辑").is_none());
+    h.get_by_label("3 · 未命名").click();
+    h.run();
+    h.get_by_label("模板·项目计划").click();
+    h.run();
+    assert!(h.query_by_label("返回编辑").is_none());
+    assert_eq!(h.state().session().tabs().count(), 3);
+    assert_eq!(h.state().session().tab_index(), 2);
+    assert!(titles(&h).len() > 1);
+    h.get_by_label("1 · 未命名 ●").click();
+    h.run();
+    assert_eq!(titles(&h), before);
+    assert!(h.state().session().is_dirty());
+}
+
+#[test]
+fn tab_bar_home_survives_cancel_and_closes_without_a_save_prompt() {
+    let mut h = harness();
+    h.get_by_label("新建标签页").click();
+    h.run();
+    h.get_by_label("打开文件…").click();
+    h.run();
+    h.get_by_label("模板·项目计划");
+    h.get_by_label("最近文件").click();
+    h.run();
+    h.get_by_label("关闭列表").click();
+    h.run();
+    h.get_by_label("模板·项目计划");
+    h.get_by_label("最近文件").click();
+    h.run();
+    press(&mut h, Key::Escape);
+    assert!(h.query_by_label("关闭列表").is_none());
+    h.get_by_label("模板·项目计划");
+    press_with(&mut h, Modifiers::COMMAND, Key::W);
+    assert_eq!(h.state().session().tabs().count(), 1);
+    assert!(h.query_by_label("返回编辑").is_none());
+    assert!(h.query_by_label("有未保存的修改").is_none());
+}
+
+#[test]
+fn tab_bar_home_opens_files_and_creates_maps_in_place() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../corpus/synthetic/unknown-fields.xmind");
+    let mut h = harness_with(App::new(
+        Session::blank_seeded(7),
+        Box::new(FakeDialogs {
+            open: Some(path.clone()),
+            save: None,
+        }),
+    ));
+    h.get_by_label("新建标签页").click();
+    h.run();
+    h.get_by_label("打开文件…").click();
+    h.run();
+    assert_eq!(h.state().session().path(), Some(path.as_path()));
+    assert!(h.query_by_label("返回编辑").is_none());
+    assert_eq!(h.state().session().tabs().count(), 2);
+    h.get_by_label("新建标签页").click();
+    h.run();
+    h.get_by_label("新建导图").click();
+    h.run();
+    assert!(h.query_by_label("返回编辑").is_none());
+    assert_eq!(h.state().session().tabs().count(), 3);
+    assert!(h.state().session().path().is_none());
+    assert!(!h.state().session().is_dirty());
+}
