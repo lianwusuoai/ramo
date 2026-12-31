@@ -486,6 +486,44 @@ impl App {
         open
     }
 
+    /// 首页只处理文件和标签页快捷键，避免输入搜索词时操作背后的画布。
+    pub(crate) fn home_shortcuts(&mut self, ctx: &egui::Context) {
+        let Some((key, modifiers)) = ctx.input(|i| {
+            i.events.iter().find_map(|event| match event {
+                egui::Event::Key {
+                    key,
+                    modifiers,
+                    pressed: true,
+                    ..
+                } if !modifiers.is_none() => Some((*key, *modifiers)),
+                _ => None,
+            })
+        }) else {
+            return;
+        };
+        for entry in self.menus().iter().flat_map(|m| m.entries()) {
+            if entry.enabled
+                && matches!(
+                    entry.action,
+                    Action::NewHomeTab
+                        | Action::CloseWindow
+                        | Action::NextTab
+                        | Action::PrevTab
+                        | Action::ToggleTabBar
+                        | Action::New
+                        | Action::Open
+                )
+                && let Some(shortcut) = entry.shortcut
+                && shortcut.key == key
+                && modifiers.matches_exact(shortcut.modifiers)
+                && ctx.input_mut(|i| i.consume_shortcut(&shortcut.egui()))
+            {
+                self.perform(entry.action.clone());
+                break;
+            }
+        }
+    }
+
     /// 首页占用整个内容区。小窗保留固定操作栏，只让模板区滚动。
     pub(crate) fn home_page(&mut self, ui: &mut egui::Ui) {
         let t = theme::of(ui);
@@ -493,7 +531,10 @@ impl App {
         let margin = if compact { 12 } else { 36 };
         let mut action = None;
         let mut create = None;
-        let mut close = ui.input(|i| i.key_pressed(egui::Key::Escape));
+        // 最近文件等弹窗要先处理 Esc，不能同时关掉底下的首页。
+        let mut close = ui.memory(|m| m.top_modal_layer().is_none())
+            && !egui::Popup::is_any_open(ui.ctx())
+            && ui.input(|i| i.key_pressed(egui::Key::Escape));
         egui::Frame::new()
             .inner_margin(margin)
             .fill(t.chrome)
@@ -692,7 +733,10 @@ impl App {
                     });
             });
         if let Some(a) = action {
-            self.show_home = false;
+            // 取消选文件或关闭最近列表时仍在主页。成功打开后由 document_replaced 离开。
+            if matches!(a, Action::New) {
+                self.show_home = false;
+            }
             self.perform(a);
         } else if let Some((id, value)) = create {
             self.new_from(id, &value);

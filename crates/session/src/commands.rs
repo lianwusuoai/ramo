@@ -8333,15 +8333,19 @@ static REGISTRY: &[CommandSpec] = &[
     },
     CommandSpec {
         id: "window.tabMenu",
-        title: "执行标签页菜单操作：close（关闭）、closeOthers（关闭其他）或 moveToNewWindow（移到新窗口）",
+        title: "执行标签页菜单操作：close（关闭）、closeOthers（关闭其他）、closeRight（关闭右侧）或 moveToNewWindow（移到新窗口）",
         effect: Effect::View,
         params: &[
             req(
                 "action",
                 ParamKind::Text,
-                "close/closeOthers/moveToNewWindow",
+                "close/closeOthers/closeRight/moveToNewWindow",
             ),
-            opt("index", ParamKind::Index, "可选目标标签页序号"),
+            opt(
+                "index",
+                ParamKind::Index,
+                "目标标签页序号，从 0 开始，省略则使用当前页",
+            ),
             DISCARD,
         ],
         run: window_pref_ext::window_tab_menu,

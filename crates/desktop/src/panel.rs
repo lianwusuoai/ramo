@@ -513,6 +513,10 @@ impl App {
             .as_ref()
             .and_then(|layout| layout.nodes.iter().find(|n| n.topic == key))
             .map(|node| node.style.clone());
+        // 标签栏占用顶部空间后，较矮的窗口收紧行距，避免分支线控件被底栏截断。
+        if ui.clip_rect().height() < 560.0 {
+            ui.spacing_mut().item_spacing.y = theme::GRID / 4.0;
+        }
         let mut pick = self.summary_controls(ui, key);
 
         theme::section_title(ui, tr("主题"));

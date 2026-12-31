@@ -94,15 +94,18 @@ pub(super) fn window_switch(session: &mut Session, args: &Args) -> Result<Value,
     }))
 }
 
-/// 4. `window.tabMenu`：标签页菜单操作（close/closeOthers/moveToNewWindow）。
+/// 4. `window.tabMenu`：标签页菜单操作（close/closeOthers/closeRight/moveToNewWindow）。
 pub(super) fn window_tab_menu(session: &mut Session, args: &Args) -> Result<Value, CommandError> {
     let action = text(args, "action")
         .ok_or_else(|| CommandError::BadArgs("缺少标签页动作 action".into()))?;
     let discard = flag(args, "discardChanges") == Some(true);
     // 先认动作再切标签页，不认识的动作什么也不改。
-    if !matches!(action, "close" | "closeOthers" | "moveToNewWindow") {
+    if !matches!(
+        action,
+        "close" | "closeOthers" | "closeRight" | "moveToNewWindow"
+    ) {
         return Err(CommandError::BadArgs(format!(
-            "action 仅支持 close/closeOthers/moveToNewWindow，收到 {action}"
+            "action 仅支持 close/closeOthers/closeRight/moveToNewWindow，收到 {action}"
         )));
     }
     if let Some(target_idx) = index(args, "index") {
@@ -129,39 +132,27 @@ pub(super) fn window_tab_menu(session: &mut Session, args: &Args) -> Result<Valu
                 "active": session.tab_index(),
             }))
         }
-        "closeOthers" => {
-            let mut cur = session.tab_index();
-            let has_dirty_other = session
-                .tabs()
-                .enumerate()
-                .any(|(i, t)| i != cur && t.is_dirty());
-            if has_dirty_other && !discard {
-                return Ok(json!({
-                    "action": "closeOthers",
-                    "closedCount": 0,
-                    "needsConfirmation": true,
-                    "tabs": session.tabs().count(),
-                    "active": cur,
-                }));
-            }
-            let mut closed_count = 0usize;
-            while session.tabs().count() > 1 {
-                let victim = if cur == 0 { 1 } else { 0 };
-                session.activate_tab(victim)?;
-                if session.confirm_close_tab() {
-                    closed_count += 1;
-                    if victim < cur {
-                        cur -= 1;
-                    }
-                } else {
-                    break;
+        "closeOthers" | "closeRight" => {
+            let keep = session.tab_index();
+            let affected = |i: usize| i > keep || (action == "closeOthers" && i < keep);
+            // 先检查整个范围，再从右往左关闭，避免删除后尚未处理的序号变化。
+            let confirm = !discard
+                && session
+                    .tabs()
+                    .enumerate()
+                    .any(|(i, t)| affected(i) && t.is_dirty());
+            let count = session.tabs().count();
+            if !confirm {
+                for i in (0..count).rev().filter(|&i| affected(i)) {
+                    session.activate_tab(i)?;
+                    session.confirm_close_tab();
                 }
+                session.activate_tab(if action == "closeOthers" { 0 } else { keep })?;
             }
-            session.activate_tab(cur)?;
             Ok(json!({
-                "action": "closeOthers",
-                "closedCount": closed_count,
-                "needsConfirmation": false,
+                "action": action,
+                "closedCount": count - session.tabs().count(),
+                "needsConfirmation": confirm,
                 "tabs": session.tabs().count(),
                 "active": session.tab_index(),
             }))

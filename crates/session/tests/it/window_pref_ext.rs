@@ -127,3 +127,33 @@ fn language_only_names_new_content_and_respects_explicit_titles() {
         ["中心トピック", "メイントピック 1", "メイントピック 2"]
     );
 }
+
+#[test]
+fn tab_bar_close_right_checks_only_the_affected_tabs_before_closing_any() {
+    let mut s = Session::blank_seeded(97);
+    let left = root(&mut s, 0);
+    add(&mut s, &left, "保留左边");
+    ok(&mut s, "file.newTab", json!({}));
+    let keep = root(&mut s, 0);
+    ok(&mut s, "file.newTab", json!({}));
+    let right = root(&mut s, 0);
+    add(&mut s, &right, "右边未保存");
+    ok(&mut s, "file.newTab", json!({}));
+    let args = json!({"action":"closeRight","index":1});
+    let result = ok(&mut s, "window.tabMenu", args.clone());
+    assert_eq!(result["needsConfirmation"], true);
+    assert_eq!(s.tabs().count(), 4);
+    let result = ok(
+        &mut s,
+        "window.tabMenu",
+        json!({"action":"closeRight","index":1,"discardChanges":true}),
+    );
+    assert_eq!(result["closedCount"], 2);
+    assert_eq!(s.tabs().count(), 2);
+    assert_eq!(root(&mut s, 0), keep);
+    ok(&mut s, "file.newTab", json!({}));
+    assert_eq!(ok(&mut s, "window.tabMenu", args)["closedCount"], 1);
+    ok(&mut s, "window.prevTab", json!({}));
+    assert_eq!(root(&mut s, 0), left);
+    assert!(s.is_dirty());
+}

@@ -91,6 +91,7 @@ mod style_prefs;
 mod style_window;
 mod system_clipboard;
 mod system_setup;
+mod tab_bar;
 mod table_window;
 mod temp_files;
 mod theme;
@@ -123,7 +124,10 @@ pub use menu::{Menu, MenuEntry, MenuItem, Shortcut};
 pub enum Action {
     CloseWindow,
     ActivateTab(usize),
+    /// 为直接编辑或打开指定文件分配空白页。
     NewTab,
+    /// 用户从标签栏、菜单或快捷键新建，先让用户选模板或文件。
+    NewHomeTab,
     PrevTab,
     NextTab,
     New,
@@ -345,6 +349,10 @@ struct Editing {
 #[derive(Clone, Debug, PartialEq)]
 enum Pending {
     CloseTab,
+    CloseGroup {
+        keep: usize,
+        right_only: bool,
+    },
     New,
     Open(Option<PathBuf>),
     /// 从损坏的文件里找回内容。
@@ -625,6 +633,9 @@ impl Dialogs for SystemDialogs {
 
 #[derive(Default)]
 struct TabUi {
+    show_home: bool,
+    home_tab: home::HomeTab,
+    home_query: String,
     sheet: usize,
     selected: Option<String>,
     canvas_focus: Option<TopicKey>,
@@ -838,7 +849,8 @@ fn readable_on(c: mm_layout::Color) -> egui::Color32 {
 }
 
 impl App {
-    pub fn new(session: Session, dialogs: Box<dyn Dialogs>) -> Self {
+    pub fn new(mut session: Session, dialogs: Box<dyn Dialogs>) -> Self {
+        session.init_desktop_tab_bar();
         let zoom = session.zoom();
         Self {
             tabs: Vec::new(),
@@ -1337,22 +1349,7 @@ impl App {
             return Ok(result);
         }
         if id == "window.tabMenu" {
-            if self.is_editing() || self.pending.is_some() {
-                return Err(mm_session::CommandError::BadArgs(tr("请先结束编辑").into()));
-            }
-            let before = self.session.tab_index();
-            let result = self.session.run(id, args)?;
-            // 关掉了别的标签页：留下的只有当前这一页，界面状态按新的标签页数重排。
-            let count = self.session.tabs().count();
-            let current = self.session.tab_index();
-            let mut kept: Vec<TabUi> = (0..count).map(|_| TabUi::default()).collect();
-            if before != current
-                && let Some(slot) = kept.get_mut(current)
-            {
-                slot.center_root = true;
-            }
-            self.tabs = kept;
-            return Ok(result);
+            return self.tab_menu_command(args);
         }
         if matches!(
             id,
@@ -1458,7 +1455,6 @@ impl App {
         }
         if id == "home.search" {
             let result = self.session.run(id, args)?;
-            self.show_home = false;
             self.show_recent = true;
             self.recent_query = args
                 .get("query")
@@ -1469,7 +1465,6 @@ impl App {
         }
         if id == "home.recent" {
             let result = self.session.run(id, args)?;
-            self.show_home = false;
             self.show_recent = true;
             self.recent_grid = result.get("grid").and_then(Value::as_bool).unwrap_or(false);
             return Ok(result);
@@ -2147,6 +2142,11 @@ impl App {
             }
             Action::NewTab => {
                 self.run("file.newTab", json!({}));
+            }
+            Action::NewHomeTab => {
+                if self.run("file.newTab", json!({})).is_some() {
+                    self.run("file.openHome", json!({}));
+                }
             }
             Action::ActivateTab(index) => {
                 self.run("file.newTab", json!({"activateIndex":index}));
@@ -2910,6 +2910,9 @@ impl App {
                     self.close_window = true;
                 }
             }
+            Pending::CloseGroup { keep, right_only } => {
+                self.confirm_close_group(keep, right_only, self.session.tab_index() + 1);
+            }
             Pending::Quit => self.confirm_quit_from(self.session.tab_index() + 1),
         }
     }
@@ -3299,7 +3302,6 @@ impl App {
             && !self.help_open()
             && self.library.is_none()
             && self.open_library.is_none()
-            && !self.show_home
             && !self.show_recent
             && !self.show_windows
             && !self.show_preferences
@@ -3308,12 +3310,17 @@ impl App {
             && self.preview_size().is_none()
             && (!ctx.embed_viewports() || self.session.view().pitch.is_none())
         {
-            self.handle_shortcuts(&ctx);
+            if self.show_home {
+                self.home_shortcuts(&ctx);
+            } else {
+                self.handle_shortcuts(&ctx);
+            }
         }
 
         // 主页和专注模式里也要看得到，不然忘了还在录。
         self.recording_bar(ui);
         if self.show_home {
+            self.tab_panel(ui);
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE)
                 .show(ui, |ui| self.home_page(ui));
@@ -3385,6 +3392,7 @@ impl App {
             if !self.native_menu {
                 egui::Panel::top("menu").show(ui, |ui| self.menu_bar(ui));
             }
+            self.tab_panel(ui);
             egui::Panel::top("toolbar")
                 .frame(
                     egui::Frame::new()
@@ -3392,9 +3400,6 @@ impl App {
                         .inner_margin(egui::Margin::symmetric(8, 7)),
                 )
                 .show(ui, |ui| self.toolbar(ui));
-            if self.session.tab_bar_visible() {
-                egui::Panel::top("tabs").show(ui, |ui| self.tab_bar(ui));
-            }
         }
         if let Access::ReadOnly(reason) = self.session.access() {
             let reason = reason.clone();
@@ -5220,18 +5225,25 @@ impl App {
         let result = self.session.run(id, args)?;
         let new = self.session.tab_index();
 
+        self.sync_tab_ui(old, new, self.session.tabs().count());
+        Ok(result)
+    }
+
+    fn sync_tab_ui(&mut self, old: usize, new: usize, count: usize) {
         if old != new {
             let zoom = self.session.zoom();
-            self.tabs
-                .resize_with(self.session.tabs().count(), || TabUi {
-                    view: View {
-                        zoom,
-                        ..Default::default()
-                    },
-                    center_root: true,
+            self.tabs.resize_with(count, || TabUi {
+                view: View {
+                    zoom,
                     ..Default::default()
-                });
+                },
+                center_root: true,
+                ..Default::default()
+            });
             self.tabs[old] = TabUi {
+                show_home: self.show_home,
+                home_tab: self.home_tab,
+                home_query: std::mem::take(&mut self.home_query),
                 sheet: std::mem::take(&mut self.sheet),
                 selected: std::mem::take(&mut self.selected),
                 multiple: std::mem::take(&mut self.multiple),
@@ -5247,7 +5259,6 @@ impl App {
             };
             self.restore_tab(new);
         }
-        Ok(result)
     }
 
     fn beginner_bar(&mut self, ui: &mut egui::Ui) {
@@ -5268,52 +5279,6 @@ impl App {
                 if ui.button(tr("关闭提示")).clicked() {
                     self.perform(Action::ToggleBeginner);
                 }
-            });
-        });
-    }
-
-    /// 标签栏：横向滚动，每页显示带序号标题和脏标记，
-    /// 点击触发 ActivateTab，末尾加号触发 NewTab。
-    fn tab_bar(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            // 收集标签信息（避免迭代器借用冲突）
-            let tab_infos: Vec<(String, bool)> = self
-                .session
-                .tabs()
-                .enumerate()
-                .map(|(i, s)| {
-                    let title = s
-                        .path()
-                        .and_then(|p| p.file_name())
-                        .map(|f| f.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| tr("未命名").to_owned());
-                    (format!("{} · {title}", i + 1), s.is_dirty())
-                })
-                .collect();
-
-            let current = self.session.tab_index();
-
-            // 横向滚动区域
-            egui::ScrollArea::horizontal().show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    for (i, (title, dirty)) in tab_infos.into_iter().enumerate() {
-                        let label = if dirty {
-                            format!("{} ●", title)
-                        } else {
-                            title
-                        };
-
-                        let response = ui.selectable_label(i == current, label);
-                        if response.clicked() && i != current {
-                            self.perform(Action::ActivateTab(i));
-                        }
-                    }
-
-                    // 加号按钮：新建标签页
-                    if ui.button("+").clicked() {
-                        self.perform(Action::NewTab);
-                    }
-                });
             });
         });
     }
@@ -5359,6 +5324,9 @@ impl App {
         self.preview = None;
         self.preview_texture = None;
         let page = std::mem::take(&mut self.tabs[new]);
+        self.show_home = page.show_home;
+        self.home_tab = page.home_tab;
+        self.home_query = page.home_query;
         self.sheet = page.sheet;
         self.toolbar_reclicked = false;
         self.selected = page.selected;
