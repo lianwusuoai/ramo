@@ -113,7 +113,7 @@ pub use palette::{PALETTE_GROUPS, PALETTES, Palette};
 pub use skeletons::{SKELETONS, Skeleton};
 pub use topic_edit::keeps_open;
 pub use topic_table::{table_cells, topic_grid};
-pub use updates::latest_release;
+pub use updates::{install_update, install_update_from_plan, latest_release};
 mod pdf;
 mod pitch;
 pub use pitch::{Pitch, PitchOptions, Slide};
@@ -1461,10 +1461,22 @@ static REGISTRY: &[CommandSpec] = &[
     },
     CommandSpec {
         id: "app.checkForUpdates",
-        title: "联网查询一次有没有新版本，只查询，不下载也不安装",
+        title: "联网查询一次有没有新版本，返回版本号、更新说明和当前平台可验证的安装包信息",
         effect: Effect::Query,
         params: &[],
         run: updates::check,
+    },
+    CommandSpec {
+        id: "app.installUpdate",
+        title: "从官方发布页下载最新版本安装包，按 SHA256SUMS.txt 校验后在线升级（dryRun 仅下载校验）",
+        effect: Effect::File,
+        params: &[ParamSpec {
+            name: "dryRun",
+            kind: ParamKind::Bool,
+            required: false,
+            doc: "为 true 时只下载并校验安装包，不启动替换或安装程序",
+        }],
+        run: updates::install_cmd,
     },
     CommandSpec {
         id: "app.setDefaultApp",

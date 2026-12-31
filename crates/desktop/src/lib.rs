@@ -819,8 +819,10 @@ pub struct App {
     /// 文件打开后要跳到的主题。
     after_open: Option<(PathBuf, String)>,
     updates: Option<system_setup::UpdateCheck>,
-    /// 自动检查发现的新版本：版本号和下载页。
-    new_version: Option<(String, String)>,
+    update_install: Option<system_setup::UpdateInstall>,
+    update_dialog: Option<system_setup::UpdateDialog>,
+    /// 自动检查发现的新版本元数据（版本号、发布页、可选官方安装包）。
+    new_version: Option<Value>,
     /// 下一帧要写进系统剪贴板的文字。
     copy_text: Option<String>,
     /// 下一帧要交给系统浏览器的网址。
@@ -979,6 +981,8 @@ impl App {
             tile: None,
             after_open: None,
             updates: None,
+            update_install: None,
+            update_dialog: None,
             new_version: None,
             copy_text: None,
             open_url: None,
@@ -3332,6 +3336,7 @@ impl App {
         self.preferences_dialog(&ctx);
         self.keys_dialog(&ctx);
         self.about_dialog(&ctx);
+        self.update_dialog(&ctx);
         self.note_dialog(&ctx);
         self.unsaved_dialog(&ctx);
         self.rename_dialog(&ctx);
@@ -3359,6 +3364,7 @@ impl App {
         self.quick_window(&ctx);
         self.spelling_window(&ctx);
         self.receive_updates(&ctx);
+        self.receive_update_install(&ctx);
         self.help_window(&ctx);
         self.tutorial_window(&ctx);
         self.place_window(&ctx);
@@ -4974,6 +4980,7 @@ impl App {
         let Some(v) = &self.about else {
             return;
         };
+        let mut check_updates = false;
         let response = egui::Modal::new(egui::Id::unique("about")).show(ctx, |ui| {
             ui.heading(tr("关于千枝 · Ramo"));
 
@@ -4986,9 +4993,19 @@ impl App {
                     ui.label(format!("{label}  {s}"));
                 }
             }
-            ui.button(tr("关闭关于")).clicked()
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                if ui.button(tr("检查更新…")).clicked() {
+                    check_updates = true;
+                }
+                ui.button(tr("关闭关于")).clicked()
+            })
+            .inner
         });
-        if response.inner || response.should_close() {
+        if check_updates {
+            self.about = None;
+            self.check_updates();
+        } else if response.inner || response.should_close() {
             self.about = None;
         }
     }

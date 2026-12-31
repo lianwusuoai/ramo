@@ -83,8 +83,9 @@ pub const LAYERS: &[Layer] = &[
         package: "mm-session",
         level: 4,
         // time：按系统本地日期划分专注时长，MIT OR Apache-2.0，仅调用系统时间接口。
+        // sha2：校验在线升级安装包 SHA-256，MIT OR Apache-2.0，纯 Rust，工作区已在用。
         // xattr：保存时保留原文件的扩展属性，MIT OR Apache-2.0，只在 Unix 上编译。
-        external: &["serde_json", "time", "image", "xattr"],
+        external: &["serde_json", "sha2", "time", "image", "xattr"],
     },
     // L5：给 AI Agent 的接口（MCP 服务、连到窗口的通道）
     // getrandom：生成连接口令，MIT OR Apache-2.0。

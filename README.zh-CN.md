@@ -4,7 +4,7 @@
   <h3>免费的思维导图软件，直接打开和编辑你的 .xmind 文件</h3>
   <p>不用登录 · 不用联网 · 导出不加水印 · 代码开源</p>
   <p>
-    <a href="https://github.com/wang5333/ramo/releases/download/0.19/Ramo-0.19-macos-universal.dmg"><strong>下载 Mac 版</strong></a>　·　<a href="https://github.com/wang5333/ramo/releases/download/0.19/Ramo-0.19-windows-x64-setup.exe"><strong>下载 Windows 版</strong></a>　·　<a href="https://github.com/wang5333/ramo/releases/download/0.19/Ramo-0.19-linux-amd64.deb"><strong>下载 Linux 版</strong></a>
+    <a href="https://github.com/wang5333/ramo/releases/download/0.20/Ramo-0.20-macos-universal.dmg"><strong>下载 Mac 版</strong></a>　·　<a href="https://github.com/wang5333/ramo/releases/download/0.20/Ramo-0.20-windows-x64-setup.exe"><strong>下载 Windows 版</strong></a>　·　<a href="https://github.com/wang5333/ramo/releases/download/0.20/Ramo-0.20-linux-amd64.deb"><strong>下载 Linux 版</strong></a>
   </p>
   <p><strong>简体中文</strong>　·　<a href="README.md">English</a></p>
 </div>
@@ -13,12 +13,12 @@
 
 <p align="center">这张图由千枝导出，<a href="docs/examples/stargazing-zh.xmind">下载原文件</a>可以接着改</p>
 
-## [千枝 0.19](docs/release-notes-0.19.md) 新功能
+## [千枝 0.20](docs/release-notes-0.20.md) 新功能
 
-- **把表格变成导图。** 导入 Excel 或 CSV 前可以核对各列，每行生成一个主题。也能在主题里放小表格。
-- **一次修改一组主题。** 组合文字、标签、标记和自定义属性来筛选，批量修改匹配的主题。筛选条件可以保存，下次直接用。
-- **给单个分支加密码。** 锁定后只显示分支标题。以前的副本和备份里仍有原文，请妥善保管。
-- **分享演示和项目进度。** 演示可以录成视频，导出的 PDF 支持点击链接，甘特图可以导出为交互网页。
+- **应用内检查更新与在线升级。** 在应用菜单或「关于千枝」里点击「检查更新…」，即可查看更新内容并一键在线升级，下载后自动核对 `SHA256SUMS.txt` 并保护未保存导图。
+- **完善桌面标签栏。** 默认显示标签栏，带「+」「×」按钮、未保存圆点提示、右键批量关闭和新标签模板首页。
+- **修复桌面端超链接打开。** 点击主题里的网页链接可直接调用系统默认浏览器打开。
+- **优化 AI 审阅弹窗。** 长标题自动换行、小窗口支持滚动，操作按钮不再溢出遮挡。
 
 Mac 安装包现在也自带命令行工具 `mm`。
 
@@ -35,15 +35,15 @@ Mac 安装包现在也自带命令行工具 `mm`。
 
 | 你的电脑 | 下载 | 第一次打开 |
 | --- | --- | --- |
-| Mac（macOS 12 及以上） | [DMG 安装包](https://github.com/wang5333/ramo/releases/download/0.19/Ramo-0.19-macos-universal.dmg) | 也可下载 [ZIP](https://github.com/wang5333/ramo/releases/download/0.19/Ramo-0.19-macos-universal.zip)。拖进「应用程序」。系统拦下时，到「系统设置 → 隐私与安全性」点「仍要打开」。[详细步骤](docs/install-unsigned.md) |
-| Windows（64 位） | [安装程序](https://github.com/wang5333/ramo/releases/download/0.19/Ramo-0.19-windows-x64-setup.exe) | 双击安装。出现蓝色提示时，点「更多信息 → 仍要运行」。也有[免安装版](https://github.com/wang5333/ramo/releases/download/0.19/Ramo-0.19-windows-x64.exe) |
-| Linux（64 位） | [DEB](https://github.com/wang5333/ramo/releases/download/0.19/Ramo-0.19-linux-amd64.deb) · [tar.gz](https://github.com/wang5333/ramo/releases/download/0.19/Ramo-0.19-linux-amd64.tar.gz) | Debian、Ubuntu 装 DEB，其他系统解压压缩包 |
+| Mac（macOS 12 及以上） | [DMG 安装包](https://github.com/wang5333/ramo/releases/download/0.20/Ramo-0.20-macos-universal.dmg) | 也可下载 [ZIP](https://github.com/wang5333/ramo/releases/download/0.20/Ramo-0.20-macos-universal.zip)。拖进「应用程序」。系统拦下时，到「系统设置 → 隐私与安全性」点「仍要打开」。[详细步骤](docs/install-unsigned.md) |
+| Windows（64 位） | [安装程序](https://github.com/wang5333/ramo/releases/download/0.20/Ramo-0.20-windows-x64-setup.exe) | 双击安装。出现蓝色提示时，点「更多信息 → 仍要运行」。也有[免安装版](https://github.com/wang5333/ramo/releases/download/0.20/Ramo-0.20-windows-x64.exe) |
+| Linux（64 位） | [DEB](https://github.com/wang5333/ramo/releases/download/0.20/Ramo-0.20-linux-amd64.deb) · [tar.gz](https://github.com/wang5333/ramo/releases/download/0.20/Ramo-0.20-linux-amd64.tar.gz) | Debian、Ubuntu 装 DEB，其他系统解压压缩包 |
 
-系统会提醒，是因为千枝还没有购买开发者签名证书。请只从本项目的[发布页](https://github.com/wang5333/ramo/releases/tag/0.19)下载，介意的话可以先用[校验表](https://github.com/wang5333/ramo/releases/download/0.19/SHA256SUMS.txt)核对。Mac 安装包里也带了 Intel 版本，但还没有在 Intel Mac 上试过。
+系统会提醒，是因为千枝还没有购买开发者签名证书。请只从本项目的[发布页](https://github.com/wang5333/ramo/releases/tag/0.20)下载，介意的话可以先用[校验表](https://github.com/wang5333/ramo/releases/download/0.20/SHA256SUMS.txt)核对。Mac 安装包里也带了 Intel 版本，但还没有在 Intel Mac 上试过。
 
 界面会跟随系统语言，也可以在首页切换，共支持 15 种。
 
-从 0.17 起，千枝每天最多自动检查一次新版本，只访问本项目的 GitHub 发布页，不带导图内容，也不会自动下载。没有网络照样能用，可以在「偏好设置」里关掉。
+从 0.17 起，千枝每天最多自动检查一次新版本，只访问本项目的 GitHub 发布页，不带导图内容（可在「偏好设置」里关掉）。从 0.20 起，发现新版本后可主动点击「立即在线升级」，软件会自动下载官方安装包并用 `SHA256SUMS.txt` 校验后再替换重启，未点击前绝不自动下载。
 
 ## 用之前要知道
 

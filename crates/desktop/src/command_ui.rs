@@ -685,6 +685,10 @@ impl App {
 
     /// 执行一个命令入口：补参数、按需选文件或弹表单，然后调用命令。
     pub(crate) fn invoke(&mut self, id: &'static str, preset: &str) {
+        if id == "app.installUpdate" {
+            self.check_updates();
+            return;
+        }
         let Some(spec) = commands::find(id) else {
             self.status = Some(message("没有这条命令：{id}", &[&id]));
             return;

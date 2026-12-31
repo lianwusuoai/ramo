@@ -160,6 +160,11 @@ const ENGINE_ONLY: &[(&str, &str, &str)] = &[
         "Set as default app for .xmind",
     ),
     (
+        "app.installUpdate",
+        "下载并在线升级到最新版本",
+        "Download and install update",
+    ),
+    (
         "file.localHistory",
         "本机自动保存历史、差异和副本恢复",
         "Local save history",

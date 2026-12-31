@@ -14,6 +14,7 @@ use std::path::Path;
 const OUTSIDE: &[&str] = &[
     "app.setDefaultApp",
     "app.checkForUpdates",
+    "app.installUpdate",
     "audio.play",
     "file.openAttachment",
     "home.quickNote",

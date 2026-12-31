@@ -10,6 +10,7 @@ license.workspace = true
 [dependencies]
 time = { version = "0.3.55", features = ["local-offset"] }
 serde_json.workspace = true
+sha2.workspace = true
 mm-catalog.workspace = true
 mm-model.workspace = true
 mm-platform.workspace = true

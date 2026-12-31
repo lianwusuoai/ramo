@@ -331,6 +331,106 @@ fn https_get_curl(url: &str, timeout_ms: u64, limit: usize) -> Result<HttpRespon
     })
 }
 
+/// 将远程文件流式下载到本地路径（零新增第三方依赖）。
+///
+/// - `https://` 经系统 `curl`（不经 shell，强制 HTTPS 及跳转上限，Windows 下遇到
+///   Schannel 吊销服务器离线时按需追加 `--ssl-revoke-best-effort` 重试一次，绝不放宽
+///   已吊销证书检查）；
+/// - `http://` 走内置 HTTP 客户端，仅用于本机测试。
+pub(crate) fn download_to_file(
+    url: &str,
+    dest: &std::path::Path,
+    timeout_ms: u64,
+    limit_bytes: u64,
+) -> Result<u64, CommandError> {
+    let (https, _, _, _) = parse_url(url)?;
+    if !https {
+        let cap = usize::try_from(limit_bytes).unwrap_or(usize::MAX);
+        let reply = http_get_up_to(url, timeout_ms, cap)?;
+        if reply.status != 200 {
+            return Err(CommandError::Io(format!(
+                "下载返回 HTTP {}，请稍后再试",
+                reply.status
+            )));
+        }
+        if reply.body.is_empty() {
+            return Err(CommandError::Io("下载得到空文件".into()));
+        }
+        std::fs::write(dest, &reply.body)
+            .map_err(|e| CommandError::Io(format!("写入下载文件失败：{e}")))?;
+        return Ok(reply.body.len() as u64);
+    }
+
+    let max_time_secs = timeout_ms.max(1000).div_ceil(1000).max(1);
+    let run_curl = |best_effort_revoke: bool| -> Result<(), (String, bool)> {
+        let mut curl = Command::new("curl");
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            curl.creation_flags(0x0800_0000);
+        }
+        curl.args([
+            "-sS",
+            "-g",
+            "--fail",
+            "--location",
+            "--max-redirs",
+            "5",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
+            "--connect-timeout",
+            "20",
+            "--max-time",
+            &max_time_secs.to_string(),
+            "--max-filesize",
+            &limit_bytes.to_string(),
+        ]);
+        #[cfg(target_os = "windows")]
+        if best_effort_revoke {
+            curl.arg("--ssl-revoke-best-effort");
+        }
+        #[cfg(not(target_os = "windows"))]
+        let _ = best_effort_revoke;
+        curl.arg("-o").arg(dest).arg(url);
+        let output = curl
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .output()
+            .map_err(|e| (format!("调用系统 curl 失败：{e}"), false))?;
+        if output.status.success() {
+            return Ok(());
+        }
+        let err = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        let offline = output.status.code() == Some(35)
+            && (err.contains("CRYPT_E_REVOCATION_OFFLINE")
+                || err.to_ascii_lowercase().contains("0x80092013"));
+        Err((err, offline))
+    };
+
+    if let Err((err, offline)) = run_curl(false) {
+        let _ = std::fs::remove_file(dest);
+        if cfg!(target_os = "windows") && offline {
+            if let Err((retry_err, _)) = run_curl(true) {
+                let _ = std::fs::remove_file(dest);
+                return Err(CommandError::Io(format!("下载失败：{retry_err}")));
+            }
+        } else {
+            return Err(CommandError::Io(format!("下载失败：{err}")));
+        }
+    }
+
+    let size = std::fs::metadata(dest)
+        .map_err(|e| CommandError::Io(format!("读取下载文件信息失败：{e}")))?
+        .len();
+    if size == 0 || size > limit_bytes {
+        let _ = std::fs::remove_file(dest);
+        return Err(CommandError::Io("下载文件大小异常，已中止安装".into()));
+    }
+    Ok(size)
+}
+
 /// 相对/绝对 URL 解析（覆盖绝对路径、协议相对与文档相对三种形态）。
 pub(crate) fn resolve_url(base: &str, link: &str) -> String {
     let link = link.trim();

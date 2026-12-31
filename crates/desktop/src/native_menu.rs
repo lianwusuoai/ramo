@@ -225,8 +225,9 @@ impl NativeMenu {
                             Action::ZoomWindow | Action::WindowList | Action::Minimize => {
                                 window.append(&native.item)?
                             }
-                            Action::Preferences => app_menu.insert(&native.item, 0)?,
-                            Action::About => app_menu.insert(&native.item, 0)?,
+                            Action::Preferences | Action::CheckUpdates | Action::About => {
+                                app_menu.insert(&native.item, 0)?
+                            }
                             Action::Quit => app_menu.append(&native.item)?,
                             _ => submenu.append(&native.item)?,
                         }

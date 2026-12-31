@@ -4,7 +4,7 @@
   <h3>A free mind mapping app that opens and edits your .xmind files</h3>
   <p>No account · Works offline · No watermark · Open source</p>
   <p>
-    <a href="https://github.com/wang5333/ramo/releases/download/0.19/Ramo-0.19-macos-universal.dmg"><strong>Download for Mac</strong></a> · <a href="https://github.com/wang5333/ramo/releases/download/0.19/Ramo-0.19-windows-x64-setup.exe"><strong>Download for Windows</strong></a> · <a href="https://github.com/wang5333/ramo/releases/download/0.19/Ramo-0.19-linux-amd64.deb"><strong>Download for Linux</strong></a>
+    <a href="https://github.com/wang5333/ramo/releases/download/0.20/Ramo-0.20-macos-universal.dmg"><strong>Download for Mac</strong></a> · <a href="https://github.com/wang5333/ramo/releases/download/0.20/Ramo-0.20-windows-x64-setup.exe"><strong>Download for Windows</strong></a> · <a href="https://github.com/wang5333/ramo/releases/download/0.20/Ramo-0.20-linux-amd64.deb"><strong>Download for Linux</strong></a>
   </p>
   <p><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></p>
 </div>
@@ -13,12 +13,12 @@
 
 <p align="center">Exported from Ramo. <a href="docs/examples/stargazing-en.xmind">Get the original file</a> and keep editing.</p>
 
-## New in [Ramo 0.19](docs/release-notes-0.19.md)
+## New in [Ramo 0.20](docs/release-notes-0.20.md)
 
-- **Turn a spreadsheet into a map.** Preview the columns in an Excel or CSV file, then import each row as a topic. You can also put a small table inside a topic.
-- **Find and edit related topics.** Combine text, labels, markers and custom properties in a saved filter, then edit the matches together.
-- **Protect one branch.** Set a password to hide its contents while keeping the title visible. Earlier copies and backups still contain the original text.
-- **Share your work.** Record a presentation, follow links in a PDF or export a Gantt chart as an interactive web page.
+- **In-app update check and online upgrade.** Check for updates from the app menu or About dialog and upgrade in-app with automatic `SHA256SUMS.txt` verification and unsaved-map protection.
+- **Complete desktop tab bar.** Always-visible tab bar with `+` and `×` buttons, right-click bulk close, unsaved dot markers, and template home for new tabs.
+- **Reliable web link opening.** Clicking web links in desktop maps now opens the system default browser properly.
+- **Cleaner AI Agent review dialog.** Long titles wrap cleanly and action buttons stay accessible in narrow windows.
 
 The Mac app now includes [the `mm` command-line tool](#advanced-use).
 
@@ -35,15 +35,15 @@ The Mac app now includes [the `mm` command-line tool](#advanced-use).
 
 | Your computer | Download | First launch |
 | --- | --- | --- |
-| Mac (macOS 12 or later) | [DMG](https://github.com/wang5333/ramo/releases/download/0.19/Ramo-0.19-macos-universal.dmg) | [ZIP](https://github.com/wang5333/ramo/releases/download/0.19/Ramo-0.19-macos-universal.zip) also available. Drag Ramo to Applications. If macOS blocks it, go to **System Settings → Privacy & Security** and choose **Open Anyway**. |
-| Windows (64-bit) | [Installer](https://github.com/wang5333/ramo/releases/download/0.19/Ramo-0.19-windows-x64-setup.exe) | Run the installer. If a blue warning appears, choose **More info → Run anyway**. [Portable EXE](https://github.com/wang5333/ramo/releases/download/0.19/Ramo-0.19-windows-x64.exe) also available. |
-| Linux (64-bit) | [DEB](https://github.com/wang5333/ramo/releases/download/0.19/Ramo-0.19-linux-amd64.deb) · [tar.gz](https://github.com/wang5333/ramo/releases/download/0.19/Ramo-0.19-linux-amd64.tar.gz) | Install the DEB on Debian or Ubuntu. On other systems, unpack the archive. |
+| Mac (macOS 12 or later) | [DMG](https://github.com/wang5333/ramo/releases/download/0.20/Ramo-0.20-macos-universal.dmg) | [ZIP](https://github.com/wang5333/ramo/releases/download/0.20/Ramo-0.20-macos-universal.zip) also available. Drag Ramo to Applications. If macOS blocks it, go to **System Settings → Privacy & Security** and choose **Open Anyway**. |
+| Windows (64-bit) | [Installer](https://github.com/wang5333/ramo/releases/download/0.20/Ramo-0.20-windows-x64-setup.exe) | Run the installer. If a blue warning appears, choose **More info → Run anyway**. [Portable EXE](https://github.com/wang5333/ramo/releases/download/0.20/Ramo-0.20-windows-x64.exe) also available. |
+| Linux (64-bit) | [DEB](https://github.com/wang5333/ramo/releases/download/0.20/Ramo-0.20-linux-amd64.deb) · [tar.gz](https://github.com/wang5333/ramo/releases/download/0.20/Ramo-0.20-linux-amd64.tar.gz) | Install the DEB on Debian or Ubuntu. On other systems, unpack the archive. |
 
-You see these warnings because Ramo doesn’t have a paid developer certificate yet. Download it only from this project’s [release page](https://github.com/wang5333/ramo/releases/tag/0.19). You can check your file against the [SHA-256 list](https://github.com/wang5333/ramo/releases/download/0.19/SHA256SUMS.txt) first. The Mac download also includes an Intel version, but we haven’t tried it on an Intel Mac.
+You see these warnings because Ramo doesn’t have a paid developer certificate yet. Download it only from this project’s [release page](https://github.com/wang5333/ramo/releases/tag/0.20). You can check your file against the [SHA-256 list](https://github.com/wang5333/ramo/releases/download/0.20/SHA256SUMS.txt) first. The Mac download also includes an Intel version, but we haven’t tried it on an Intel Mac.
 
 Ramo follows your system language. You can also choose from 15 languages on the home screen. Some templates and error messages appear in English when you use a language other than English or Chinese.
 
-Starting with 0.17, Ramo checks this project’s GitHub release page for a new version at most once a day. It sends none of your map content and never downloads anything by itself. Ramo works without a connection, and you can turn the check off in Preferences.
+Starting with 0.17, Ramo checks this project’s GitHub release page for a new version at most once a day (you can turn this off in Preferences). Starting with 0.20, you can also click **Update Now** inside the update dialog to download, verify against `SHA256SUMS.txt`, and upgrade online; it never downloads anything without your explicit click.
 
 ## Before you start
 

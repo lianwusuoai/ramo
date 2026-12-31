@@ -28,7 +28,7 @@ fn a_feature_is_found_by_pinyin_initials_and_runs_on_enter() {
     h.run();
     h.get_by_label("更新说明");
     h.get_by_label(mm_session::display_version());
-    h.get_by_label("• 按文字、标签和自定义属性组合过滤，还能存下条件");
+    h.get_by_label("• 应用内支持检查更新并一键在线升级，下载后自动按 SHA-256 校验");
     h.get_by_label("知道了").click();
     h.run();
     assert!(h.query_by_label("知道了").is_none());

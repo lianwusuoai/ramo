@@ -980,6 +980,91 @@ fn automatic_update_check_only_speaks_up_for_a_new_version() {
 }
 
 #[test]
+fn software_update_dialog_guards_unsaved_maps_and_handles_online_upgrade() {
+    let url = "https://github.com/wang5333/ramo/releases/tag/9.9";
+    let mut h = harness_dialogs(None, None);
+    let reply = json!({
+        "current": "0.19.0",
+        "latest": "9.9",
+        "newer": true,
+        "url": url,
+        "notes": "- 在线升级支持校验后自动替换",
+        "download": {
+            "name": "Ramo-9.9-macos-universal.zip",
+            "url": "https://github.com/wang5333/ramo/releases/download/9.9/Ramo-9.9-macos-universal.zip",
+            "size": 1024,
+            "kind": "macos-zip",
+            "checksumsUrl": "https://github.com/wang5333/ramo/releases/download/9.9/SHA256SUMS.txt",
+            "canAutoInstall": true
+        }
+    });
+
+    // 关于对话框里可直接看到检查更新入口。
+    h.state_mut().perform(Action::About);
+    h.run();
+    h.get_by_label("关于千枝 · Ramo");
+    h.get_by_label("检查更新…");
+    h.get_by_label("关闭关于").click();
+    h.run();
+
+    // 存在未保存修改时，点击立即在线升级会提醒先保存，不会直接退出丢数据。
+    let root = root_id(&h);
+    h.state_mut()
+        .session_mut()
+        .run(
+            "topic.setTitle",
+            &json!({"topic": root, "title": "未保存改动"})
+                .as_object()
+                .unwrap()
+                .clone(),
+        )
+        .unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    tx.send(Ok(reply)).unwrap();
+    h.state_mut().watch_manual_updates(rx);
+    h.run();
+    h.get_by_label("软件更新");
+    h.get_by_label("发现新版本 9.9（当前 0.19.0）");
+    h.get_by_label("- 在线升级支持校验后自动替换");
+    h.get_by_label("立即在线升级").click();
+    h.run();
+    assert!(
+        h.query_all_by_label("有未保存的导图，请先保存后再在线升级")
+            .next()
+            .is_some()
+    );
+    assert!(!h.state().should_quit());
+
+    // 下载校验完成后若需手动安装（如 Linux DEB 或未放入「应用程序」），展示提示与「显示文件」按钮。
+    let (dtx, drx) = std::sync::mpsc::channel();
+    dtx.send(Ok(json!({
+        "updated": false,
+        "verified": true,
+        "restartRequired": false,
+        "version": "9.9",
+        "downloadedPath": "/tmp/Ramo-9.9-macos-universal.zip",
+        "hint": "当前未从 Ramo.app 启动，已为你下载并校验新版本安装包。"
+    })))
+    .unwrap();
+    h.state_mut().watch_update_install("9.9", drx);
+    h.run();
+    h.get_by_label("显示文件");
+
+    // 后台安装完成且需要重启时，窗口会优雅退出以完成替换重启。
+    let (itx, irx) = std::sync::mpsc::channel();
+    itx.send(Ok(json!({
+        "updated": true,
+        "verified": true,
+        "restartRequired": true,
+        "version": "9.9"
+    })))
+    .unwrap();
+    h.state_mut().watch_update_install("9.9", irx);
+    h.run();
+    assert!(h.state().should_quit());
+}
+
+#[test]
 fn upgrade_mermaid_menu_and_undo() {
     let md = temp_path("import.mmd");
     let target = temp_path("export.mmd");
