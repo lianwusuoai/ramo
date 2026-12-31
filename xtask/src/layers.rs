@@ -104,7 +104,7 @@ pub const LAYERS: &[Layer] = &[
         package: "mm-desktop",
         level: 7,
         // eframe：窗口、显卡和界面（winit + wgpu + egui）；rfd：系统文件对话框。
-        // 其余三个只在测试里用。
+        // eframe/links 经 webbrowser（MIT OR Apache-2.0）调用系统浏览器，不嵌入浏览器。
         // muda：macOS 顶部菜单栏，Apache-2.0 OR MIT，只在 macOS 上编译；它新带进来的
         // crossbeam-channel、crossbeam-utils、keyboard-types 都是 MIT OR Apache-2.0，
         // 原生部分只用系统的 AppKit（经 objc2，eframe 已在用），不带别的原生库。
@@ -162,6 +162,20 @@ pub fn run(root: &Path) -> Result<()> {
         };
         for dep in package["dependencies"].as_array().into_iter().flatten() {
             let dep_name = dep["name"].as_str().unwrap_or_default();
+            // 点击测试只看得到 OpenUrl。桌面包还需要由 eframe 启用 egui-winit
+            // 的系统浏览器支持，不能靠测试依赖碰巧打开这个特性。
+            if name == "mm-desktop"
+                && dep_name == "eframe"
+                && dep["kind"].is_null()
+                && dep["uses_default_features"] == false
+                && !dep["features"]
+                    .as_array()
+                    .is_some_and(|features| features.iter().any(|f| f == "links"))
+            {
+                problems.push(
+                    "mm-desktop 禁用 eframe 默认特性时须启用 links，否则网页链接无法打开".into(),
+                );
+            }
             match level_of(dep_name) {
                 Some(lower) if lower.level < layer.level => {}
                 Some(lower) => problems.push(format!(
