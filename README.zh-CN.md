@@ -4,7 +4,7 @@
   <h3>免费的思维导图软件，直接打开和编辑你的 .xmind 文件</h3>
   <p>不用登录 · 不用联网 · 导出不加水印 · 代码开源</p>
   <p>
-    <a href="https://github.com/wang5333/ramo/releases/download/0.20.1/Ramo-0.20.1-macos-universal.dmg"><strong>下载 Mac 版</strong></a>　·　<a href="https://github.com/wang5333/ramo/releases/download/0.20.1/Ramo-0.20.1-windows-x64-setup.exe"><strong>下载 Windows 版</strong></a>　·　<a href="https://github.com/wang5333/ramo/releases/download/0.20.1/Ramo-0.20.1-linux-amd64.deb"><strong>下载 Linux 版</strong></a>
+    <a href="https://github.com/wang5333/ramo/releases/download/0.20.2/Ramo-0.20.2-macos-universal.dmg"><strong>下载 Mac 版</strong></a>　·　<a href="https://github.com/wang5333/ramo/releases/download/0.20.2/Ramo-0.20.2-windows-x64-setup.exe"><strong>下载 Windows 版</strong></a>　·　<a href="https://github.com/wang5333/ramo/releases/download/0.20.2/Ramo-0.20.2-linux-amd64.deb"><strong>下载 Linux 版</strong></a>
   </p>
   <p><strong>简体中文</strong>　·　<a href="README.md">English</a></p>
 </div>
@@ -13,9 +13,10 @@
 
 <p align="center">这张图由千枝导出，<a href="docs/examples/stargazing-zh.xmind">下载原文件</a>可以接着改</p>
 
-## [千枝 0.20.1](docs/release-notes-0.20.1.md) 新功能
+## [千枝 0.20.2](docs/release-notes-0.20.2.md) 新功能
 
-- **应用内检查更新与在线升级。** 在应用菜单或「关于千枝」里点击「检查更新…」，即可查看更新内容并一键在线升级，下载后自动核对 `SHA256SUMS.txt` 并保护未保存导图；遇到 GitHub API 限流时自动回退到官方发布页备用源。
+- **Windows / Linux 菜单优化与检查更新入口直达。** 将「检查更新…」与「关于千枝 · Ramo」移至「帮助」菜单并在「更新说明」窗口中提供更新入口，同时让窗口内长菜单支持垂直滚动，小窗口或高缩放下底部不再被裁切。
+- **应用内检查更新与在线升级。** 在应用菜单、「帮助」或「关于千枝」里点击「检查更新…」，即可查看更新内容并一键在线升级，下载后自动核对 `SHA256SUMS.txt` 并保护未保存导图；遇到 GitHub API 限流时自动回退到官方发布页备用源。
 - **完善桌面标签栏。** 默认显示标签栏，带「+」「×」按钮、未保存圆点提示、右键批量关闭和新标签模板首页。
 - **修复桌面端超链接打开。** 点击主题里的网页链接可直接调用系统默认浏览器打开。
 - **优化 AI 审阅弹窗。** 长标题自动换行、小窗口支持滚动，操作按钮不再溢出遮挡。
@@ -35,11 +36,11 @@ Mac 安装包现在也自带命令行工具 `mm`。
 
 | 你的电脑 | 下载 | 第一次打开 |
 | --- | --- | --- |
-| Mac（macOS 12 及以上） | [DMG 安装包](https://github.com/wang5333/ramo/releases/download/0.20.1/Ramo-0.20.1-macos-universal.dmg) | 也可下载 [ZIP](https://github.com/wang5333/ramo/releases/download/0.20.1/Ramo-0.20.1-macos-universal.zip)。拖进「应用程序」。系统拦下时，到「系统设置 → 隐私与安全性」点「仍要打开」。[详细步骤](docs/install-unsigned.md) |
-| Windows（64 位） | [安装程序](https://github.com/wang5333/ramo/releases/download/0.20.1/Ramo-0.20.1-windows-x64-setup.exe) | 双击安装。出现蓝色提示时，点「更多信息 → 仍要运行」。也有[免安装版](https://github.com/wang5333/ramo/releases/download/0.20.1/Ramo-0.20.1-windows-x64.exe) |
-| Linux（64 位） | [DEB](https://github.com/wang5333/ramo/releases/download/0.20.1/Ramo-0.20.1-linux-amd64.deb) · [tar.gz](https://github.com/wang5333/ramo/releases/download/0.20.1/Ramo-0.20.1-linux-amd64.tar.gz) | Debian、Ubuntu 装 DEB，其他系统解压压缩包 |
+| Mac（macOS 12 及以上） | [DMG 安装包](https://github.com/wang5333/ramo/releases/download/0.20.2/Ramo-0.20.2-macos-universal.dmg) | 也可下载 [ZIP](https://github.com/wang5333/ramo/releases/download/0.20.2/Ramo-0.20.2-macos-universal.zip)。拖进「应用程序」。系统拦下时，到「系统设置 → 隐私与安全性」点「仍要打开」。[详细步骤](docs/install-unsigned.md) |
+| Windows（64 位） | [安装程序](https://github.com/wang5333/ramo/releases/download/0.20.2/Ramo-0.20.2-windows-x64-setup.exe) | 双击安装。出现蓝色提示时，点「更多信息 → 仍要运行」。也有[免安装版](https://github.com/wang5333/ramo/releases/download/0.20.2/Ramo-0.20.2-windows-x64.exe) |
+| Linux（64 位） | [DEB](https://github.com/wang5333/ramo/releases/download/0.20.2/Ramo-0.20.2-linux-amd64.deb) · [tar.gz](https://github.com/wang5333/ramo/releases/download/0.20.2/Ramo-0.20.2-linux-amd64.tar.gz) | Debian、Ubuntu 装 DEB，其他系统解压压缩包 |
 
-系统会提醒，是因为千枝还没有购买开发者签名证书。请只从本项目的[发布页](https://github.com/wang5333/ramo/releases/tag/0.20.1)下载，介意的话可以先用[校验表](https://github.com/wang5333/ramo/releases/download/0.20.1/SHA256SUMS.txt)核对。Mac 安装包里也带了 Intel 版本，但还没有在 Intel Mac 上试过。
+系统会提醒，是因为千枝还没有购买开发者签名证书。请只从本项目的[发布页](https://github.com/wang5333/ramo/releases/tag/0.20.2)下载，介意的话可以先用[校验表](https://github.com/wang5333/ramo/releases/download/0.20.2/SHA256SUMS.txt)核对。Mac 安装包里也带了 Intel 版本，但还没有在 Intel Mac 上试过。
 
 界面会跟随系统语言，也可以在首页切换，共支持 15 种。
 
