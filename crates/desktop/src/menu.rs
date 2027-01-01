@@ -812,7 +812,6 @@ impl App {
                         false,
                     ),
                     run("项目日历…", "pref.calendars", true),
-                    entry("检查更新…", Action::CheckUpdates, None, true, true),
                     entry(
                         "默认用千枝打开 .xmind…",
                         Action::DefaultApp,
@@ -820,7 +819,6 @@ impl App {
                         true,
                         true,
                     ),
-                    entry("关于千枝 · Ramo", Action::About, None, true, true),
                     entry("退出", Action::Quit, key(CMD, Key::Q), true, true),
                 ],
             },
@@ -2601,9 +2599,11 @@ impl App {
                     entry("入门导图", Action::Welcome, None, true, true),
                     entry("从 Xmind 换过来", Action::FromXmind, None, true, true),
                     entry("更新说明", Action::ReleaseNotes, None, true, true),
+                    entry("检查更新…", Action::CheckUpdates, None, true, true),
                     MenuItem::Separator,
                     entry("接入 AI 助手…", Action::ConnectAgents, None, true, true),
                     entry("报告问题…", Action::ReportProblem, None, true, true),
+                    entry("关于千枝 · Ramo", Action::About, None, true, true),
                 ],
             },
         ]

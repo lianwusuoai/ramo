@@ -3824,10 +3824,17 @@ impl App {
     fn menu_bar(&mut self, ui: &mut egui::Ui) {
         let mut chosen = None;
         let menus = self.menus();
+        let max_height = (ui.ctx().content_rect().height() - 48.0).max(160.0);
         egui::MenuBar::new().ui(ui, |ui| {
             for menu in &menus {
                 ui.menu_button(menu.title, |ui| {
-                    menu_items(ui, &menu.items, &mut chosen);
+                    egui::ScrollArea::vertical()
+                        .id_salt(("menu", menu.title))
+                        .auto_shrink([true, true])
+                        .max_height(max_height)
+                        .show(ui, |ui| {
+                            menu_items(ui, &menu.items, &mut chosen);
+                        });
                 });
             }
             if let Some(status) = &self.status {

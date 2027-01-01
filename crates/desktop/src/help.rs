@@ -266,13 +266,13 @@ impl App {
         match view {
             HelpView::Finder { query, row } => self.finder(ctx, query, row),
             HelpView::FromXmind => {
-                if self.lines_window(ctx, tr("从 Xmind 换过来"), &[(None, FROM_XMIND)]) {
+                if self.lines_window(ctx, tr("从 Xmind 换过来"), &[(None, FROM_XMIND)], false) {
                     self.help.view = Some(HelpView::FromXmind);
                 }
             }
             HelpView::Notes => {
                 let parts: Vec<_> = NOTES.iter().map(|(v, l)| (Some(*v), *l)).collect();
-                if self.lines_window(ctx, tr("更新说明"), &parts) {
+                if self.lines_window(ctx, tr("更新说明"), &parts, true) {
                     self.help.view = Some(HelpView::Notes);
                 }
             }
@@ -348,11 +348,13 @@ impl App {
 
     /// 几段短文字。返回要不要继续开着。
     fn lines_window(
-        &self,
+        &mut self,
         ctx: &egui::Context,
         title: &str,
         parts: &[(Option<&str>, &[&str])],
+        offer_check_updates: bool,
     ) -> bool {
+        let mut check_updates = false;
         let response = egui::Modal::new(egui::Id::unique("help-lines")).show(ctx, |ui| {
             ui.set_width(440.0);
             ui.heading(title);
@@ -373,8 +375,19 @@ impl App {
                         ui.add_space(theme::GRID);
                     }
                 });
-            ui.button(tr("知道了")).clicked()
+            let mut close = false;
+            ui.horizontal(|ui| {
+                close |= ui.button(tr("知道了")).clicked();
+                if offer_check_updates && ui.button(tr("检查更新…")).clicked() {
+                    check_updates = true;
+                    close = true;
+                }
+            });
+            close
         });
+        if check_updates {
+            self.check_updates();
+        }
         !(response.inner || response.should_close())
     }
 

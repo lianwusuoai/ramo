@@ -1177,3 +1177,48 @@ fn hovering_a_folded_branch_during_drag_reveals_a_drop_target() {
     h.run();
     assert!(h.state().topic_screen_rect(&a1).is_none());
 }
+
+#[test]
+fn help_menu_and_release_notes_expose_check_updates_in_window_menu_bar() {
+    let mut h = harness_dialogs(None, None);
+    let menus = h.state().menus();
+    let help = menus.iter().find(|m| m.title == "帮助").expect("帮助菜单");
+    let help_actions: Vec<&Action> = help.entries().map(|e| &e.action).collect();
+    assert!(help_actions.contains(&&Action::ReleaseNotes));
+    assert!(help_actions.contains(&&Action::CheckUpdates));
+    assert!(help_actions.contains(&&Action::About));
+    let file = menus.iter().find(|m| m.title == "文件").expect("文件菜单");
+    assert!(
+        !file
+            .entries()
+            .any(|e| matches!(e.action, Action::CheckUpdates | Action::About)),
+        "检查更新与关于放在帮助菜单，避免在 Windows 长文件菜单底部被裁切且不重复"
+    );
+
+    // 预置后台通道，避免测试期间触发真实联网。
+    let (_tx, rx) = std::sync::mpsc::channel();
+    h.state_mut().watch_updates(rx);
+
+    // 窗口内菜单栏（Windows / Linux 路径）：帮助 → 检查更新… 可直接点击并打开软件更新弹窗。
+    h.get_by_label("帮助").click();
+    h.run();
+    h.get_by_label_contains("更新说明");
+    h.get_by_label_contains("关于千枝 · Ramo");
+    h.get_by_label_contains("检查更新…").click();
+    h.run_steps(2);
+    h.get_by_label("软件更新");
+    assert!(h.query_all_by_label("正在检查更新…").next().is_some());
+    h.get_by_label("关闭").click();
+    h.run_steps(2);
+    assert!(h.query_by_label("软件更新").is_none());
+
+    // 更新说明窗口里也能直接点「检查更新…」。
+    h.get_by_label("帮助").click();
+    h.run_steps(2);
+    h.get_by_label_contains("更新说明").click();
+    h.run_steps(2);
+    h.get_by_label("检查更新…").click();
+    h.run_steps(2);
+    h.get_by_label("软件更新");
+    assert!(h.query_all_by_label("正在检查更新…").next().is_some());
+}
