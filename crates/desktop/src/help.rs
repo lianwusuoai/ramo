@@ -12,6 +12,10 @@ const ISSUES: &str = "https://github.com/wang5333/ramo/issues/new";
 /// 每一版用户能看到的变化，新的在前。
 const NOTES: &[(&str, &[&str])] = &[
     (
+        "0.20.1",
+        &["检查更新支持官方发布页备用源，在 GitHub API 限流或共享代理出口下也能正常检测并在线升级"],
+    ),
+    (
         "0.20",
         &[
             "应用内支持检查更新并一键在线升级，下载后自动按 SHA-256 校验",

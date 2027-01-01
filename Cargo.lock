@@ -2046,7 +2046,7 @@ dependencies = [
 
 [[package]]
 name = "mm-agent"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "getrandom",
  "mm-session",
@@ -2055,11 +2055,11 @@ dependencies = [
 
 [[package]]
 name = "mm-catalog"
-version = "0.20.0"
+version = "0.20.1"
 
 [[package]]
 name = "mm-cli"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "mm-agent",
  "mm-format-xmind",
@@ -2069,7 +2069,7 @@ dependencies = [
 
 [[package]]
 name = "mm-desktop"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "arboard",
  "eframe",
@@ -2093,7 +2093,7 @@ dependencies = [
 
 [[package]]
 name = "mm-export"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "image",
  "krilla",
@@ -2107,7 +2107,7 @@ dependencies = [
 
 [[package]]
 name = "mm-format-xmind"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "getrandom",
  "mm-model",
@@ -2120,14 +2120,14 @@ dependencies = [
 
 [[package]]
 name = "mm-import"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "roxmltree",
 ]
 
 [[package]]
 name = "mm-layout"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "mm-model",
  "mm-style",
@@ -2136,14 +2136,14 @@ dependencies = [
 
 [[package]]
 name = "mm-model"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "mm-platform"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
@@ -2152,7 +2152,7 @@ dependencies = [
 
 [[package]]
 name = "mm-session"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "image",
  "mm-catalog",
@@ -2171,7 +2171,7 @@ dependencies = [
 
 [[package]]
 name = "mm-style"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "mm-model",
  "serde_json",
@@ -4842,7 +4842,7 @@ checksum = "5a9ad9395d31fa8d98f36d24dd4385da5ddf54e17dfa2a1a95e3cc5036e9b9a2"
 
 [[package]]
 name = "xtask"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "mm-catalog",
  "mm-export",

@@ -36,7 +36,7 @@ impl HttpResponse {
         String::from_utf8_lossy(&self.body).into_owned()
     }
 
-    fn header(&self, name: &str) -> Option<&str> {
+    pub(crate) fn header(&self, name: &str) -> Option<&str> {
         self.headers
             .iter()
             .find(|(k, _)| k.eq_ignore_ascii_case(name))
@@ -99,6 +99,20 @@ pub(crate) fn http_get(url: &str, timeout_ms: u64) -> Result<HttpResponse, Comma
     http_get_up_to(url, timeout_ms, MAX_TOTAL_BYTES)
 }
 
+/// 单次 HTTP(S) GET，不跟随 3xx 重定向，保留响应状态与 `Location` 头。
+pub(crate) fn http_get_once(
+    url: &str,
+    timeout_ms: u64,
+    limit: usize,
+) -> Result<HttpResponse, CommandError> {
+    let (https, host, port, path) = parse_url(url)?;
+    if https {
+        https_get_curl(url, timeout_ms, limit)
+    } else {
+        plain_http_get(&host, port, &path, url, (timeout_ms, limit))
+    }
+}
+
 /// 同上，自己定最多收多少字节。
 pub(crate) fn http_get_up_to(
     url: &str,
@@ -107,12 +121,7 @@ pub(crate) fn http_get_up_to(
 ) -> Result<HttpResponse, CommandError> {
     let mut current = url.to_string();
     for redirect in 0..=MAX_REDIRECTS {
-        let (https, host, port, path) = parse_url(&current)?;
-        let mut resp = if https {
-            https_get_curl(&current, timeout_ms, limit)?
-        } else {
-            plain_http_get(&host, port, &path, &current, (timeout_ms, limit))?
-        };
+        let mut resp = http_get_once(&current, timeout_ms, limit)?;
         if matches!(resp.status, 301 | 302 | 303 | 307 | 308)
             && let Some(loc) = resp.header("location")
         {

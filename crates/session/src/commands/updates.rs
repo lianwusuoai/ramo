@@ -15,12 +15,31 @@ use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const LATEST: &str = "https://api.github.com/repos/wang5333/ramo/releases/latest";
+const LATEST_PAGE: &str = "https://github.com/wang5333/ramo/releases/latest";
 const PAGE: &str = "https://github.com/wang5333/ramo/releases";
+const TAG_PREFIX: &str = "https://github.com/wang5333/ramo/releases/tag/";
 const DOWNLOAD_PREFIX: &str = "https://github.com/wang5333/ramo/releases/download/";
 const CHECKSUMS_NAME: &str = "SHA256SUMS.txt";
 const MAX_DOWNLOAD_BYTES: u64 = 200 * 1024 * 1024;
 const MAX_CHECKSUMS_BYTES: usize = 64 * 1024;
 const MAX_NOTES_CHARS: usize = 1200;
+const MAX_PAGE_REDIRECTS: usize = 5;
+
+struct ReleaseEndpoints<'a> {
+    api_latest: &'a str,
+    page_latest: &'a str,
+    page_base: &'a str,
+    tag_prefix: &'a str,
+    download_prefix: &'a str,
+}
+
+const OFFICIAL_ENDPOINTS: ReleaseEndpoints<'static> = ReleaseEndpoints {
+    api_latest: LATEST,
+    page_latest: LATEST_PAGE,
+    page_base: PAGE,
+    tag_prefix: TAG_PREFIX,
+    download_prefix: DOWNLOAD_PREFIX,
+};
 
 /// 当前运行形态，用于决定在线升级首选哪类官方包。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,24 +65,163 @@ pub struct UpdateAsset {
 }
 
 /// 问一次最新版本。会等网络，窗口里要放到后台线程调用。
+///
+/// 优先查询 GitHub Releases API；当匿名出口触发 403/429 限流或 API 暂时不可用时，
+/// 自动回退到官方发布页 `/releases/latest` 的 302 跳转并读取对应版本的 `SHA256SUMS.txt`。
 pub fn latest_release() -> Result<Value, CommandError> {
-    let reply = super::link_fetch::http_get(LATEST, 8000)?;
-    if reply.status != 200 {
+    let exe = std::env::current_exe().ok();
+    let mode = detect_install_mode(std::env::consts::OS, exe.as_deref());
+    latest_release_with(
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        mode,
+        &OFFICIAL_ENDPOINTS,
+    )
+}
+
+fn latest_release_with(
+    current: &str,
+    os: &str,
+    arch: &str,
+    mode: InstallMode,
+    endpoints: &ReleaseEndpoints<'_>,
+) -> Result<Value, CommandError> {
+    let (primary_err, prefer_fallback_err) =
+        match super::link_fetch::http_get(endpoints.api_latest, 8000) {
+            Ok(reply) if reply.status == 200 => {
+                match serde_json::from_slice::<Value>(&reply.body) {
+                    Ok(release) => {
+                        return compare_for_with(
+                            current,
+                            &release,
+                            os,
+                            arch,
+                            mode,
+                            endpoints.page_base,
+                            endpoints.download_prefix,
+                        );
+                    }
+                    Err(_) => (
+                        CommandError::Io("发布页的回复看不懂，请稍后再试".into()),
+                        true,
+                    ),
+                }
+            }
+            Ok(reply) => (
+                CommandError::Io(format!("发布页返回 {}，请稍后再试", reply.status)),
+                matches!(reply.status, 403 | 429 | 500..=599),
+            ),
+            Err(err) => (err, false),
+        };
+
+    match latest_release_via_page(current, os, arch, mode, endpoints) {
+        Ok(info) => Ok(info),
+        Err(fallback_err) => Err(if prefer_fallback_err {
+            fallback_err
+        } else {
+            primary_err
+        }),
+    }
+}
+
+fn extract_tag_from_url(url: &str, tag_prefix: &str) -> Option<String> {
+    let rest = url.strip_prefix(tag_prefix)?;
+    let tag = rest
+        .split(['?', '#'])
+        .next()
+        .unwrap_or(rest)
+        .trim_end_matches('/');
+    if !is_safe_asset_name(tag) || parts(tag).is_none() {
+        return None;
+    }
+    Some(tag.to_owned())
+}
+
+fn resolve_latest_tag(endpoints: &ReleaseEndpoints<'_>) -> Result<String, CommandError> {
+    let mut current = endpoints.page_latest.to_owned();
+    for _ in 0..=MAX_PAGE_REDIRECTS {
+        let reply = super::link_fetch::http_get_once(&current, 8000, MAX_CHECKSUMS_BYTES)?;
+        if matches!(reply.status, 301 | 302 | 303 | 307 | 308)
+            && let Some(loc) = reply.header("location")
+        {
+            let next = super::link_fetch::resolve_url(&current, loc);
+            if let Some(tag) = extract_tag_from_url(&next, endpoints.tag_prefix) {
+                return Ok(tag);
+            }
+            if !next
+                .strip_prefix(endpoints.page_base)
+                .is_some_and(|rest| rest.starts_with('/'))
+            {
+                return Err(CommandError::Io(
+                    "发布页跳转到了非官方地址，已中止检查".into(),
+                ));
+            }
+            current = next;
+            continue;
+        }
+        if reply.status == 200
+            && let Some(tag) = extract_tag_from_url(&current, endpoints.tag_prefix)
+        {
+            return Ok(tag);
+        }
         return Err(CommandError::Io(format!(
             "发布页返回 {}，请稍后再试",
             reply.status
         )));
     }
-    let release: Value = serde_json::from_slice(&reply.body)
-        .map_err(|_| CommandError::Io("发布页的回复看不懂，请稍后再试".into()))?;
-    let exe = std::env::current_exe().ok();
-    let mode = detect_install_mode(std::env::consts::OS, exe.as_deref());
-    compare_for(
-        env!("CARGO_PKG_VERSION"),
+    Err(CommandError::Io("发布页重定向次数过多，请稍后再试".into()))
+}
+
+fn latest_release_via_page(
+    current: &str,
+    os: &str,
+    arch: &str,
+    mode: InstallMode,
+    endpoints: &ReleaseEndpoints<'_>,
+) -> Result<Value, CommandError> {
+    let tag = resolve_latest_tag(endpoints)?;
+    let (Some(latest), Some(mine)) = (parts(&tag), parts(current)) else {
+        return Err(CommandError::Io(format!("认不出最新版本号「{tag}」")));
+    };
+    let html_url = format!("{}{tag}", endpoints.tag_prefix);
+    let mut assets = Vec::new();
+    if latest > mine {
+        let sums_url = format!("{}{tag}/{CHECKSUMS_NAME}", endpoints.download_prefix);
+        if let Ok(sums_reply) =
+            super::link_fetch::http_get_up_to(&sums_url, 8000, MAX_CHECKSUMS_BYTES)
+            && sums_reply.status == 200
+            && let Ok(entries) = parse_sha256sums_entries(&sums_reply.text())
+            && !entries.is_empty()
+        {
+            assets.push(json!({
+                "name": CHECKSUMS_NAME,
+                "size": 0,
+                "browser_download_url": sums_url,
+            }));
+            for (name, _) in entries {
+                assets.push(json!({
+                    "name": name,
+                    "size": 0,
+                    "browser_download_url": format!("{}{tag}/{name}", endpoints.download_prefix),
+                }));
+            }
+        }
+    }
+    let release = json!({
+        "tag_name": tag,
+        "html_url": html_url,
+        "body": "",
+        "assets": assets,
+    });
+    compare_for_with(
+        current,
         &release,
-        std::env::consts::OS,
-        std::env::consts::ARCH,
+        os,
+        arch,
         mode,
+        endpoints.page_base,
+        endpoints.download_prefix,
     )
 }
 
@@ -150,8 +308,12 @@ fn parts(version: &str) -> Option<[u64; 3]> {
     Some(out)
 }
 
+fn is_download_url_for(url: &str, prefix: &str) -> bool {
+    url.starts_with(prefix) && !url.contains("..") && !url.chars().any(char::is_whitespace)
+}
+
 fn is_official_download_url(url: &str) -> bool {
-    url.starts_with(DOWNLOAD_PREFIX) && !url.contains("..") && !url.chars().any(char::is_whitespace)
+    is_download_url_for(url, DOWNLOAD_PREFIX)
 }
 
 fn is_safe_asset_name(name: &str) -> bool {
@@ -240,6 +402,7 @@ fn select_asset(
     os: &str,
     arch: &str,
     mode: InstallMode,
+    download_prefix: &str,
 ) -> Option<UpdateAsset> {
     let assets = release["assets"].as_array()?;
     let find = |predicate: &dyn Fn(&str) -> bool| -> Option<(String, String, u64)> {
@@ -249,7 +412,7 @@ fn select_asset(
                 return None;
             }
             let url = item["browser_download_url"].as_str()?;
-            if !is_official_download_url(url) {
+            if !is_download_url_for(url, download_prefix) {
                 return None;
             }
             let size = item["size"].as_u64().unwrap_or(0);
@@ -323,12 +486,25 @@ fn select_asset(
     None
 }
 
+#[cfg(test)]
 fn compare_for(
     current: &str,
     release: &Value,
     os: &str,
     arch: &str,
     mode: InstallMode,
+) -> Result<Value, CommandError> {
+    compare_for_with(current, release, os, arch, mode, PAGE, DOWNLOAD_PREFIX)
+}
+
+fn compare_for_with(
+    current: &str,
+    release: &Value,
+    os: &str,
+    arch: &str,
+    mode: InstallMode,
+    page_base: &str,
+    download_prefix: &str,
 ) -> Result<Value, CommandError> {
     let tag = release["tag_name"].as_str().unwrap_or_default();
     let (Some(latest), Some(mine)) = (parts(tag), parts(current)) else {
@@ -339,13 +515,13 @@ fn compare_for(
     let url = release["html_url"]
         .as_str()
         .filter(|u| {
-            u.strip_prefix(PAGE)
+            u.strip_prefix(page_base)
                 .is_some_and(|rest| rest.starts_with('/'))
         })
-        .unwrap_or(PAGE);
+        .unwrap_or(page_base);
     let newer = latest > mine;
     let download = if newer {
-        select_asset(release, version, os, arch, mode).map(|a| {
+        select_asset(release, version, os, arch, mode, download_prefix).map(|a| {
             json!({
                 "name": a.name,
                 "url": a.url,
@@ -393,9 +569,9 @@ fn make_stage_dir(version: &str) -> Result<PathBuf, CommandError> {
     Ok(dir)
 }
 
-fn parse_sha256sums(text: &str, filename: &str) -> Result<String, CommandError> {
+fn parse_sha256sums_entries(text: &str) -> Result<Vec<(String, String)>, CommandError> {
     let clean = text.trim_start_matches('\u{feff}');
-    let mut found: Option<String> = None;
+    let mut entries: Vec<(String, String)> = Vec::new();
     for line in clean.lines() {
         let line = line.trim();
         if line.is_empty() {
@@ -409,26 +585,36 @@ fn parse_sha256sums(text: &str, filename: &str) -> Result<String, CommandError> 
             continue;
         };
         let name = rest.trim_start().trim_start_matches('*');
-        if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+        if hash.len() != 64
+            || !hash.bytes().all(|b| b.is_ascii_hexdigit())
+            || !is_safe_asset_name(name)
+        {
             continue;
         }
-        if name == filename {
-            let lower = hash.to_ascii_lowercase();
-            if let Some(prev) = &found
-                && prev != &lower
-            {
+        let lower = hash.to_ascii_lowercase();
+        if let Some((_, prev)) = entries.iter().find(|(n, _)| n == name) {
+            if prev != &lower {
                 return Err(CommandError::Io(format!(
-                    "校验表里有互相冲突的 {filename} 记录，已中止更新"
+                    "校验表里有互相冲突的 {name} 记录，已中止更新"
                 )));
             }
-            found = Some(lower);
+            continue;
         }
+        entries.push((name.to_owned(), lower));
     }
-    found.ok_or_else(|| {
-        CommandError::Io(format!(
-            "SHA256SUMS.txt 里找不到 {filename} 的校验值，已拒绝安装"
-        ))
-    })
+    Ok(entries)
+}
+
+fn parse_sha256sums(text: &str, filename: &str) -> Result<String, CommandError> {
+    let entries = parse_sha256sums_entries(text)?;
+    entries
+        .into_iter()
+        .find_map(|(name, hash)| (name == filename).then_some(hash))
+        .ok_or_else(|| {
+            CommandError::Io(format!(
+                "SHA256SUMS.txt 里找不到 {filename} 的校验值，已拒绝安装"
+            ))
+        })
 }
 
 fn sha256_file(path: &Path) -> Result<String, CommandError> {
@@ -1037,6 +1223,152 @@ mod tests {
         let err = download_and_verify(&bad, &stage, false).unwrap_err();
         assert!(err.to_string().contains("SHA-256"), "{err}");
         let _ = fs::remove_dir_all(&stage);
+        let _ = server.join();
+    }
+
+    #[test]
+    fn falls_back_to_release_page_redirect_and_sha256sums_when_api_is_rate_limited() {
+        let payload = b"ramo 0.20.1 universal zip payload";
+        let mut hasher = Sha256::new();
+        hasher.update(payload);
+        let expected_hex: String = hasher
+            .finalize()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let sums = format!(
+            "{expected_hex}  Ramo-0.20.1-macos-universal.zip\n\
+             aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  Ramo-0.20.1-windows-x64-setup.exe\n\
+             bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  Ramo-0.20.1-linux-amd64.deb\n"
+        );
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let sums_copy = sums.clone();
+        let server = std::thread::spawn(move || {
+            for _ in 0..9 {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    break;
+                };
+                let mut req = [0u8; 1024];
+                let n = stream.read(&mut req).unwrap_or(0);
+                let first_line = String::from_utf8_lossy(&req[..n])
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .to_owned();
+                if first_line.contains("/api/releases/latest") {
+                    let body = br#"{"message":"API rate limit exceeded"}"#;
+                    let resp = format!(
+                        "HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    let _ = stream.write_all(resp.as_bytes());
+                    let _ = stream.write_all(body);
+                } else if first_line.contains("/wang5333/ramo/releases/latest-evil") {
+                    let resp = "HTTP/1.1 302 Found\r\nLocation: https://evil.example/releases/tag/9.9.9\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                    let _ = stream.write_all(resp.as_bytes());
+                } else if first_line.contains("/wang5333/ramo/releases/latest") {
+                    let resp = "HTTP/1.1 302 Found\r\nLocation: /wang5333/ramo/releases/tag/0.20.1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                    let _ = stream.write_all(resp.as_bytes());
+                } else if first_line.contains("/SHA256SUMS.txt") {
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        sums_copy.len()
+                    );
+                    let _ = stream.write_all(resp.as_bytes());
+                    let _ = stream.write_all(sums_copy.as_bytes());
+                } else {
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/zip\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        payload.len()
+                    );
+                    let _ = stream.write_all(resp.as_bytes());
+                    let _ = stream.write_all(payload);
+                }
+            }
+        });
+
+        let api_latest = format!("http://{addr}/api/releases/latest");
+        let page_latest = format!("http://{addr}/wang5333/ramo/releases/latest");
+        let page_latest_evil = format!("http://{addr}/wang5333/ramo/releases/latest-evil");
+        let page_base = format!("http://{addr}/wang5333/ramo/releases");
+        let tag_prefix = format!("http://{addr}/wang5333/ramo/releases/tag/");
+        let download_prefix = format!("http://{addr}/wang5333/ramo/releases/download/");
+
+        let endpoints = ReleaseEndpoints {
+            api_latest: &api_latest,
+            page_latest: &page_latest,
+            page_base: &page_base,
+            tag_prefix: &tag_prefix,
+            download_prefix: &download_prefix,
+        };
+
+        // 1. API 403 限流 -> 自动回退到发布页 302 + SHA256SUMS.txt，且能直接下载校验。
+        let found = latest_release_with(
+            "0.20.0",
+            "macos",
+            "aarch64",
+            InstallMode::MacApp,
+            &endpoints,
+        )
+        .unwrap();
+        assert_eq!(found["newer"], true);
+        assert_eq!(found["latest"], "0.20.1");
+        assert_eq!(
+            found["url"],
+            format!("http://{addr}/wang5333/ramo/releases/tag/0.20.1")
+        );
+        assert_eq!(found["download"]["kind"], "macos-zip");
+        assert_eq!(found["download"]["name"], "Ramo-0.20.1-macos-universal.zip");
+        assert_eq!(found["download"]["canAutoInstall"], true);
+        assert_eq!(found["download"]["size"], 0);
+
+        let stage = make_stage_dir("0.20.1-fallback-test").unwrap();
+        let asset = UpdateAsset {
+            version: found["latest"].as_str().unwrap().to_owned(),
+            name: found["download"]["name"].as_str().unwrap().to_owned(),
+            url: found["download"]["url"].as_str().unwrap().to_owned(),
+            size: found["download"]["size"].as_u64().unwrap(),
+            kind: found["download"]["kind"].as_str().unwrap().to_owned(),
+            checksums_url: found["download"]["checksumsUrl"]
+                .as_str()
+                .unwrap()
+                .to_owned(),
+            can_auto_install: found["download"]["canAutoInstall"].as_bool().unwrap(),
+        };
+        let verified = download_and_verify(&asset, &stage, false).unwrap();
+        assert_eq!(verified.sha256, expected_hex);
+        let _ = fs::remove_dir_all(&stage);
+
+        // 2. 已是最新版本时，回退命中 302 后直接返回 up-to-date，无需再拉 SHA256SUMS.txt。
+        let same = latest_release_with(
+            "0.20.1",
+            "macos",
+            "aarch64",
+            InstallMode::MacApp,
+            &endpoints,
+        )
+        .unwrap();
+        assert_eq!(same["newer"], false);
+        assert_eq!(same["latest"], "0.20.1");
+        assert!(same["download"].is_null());
+
+        // 3. 恶意重定向到非官方域名必须拒绝。
+        let evil_endpoints = ReleaseEndpoints {
+            page_latest: &page_latest_evil,
+            ..endpoints
+        };
+        let err = latest_release_with(
+            "0.20.0",
+            "macos",
+            "aarch64",
+            InstallMode::MacApp,
+            &evil_endpoints,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("非官方"), "{err}");
+
         let _ = server.join();
     }
 }

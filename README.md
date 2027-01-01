@@ -4,7 +4,7 @@
   <h3>A free mind mapping app that opens and edits your .xmind files</h3>
   <p>No account · Works offline · No watermark · Open source</p>
   <p>
-    <a href="https://github.com/wang5333/ramo/releases/download/0.20/Ramo-0.20-macos-universal.dmg"><strong>Download for Mac</strong></a> · <a href="https://github.com/wang5333/ramo/releases/download/0.20/Ramo-0.20-windows-x64-setup.exe"><strong>Download for Windows</strong></a> · <a href="https://github.com/wang5333/ramo/releases/download/0.20/Ramo-0.20-linux-amd64.deb"><strong>Download for Linux</strong></a>
+    <a href="https://github.com/wang5333/ramo/releases/download/0.20.1/Ramo-0.20.1-macos-universal.dmg"><strong>Download for Mac</strong></a> · <a href="https://github.com/wang5333/ramo/releases/download/0.20.1/Ramo-0.20.1-windows-x64-setup.exe"><strong>Download for Windows</strong></a> · <a href="https://github.com/wang5333/ramo/releases/download/0.20.1/Ramo-0.20.1-linux-amd64.deb"><strong>Download for Linux</strong></a>
   </p>
   <p><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></p>
 </div>
@@ -13,9 +13,9 @@
 
 <p align="center">Exported from Ramo. <a href="docs/examples/stargazing-en.xmind">Get the original file</a> and keep editing.</p>
 
-## New in [Ramo 0.20](docs/release-notes-0.20.md)
+## New in [Ramo 0.20.1](docs/release-notes-0.20.1.md)
 
-- **In-app update check and online upgrade.** Check for updates from the app menu or About dialog and upgrade in-app with automatic `SHA256SUMS.txt` verification and unsaved-map protection.
+- **Resilient in-app update check and online upgrade.** Check for updates from the app menu or About dialog and upgrade in-app with automatic `SHA256SUMS.txt` verification, unsaved-map protection, and automatic fallback to the official Releases page when the GitHub API is rate-limited.
 - **Complete desktop tab bar.** Always-visible tab bar with `+` and `×` buttons, right-click bulk close, unsaved dot markers, and template home for new tabs.
 - **Reliable web link opening.** Clicking web links in desktop maps now opens the system default browser properly.
 - **Cleaner AI Agent review dialog.** Long titles wrap cleanly and action buttons stay accessible in narrow windows.
@@ -35,11 +35,11 @@ The Mac app now includes [the `mm` command-line tool](#advanced-use).
 
 | Your computer | Download | First launch |
 | --- | --- | --- |
-| Mac (macOS 12 or later) | [DMG](https://github.com/wang5333/ramo/releases/download/0.20/Ramo-0.20-macos-universal.dmg) | [ZIP](https://github.com/wang5333/ramo/releases/download/0.20/Ramo-0.20-macos-universal.zip) also available. Drag Ramo to Applications. If macOS blocks it, go to **System Settings → Privacy & Security** and choose **Open Anyway**. |
-| Windows (64-bit) | [Installer](https://github.com/wang5333/ramo/releases/download/0.20/Ramo-0.20-windows-x64-setup.exe) | Run the installer. If a blue warning appears, choose **More info → Run anyway**. [Portable EXE](https://github.com/wang5333/ramo/releases/download/0.20/Ramo-0.20-windows-x64.exe) also available. |
-| Linux (64-bit) | [DEB](https://github.com/wang5333/ramo/releases/download/0.20/Ramo-0.20-linux-amd64.deb) · [tar.gz](https://github.com/wang5333/ramo/releases/download/0.20/Ramo-0.20-linux-amd64.tar.gz) | Install the DEB on Debian or Ubuntu. On other systems, unpack the archive. |
+| Mac (macOS 12 or later) | [DMG](https://github.com/wang5333/ramo/releases/download/0.20.1/Ramo-0.20.1-macos-universal.dmg) | [ZIP](https://github.com/wang5333/ramo/releases/download/0.20.1/Ramo-0.20.1-macos-universal.zip) also available. Drag Ramo to Applications. If macOS blocks it, go to **System Settings → Privacy & Security** and choose **Open Anyway**. |
+| Windows (64-bit) | [Installer](https://github.com/wang5333/ramo/releases/download/0.20.1/Ramo-0.20.1-windows-x64-setup.exe) | Run the installer. If a blue warning appears, choose **More info → Run anyway**. [Portable EXE](https://github.com/wang5333/ramo/releases/download/0.20.1/Ramo-0.20.1-windows-x64.exe) also available. |
+| Linux (64-bit) | [DEB](https://github.com/wang5333/ramo/releases/download/0.20.1/Ramo-0.20.1-linux-amd64.deb) · [tar.gz](https://github.com/wang5333/ramo/releases/download/0.20.1/Ramo-0.20.1-linux-amd64.tar.gz) | Install the DEB on Debian or Ubuntu. On other systems, unpack the archive. |
 
-You see these warnings because Ramo doesn’t have a paid developer certificate yet. Download it only from this project’s [release page](https://github.com/wang5333/ramo/releases/tag/0.20). You can check your file against the [SHA-256 list](https://github.com/wang5333/ramo/releases/download/0.20/SHA256SUMS.txt) first. The Mac download also includes an Intel version, but we haven’t tried it on an Intel Mac.
+You see these warnings because Ramo doesn’t have a paid developer certificate yet. Download it only from this project’s [release page](https://github.com/wang5333/ramo/releases/tag/0.20.1). You can check your file against the [SHA-256 list](https://github.com/wang5333/ramo/releases/download/0.20.1/SHA256SUMS.txt) first. The Mac download also includes an Intel version, but we haven’t tried it on an Intel Mac.
 
 Ramo follows your system language. You can also choose from 15 languages on the home screen. Some templates and error messages appear in English when you use a language other than English or Chinese.
 
